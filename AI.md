@@ -2359,7 +2359,7 @@ healthz:
 | Goroutines, GC stats | ✗ | ✓ | Runtime internals |
 
 **NEVER:**
-- Expose metrics without bearer-token authentication unless `metrics.auth.allow_unauthenticated: true` is explicitly set for a firewalled internal network; this flag is the only exception, and firewalling remains mandatory defense in depth
+- Expose metrics without bearer-token authentication unless `metrics.allow_unauthenticated: true` is explicitly set for a firewalled internal network; this flag is the only exception, and firewalling remains mandatory defense in depth
 - Include metrics status in public healthz response
 - Use healthz stats for alerting (use Prometheus for that)
 - Duplicate detailed metrics in healthz (keep it simple)
@@ -16370,7 +16370,7 @@ The middleware substitutes `{request_nonce}` per response and adds the same nonc
 
 ## Route Context
 
-**Context is determined from URL path. The public REST API and the web pages need no token; a route whose Auth column names a Bearer token (the MCP endpoint, metrics routes by default, owner-token management, operator-only operations) requires it. Metrics skip token checks only when `metrics.auth.allow_unauthenticated: true` is explicitly set for a firewalled internal network.**
+**Context is determined from URL path. The public REST API and the web pages need no token; a route whose Auth column names a Bearer token (the MCP endpoint, metrics routes by default, owner-token management, operator-only operations) requires it. Metrics skip token checks only when `metrics.allow_unauthenticated: true` is explicitly set for a firewalled internal network.**
 
 `TargetServerPages` is only for HTML `/server/*` pages. `TargetServer` is the versioned server API namespace and does not itself imply authentication: every concrete API route follows its Auth column, so public server-information routes remain public.
 
@@ -24592,7 +24592,8 @@ document.addEventListener('click', function(e) {
 | `field`, `form-field`, `form-row` (a control with its label) | `.form-group` |
 | `hint`, `help-text`, `form-text` | `.form-group-help` |
 | `button`, `button-primary`, `button-secondary`, `button-danger`, `btn--primary`, `btn-decline`, `btn-accept`, `start-btn` | `.btn` with `.btn-primary`, `.btn-secondary`, `.btn-danger` |
-| `card`, `card-body`, `panel`, `admin-card`, `support-card`, `feature-card` | `.section-card` (a linking card is `.hub-link`) |
+| `card`, `card-body`, `admin-card`, `support-card`, `feature-card` | `.section-card` (a linking card is `.hub-link`) |
+| `widget`, `widget-card`, `dashboard-card` | `.panel` when the block sits in a grid of blocks with a header row of actions, `.section-card` when it is one concern of a page |
 | `notice`, `flash`, `message`, `callout` | `.alert` with `.alert-info`, `-success`, `-warning`, `-error` |
 | `muted`, `text-gray`, `admin-muted`, `subtitle` | `.text-muted` |
 | `sr-only`, `screen-reader-text` | `.visually-hidden` |
@@ -24655,11 +24656,12 @@ The `.btn-sm`, `.btn-lg`, `.btn-xl` sizes, the busy state and the print and forc
 | Service worker registration and the update banner | "Update and Restart Behavior (Frontend)" |
 | Install prompt and offline indicator | Progressive enhancement |
 | Navigation overflow (`.nav-collapsed`) | The drawer itself is CSS |
+| Theme switch without a reload | An optional enhancement of the theme form: it sends the SAME form POST in the background and sets the class from the server's answer ("Theme Toggle"); the no-JS path is the form itself |
 | Project features declared in IDEA.md | Each with its own section in `app.js` and its own line count |
 
 **Never in JavaScript** (each was found in shipped projects; the server or CSS owns it):
 - Consent decisions, the cookie banner state, tracking gates: the server renders the banner and reads the `cookie_consent` cookie.
-- Theme cycling and language choice: a form POST sets the cookie and the server renders the class.
+- Theme cycling and language choice: a form POST sets the cookie and the server renders the class. JavaScript never writes the cookie or `localStorage` and never reads `matchMedia`; its only part is the optional in-place enhancement of that same POST, which also recomputes the next mode from the live class (the "Theme switch without a reload" row).
 - Loading translations: strings reach the page rendered, or as `data-*` attributes of the element that needs them.
 - Building markup with `innerHTML`, template literals or string concatenation: render on the server, or clone a `<template>` element and set `textContent`.
 - Client-side routing, polling a page that the server can render, and `localStorage` as the source of truth for anything the server already knows.
@@ -29622,7 +29624,7 @@ branding:
 | **Variables** | The placeholders of "Footer Customization → Available Footer Variables" work in every body |
 | **Links** | A body MUST NOT link `/server/contact` (PART 16 → "Who can reach the form"). Scripts, styles, forms and frames are stripped by the sanitizer |
 | **Limits** | At most 256 KiB per body. A larger body, an unknown `format` or any other unusable value is ignored, one warning names the key, and the built-in content is used (the "Invalid → default" rule, PART 5) |
-| **Rendering** | One helper returns the final, sanitized, language-resolved HTML for a request: `operatorHTML(r *http.Request, name string) template.HTML`, where `name` is `header`, `about`, `privacy`, `terms` or `footer`. It returns an empty string when there is no usable entry, and then the built-in content applies. Every template calls it; no handler reads the configuration itself |
+| **Rendering** | One helper returns the final, sanitized, language-resolved HTML for a request: `operatorHTML(r *http.Request, name string) template.HTML`, where `name` is `header`, `about`, `privacy`, `terms` or `footer`. It returns an empty string when there is no usable entry, and then the built-in content applies. Every template calls it. The one other reader is a JSON response that carries the content itself (`/api/{api_version}/server/about`): it calls the source helper `operatorSource(r *http.Request, name string) (body, format string, ok bool)`, which returns the language-resolved body after placeholder substitution as written (not sanitized or rendered: the client renders it), with its configured `format` (`md`, `html` or `txt`; the JSON field names them `markdown`, `html` and `text`), and `ok` false when there is no usable entry, then the built-in text applies. No other handler reads the configuration itself |
 | **Overlay hosts** | Bodies are served as written. The Tor and I2P privacy rules apply to built-in content only, so an operator must not put clearnet identity into a body that is also shown on `.onion` or `.i2p` |
 
 ### Image Files (`{data_dir}/assets/`)
@@ -29753,7 +29755,7 @@ seo:
 
 | Provider | Format | Max Length | Pattern |
 |----------|--------|------------|---------|
-| Google | Alphanumeric | 43 chars | `^[a-zA-Z0-9_-]+$` |
+| Google | Alphanumeric, `_` and `-` | 43 chars | `^[a-zA-Z0-9_-]+$` |
 | Bing | Hex string | 32 chars | `^[A-F0-9]+$` |
 | Yandex | Hex string | 32 chars | `^[a-f0-9]+$` |
 | Baidu | Alphanumeric | 32 chars | `^[a-zA-Z0-9]+$` |
@@ -33613,7 +33615,7 @@ it in a compliance-sensitive form.
 
 ## Authentication
 
-**By default every metrics route requires its per-service bearer token. The only exception is the explicit `metrics.auth.allow_unauthenticated: true` setting, which skips tokens for all services and is permitted only when a firewall restricts access to a trusted internal network; the default is `false`.**
+**By default every metrics route requires its per-service bearer token. The only exception is the explicit `metrics.allow_unauthenticated: true` setting, which skips tokens for all services and is permitted only when a firewall restricts access to a trusted internal network; the default is `false`.**
 
 | Rule | Detail |
 |------|--------|
@@ -34832,7 +34834,7 @@ func RegisterMetricsRoutes(mux *http.ServeMux, cfg *config.MetricsConfig) {
     // Versioned API path + unversioned machine-friendly alias
     mount("/api/" + apiVersion + "/server/metrics")
     mount("/api/metrics")
-    // Root alias, gated on server.metrics.root.enabled (default true)
+    // Root alias, gated on metrics.root.enabled (default true)
     if cfg.Root.Enabled {
         mount("/metrics")
     }
@@ -37488,9 +37490,8 @@ func (ws *windowsService) Execute(args []string, r <-chan svc.ChangeRequest, s c
 - If not present, there is no embedded default server: the CLI and agent take their server from the other sources of "Server Address Resolution" (`--server`, a variable, `DOMAIN`, the config) or, interactively, the setup wizard
 - Sources checked in order:
   1. File: `site.txt` in project root
-  2. Environment variable: `OFFICIAL_SITE=<url>`
-  3. CI/CD secrets (repository secrets)
-  4. Empty (self-hosted projects)
+  2. Environment variable: `OFFICIAL_SITE=<url>` (a CI/CD repository secret or variable reaches the build only as this variable, because the workflow passes it on: it is not a separate source)
+  3. Empty (self-hosted projects)
 - **Unset means unset:** when the user has supplied no public-site metadata, omit `official_site`, leave `site.txt` absent and keep embedded `OfficialSite` empty. With `OfficialSite` empty there is no default server: interactive use prompts when no URL resolves, and noninteractive use requires an explicit configured URL.
 
 **Illustration only** (`example.com` is a reserved documentation domain; never write it into a project as a value. The one exception is a reserved-name BLOCKLIST, such as the custom-domain `reserved:` list with `*.example`, `*.test`, `*.invalid`, which contains these names precisely to refuse them):
@@ -45251,7 +45252,7 @@ In addition to the committed suite, AI-driven exploratory testing with a real br
 
 ## Testing Open API Routes
 
-**The public REST API and the web pages need no token. Tests verify their responses, not access control. The routes whose Auth column names a Bearer token (the MCP endpoint, the metrics routes, owner-token management, operator-only operations) get one extra check each: with default settings, a missing token is rejected (`401`) and a valid token succeeds. Metrics tests also set `metrics.auth.allow_unauthenticated: true` in an isolated firewalled test instance and verify that each metrics service succeeds without a token; restore the default and verify missing-token rejection again.**
+**The public REST API and the web pages need no token. Tests verify their responses, not access control. The routes whose Auth column names a Bearer token (the MCP endpoint, the metrics routes, owner-token management, operator-only operations) get one extra check each: with default settings, a missing token is rejected (`401`) and a valid token succeeds. Metrics tests also set `metrics.allow_unauthenticated: true` in an isolated firewalled test instance and verify that each metrics service succeeds without a token; restore the default and verify missing-token rejection again.**
 
 ### Proper Open API Testing Approach
 
@@ -54394,7 +54395,7 @@ make docker
 - [ ] Request count, latency, errors
 - [ ] System metrics (memory, goroutines)
 - [ ] Custom business metrics
-- [ ] Per-service bearer-token authentication by default; unauthenticated access is allowed only with `metrics.auth.allow_unauthenticated: true` on a firewalled internal network
+- [ ] Per-service bearer-token authentication by default; unauthenticated access is allowed only with `metrics.allow_unauthenticated: true` on a firewalled internal network
 
 **PART 21: Backup & Restore**
 - [ ] Automatic daily backups (backup_daily task at 02:00)
@@ -54800,7 +54801,7 @@ make docker
 
 ### Site Verification Meta Tags
 
-- [ ] Google verification code validated (alphanumeric, max 43 chars)
+- [ ] Google verification code validated (letters, digits, `_` and `-`, max 43 chars)
 - [ ] Bing verification code validated (hex, max 32 chars)
 - [ ] Yandex verification code validated (lowercase hex, max 32 chars)
 - [ ] Empty verification codes NOT rendered
