@@ -15985,7 +15985,7 @@ Permissions-Policy: <built from the project's declared features — see "Permiss
 Reporting-Endpoints: default="https://{fqdn}/api/{api_version}/server/reports/default", nel="https://{fqdn}/api/{api_version}/server/reports/nel"
 Report-To: {"group":"default","max_age":10886400,"endpoints":[{"url":"https://{fqdn}/api/{api_version}/server/reports/default"}]}, {"group":"nel","max_age":10886400,"endpoints":[{"url":"https://{fqdn}/api/{api_version}/server/reports/nel"}]}
 NEL: {"report_to":"nel","max_age":2592000,"include_subdomains":true,"failure_fraction":1.0}
-X-Request-ID: <per-request UUID — also echoed back in JSON error envelopes>
+X-Request-ID: <per-request UUID — a response header only: the JSON error envelope has no request-ID field, and the same ID is in the log entries>
 ```
 
 **When SSL is enabled, also include (HSTS — RFC 6797):**
@@ -24867,7 +24867,7 @@ The viewport matrix of "Layout Integrity & Polish Contract (REQUIRED)" gains the
 
 | Rule | Detail |
 |------|--------|
-| **No key-shaped text, ever** | Visible text never matches `^([a-z_][a-z0-9_]*\.)+[a-z_][a-z0-9_]*$`, never starts with a section prefix followed by `.` and a name, and never holds `undefined`, `null`, `NaN`, `{{` or `[object`. This covers page titles, panel titles, labels, buttons, `title` and `aria-label` values |
+| **No key-shaped text, ever** | Visible text never matches `^([a-z_][a-z0-9_]*\.)+[a-z_][a-z0-9_]*$`, never starts with a section prefix followed by `.` and a name, and never holds `undefined`, `null`, `NaN`, `{{` or `[object`. This covers page titles, panel titles, labels, buttons, `title` and `aria-label` values. **The one exception** is a literal value of "What stays untranslated" (a host name such as `example.onion`, a file name such as `security.txt`, a protocol name, a config key, a URL): it is shown inside `<code>` or an element with `translate="no"`, and the check skips those elements; the same text outside them fails |
 | **A missing translation is a failure, not a fallback to the key** | A lookup that finds no string in the active locale uses the default locale's text; one that finds none there fails the test run and logs ONE error per key. `make test` also checks that every translation key used by a template or a handler exists in the default locale file |
 | **Icon-only controls are named** | Every control without visible text has an `aria-label` and a `title`; a control whose name is empty fails |
 | **One name per control** | Two controls on a page never share the same accessible name unless they act on different items and name the item |
@@ -24875,7 +24875,7 @@ The viewport matrix of "Layout Integrity & Polish Contract (REQUIRED)" gains the
 ### Tests
 
 The layout tests of "Page Layouts by Size, Forms and Filters" also assert, at every viewport of the matrix:
-- no rendered text node matches the key shape or the placeholder words above, and every icon-only control has a non-empty accessible name;
+- no rendered text node outside `<code>` and `translate="no"` elements matches the key shape or the placeholder words above, and every icon-only control has a non-empty accessible name;
 - in a grid of panels the end edge of every `.panel-actions` is the same for panels of the same row width, and no panel is wider than its grid cell;
 - a settings page lists its items as toggles (no `[role="switch"]` hidden inside a closed menu), and only the five button variants appear in markup;
 - every translation key used by a template exists in the default locale file.
