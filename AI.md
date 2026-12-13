@@ -8013,7 +8013,7 @@ func (req *CreateResourceRequest) Parse() (*Resource, error) {
 
 ## Environment Variables
 
-**Which variables are read when.** An environment variable is read at EVERY start only when it locates the app's files, binds its listener, names the host, selects the run mode or shapes terminal output: values a service definition or a container sets per deployment, which must win over the files and must never be stored. Every other variable is INIT-ONLY: it is read once, on the first run, to seed `server.yml` (a credential goes to `secrets.yml`), and is ignored afterwards; a later change of an init-only variable has no effect, and the setting is changed in the files instead ("Configuration Files"). An every-start variable is never written to any file, overrides every file, and appears in `--config` with the variable named as its source. No other variable is read (there is no generic `{PROJECT_NAME}_*` override, and the client binaries follow the same rule with their own closed lists), with one explicit exception: a variable that the operator names in a `${NAME}` reference inside a configuration value ("Connection Strings" → "References") is read at every configuration load. That is the operator's own indirection, so the name needs no declaration and is never written to a file.
+**Which variables are read when.** An environment variable is read at EVERY start only when it locates the app's files, binds its listener, names the host, selects the run mode or shapes terminal output: values a service definition or a container sets per deployment, which must win over the files and must never be stored. Every other variable is INIT-ONLY: it is read once, on the first run, to seed `server.yml` (a credential goes to `secrets.yml`), and is ignored afterwards; a later change of an init-only variable has no effect, and the setting is changed in the files instead ("Configuration Files"). An every-start variable is never written to any file, overrides every file, and appears in `--config` with the variable named as its source, except `PID_FILE`: the PID file path is an operational path with no configuration key (`server.pid` only turns the PID file on or off), so it is never stored and `--config` does not list it. No other variable is read (there is no generic `{PROJECT_NAME}_*` override, and the client binaries follow the same rule with their own closed lists), with one explicit exception: a variable that the operator names in a `${NAME}` reference inside a configuration value ("Connection Strings" → "References") is read at every configuration load. That is the operator's own indirection, so the name needs no declaration and is never written to a file. The closed lists govern configuration overrides only: operational detection inputs are read where their own sections define them and never feed a key or appear in `--config` as a source. They are `DISPLAY` and `WAYLAND_DISPLAY` (display and privilege detection), `container`, `INVOCATION_ID`, `RC_SVCNAME` and `SVDIR` (container and service-manager detection) and, for CLI output only, `LANG` and `LC_ALL` (the system-locale step of language selection; a configured language key or flag outranks them).
 
 ### Every-Start Variables
 
@@ -8027,15 +8027,15 @@ func (req *CreateResourceRequest) Parse() (*Resource, error) {
 | `LISTEN` | Listen address, read at EVERY startup: precedence is the `--address` flag, then `LISTEN`, then the early config peek of `server.address`, then `[::]` |
 | `MODE` | `production` (default; shortcut `prod`) · `development` (shortcuts `dev`, `devel`) · `debug` (explicit opt-in only — see MODE vs DEBUG in PART 6) |
 | `DEBUG` | Truthy value turns the debug flag on (`--debug` wins; precedence and the `/debug/*` endpoints are defined in PART 6 → Debug Flag). Independent of `MODE`: `MODE=debug` only defaults the flag on |
-| `PID_FILE` | PID file path (`--pid`; precedence: the flag, then `PID_FILE`, then the platform default; PART 8) |
+| `PID_FILE` | PID file path (`--pid`; precedence: the flag, then `PID_FILE`, then the platform default; PART 8); an operational path with no configuration key, see "Which variables are read when" |
 | `TZ` | The server timezone (default `America/New_York`; PART 30 → "Time zone for formatting"); a process setting, never stored |
 | `{PROJECT_NAME}_OUTPUT_COLOR` | Every binary (server, CLI client, agent) reads it at every start for its own terminal output: loaded as `output.color` (PART 8 output policy) |
 | `{PROJECT_NAME}_OUTPUT_EMOJI` | Every binary (server, CLI client, agent) reads it at every start for its own terminal output: loaded as `output.emoji` (PART 8 output policy) |
 
 **URL Variable Resolution (Reverse Proxy Preferred):**
 - `{fqdn}`: Reverse Proxy Headers (trusted proxy peer only) → request `Host` (valid hostname, and in the `DOMAIN` list when `DOMAIN` is set) → `DOMAIN` → `os.Hostname()` → `$HOSTNAME` → Global IP; when nothing resolves it stays EMPTY (one startup WARN), never `localhost`
-- `{proto}`: `X-Forwarded-Proto` → `X-Forwarded-Ssl` → `X-Url-Scheme` → TLS detection → `http`
-- `{port}`: `X-Forwarded-Port` → Host header → Server port → Proto default
+- `{proto}`: `X-Forwarded-Proto` → `X-Forwarded-Ssl` → `X-Url-Scheme` → `Front-End-Https` → TLS detection → `http`
+- `{port}`: `X-Forwarded-Port` → `X-Real-Port` → Host header → Server port → Proto default
 - `{baseurl}`: `X-Forwarded-Prefix` → `X-Forwarded-Path` → `X-Script-Name` → `server.baseurl` → `/`
 
 **Note:** Loopback addresses avoided; global IPs preferred. See PART 8 (BuildURL / URL Variable Resolution) for full details.
@@ -9897,7 +9897,7 @@ Before proceeding, confirm you understand:
 | pprof endpoints | **Enabled** (`/debug/pprof/*`) |
 | expvar endpoints | **Enabled** (`/debug/vars`) |
 | Request/response logging | Full (headers, timing) and bodies only when `debug.log_bodies` is `true` (default `false`; bodies are sanitized like every other logged value) |
-| Database query logging | Enabled (queries, timing, rows) |
+| Database query logging | Enabled: every query with its timing; writes also log the rows affected, and a query that returns a result set logs no row count (the rows are streamed to the caller and are never counted by the wrapper) |
 | Cache operation logging | Enabled (hits, misses, evictions) |
 | Memory profiling | Enabled |
 | Goroutine monitoring | Enabled |
@@ -11956,7 +11956,7 @@ PHASE 2: Handle service commands (NO startup)
    ├─ --service start     → start via init system, exit
    ├─ --service stop      → stop via init system, exit
    ├─ --service restart   → restart via init system, exit
-   ├─ --service reload    → reload via init system, exit
+   ├─ --service reload    → reload the service manager's configuration ("`--service reload`" table), exit
    ├─ --service --install → install service file, enable, start, exit
    ├─ --service --disable → stop, disable, exit
    └─ --service --uninstall → stop, disable, remove all, exit
@@ -12267,6 +12267,16 @@ PHASE 5: Server startup (actual server start)
 | `--service start` (SysV init) | Always foreground (the init script backgrounds it with `start-stop-daemon --background`) |
 | `--service start` (rc.d/BSD) | Always foreground (the rc script backgrounds and supervises it with `daemon(8)`) |
 | Manual start (no --service) | Respects `--daemon` flag and config on Unix; on Windows `--daemon` is ignored with a warning and the process stays in the foreground ("Daemonization (Windows)") |
+
+**`--service reload` (what it does per manager):** it never signals the application (the server ignores SIGHUP and reloads its configuration itself through the file watcher) and never restarts it. It asks the service manager to re-read the INSTALLED service definition, the same operation as the startup step that rewrites a changed definition.
+
+| Manager | `--service reload` runs | Result |
+|---------|-------------------------|--------|
+| systemd (system or user service) | `systemctl daemon-reload` (`systemctl --user daemon-reload` for a user service) | The definition on disk applies at the next start; the running process is untouched |
+| OpenRC, runit/s6, SysV init, rc.d/BSD | nothing | These managers read the script or run directory at every start, so there is nothing to reload: one line says so, exit 0 |
+| launchd | nothing | No reload leaves a running job alone (`launchctl unload` and `bootout` stop it): one line says the plist applies at the next start, exit 0, no `launchctl` call |
+| Windows (SCM) | nothing | The Service Control Manager has no reload operation: one line says so, exit 0 |
+| No service installed, or a container | nothing | One error line saying no service is installed, and a non-zero exit |
 
 **Container Detection (always foreground):**
 
@@ -14272,17 +14282,19 @@ DOMAIN=myapp.com
 | 1 | `X-Forwarded-Proto` | `https` or `http` |
 | 2 | `X-Forwarded-Ssl` | `on` → https |
 | 3 | `X-Url-Scheme` | `https` or `http` |
-| 4 | **TLS on connection** | If TLS → https |
-| 5 | **Default** | `http` |
+| 4 | `Front-End-Https` | `on` → https |
+| 5 | **TLS on connection** | If TLS → https |
+| 6 | **Default** | `http` |
 
 **`{port}` Resolution:**
 
 | Priority | Source | Description |
 |----------|--------|-------------|
 | 1 | `X-Forwarded-Port` | Port from proxy |
-| 2 | **Host header port** | `example.com:8080` → 8080 |
-| 3 | **Server listen port** | Actual port server is on |
-| 4 | **Proto default** | https → 443, http → 80 |
+| 2 | `X-Real-Port` | Port from proxy (nginx alternative) |
+| 3 | **Host header port** | `example.com:8080` → 8080 |
+| 4 | **Server listen port** | Actual port server is on |
+| 5 | **Proto default** | https → 443, http → 80 |
 
 **Reverse Proxy Headers (All Checked):**
 
@@ -14296,6 +14308,8 @@ DOMAIN=myapp.com
 | `X-Real-Host` | `{fqdn}` (fallback) |
 | `X-Original-Host` | `{fqdn}` (fallback) |
 | `X-Url-Scheme` | `{proto}` (fallback) |
+| `Front-End-Https` | `{proto}` (on=https; fallback) |
+| `X-Real-Port` | `{port}` (fallback) |
 | `X-Forwarded-Path` | `{baseurl}` (fallback) |
 | `X-Script-Name` | `{baseurl}` (fallback) |
 | `X-Forwarded-For` | Request IP (for logging) |
@@ -18178,8 +18192,8 @@ proxy:
 | Category | Trusted headers |
 |----------|----------------|
 | **FQDN** | `X-Forwarded-Host`, `X-Real-Host`, `X-Original-Host` |
-| **Proto** | `X-Forwarded-Proto`, `X-Forwarded-Ssl`, `X-Url-Scheme` |
-| **Port** | `X-Forwarded-Port` |
+| **Proto** | `X-Forwarded-Proto`, `X-Forwarded-Ssl`, `X-Url-Scheme`, `Front-End-Https` |
+| **Port** | `X-Forwarded-Port`, `X-Real-Port` |
 | **Base path** | `X-Forwarded-Prefix`, `X-Forwarded-Path`, `X-Script-Name` |
 | **Client IP** | `X-Forwarded-For`, `Forwarded`, `CF-Connecting-IP`, `True-Client-IP`, `X-Real-IP`, `X-Client-IP` (pinned by `client_ip_header`; resolved by the right-to-left walk) |
 
@@ -19076,7 +19090,7 @@ privacy:
 | `privacy.data.sold` | Behavior AND page: picks the banner message variant (`message` or `message_if_sold`), the CCPA opt-out and the Data Usage text |
 | `privacy.data.stored_on_server`, `privacy.data.sharing`, `retention.*`, `cookies.*.description`, `third_party.services` | Page content only: they fill the Data Storage, Data Retention, Cookie Policy and Third Parties sections of `/server/privacy` |
 
-**Privacy settings schema contract.** The YAML tree above is the one complete `privacy.*` schema, with its defaults; every consumer (the cookie banner, the privacy page, the compliance controls, the CCPA opt-out) reads these keys and no others. Client IP addresses (IPv4 and IPv6) are never hashed, truncated or anonymized anywhere in the server's own records: access logs, security and audit events, rate-limit state and abuse blocking record the real address, because a log that cannot name the address cannot be used to investigate or block it; privacy is served by log retention and access control, not by altering the address. What the server SENDS to a third party is separate: the address itself is never sent, only a value derived from it (the analytics example's country). Persistence: the tree is set in `server.yml` or any `server.d/` drop-in (file mode `0600`; PART 5 → "Configuration Files"); the server never writes it. Validation, applied at load and on every hot reload: booleans are real booleans; `consent.message`, `consent.message_if_sold` and `retention.period` at most 2000 characters; every `description`, `description_suffix_*` and `privacy.data.sharing[].data` / `.when` / `.condition` at most 500 characters; button labels and `preferences_text` at most 40; `consent.policy.text` at most 80; `consent.policy.version` 1-32 characters of `[A-Za-z0-9._-]`; `consent.policy.url` a relative path starting with a single `/` or an `https://` URL; `third_party.services` at most 50 entries, each with `name`, `purpose`, `data_sent` (at most 200 characters each) and `policy_url` (`https://`); `privacy.data.sharing` at most 20 entries; all text is plain text and is escaped when rendered; `cookies.essential.enabled` is always `true` and a different value is rejected. A bad value in the file is the configuration-input case ("Invalid → default"): that key falls through to the next lower layer (finally its default) with ONE warning naming the key, at start and on a hot reload alike; only a file that cannot be parsed, or a key of the wrong container type (a list where a mapping is required), is rejected as a whole on a reload, and the last-known-good configuration stays active (`config.reload_rejected`). This project has no settings API, so there is no save route and no `400`: an edit of the file takes effect without a restart through the hot reload and is recorded as `config.file_changed` (changed keys, never text values).
+**Privacy settings schema contract.** The YAML tree above is the one complete `privacy.*` schema, with its defaults; every consumer (the cookie banner, the privacy page, the compliance controls, the CCPA opt-out) reads these keys and no others. Client IP addresses (IPv4 and IPv6) are never hashed, truncated or anonymized anywhere in the server's own records: access logs, security and audit events, rate-limit state and abuse blocking record the real address, because a log that cannot name the address cannot be used to investigate or block it; privacy is served by log retention and access control, not by altering the address. What the server SENDS to a third party is separate: the address itself is never sent, only a value derived from it (the analytics example's country). Persistence: the tree is set in `server.yml` or any `server.d/` drop-in (file mode `0600`; PART 5 → "Configuration Files"); the server never writes it. Validation, applied at load and on every hot reload: booleans are real booleans; `consent.message`, `consent.message_if_sold` and `retention.period` at most 2000 characters; every `description`, `description_suffix_*` and `privacy.data.sharing[].data` / `.when` / `.condition` at most 500 characters; button labels and `preferences_text` at most 40; `consent.policy_text` at most 80; `consent.policy_version` 1-32 characters of `[A-Za-z0-9._-]`; `consent.policy_url` a relative path starting with a single `/` or an `https://` URL; `third_party.services` at most 50 entries, each with `name`, `purpose`, `data_sent` (at most 200 characters each) and `policy_url` (`https://`); `privacy.data.sharing` at most 20 entries; all text is plain text and is escaped when rendered; `cookies.essential.enabled` is always `true` and a different value is rejected. A bad value in the file is the configuration-input case ("Invalid → default"): that key falls through to the next lower layer (finally its default) with ONE warning naming the key, at start and on a hot reload alike; only a file that cannot be parsed, or a key of the wrong container type (a list where a mapping is required), is rejected as a whole on a reload, and the last-known-good configuration stays active (`config.reload_rejected`). This project has no settings API, so there is no save route and no `400`: an edit of the file takes effect without a restart through the hot reload and is recorded as `config.file_changed` (changed keys, never text values).
 
 ### Built-in privacy text (not configurable)
 
@@ -19325,8 +19339,8 @@ type PrivacyTemplateData struct {
 | `policy_text` | "Privacy Policy" | Link text (the full key is `privacy.consent.policy_text`) |
 | `policy_url` | "/server/privacy" | Link destination (the full key is `privacy.consent.policy_url`) |
 | `policy_version` | `"1"` | The full key is `privacy.consent.policy_version`: the ONE policy version, recorded in every `compliance.consent_updated` event |
-| `buttons.decline` | "Decline" | Decline button label |
-| `buttons.accept` | "I Agree" | Accept button label |
+| `buttons_decline` | "Decline" | Decline button label (the full key is `privacy.consent.buttons_decline`) |
+| `buttons_accept` | "I Agree" | Accept button label (the full key is `privacy.consent.buttons_accept`) |
 | `show_preferences` | `true` | Show "Manage Preferences" link |
 
 ### Cookie Categories
@@ -19394,10 +19408,10 @@ func GetConsentConfig() ConsentConfig {
     cfg := config.Get().Server.Privacy.Consent
     return ConsentConfig{
         Message:         cfg.Message,
-        PolicyText:      cfg.Policy.Text,
-        PolicyURL:       cfg.Policy.URL,
-        DeclineText:     cfg.Buttons.Decline,
-        AcceptText:      cfg.Buttons.Accept,
+        PolicyText:      cfg.PolicyText,
+        PolicyURL:       cfg.PolicyURL,
+        DeclineText:     cfg.ButtonsDecline,
+        AcceptText:      cfg.ButtonsAccept,
         ShowPreferences: cfg.ShowPreferences,
         PreferencesText: cfg.PreferencesText
     }
@@ -20465,7 +20479,7 @@ Same underlying health response as `/server/healthz`, but formatted using the st
 
 **CI/CD** (workflows never read `release.txt` or the `VERSION` env var):
 
-1. Release (tag push): the tag with a leading `v` stripped — `v1.2.3` and `1.2.3` both give `1.2.3`
+1. Release (tag push): the tag with a leading `v` stripped (a stable release tag is `v` plus SemVer only, so `v1.2.3` gives `1.2.3`; a tag without the `v` is not a release tag)
 2. Devel: `git rev-parse --short=7 HEAD` (the rolling `devel` tag carries no identity)
 3. Beta: the `YYYYMMDDHHMMSS-beta` tag version
 
@@ -26279,7 +26293,8 @@ There is no client-side init and no `matchMedia` script. The only JS is the opti
 
 ```javascript
 // Progressive enhancement (a block of the external static/js/app.js). Without JS the form submits, the server sets the
-// `theme` cookie and answers 303, and the page reloads. With JS the SAME POST (same fields, CSRF token included) is
+// `theme` cookie only when the visitor has accepted the Preferences category (otherwise it stores nothing and the
+// 303 lands on `?consent_required=1`), answers 303, and the page reloads. With JS the SAME POST (same fields, CSRF token included) is
 // sent in the background and the theme switches in place, with no reload. The next mode is recomputed from the LIVE
 // <html> class on every click, so repeated clicks keep cycling. `auto` = the `theme-auto` class (prefers-color-scheme).
 const THEMES = ['dark', 'light', 'auto'];
@@ -28222,8 +28237,8 @@ See **JavaScript Rules** section below for `app.js` structure.
 </details>
 
 <!-- Toggle menu - use checkbox hack NOT JS; the names are the drawer's ("Navigation"), never a synonym -->
-<input type="checkbox" id="nav-toggle" class="nav-checkbox" hidden>
-<label for="nav-toggle" class="nav-toggle" aria-label="Toggle menu">☰</label>
+<input type="checkbox" id="nav-toggle" class="nav-checkbox" aria-label="Toggle menu">
+<label for="nav-toggle" class="nav-toggle">☰</label>
 <div class="nav-panel" id="nav-panel">
   <a href="/">Home</a>
   <a href="/server/login">Login</a>
@@ -28521,7 +28536,8 @@ html.theme-light {
 
 ```javascript
 // Progressive enhancement (a block of the external static/js/app.js). Without JS the form submits, the server sets the
-// `theme` cookie and answers 303, and the page reloads. With JS the SAME POST (same fields, CSRF token included) is
+// `theme` cookie only when the visitor has accepted the Preferences category (otherwise it stores nothing and the
+// 303 lands on `?consent_required=1`), answers 303, and the page reloads. With JS the SAME POST (same fields, CSRF token included) is
 // sent in the background and the theme switches in place, with no reload. The next mode is recomputed from the LIVE
 // <html> class on every click, so repeated clicks keep cycling. `auto` = the `theme-auto` class (prefers-color-scheme).
 const THEMES = ['dark', 'light', 'auto'];
@@ -28875,7 +28891,7 @@ the layout bug this section fixes. The two items on the right (profile/preferenc
   </nav>
 
   <!-- Mobile: hamburger toggle (checkbox label); part of the navigation zone with .nav-links, shown only when the links are hidden -->
-  <label for="nav-toggle" class="nav-toggle" aria-label="Toggle navigation">☰</label>
+  <label for="nav-toggle" class="nav-toggle">☰</label>
 
   <!-- Actions: profile/preferences zone, then theme toggle (always visible, far right) -->
   <div class="site-header-actions">
@@ -28914,7 +28930,7 @@ the layout bug this section fixes. The two items on the right (profile/preferenc
 
 <!-- Slide-in panel for mobile: SAME links as .nav-links, solid background; a sibling after <main> in <body> (body order: "Body and Page-Chrome Conformance") -->
 <div class="nav-panel" id="nav-panel">
-  <label for="nav-toggle" class="nav-close" aria-label="Close menu">✕</label>
+  <label for="nav-toggle" class="nav-close">✕</label>
   <a href="/" aria-current="page">Home</a>
   <!-- App-specific sections (project-defined) -->
 </div>
@@ -31238,7 +31254,7 @@ These rules tighten "Header Layout" above. A header that breaks one of them is a
 | 8 | **No install wording or control** in the header, the navigation, the footer, a banner or any dialog, or on any page except the dedicated `#install` section of `/server/help` ("Install Action"): browsers already offer installation, so the site does not advertise it |
 | 9 | **One vocabulary, exact names.** The header, drawer and scrim use these names and no others, in the markup and in the CSS: `nav-checkbox` (`id="nav-toggle"`), `site-header`, `site-brand`, `nav-links` (with `id="navigation"` on the `<nav>`), `nav-toggle` (the hamburger label), `site-header-actions`, `site-header-link`, `theme-toggle-form`, `theme-button`, `nav-panel` (`id="nav-panel"`), `nav-close` and `nav-overlay`. A synonym (`header`, `header-actions`, `header-icon`, `header-icon-btn`, `nav`, `subheader`) is a defect: it leaves the shared rules unmatched and the control unstyled |
 | 10 | **Every selector has a target and every class has a rule.** Each name of rule 9 that the markup uses has a rule in the shared CSS, and each drawer or header rule matches an element that the page renders: a `.nav-checkbox:checked ~ .nav-panel` rule on a page with no `.nav-panel`, a legacy rule that hides a `.nav` element that is never rendered, or a class in the markup with no rule is a defect. Dead rules are deleted, never left "for later" |
-| 11 | **Checkbox and label attributes.** The checkbox carries only `type`, `id`, `class` and `aria-label`: never `aria-controls` that names a missing id, never `aria-expanded` (not valid on a checkbox). The hamburger label carries `aria-label` and holds the `☰` character or an SVG with `aria-hidden="true"` |
+| 11 | **Checkbox and label attributes.** The checkbox carries only `type`, `id`, `class` and `aria-label`: never `aria-controls` that names a missing id, never `aria-expanded` (not valid on a checkbox). The accessible name of the menu is the checkbox's `aria-label`; no `<label>` (hamburger, close or scrim) carries `aria-label`, because it is not permitted on a label without a role and axe reports `aria-prohibited-attr`. The hamburger label holds the `☰` character or an SVG with `aria-hidden="true"` |
 | 12 | **Nothing to collapse, no hamburger.** When the navigation holds a single link (Home), the checkbox, the hamburger label, `.nav-panel` and `.nav-overlay` are not rendered and the one link stays inline at every width on every page except `/`; on `/` that lone Home link is not rendered either (rule 2, \"Home is not a lone link\"), so the nav is empty; the drawer exists only when the nav has two or more links |
 | 13 | **The theme toggle form** posts to exactly `/server/preferences` with exactly the fields `csrf_token` and `theme` (the server-computed next mode); no other route (`/theme`), no extra hidden field and no `redirect` field |
 | 14 | **No element selectors for chrome.** Stylesheets never select the bare elements `header`, `footer`, `nav` or `main`, and never scope a rule as `#some-dialog header` or `#some-dialog main`: the site header and footer are styled by `.site-header` and `.site-footer`, and dialogs, modals and popovers are built from `<div>` parts (`.dialog-header`, `.dialog-body`, `.dialog-actions`), never from `<header>`, `<main>` or `<footer>` elements. The one nested `<header>` allowed is the `.page-header` of the page shell |
@@ -37596,7 +37612,7 @@ format_version_tag() {
 
 **CI/CD** (workflows never read `release.txt` or the `VERSION` env var):
 
-1. Release (tag push): the tag with a leading `v` stripped — `v1.2.3` and `1.2.3` both give `1.2.3`
+1. Release (tag push): the tag with a leading `v` stripped (a stable release tag is `v` plus SemVer only, so `v1.2.3` gives `1.2.3`; a tag without the `v` is not a release tag)
 2. Devel: `git rev-parse --short=7 HEAD` (the rolling `devel` tag carries no identity)
 3. Beta: the `YYYYMMDDHHMMSS-beta` tag version
 
@@ -42405,7 +42421,7 @@ Jenkins provides equivalent functionality to GitHub Actions, Gitea Actions, and 
 | Main | `when { branch 'main' }` | `devel.yml` rolling platform-binary release (not the container image) |
 | Scheduled | `triggers { cron('0 3 * * *') }` | `devel.yml` rolling platform-binary release schedule (not the container image) |
 | Docker stages | `when { anyOf { branch 'main'; buildingTag() } }` | `docker.yml` (main pushes and version/beta tags; never other branches) |
-| Main + devel image | `when { branch 'main' }` + `triggers { cron('0 4 * * *') }` | `docker.yml` `build-devel` job |
+| Main + devel image | `when { branch 'main' }`; both global timers (`0 3 * * *` and `0 4 * * *`) trigger the one pipeline, so the stage also runs at 3am and 4am | `docker.yml` `build-devel` job (one 4am schedule; the extra 3am run is accepted because a Jenkins timer belongs to the whole job) |
 
 ## Jenkinsfile
 
