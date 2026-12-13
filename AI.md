@@ -19322,9 +19322,9 @@ type PrivacyTemplateData struct {
 | Setting | Default | Description |
 |---------|---------|-------------|
 | `message` | GDPR notice | Main banner text |
-| `policy.text` | "Privacy Policy" | Link text |
-| `policy.url` | "/server/privacy" | Link destination |
-| `policy.version` | `"1"` | The full key is `privacy.consent.policy_version`: the ONE policy version, recorded in every `compliance.consent_updated` event |
+| `policy_text` | "Privacy Policy" | Link text (the full key is `privacy.consent.policy_text`) |
+| `policy_url` | "/server/privacy" | Link destination (the full key is `privacy.consent.policy_url`) |
+| `policy_version` | `"1"` | The full key is `privacy.consent.policy_version`: the ONE policy version, recorded in every `compliance.consent_updated` event |
 | `buttons.decline` | "Decline" | Decline button label |
 | `buttons.accept` | "I Agree" | Accept button label |
 | `show_preferences` | `true` | Show "Manage Preferences" link |
@@ -43996,35 +43996,36 @@ make test
 **In CI/CD Pipeline (REQUIRED):** `PROJECT_NAME` and `INTERNAL_NAME` below come from the workflow's top-level `env:` block (PART 28; `INTERNAL_NAME` is the IDEA.md `internal_name`). A provider runs the toolchain either as a job container (`container: image: casjaysdev/go:latest`, where the same commands run directly and `COVDIR` is created inside that container under `${TMPDIR:-$HOME/.local/tmp}/{project_org}/{internal_name}/runs/{run-id}`) or, as shown here, through an explicit `docker run` of the same image from a host-runner job; both are valid, and the example shows the `docker run` form because the coverage directory lives outside the workspace and is mounted in.
 
 ```yaml
-# .github/workflows/ci.yml (coverage job; the top-level env block sits above `jobs:` and every step sees it as a shell variable too)
+# .github/workflows/ci.yml (the coverage steps of the `test` job, the only job that collects and enforces coverage; the top-level env block sits above `jobs:` and every step sees it as a shell variable too)
 env:
   PROJECT_NAME: {project_name}
   INTERNAL_NAME: {internal_name}
 
-test:
-  runs-on: ubuntu-26.04
-  steps:
-    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+jobs:
+  test:
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
 
-    - name: Run tests with coverage
-      run: |
-        # coverage data goes to a project-scoped temp directory outside the workspace, mounted into the container; two separate docker run
-        # invocations share it through the mount, and the project tree stays clean
-        mkdir -p "${TMPDIR:-$HOME/.local/tmp}/${{ github.repository_owner }}/${{ env.INTERNAL_NAME }}/runs"
-        COVDIR=$(mktemp -d "${TMPDIR:-$HOME/.local/tmp}/${{ github.repository_owner }}/${{ env.INTERNAL_NAME }}/runs/${{ env.INTERNAL_NAME }}-XXXXXX")
-        echo "COVDIR=$COVDIR" >> "$GITHUB_ENV"
-        docker run --rm --name "${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)" -v $PWD:/app -v "$COVDIR":/cov -w /app casjaysdev/go:latest \
-          sh -c 'mkdir -p /cov/data && TMPDIR=/cov go test -cover ./... -args -test.gocoverdir=/cov/data && go tool covdata textfmt -i=/cov/data -o=/cov/coverage.out'
+      - name: Run tests with coverage
+        run: |
+          # coverage data goes to a project-scoped temp directory outside the workspace, mounted into the container; two separate docker run
+          # invocations share it through the mount, and the project tree stays clean
+          mkdir -p "${TMPDIR:-$HOME/.local/tmp}/${{ github.repository_owner }}/${{ env.INTERNAL_NAME }}/runs"
+          COVDIR=$(mktemp -d "${TMPDIR:-$HOME/.local/tmp}/${{ github.repository_owner }}/${{ env.INTERNAL_NAME }}/runs/${{ env.INTERNAL_NAME }}-XXXXXX")
+          echo "COVDIR=$COVDIR" >> "$GITHUB_ENV"
+          docker run --rm --name "${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)" -v $PWD:/app -v "$COVDIR":/cov -w /app casjaysdev/go:latest \
+            sh -c 'mkdir -p /cov/data && TMPDIR=/cov go test -cover ./... -args -test.gocoverdir=/cov/data && go tool covdata textfmt -i=/cov/data -o=/cov/coverage.out'
 
-    - name: Check coverage is ≥60%
-      run: |
-        COVERAGE=$(docker run --rm --name "${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)" -v $PWD:/app -v "$COVDIR":/cov -w /app casjaysdev/go:latest \
-          go tool cover -func=/cov/coverage.out | grep '^total:' | awk '{print $3}' | sed 's/%//')
-        if [ $(echo "$COVERAGE < 60" | bc -l) -eq 1 ]; then
-          echo "ERROR: Coverage is $COVERAGE%, must be >= 60%" >&2
-          exit 1
-        fi
-        echo "Coverage: $COVERAGE% ✓"
+      - name: Check coverage is ≥60%
+        run: |
+          COVERAGE=$(docker run --rm --name "${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)" -v $PWD:/app -v "$COVDIR":/cov -w /app casjaysdev/go:latest \
+            go tool cover -func=/cov/coverage.out | grep '^total:' | awk '{print $3}' | sed 's/%//')
+          if [ $(echo "$COVERAGE < 60" | bc -l) -eq 1 ]; then
+            echo "ERROR: Coverage is $COVERAGE%, must be >= 60%" >&2
+            exit 1
+          fi
+          echo "Coverage: $COVERAGE% ✓"
 ```
 
 ### How to Achieve 60% Coverage
