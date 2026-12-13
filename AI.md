@@ -33707,7 +33707,7 @@ metrics:
     token:
       pull: ""
 
-  # Include system metrics (CPU, memory, disk, goroutines)
+  # Include system metrics (CPU, memory, disk)
   include_system: true
 
   # Include Go runtime metrics
@@ -33728,7 +33728,7 @@ metrics:
 | **Database** | Queries, duration, connections, errors | Database performance |
 | **Cache** | Hits, misses, evictions, size | Cache effectiveness |
 | **Scheduler** | Tasks run, duration, failures | Background task health |
-| **System** | CPU, memory, disk, goroutines | System resources |
+| **System** | CPU, memory, disk | System resources (`include_system`) |
 | **Business** | Items, jobs, records processed, API calls | Application-specific |
 
 ## Metric Naming Conventions
@@ -52617,6 +52617,15 @@ eval "$({project_name} --shell init bash)"
 - `--shell init` prints eval-ready command for shell rc file
 - Auto-detect extracts shell name from `$SHELL` path (e.g., `/bin/bash` → `bash`)
 
+**Completion behavior (every generated script MUST):**
+- **Any position, any order.** Completion works at any cursor position and for command and flags in any order: `{project_name} {command} {flag} <tab>` and `{project_name} {flag} <tab> {command}` complete alike. The script reads the whole line typed so far, never only the previous word.
+- **Flag values.** After a flag that takes a value, `<tab>` offers that flag's values: `--shell` offers `completions` and `init`, `--output` offers `table`, `json` and `plain`, `--color` offers `auto` and the on/off forms, `--service` offers its actions, `--maintenance` offers its sub-commands. A flag whose value is a path offers files or directories (the server's `--config`, `--data`, `--log`, `--cache`, `--backup` and `--pid`).
+- **Scoped to the command.** Once a command is on the line, `<tab>` offers that command's own flags and values; the global flags stay available at every position.
+- **No repeats.** A flag already on the line is not offered again, unless the flag is repeatable.
+- **Dynamic values come from the binary.** Values that depend on state (the client's `--config` profile names, the list of shells for `--shell`) are asked of the binary at completion time and are never hardcoded in the script.
+- **One definition.** The commands, flags and values the scripts offer are generated from the same definitions as `--help`, so help and completion cannot drift.
+- **Same behavior in every supported shell** (`bash`, `zsh`, `fish`, `powershell`, `pwsh`). A test per supported shell drives both orders above and fails when a command, flag or value is missing from the offer.
+
 **Usage examples:**
 ```bash
 # Explicit shell specification
@@ -54412,7 +54421,7 @@ make docker
 **PART 20: Metrics**
 - [ ] Prometheus metrics at `/server/metrics` (root alias `/metrics` gated on `metrics.root.enabled`)
 - [ ] Request count, latency, errors
-- [ ] System metrics (memory, goroutines)
+- [ ] System metrics (CPU, memory, disk); runtime metrics (goroutines)
 - [ ] Custom business metrics
 - [ ] Per-service bearer-token authentication by default; unauthenticated access is allowed only with `metrics.allow_unauthenticated: true` on a firewalled internal network
 
