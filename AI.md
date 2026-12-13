@@ -1757,7 +1757,7 @@ Purpose:
 - AI behavior: `.claude/rules/ai-rules.md` (PART 0, 1)
 - Project structure: `.claude/rules/project-rules.md` (PART 2, 3, 4)
 - Frontend/WebUI: `.claude/rules/frontend-rules.md` (PART 16)
-- Full spec: `AI.md` (~46k lines) ← **SOURCE OF TRUTH**
+- Full spec: `AI.md` (a long file: search it by heading, never read it whole) ← **SOURCE OF TRUTH**
 
 ## Progress
 No progress or date-specific state lives in this file or in AI.md: the loader stays project-neutral. Current task, status and the PARTs in play are tracked in `TODO.AI.md` or `PLAN.AI.md`.
@@ -8748,11 +8748,8 @@ metrics:
 | `branding.description` | `""` | Longer description for SEO/about |
 | `branding.favicon` | `""` | https URL, data |
 | `branding.logo` | `""` | https URL, data |
-| `branding.content.about_format` | `md` | md (default), html or txt |
-| `branding.content.about_body_default` | `Run by the Example team.` | One string for every language, or a map from language code to string with an optional `default` key |
-| `branding.content.about_body_fr` | `Géré par l'équipe Example.` | About page text, French |
-| `branding.content.footer_format` | `html` | `html` or `markdown` |
-| `branding.content.footer_body` | `'<p>Powered by <strong>Example</str...` | Footer content |
+| `branding.content.{name}.format` | `md` | `md` (default), `html` or `txt`; `header` and `footer` are `html` only. `{name}` is `header`, `about`, `privacy`, `terms` or `footer` ("Page Content") |
+| `branding.content.{name}.body` | (empty) | One string for every language, or a map from language code to string with an optional `default` key (`{ default: ..., fr: ... }`); empty or absent means no entry: the built-in content alone |
 
 #### `seo.*`: SEO
 
@@ -8928,7 +8925,7 @@ These values are constants in code, never settings. A key of this name in a conf
 | `server.ssl.dns01.provider`, `server.ssl.letsencrypt.provider` | `ssl.letsencrypt.dns_provider` (canonical provider ID); if both aliases are present and differ while the canonical key is absent, preserve both and skip their migration with degraded configuration health; equal aliases migrate once. An existing canonical value wins and both aliases are removed. |
 | `server.ssl.dns01.credentials_encrypted`, `server.ssl.letsencrypt.credentials_encrypted` | decrypt `enc:v1:` using the existing `security.encryption_key`, parse a JSON object whose keys are lego environment-variable names and values are strings, then merge those fields into the single flat `ssl.letsencrypt.dns_credentials` map. Store the provider separately in `dns_provider`; never nest credentials under a provider key. Reject collisions with existing credential names. Never write plaintext to disk or logs. If provider, decryption, JSON validation, or merge validation fails, preserve the legacy value in the original source file and its `.bak`, leave that path unmigrated, log an error, and mark configuration health degraded; never write plaintext or silently delete the value. |
 | `server.security.installation_secret`, `.installation_secret_previous`, `.installation_secret_previous_expires`, `.encryption_key_previous`, `.encryption_key_previous_expires` | imported into the database `app_secrets` row of the same name when that row is missing (the legacy `..._previous_expires` keys become the canonical `{name}_previous_until` rows), then removed from the file (PART 11 → "Rotation contract") |
-| Settings that no longer exist | removed: `web.llms.enabled`, `privacy.content.*`, `mcp`, `limit.enabled` and the old flat `limit.requests` and `limit.window` (directly under `rate_limit`; the per-class `limit.{class}.requests` and `.window` are current keys and stay), `scheduler.enabled`, `server.maintenance_mode`, `i18n.auto_detect`, `.rtl_languages`, `.show_selector`, `.translations_dir`, `geoip.enabled`, `geoip.dir`, `.databases`, `.country_mode`, `db.sqlite`, `db.cache.enabled`, `db.cache.offline_mode` (the mirror is always on with a remote primary), `metrics.endpoint`, `notify.email_enabled`, `.webhook_enabled`, `server.secret_key`, `web.permissions_policy`, `web.honor_dnt`, `web.robots.ai_bots` |
+| Settings that no longer exist | removed: `web.llms.enabled`, `privacy.content.*`, `mcp`, `limit.enabled` and the old flat `limit.requests` and `limit.window` (directly under `rate_limit`; the per-class `limit.{class}.requests` and `.window` are current keys and stay), the old `rate_limit.auth.*` and `limits.auth.*` keys (there is no `limit.auth.*`: the login, password-reset and registration limits are `limit.auth_failures` and the endpoint classes; the value stays in that file's `.bak`), `scheduler.enabled`, `server.maintenance_mode`, `i18n.auto_detect`, `.rtl_languages`, `.show_selector`, `.translations_dir`, `geoip.enabled`, `geoip.dir`, `.databases`, `.country_mode`, `db.sqlite`, `db.cache.enabled`, `db.cache.offline_mode` (the mirror is always on with a remote primary), `metrics.endpoint`, `notify.email_enabled`, `.webhook_enabled`, `server.secret_key`, `web.permissions_policy`, `web.honor_dnt`, `web.robots.ai_bots` |
 
 **Scheduler tasks.** A task `scheduler.{id}` has exactly the keys `enabled`, `schedule`, `retry_on_fail`, `retry_delay` and `timeout` (default `1h`, the run limit that the lock lease is derived from) (backup retention is NOT a task key: it lives only in `backup.retention`, PART 21). Any other per-task key is removed by the migration, and a built-in task that still has its default values is not written at all.
 
@@ -9446,6 +9443,8 @@ ENTRYPOINT [ "tini", "-p", "SIGTERM", "--", "/usr/local/bin/entrypoint.sh" ]
 | `--maintenance pgp export private` / `import` / `delete` | Exposes, replaces, or destroys the security private key | `server.token` OR root + typed confirmation |
 | `--maintenance secret rotate installation_secret` / `encryption_key` | Rotates a root secret or the at-rest encryption key | `server.token` OR root + typed confirmation |
 | `--maintenance token revoke <prefix>` | Revokes one linked token, or deletes a primary token's whole owner with its tokens and resources | `server.token` OR root + typed confirmation (a linked token: the operator types the prefix; a primary: the owner id; `--yes` skips the prompt for scripts) |
+
+**Empty database (the `--maintenance restore` exception):** the database counts as empty when it holds no account, token, organization or project resource rows, or does not exist yet. Rows the server creates by itself never count: the schema version record, bookkeeping of generated secrets, seeded roles and other reserved system rows, rate-limit counters and the `audit_log` mirror. A database with any other row is not empty, and `--maintenance restore` then needs the operator token, an administrator or root.
 
 **Setup authorization flow:**
 
@@ -19806,7 +19805,7 @@ type StatsInfo struct {
 | `status` | `getOverallStatus()` | - |
 | `pending_restart` | `configManager.PendingRestart()` | - |
 | `restart_reason` | `configManager.RestartSettings()` | - |
-| `degraded_reasons` | the credential checks of "Secrets File" | - |
+| `degraded_reasons` | the credential checks of "Secrets File" and the alias-conflict check of "Legacy Keys" | - |
 | `version` | `version.Version` (build var) | 7 |
 | `go_version` | `runtime.Version()` | 7 |
 | `build.commit` | `version.Commit` (build var) | 7 |
@@ -20338,7 +20337,7 @@ Same underlying health response as `/server/healthz`, but formatted using the st
 | `status` | healthy, degraded, unhealthy, restart_required, maintenance, shutting_down (see Health Status Values & HTTP Codes) |
 | `pending_restart` | Present (`true`) only when a config change requires a restart |
 | `restart_reason` | Settings that changed (only with `pending_restart`) |
-| `degraded_reasons` | Present only while `status` is `degraded` for a reason no component check carries: `server_token_invalid` (a malformed operator token), `secrets_unreadable` (an unparseable `secrets.yml`); JSON carries it as an array, plain text prints it as `degraded_reasons: a, b` after `status`, and the HTML page lists each reason under the status with its human label |
+| `degraded_reasons` | Present only while `status` is `degraded` for a reason no component check carries: `server_token_invalid` (a malformed operator token), `secrets_unreadable` (an unparseable `secrets.yml`), `config_conflict` (two legacy aliases of one key hold different values and no canonical value exists, so the migration of that key was skipped: "Legacy Keys"; the keys themselves are named in the log, never in the response); JSON carries it as an array, plain text prints it as `degraded_reasons: a, b` after `status`, and the HTML page lists each reason under the status with its human label, a localized string of the locale catalog (every reason has one in every shipped locale) |
 | `maintenance` | Present only while `status` is `maintenance`, right after the restart fields: `reason`, `message`, `since` (RFC 3339 UTC) and `self_healing` (`enabled`, `exhausted`, `attempts`, and `last_attempt` / `next_attempt`, always present and `null` before the first attempt and once the attempts are exhausted); the shape of the maintenance example in PART 5 |
 | `version` | The version `--version` reports: SemVer for a release, `YYYYMMDDHHMMSS-beta` for a beta, the short commit id for a devel build (`devel` only for a local build outside git that has no release, beta or commit identity, "Health Output Invariants") |
 | `go_version` | Go runtime version |
@@ -21007,7 +21006,7 @@ tail -c 2 file.txt | od -An -tx1
 
 ### Smart Content Negotiation
 
-**Frontend routes (`/**`) have BUILT-IN smart detection:**
+**Frontend routes (`/**`) have BUILT-IN smart detection:** A compatibility route ("External API Compatibility") does not use it: it returns the target's native format. The root `/` is never a compatibility route, because this detection already serves browsers, command-line clients and JSON requests there.
 - Browser request → HTML + JavaScript (full interactive page)
 - Our client → JSON (renders own TUI/GUI)
 - Text browsers (lynx, w3m) → HTML without JavaScript (`renderNoJSHTML()`)
@@ -21992,9 +21991,19 @@ When the user requests compatibility with external services (e.g., "compatible w
 | **Exempt, because they are wire format** | The `{ "ok": ..., "data": ... }` envelope and the canonical error body (the target's native success and error shapes are returned), the versioned canonical path (the target's fixed path is used), and CSRF (target clients are programs, not browsers posting forms) |
 | **Everything else** | Applies unchanged: rate-limit classes, body-size limits, abuse detection, request logging, audit events, Tor parity and the privacy rules |
 
+**The way a request arrives sets the layer.** The existing access detection ("Smart Content Negotiation") decides it, and the compatibility layer only exists for programs:
+
+| How the request arrives | Layer | Rules |
+|-------------------------|-------|-------|
+| **A browser** on a frontend route (detected as a browser, HTML wanted) | The frontend | This specification's frontend rules in full: HTML, the shared page shell, translations, no-JavaScript use, CSRF, themes. It is never answered by a compatibility route, so it never collides with one |
+| **A command-line client or HTTP tool** on a frontend route | The frontend's smart detection | Plain text, or JSON for `Accept: application/json`, from the project's own routes. What a target serves to such clients at a path the frontend already has (the root `/`) is this behavior |
+| **An API request** (`/api/**`, or a path IDEA.md declares as a compatibility path) | The API class | The compatibility layer lives here: the target's wire format, for programs |
+
+A compatibility route is never an HTML page. A target's HTML page (a status page, a paste view) is not compatibility: the feature is delivered by a frontend page of this specification, with its shell, translations and no-JavaScript rules, and a browser that asks for a declared compatibility path gets the frontend's normal handling of that path (the project's page where there is one, otherwise its not-found page). The declared path of a compatibility route is matched exactly as the target writes it, trailing slash included, and is never redirected by the trailing-slash normalization that applies to the project's own routes (a `POST` that is redirected loses its method and body).
+
 ### Compatibility Inventory (partial and custom compatibility)
 
-**When route or API compatibility is requested for part of a target (named routes, one feature, or what a named client uses), the requested subset is written down.** IDEA.md `### Product scope & non-goals` carries one row per target route (method and path), each marked implemented or not supported with the reason. The list is the scope: a route that is not on it is not implemented and answers with this specification's normal not-found response, and a route marked implemented follows the Rules table (exact wire format, one parity test). "Full API Compatibility" is the same list with every documented route of the target required. Collisions with a project route follow the "Collisions" rule.
+**When route or API compatibility is requested for part of a target (named routes, one feature, or what a named client uses), the requested subset is written down.** IDEA.md `### Product scope & non-goals` carries one row per target route (method and path), each marked implemented or not supported with the reason. The list is the scope: a route that is not on it is not implemented and answers with this specification's normal not-found response, and a route marked implemented follows the Rules table (exact wire format, one parity test). "Full API Compatibility" is the same list with every documented route of the target required. A target route at a path the frontend already serves (the root `/`, a page, a vanity `/{slug}`) is not a compatibility route: the frontend answers it through Smart Content Negotiation (HTML for browsers, plain text for command-line clients, JSON for `Accept: application/json`), and its inventory row says so. A target HTML page is likewise delivered as a frontend page of the project. Collisions with a project route follow the "Collisions" rule.
 
 ### Full API Compatibility
 
@@ -22005,12 +22014,12 @@ When the user requests compatibility with external services (e.g., "compatible w
 | **Inventory** | IDEA.md `### Product scope & non-goals` lists every documented route of the target, one row per method and path, each marked implemented or not supported with the reason, plus the collision table of "Collisions"; nothing is implied by omission |
 | **Exactness** | Implemented routes match the target's paths, methods, parameters, status codes, headers, content types, success bodies and error shapes (the "Envelope exemption" and "No CSRF" rules apply to the whole layer) |
 | **Own prefix** | The layer is mounted exactly where the target mounts it. Every target path is an IDEA.md-declared third-party compatibility path ("Unversioned API Exceptions"), even one that looks versioned (a target's fixed `/api/v1/pasta`): the compatibility layer serves it, the canonical `/api/{api_version}/*` routes do not, and it never changes or replaces a route this specification fixes. A target path with the same method and path as a route of the project is resolved by the "Collisions" rule |
-| **Collisions** | A target path with the same method and path as a route of the project is a collision, and every collision is a row of the IDEA.md collision table (target route, owner, resolution, new path). **The project owns the route** (a page or a route defined in IDEA.md): the target path wins and the project's route moves to a new path; its links, templates, tests and docs follow. **This specification fixes the route** (`/api/{api_version}/*`, `/server/*`, authentication, health, tokens): it cannot move, so the target route is listed as not supported (shadowed), the fixed route answers it, and the project cannot claim full compatibility without naming that route as a limitation. One handler never serves both behaviors by guessing from `Accept`, `User-Agent` or any other hint |
+| **Collisions** | A target path with the same method and path as a route of the project is a collision, and every collision is a row of the IDEA.md collision table (target route, owner, resolution, new path). **The project owns the route** (an API route the project defines in IDEA.md): the target path wins and the project's route moves to a new path; its links, templates, tests and docs follow. A frontend page route is never in the table: a browser is answered by the frontend and a command-line client by smart detection, whatever a target defines. **This specification fixes the route** (`/api/{api_version}/*`, `/server/*`, authentication, health, tokens): it cannot move, so the target route is listed as not supported (shadowed), the fixed route answers it, and the project cannot claim full compatibility without naming that route as a limitation. One handler never serves both behaviors by guessing from `Accept`, `User-Agent` or any other hint |
 | **Unsupported routes** | A documented route the project does not implement, and that no canonical route serves, answers with the target's own not-implemented or not-found shape, never a silent success, and is listed as not supported. A route that collides with a route of the project is not "unsupported": it follows "Collisions" |
 | **One test per route** | Every implemented route has a test that asserts status, headers and body against a fixture taken from the target's documentation; a route in the inventory without a test is incomplete |
 | **Same internals** | The layer maps onto the same services, authorization and limits as the canonical routes; it adds no second implementation of a feature |
 
-**Collisions are rare: check once, do not hunt.** A project's web routes mirror its API: `/{resource}` and `/{resource}/{id}` with a plural resource noun, inside the fixed `/api/{api_version}/*` and `/server/*` namespaces, plus an optional vanity `/{slug}` that has the lowest route priority and cannot use a reserved name. A target path therefore collides only when (1) it has the same method and path as a resource route the project also serves, (2) it lies under `/api/...` or `/server/...` and equals a route this specification fixes, or (3) the project uses vanity URLs and the target uses a root `/{slug}` shape. The check is mechanical and done once: compare the method and path of every inventory route with the project's route table. Most projects find none and record `none` in the collision table. A target path that merely looks unusual (a singular or verb-shaped path such as `/remove/{id}`) is not a collision when the project has no such route: it is implemented as listed. A collision is a matching method and path and nothing less; never rename, move or drop a project route to prevent a collision that does not exist, and never assume one.
+**Collisions are rare: check once, do not hunt.** A project's web routes mirror its API: `/{resource}` and `/{resource}/{id}` with a plural resource noun, inside the fixed `/api/{api_version}/*` and `/server/*` namespaces, plus an optional vanity `/{slug}` that has the lowest route priority and cannot use a reserved name. A target path therefore collides only when (1) it has the same method and path as an API route the project also serves, or (2) it lies under `/api/...` or `/server/...` and equals a route this specification fixes. Frontend routes never collide, because the way a request arrives sets the layer ("What a Compatibility Layer Is"): a browser is always answered by the frontend, and a command-line client by smart detection, which also covers the root `/` and a vanity `/{slug}`, so what a target does at those paths is the frontend's behavior. The check is mechanical and done once: compare the method and path of every inventory route with the project's route table. Most projects find none and record `none` in the collision table. A target path that merely looks unusual (a singular or verb-shaped path such as `/remove/{id}`) is not a collision when the project has no such route: it is implemented as listed. A collision is a matching method and path and nothing less; never rename, move or drop a project route to prevent a collision that does not exist, and never assume one.
 
 ### Why Limited Compatibility?
 
@@ -29695,21 +29704,24 @@ web:
 ```yaml
 branding:
   content:
-    # md (default), html or txt; header and footer are html only
-    about_format: md
-    # One string for every language, or a map from language code to string with an optional `default` key
-    about_body_default: |
-      Run by the Example team.
-    about_body_fr: |
-      Géré par l'équipe Example.
-    footer_format: html
-    footer_body: '<p>Powered by <strong>Example</strong></p>'
+    about:
+      # md (default), html or txt; header and footer are html only
+      format: md
+      # One string for every language, or a map from language code to string with an optional `default` key
+      body:
+        default: |
+          Run by the Example team.
+        fr: |
+          Géré par l'équipe Example.
+    footer:
+      format: html
+      body: '<p>Powered by <strong>Example</strong></p>'
 ```
 
 | Rule | Behavior |
 |------|----------|
 | **Format** | `md` is Markdown, rendered by the project's Markdown renderer with its headings re-leveled so levels are never skipped: the shallowest heading level present in the body becomes `<h3>` (a body that starts with `##` gets `<h3>` for it, not `<h4>`), each deeper level keeps its offset from it but is never more than one level below the heading before it, and nothing goes below `<h6>`, because each card already has its one `<h2>` and the page its one `<h1>`; the same re-leveling applies to the headings of an `html` body. `html` is a fragment (no `<html>`, `<head>` or `<body>`). `txt` is plain text: HTML-escaped, a blank line starts a paragraph. `header` and `footer` are `html` only |
-| **Sanitizing** | Every body is sanitized before it renders; nothing the operator writes can run script. `header` and `footer` use the strict policy of "Footer Customization → Custom HTML Validation". `about`, `privacy` and `terms` (after Markdown rendering) use the same policy plus `table`, `thead`, `tbody`, `tr`, `th`, `td`, `pre`, `code`, `blockquote`, `hr`, `dl`, `dt`, `dd`, `sup`, `sub`, so ordinary documents keep their tables and code blocks. No policy allows `<h1>`: the page title is the page's one `<h1>`, and the card already has its one `<h2>`, so a heading in any operator body, Markdown or HTML, is `<h3>` or lower (the two-level shift of the Format row: `#` and an HTML `<h1>` become `<h3>`, `<h2>` becomes `<h4>`, capped at `<h6>`) |
+| **Sanitizing** | Every body is sanitized before it renders; nothing the operator writes can run script. `header` and `footer` use the strict policy of "Footer Customization → Custom HTML Validation". `about`, `privacy` and `terms` (after Markdown rendering) use the same policy plus `table`, `thead`, `tbody`, `tr`, `th`, `td`, `pre`, `code`, `blockquote`, `hr`, `dl`, `dt`, `dd`, `sup`, `sub`, so ordinary documents keep their tables and code blocks. No policy allows `<h1>`: the page title is the page's one `<h1>`, and the card already has its one `<h2>`, so a heading in any operator body, Markdown or HTML, is `<h3>` or lower (the re-leveling of the Format row: the shallowest heading present becomes `<h3>`, so a body that starts with `#` or an HTML `<h1>`, and one that starts with `##` or `<h2>`, both begin at `<h3>`; deeper levels keep their offset, capped at `<h6>`) |
 | **Language** | A `body` map picks the request's resolved language (PART 30 → "I18N & A11Y"), then its `default` key, then the built-in content. A plain string is used for every language |
 | **Variables** | The placeholders of "Footer Customization → Available Footer Variables" work in every body |
 | **Links** | A body MUST NOT link `/server/contact` (PART 16 → "Who can reach the form"). Scripts, styles, forms and frames are stripped by the sanitizer |
@@ -35217,7 +35229,7 @@ groups:
 | `{config_dir}/server.d/` | ✓ If exists | Drop-in config files |
 | `{config_dir}/secrets.yml` | ✓ If exists | Secrets (encryption key, credentials); `server.token` and `backup.encryption.password` are blanked in the backup copy (the backup password is never inside an archive) |
 | `{data_dir}/assets/` | ✓ If exists | Branding image files, included even without `--include-data`, because the branding keys refer to them by name and a restore without them would lose the configured branding |
-| `server.db` | ✓ When the local file exists | The local SQLite database: the main database with the SQLite driver (settings, rate limits, audit log); with a remote driver there is no local `server.db`: the mirror file `cache.db` is a derived replica, never part of a backup (the next sync rebuilds it from the remote; while degraded its journaled writes are replayed to the remote first, PART 8). A remote database is never part of a backup (see below) |
+| `server.db` | ✓ When the local file exists | The local SQLite database: the main database with the SQLite driver (resource state, rate-limit counters, the `audit_log` mirror; configuration is never stored there); with a remote driver there is no local `server.db`: the mirror file `cache.db` is a derived replica, never part of a backup (the next sync rebuilds it from the remote; while degraded its journaled writes are replayed to the remote first, PART 8). A remote database is never part of a backup (see below) |
 | `app_secrets.json` | ✓ Always | EVERY `app_secrets` row (`installation_secret`, `cookie_signing_key`, `csrf_token_secret`, and all `{name}_previous` and `{name}_previous_until` rows, including `encryption_key_previous` and `encryption_key_previous_until` during the 30-day grace period, so a restore inside it can still decrypt data that depends on the previous key), exported by the server whether the database is local or remote, so a restore can decrypt the PGP private key (PART 11) even when the database is remote with no local cache. A restore into SQLite writes them back and replaces rows that exist; a restore into a remote database applies them only when its `app_secrets` rows are absent, because other nodes use the live rows |
 | `{config_dir}/template/` | ✓ If exists | Custom email templates |
 | `{config_dir}/ssl/` | Optional | SSL certificates (flag: `--include-ssl`) |
@@ -39766,11 +39778,21 @@ jobs:
         with:
           subject-path: binaries/${{ env.PROJECT_NAME }}-*
 
+      - name: Generate breaking-changes callout
+        run: |
+          # GitHub generates the change set; this adds the explicit breaking-changes section in front of it (BREAKING CHANGE in a commit message, otherwise "None")
+          git fetch --quiet --tags --unshallow 2>/dev/null || git fetch --quiet --tags
+          PREV="$(git describe --tags --abbrev=0 --match 'v[0-9]*' "${{ env.RELEASE_TAG }}^" 2>/dev/null || true)"
+          RANGE="${PREV:+$PREV..}${{ env.RELEASE_TAG }}"
+          BREAKING="$(git log --no-merges --format='- %s (%h)' --grep='BREAKING CHANGE' "$RANGE")"
+          { echo "## Breaking changes"; echo "${BREAKING:-None.}"; echo; } > release-notes.md
+
       - name: Create Release
         uses: softprops/action-gh-release@efb35369e0ad2afab669f228072c1b0d510eae64  # v3.0.3
         with:
           tag_name: ${{ env.RELEASE_TAG }}
           files: binaries/*
+          body_path: release-notes.md
           generate_release_notes: true
           make_latest: true
 ```
@@ -39963,6 +39985,15 @@ jobs:
         with:
           subject-path: binaries/${{ env.PROJECT_NAME }}-*
 
+      - name: Generate breaking-changes callout
+        run: |
+          # GitHub generates the change set; this adds the explicit breaking-changes section in front of it (BREAKING CHANGE in a commit message, otherwise "None")
+          git fetch --quiet --tags --unshallow 2>/dev/null || git fetch --quiet --tags
+          PREV="$(git describe --tags --abbrev=0 --match '*-beta' "${{ needs.version.outputs.tag }}^" 2>/dev/null || true)"
+          RANGE="${PREV:+$PREV..}${{ needs.version.outputs.tag }}"
+          BREAKING="$(git log --no-merges --format='- %s (%h)' --grep='BREAKING CHANGE' "$RANGE")"
+          { echo "## Breaking changes"; echo "${BREAKING:-None.}"; echo; } > release-notes.md
+
       - name: Create Release
         uses: softprops/action-gh-release@efb35369e0ad2afab669f228072c1b0d510eae64  # v3.0.3
         with:
@@ -39970,6 +40001,7 @@ jobs:
           name: ${{ env.VERSION }}
           files: binaries/*
           prerelease: true
+          body_path: release-notes.md
           generate_release_notes: true
 ```
 
@@ -40846,7 +40878,7 @@ jobs:
             echo "## Changes"
             git log --no-merges --format='- %s (%h)' "$RANGE"
             BREAKING="$(git log --no-merges --format='- %s (%h)' --grep='BREAKING CHANGE' "$RANGE")"
-            if [ -n "$BREAKING" ]; then echo; echo "## Breaking changes"; echo "$BREAKING"; fi
+            echo; echo "## Breaking changes"; echo "${BREAKING:-None.}"
           } > release-notes.md
 
       - name: Create Release
@@ -41047,7 +41079,7 @@ jobs:
             echo "## Changes"
             git log --no-merges --format='- %s (%h)' "$RANGE"
             BREAKING="$(git log --no-merges --format='- %s (%h)' --grep='BREAKING CHANGE' "$RANGE")"
-            if [ -n "$BREAKING" ]; then echo; echo "## Breaking changes"; echo "$BREAKING"; fi
+            echo; echo "## Breaking changes"; echo "${BREAKING:-None.}"
           } > release-notes.md
 
       - name: Create Release
@@ -51478,6 +51510,7 @@ package cli
 
 import (
     "fmt"
+    "os"
     "project/common/theme"
 )
 
@@ -51492,11 +51525,12 @@ func (o *Output) PrintSuccess(msg string) {
     }
 }
 
+// Errors go to stderr, never stdout ("Exit Codes" and the error rule of this part)
 func (o *Output) PrintError(msg string) {
     if o.colors {
-        fmt.Printf("\033[38;5;%sm%s\033[0m\n", o.palette.Error, msg)
+        fmt.Fprintf(os.Stderr, "\033[38;5;%sm%s\033[0m\n", o.palette.Error, msg)
     } else {
-        fmt.Println(msg)
+        fmt.Fprintln(os.Stderr, msg)
     }
 }
 ```
