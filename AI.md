@@ -12909,7 +12909,7 @@ The app automatically watches config files and hot-reloads what it can. Settings
 | Branding/SEO | `branding.*`, `seo.*` |
 | Logging level | `log.level` |
 | Notification settings | `notify.*` (including its `email.smtp.*`) |
-| Security headers | `web.headers.*`; the retained `security.headers.clear_site_data_*` compatibility alias is normalized to `web.headers.clear_site_data.*` before reload classification; other legacy keys are discarded during migration |
+| Security headers | `web.headers.*`; the retained `security.headers.clear_site_data_*` compatibility alias is normalized to `web.headers.clear_site_data_*` before reload classification; other legacy keys are discarded during migration |
 | Allowed origins | `web.cors` |
 
 **Requires Graceful Reload (no downtime):**
@@ -16040,7 +16040,7 @@ The `"cookies"` directive is never used: it would erase the theme, language and 
 
 **On consent-withdrawal responses (a decline, or a save that removes a category) include `Clear-Site-Data: "cache", "storage"` and never `"cookies"`:** the response itself stores the new `cookie_consent` value, and clearing cookies would erase that choice (the banner would come back) and the owner token cookie. The server expires the cookies of the withdrawn categories with their own `Set-Cookie` headers instead.
 
-(Spec deliberately omits `"executionContexts"` from the default — it breaks SPA back-navigation. Operator can opt in via `web.headers.clear_site_data.execution_contexts: true` for hard-isolation projects.)
+(Spec deliberately omits `"executionContexts"` from the default — it breaks SPA back-navigation. Operator can opt in via `web.headers.clear_site_data_execution_contexts: true` for hard-isolation projects.)
 
 **Notes:**
 - `X-XSS-Protection` is deprecated in modern browsers but kept for older browser compatibility
@@ -16213,10 +16213,10 @@ Server-Timing: db;dur=12.4, render;dur=3.1, total;dur=18.7
 
 | `IDEA.md` declares | Headers auto-tightened |
 |--------------------|------------------------|
-| `audience: children` OR `compliance: coppa` | COOP=`same-origin`, CORP=`same-site`, `honor_sec_gpc=true`, `clear_site_data.execution_contexts=true`, Permissions-Policy locks all sensors/camera/mic/geo to `()`, Referrer-Policy=`no-referrer` |
+| `audience: children` OR `compliance: coppa` | COOP=`same-origin`, CORP=`same-site`, `honor_sec_gpc=true`, `clear_site_data_execution_contexts=true`, Permissions-Policy locks all sensors/camera/mic/geo to `()`, Referrer-Policy=`no-referrer` |
 | `compliance: hipaa` OR `data_class: phi` | CORP=`same-origin`, `server_timing_in_debug_only=true` (already default), Cache-Control=`no-store, no-cache` on PHI endpoints (PART 14), `honor_sec_gpc=true` |
 | `compliance: pci-dss` OR `data_class: cardholder` | COEP=`require-corp`, COOP=`same-origin`, frame-ancestors=`'none'` on payment pages, Referrer-Policy=`no-referrer`, X-Frame-Options=`DENY` on payment pages |
-| `compliance: gdpr` OR `compliance: ccpa` OR `compliance: ukgdpr` OR `compliance: lgpd` | `honor_sec_gpc=true`, `clear_site_data.on_consent_withdrawal=true` (already default), Referrer-Policy=`strict-origin-when-cross-origin` (already default) |
+| `compliance: gdpr` OR `compliance: ccpa` OR `compliance: ukgdpr` OR `compliance: lgpd` | `honor_sec_gpc=true`, `clear_site_data_on_consent_withdrawal=true` (already default), Referrer-Policy=`strict-origin-when-cross-origin` (already default) |
 | `compliance: glba` OR `audience: financial` | as PCI-DSS + Referrer-Policy=`no-referrer`, COOP=`same-origin-allow-popups` (preserves OAuth/SSO pop-ups) |
 | `compliance: ferpa` OR `data_class: education_records` | CORP=`same-origin`, `honor_sec_gpc=true`, Permissions-Policy locks tracking proposals (already default) |
 | `uses_sharedarraybuffer: true` OR `uses_wasm_threads: true` | COOP=`same-origin`, COEP=`require-corp` (unlocks `crossOriginIsolated=true`) |
