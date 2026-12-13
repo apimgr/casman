@@ -21974,8 +21974,22 @@ When the user requests compatibility with external services (e.g., "compatible w
 | **"Compatible with X"** | Feature/behavior compatibility | Implement the target feature set using our standard routes |
 | **"1:1 parity" / "1:1+ parity"** | Feature parity, not automatic route parity | Match features, flows, and outputs; keep our routes unless route compatibility is also requested |
 | **"API compatibility" / "route compatibility" / "client compatibility"** | Feature compatibility **plus** the external routes needed for that compatibility | Implement the requested external route surface and map it to our internals |
+| **"Full API compatibility" / "complete API compatibility" / "full compatibility"** | The ENTIRE documented external route surface, not a requested subset | Implement every documented route of the target under its own prefix and list each one (see "Full API Compatibility") |
 
-**Default is features. Routes are only included when route/API compatibility is explicitly requested.**
+**Default is features. Routes are only included when route/API compatibility is explicitly requested.** Full compatibility is a separate, explicit request: the words "full" or "complete" are never inferred from "compatible", "1:1 parity" or "API compatibility".
+
+### Full API Compatibility
+
+**Only when the user explicitly asks for "full" or "complete" API compatibility.** The scope is the entire documented external route surface, so that a client written for the target works unchanged.
+
+| Rule | Description |
+|------|-------------|
+| **Inventory** | IDEA.md `### Product scope & non-goals` lists every documented route of the target, one row per method and path, each marked implemented or not supported with the reason; nothing is implied by omission |
+| **Exactness** | Implemented routes match the target's paths, methods, parameters, status codes, headers, content types, success bodies and error shapes (the "Envelope exemption" and "No CSRF" rules apply to the whole layer) |
+| **Own prefix** | The layer is mounted where the target mounts it, never under `/api/{api_version}/*`, and never changes a canonical route |
+| **Unsupported routes** | A documented route the project does not implement answers with the target's own not-implemented or not-found shape, never a silent success, and is listed as not supported |
+| **One test per route** | Every implemented route has a test that asserts status, headers and body against a fixture taken from the target's documentation; a route in the inventory without a test is incomplete |
+| **Same internals** | The layer maps onto the same services, authorization and limits as the canonical routes; it adds no second implementation of a feature |
 
 ### Why Limited Compatibility?
 
@@ -22035,6 +22049,7 @@ Result:
 | **Envelope exemption** | Compatibility-layer routes return the target service's native success body (bare JSON, plain text, XML, etc.) and native error shape — they are exempt from the `{ "ok": true, "data": ... }` success envelope and the canonical error body. Every non-compat route keeps the envelope |
 | **Standard routes for rest** | Use our `/api/{api_version}/*` patterns for all other operations |
 | **Avoid complexity** | Do NOT add hundreds of redundant routes |
+| **Full compatibility** | Only on an explicit "full" or "complete" request; the full route inventory, exactness and one test per route follow "Full API Compatibility" |
 | **Document compatibility** | List what IS and ISN'T compatible in IDEA.md (`### Product scope & non-goals`) |
 
 **What to implement:**
