@@ -461,7 +461,7 @@ permission rules, business invariants. The HOW lives in AI.md PARTS 0-32; PART 3
 |---------|---------|-----------------|-------------|
 | `make build` | **Debug binaries** | `$PROJECT_TMP_DIR/go/bin/` (all 8 platforms) | Active coding, debugging, verification |
 | `make release` | **Production binaries** | `$PROJECT_TMP_DIR/go/release/` (all platforms) | Check the production artifacts locally |
-| `make test` | **Phase 1 — Toolchain Gate** | Coverage report | Before commits; after code changes |
+| `make test` | **Phase 1 + Phase 2 basic tier** | Coverage report | Before commits; after code changes |
 
 | NEVER (locally) | ALWAYS (Makefile targets) |
 |-----------------|---------------------------|
@@ -4192,7 +4192,7 @@ ls -la docker/
 | 28 | Testing & Development | ✅ Implement fully |
 | 29 | ReadTheDocs Documentation | ✅ Implement fully |
 | 30 | I18N & A11Y | ✅ Implement fully |
-| 31 | Overlay Networks (Tor & I2P) | ✅ Implement fully (31.1 Tor (`tor.enabled`, default true); 31.2 I2P auto, no toggle) |
+| 31 | Overlay Networks (Tor & I2P) | ✅ Implement fully (31.1 Tor (`tor.enabled`, default true); 31.2 I2P (`i2p.enabled`, default on only in an application container)) |
 | 32 | Client | ✅ Implement fully |
 | 33 | IDEA.md Reference | ✅ Reference only |
 | FINAL | Compliance Checklist | ✅ Verify all items |
@@ -8013,7 +8013,7 @@ func (req *CreateResourceRequest) Parse() (*Resource, error) {
 
 ## Environment Variables
 
-**Which variables are read when.** An environment variable is read at EVERY start only when it locates the app's files, binds its listener, names the host, selects the run mode or shapes terminal output: values a service definition or a container sets per deployment, which must win over the files and must never be stored. Every other variable is INIT-ONLY: it is read once, on the first run, to seed `server.yml` (a credential goes to `secrets.yml`), and is ignored afterwards; a later change of an init-only variable has no effect, and the setting is changed in the files instead ("Configuration Files"). An every-start variable is never written to any file, overrides every file, and appears in `--config` with the variable named as its source, except `PID_FILE`: the PID file path is an operational path with no configuration key (`server.pid` only turns the PID file on or off), so it is never stored and `--config` does not list it. No other variable is read (there is no generic `{PROJECT_NAME}_*` override, and the client binaries follow the same rule with their own closed lists), with one explicit exception: a variable that the operator names in a `${NAME}` reference inside a configuration value ("Connection Strings" → "References") is read at every configuration load. That is the operator's own indirection, so the name needs no declaration and is never written to a file. The closed lists govern configuration overrides only: operational detection inputs are read where their own sections define them and never feed a key or appear in `--config` as a source. They are `DISPLAY` and `WAYLAND_DISPLAY` (display and privilege detection), `container`, `INVOCATION_ID`, `RC_SVCNAME` and `SVDIR` (container and service-manager detection) and, for CLI output only, `LANG` and `LC_ALL` (the system-locale step of language selection; a configured language key or flag outranks them).
+**Which variables are read when.** An environment variable is read at EVERY start only when it locates the app's files, binds its listener, names the host, selects the run mode or shapes terminal output: values a service definition or a container sets per deployment, which must win over the files and must never be stored. Every other variable is INIT-ONLY: it is read once, on the first run, to seed `server.yml` (a credential goes to `secrets.yml`), and is ignored afterwards; a later change of an init-only variable has no effect, and the setting is changed in the files instead ("Configuration Files"). An every-start variable is never written to any file, overrides every file, and appears in `--config` with the variable named as its source, except `PID_FILE` and `DEBUG`: the PID file path is an operational path with no configuration key (`server.pid` only turns the PID file on or off) and the debug flag is a per-run opt-in that deliberately has no `server.yml` key ("Debug Flag"), so neither is stored and `--config` does not list them. No other variable is read (there is no generic `{PROJECT_NAME}_*` override, and the client binaries follow the same rule with their own closed lists), with one explicit exception: a variable that the operator names in a `${NAME}` reference inside a configuration value ("Connection Strings" → "References") is read at every configuration load. That is the operator's own indirection, so the name needs no declaration and is never written to a file. The closed lists govern configuration overrides only: operational detection inputs are read where their own sections define them and never feed a key or appear in `--config` as a source. They are `DISPLAY` and `WAYLAND_DISPLAY` (display and privilege detection), `container`, `INVOCATION_ID`, `RC_SVCNAME` and `SVDIR` (container and service-manager detection) and, for CLI output only, `LANG` and `LC_ALL` (the system-locale step of language selection; a configured language key or flag outranks them).
 
 ### Every-Start Variables
 
@@ -12940,6 +12940,7 @@ The app automatically watches config files and hot-reloads what it can. Settings
 | `ssl.*` except `ssl.letsencrypt.*` | TLS listener must be recreated |
 | `server.daemonize` | Process mode cannot change |
 | `server.pid` | The PID file steps run once at start, before the full configuration loads |
+| `config.dir`, `data.dir`, `cache.dir`, `log.dir`, `backup.dir` | The directories are resolved, created and repaired once at start (PART 8 startup steps); the running server never moves to another one |
 | `db.*` | Connection pool must be recreated |
 | `log.audit.group`, `log.audit.file` | Applied by root at start (PART 8 startup step 8d) before privileges drop; the running server cannot change group ownership or directory modes |
 
@@ -24811,7 +24812,7 @@ New tokens (the `tokens` layer of `common.css`, "Additional tokens"): `--contain
 |------|--------|
 | **Labels** | A visible `<label>` above every control (`.form-group-label`), each label belonging to ONE control: two controls in a row each carry their own label above them, and two labels never run together on one line ("Select an API field to preview" followed by "Port number"). A placeholder is an example value and never the only label. A search field may use a visually hidden label because its button names the action |
 | **One column in a card** | Inside a card narrower than `--container-md`, controls stack in one column; two controls share a row only inside `.form-grid` at `md` and up, and a pair that belongs together (a port and its protocol) sits in one `.form-grid` row |
-| **Actions** | One primary action, last, in `.form-actions`, start-aligned with the controls; a secondary action or cancel link comes after it in the source, never above the fields |
+| **Actions** | One primary action in `.form-actions`, start-aligned with the controls and never above the fields; the order inside the row is the "Form Layout & Action Rows" action-row rule (phones: primary on top, secondary below; from 768 px: Cancel or another secondary action first, the primary last) |
 | **Help and errors** | `.form-group-help` below the control, `.form-group-error` replaces it on an invalid value; the control carries `aria-invalid` and `aria-describedby` |
 
 ### Filters and search toolbars
@@ -26223,7 +26224,7 @@ document.querySelectorAll(".site-banner .site-banner-dismiss").forEach((form) =>
 
 ### Theme Toggle
 
-**Theme toggle button in header, last item in the site-header-actions zone. No user accounts — but see "Header Layout" above for the profile/preferences zone that sits directly to its left, which is dependent on `owner_token` cookie state, not accounts/sessions.**
+**Theme toggle button in header, last item in the site-header-actions zone. No user accounts — but see "Header Layout" above for the profile/preferences zone that sits directly to its left, which is dependent on `owner_token` cookie state, not accounts/sessions.** **One exception:** on `/server/preferences` the header theme-toggle form is omitted, because that page's own form carries the theme control ("Header and Navigation Conformance" rule 7); every other page, error pages included, has the header form.
 
 **Theme Toggle Behavior:**
 
@@ -32601,7 +32602,7 @@ The acknowledgement template is sent only after the accepted security report is 
 | `{recovered_at}` | When the server left maintenance mode |
 | `{status}` | Health status after recovery (`healthy` or `degraded`) |
 
-**Data and translation rules for these variables.** Every value is plain text built server-side from the event record, never from request input. Versions are formatted without grouping separators; times use the same locale-aware date/time formatting as `{timestamp}`. The enumerated values (`channel`, `stage`, `cause`, `status`) are sent as stable slugs and, per PART 31, translated to display words BEFORE rendering when the template shows them to a reader; an unknown value is sent as-is, never dropped. A template that omits a variable is valid (the default templates use all of them), and one that names an unlisted variable gets the same save-time unknown-variable warning as any other template.
+**Data and translation rules for these variables.** Every value is plain text built server-side from the event record, never from request input. Versions are formatted without grouping separators; times use the same locale-aware date/time formatting as `{timestamp}`. The enumerated values (`channel`, `stage`, `cause`, `status`) are sent as stable slugs and, per PART 31, translated to display words BEFORE rendering when the template shows them to a reader; an unknown value is sent as-is, never dropped. A template that omits a variable is valid (the default templates use all of them), and one that names an unlisted variable is rejected like any other unknown variable: a blocking error (the override is not loaded or saved, and `--dry-run` exits `65`; "Template Validation").
 
 ### backup_complete / backup_failed
 | Variable | Description |
@@ -37543,7 +37544,7 @@ https://api.example.com
 **Rule: Add `v` prefix ONLY if tag is a NUMBER (semantic version X.Y.Z), NEVER if it's TEXT.**
 
 **When creating git tags:**
-- ✓ Numeric versions: `git tag v0.2.0` or `git tag 0.2.0` (both become v0.2.0)
+- ✓ Numeric versions: `git tag v1.2.0` (always created with the `v`: a tag pushed as `1.2.0` is not a release tag and releases nothing; the helper below only normalizes a version typed into a script before it creates the tag)
 - ✓ Text versions: `git tag dev` or `git tag beta` (stay as dev, beta - NO v)
 - ✗ NEVER create: `git tag vdev`, `git tag vbeta` (wrong!)
 
@@ -37554,7 +37555,7 @@ https://api.example.com
 
 | Tag Input | Type | Add `v`? | Display As | Why |
 |-----------|------|----------|------------|-----|
-| `0.2.0` | Number (semver) | ✓ YES | `v0.2.0` | Numeric version gets v |
+| `1.2.0` | Number (semver) | ✓ YES | `v1.2.0` | Numeric version gets v |
 | `1.2.3` | Number (semver) | ✓ YES | `v1.2.3` | Numeric version gets v |
 | `v1.2.0` | Number (has v) | ✗ NO | `v1.2.0` | Already has v |
 | `1.2.3-rc1` | Number (semver+suffix) | ✓ YES | `v1.2.3-rc1` | Numeric version gets v |
@@ -37568,12 +37569,12 @@ https://api.example.com
 - ❌ `vdev` - NEVER add v to text
 - ❌ `vbeta` - NEVER add v to text
 - ❌ `v20251218` - NEVER add v to timestamps
-- ❌ `vv0.3.0` - NEVER double the v prefix
+- ❌ `vv1.3.0` - NEVER double the v prefix
 
 **Examples of CORRECT:**
 - ✓ `dev` - Text version, no v
 - ✓ `beta` - Text version, no v
-- ✓ `v0.2.0` - Numeric version, has v (input: 0.2.0 or v0.2.0)
+- ✓ `v1.2.0` - Numeric version, has v (input: 1.2.0 or v1.2.0)
 - ✓ `v1.2.3` - Numeric version, has v (input: 1.2.3 or v1.2.3)
 - ✓ `20251218000000-beta` - Timestamp+text, no v
 
@@ -37582,17 +37583,17 @@ https://api.example.com
 format_version_tag() {
     local tag="$1"
 
-    # Step 1: If already starts with v, return as-is (prevents vv0.3.0)
+    # Step 1: If already starts with v, return as-is (prevents vv1.3.0)
     if [[ "$tag" == v* ]]; then
         echo "$tag"
         return
     fi
 
     # Step 2: If it's a semantic version (starts with digit.digit.digit), add v
-    # Matches: 0.2.0, 1.2.3, 10.5.2-rc1
+    # Matches: 1.2.0, 1.2.3, 10.5.2-rc1
     # Does NOT match: dev, beta, devel, 20251218
     if [[ "$tag" =~ ^[0-9]+\.[0-9]+\.[0-9]+ ]]; then
-        # 0.2.0 → v0.2.0
+        # 1.2.0 → v1.2.0
         echo "v$tag"
     else
         # dev → dev (no v)
@@ -37601,8 +37602,8 @@ format_version_tag() {
 }
 
 # Usage examples:
-# format_version_tag "0.2.0"         → "v0.2.0"
-# format_version_tag "v0.2.0"        → "v0.2.0" (not vv0.2.0)
+# format_version_tag "1.2.0"         → "v1.2.0"
+# format_version_tag "v1.2.0"        → "v1.2.0" (not vv1.2.0)
 # format_version_tag "dev"           → "dev" (not vdev)
 # format_version_tag "beta"          → "beta" (not vbeta)
 # format_version_tag "20251218000000-beta" → "20251218000000-beta" (not v...)
@@ -38227,14 +38228,14 @@ The **only** times binaries are copied are the CI/CD release process, the `make 
 |----------|-------|
 | Trigger | Git tag push with semver pattern (`v*`) |
 | Version format | Semantic (`X.Y.Z`) - NUMBERS only |
-| Git tag | `v1.2.3`, `v0.2.0` (always with `v`: the release trigger is `v*`, and a bare `1.2.3` is not a release tag) |
-| Release name | `v{version}` (always with v: `v1.2.3`, `v0.2.0`) |
-| version.txt | `{version}` (without `v`: `1.2.3`, `0.2.0`) |
+| Git tag | `v1.2.3`, `v1.2.0` (always with `v`: the release trigger is `v*`, and a bare `1.2.3` is not a release tag) |
+| Release name | `v{version}` (always with v: `v1.2.3`, `v1.2.0`) |
+| version.txt | `{version}` (without `v`: `1.2.3`, `1.2.0`) |
 | GitHub release | Yes, marked as latest |
 
 **Examples:**
 - Git tag `v1.2.3` → Release `v1.2.3`, version.txt `1.2.3`
-- Git tag `0.2.0` → Release `v0.2.0`, version.txt `0.2.0`
+- Git tag `1.2.0` (no `v`) → not a release tag: no release and no version.txt
 
 ### Beta Release
 
@@ -38276,8 +38277,7 @@ The **only** times binaries are copied are the CI/CD release process, the `make 
 
 | Release Type | Git Tag | Has `v` Prefix? | Release Name | version.txt |
 |--------------|---------|-----------------|--------------|-------------|
-| **Stable** | `v1.2.3` or `1.2.3` | ✓ YES (numbers) | `v1.2.3` | `1.2.3` |
-| **Stable** | `v0.2.0` or `0.2.0` | ✓ YES (numbers) | `v0.2.0` | `0.2.0` |
+| **Stable** | `v1.2.3` | ✓ YES (numbers) | `v1.2.3` | `1.2.3` |
 | **Beta** | `20251205143022-beta` (tag push) | ✗ NO (timestamp) | `20251205143022-beta` | `20251205143022-beta` |
 | **Devel** | (branch push) | ✗ NO (commit id) | `devel` | `a1b2c3d` |
 | **Dev** | `dev` | ✗ NO (text) | `dev` | `dev` |
@@ -40243,6 +40243,9 @@ jobs:
             VERSION="${GITHUB_REF#refs/tags/}"
             echo "VERSION=${VERSION#v}" >> $GITHUB_ENV
             echo "IS_TAG=true" >> $GITHUB_ENV
+          elif [[ "${{ github.ref }}" == refs/tags/*-beta ]]; then
+            echo "VERSION=${GITHUB_REF#refs/tags/}" >> $GITHUB_ENV
+            echo "IS_TAG=false" >> $GITHUB_ENV
           else
             echo "VERSION=$(git rev-parse --short=7 HEAD)" >> $GITHUB_ENV
             echo "IS_TAG=false" >> $GITHUB_ENV
@@ -41281,6 +41284,9 @@ jobs:
             # Strip 'v' prefix
             echo "VERSION=${VERSION#v}" >> $GITEA_ENV
             echo "IS_TAG=true" >> $GITEA_ENV
+          elif [[ "${{ gitea.ref }}" == refs/tags/*-beta ]]; then
+            echo "VERSION=${GITEA_REF_NAME}" >> $GITEA_ENV
+            echo "IS_TAG=false" >> $GITEA_ENV
           else
             echo "VERSION=$(git rev-parse --short=7 HEAD)" >> $GITEA_ENV
             echo "IS_TAG=false" >> $GITEA_ENV
@@ -41512,7 +41518,7 @@ All `$CI_*` variables are auto-populated by GitLab (works with self-hosted).
 
 ## GitLab CI Configuration
 
-**Image pinning:** the examples below show floating tags (`trufflehog:latest`, `docker:latest`, `docker:dind`, `release-cli:latest`, `trivy:latest`) only for readability. A project pins every third-party `image:` and `services:` entry in `.gitlab-ci.yml`, and every agent image in the `Jenkinsfile`, by digest (`name@sha256:{digest}`), resolved when the file is written and kept current by Renovate `pinDigests`. The one deliberate floating tag is the maintained `casjaysdev/go:latest` toolchain image.
+**Image pinning:** the examples below show floating tags (`trufflehog:latest`, `docker:latest`, `docker:dind`, `release-cli:latest`, `trivy:latest`) only for readability. A project pins every third-party `image:` and `services:` entry in `.gitlab-ci.yml`, and every agent image in the `Jenkinsfile`, by digest (`name@sha256:{digest}`), resolved when the file is written and kept current by Renovate `pinDigests`. Every image a Jenkins stage starts with `docker run` (the secret and vulnerability scanners) is pinned the same way. The workflow policy check fails any other third-party image reference without `@sha256:`; the floating tags in the examples are the only exemption, and only in this document, never in a project. The one deliberate floating tag is the maintained `casjaysdev/go:latest` toolchain image.
 
 **File:** `.gitlab-ci.yml`
 
@@ -44009,7 +44015,7 @@ make test
 
 **Coverage data is collected with `-test.gocoverdir` and converted with `go tool covdata textfmt`; `-coverprofile` is not used.** Every test process writes its own file into the coverage directory, so no profile file is shared between processes (a shared one can end up malformed, `expected "mode: set"`). The directory is the project-scoped temp directory of the Test Output rule, never the project tree.
 
-**In CI/CD Pipeline (REQUIRED):** `PROJECT_NAME` and `INTERNAL_NAME` below come from the workflow's top-level `env:` block (PART 28; `INTERNAL_NAME` is the IDEA.md `internal_name`). A provider runs the toolchain either as a job container (`container: image: casjaysdev/go:latest`, where the same commands run directly and `COVDIR` is created inside that container under `${TMPDIR:-$HOME/.local/tmp}/{project_org}/{internal_name}/runs/{run-id}`) or, as shown here, through an explicit `docker run` of the same image from a host-runner job; both are valid, and the example shows the `docker run` form because the coverage directory lives outside the workspace and is mounted in.
+**In CI/CD Pipeline (REQUIRED):** `PROJECT_NAME` and `INTERNAL_NAME` below come from the workflow's top-level `env:` block (PART 28; `INTERNAL_NAME` is the IDEA.md `internal_name`). A provider runs the toolchain as the job container (`container: image: casjaysdev/go:latest`, as shown): the commands run directly in it and `COVDIR` is created inside it under `${TMPDIR:-$HOME/.local/tmp}/{project_org}/{internal_name}/runs/{run-id}`. A step never starts the toolchain with `docker run` (PART 27); Jenkins, the one exception, runs the same commands with `docker run` exactly as the Makefile does.
 
 ```yaml
 # .github/workflows/ci.yml (the coverage steps of the `test` job, the only job that collects and enforces coverage; the top-level env block sits above `jobs:` and every step sees it as a shell variable too)
@@ -44020,28 +44026,29 @@ env:
 jobs:
   test:
     runs-on: ubuntu-26.04
+    container:
+      image: casjaysdev/go:latest
+      options: "--user 0:0"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
 
       - name: Run tests with coverage
         run: |
-          # coverage data goes to a project-scoped temp directory outside the workspace, mounted into the container; two separate docker run
-          # invocations share it through the mount, and the project tree stays clean
           mkdir -p "${TMPDIR:-$HOME/.local/tmp}/${{ github.repository_owner }}/${{ env.INTERNAL_NAME }}/runs"
           COVDIR=$(mktemp -d "${TMPDIR:-$HOME/.local/tmp}/${{ github.repository_owner }}/${{ env.INTERNAL_NAME }}/runs/${{ env.INTERNAL_NAME }}-XXXXXX")
           echo "COVDIR=$COVDIR" >> "$GITHUB_ENV"
-          docker run --rm --name "${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)" -v $PWD:/app -v "$COVDIR":/cov -w /app casjaysdev/go:latest \
-            sh -c 'mkdir -p /cov/data && TMPDIR=/cov go test -cover ./... -args -test.gocoverdir=/cov/data && go tool covdata textfmt -i=/cov/data -o=/cov/coverage.out'
+          mkdir -p "$COVDIR/data"
+          TMPDIR="$COVDIR" go test -cover ./... -args -test.gocoverdir="$COVDIR/data"
+          go tool covdata textfmt -i="$COVDIR/data" -o="$COVDIR/coverage.out"
 
-      - name: Check coverage is ≥60%
+      - name: Check coverage is >= 60%
         run: |
-          COVERAGE=$(docker run --rm --name "${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)" -v $PWD:/app -v "$COVDIR":/cov -w /app casjaysdev/go:latest \
-            go tool cover -func=/cov/coverage.out | grep '^total:' | awk '{print $3}' | sed 's/%//')
-          if [ $(echo "$COVERAGE < 60" | bc -l) -eq 1 ]; then
+          COVERAGE=$(go tool cover -func="$COVDIR/coverage.out" | grep '^total:' | awk '{print $3}' | sed 's/%//')
+          if [ "$(echo "$COVERAGE < 60" | bc -l)" -eq 1 ]; then
             echo "ERROR: Coverage is $COVERAGE%, must be >= 60%" >&2
             exit 1
           fi
-          echo "Coverage: $COVERAGE% ✓"
+          echo "Coverage: $COVERAGE% (>= 60% required)"
 ```
 
 ### How to Achieve 60% Coverage
@@ -49524,7 +49531,7 @@ Tor Hidden Service: Connected
 
 **Two providers (i2pd preferred, SAM fallback).** When enabled, `startDedicatedI2P` selects a provider in this order:
 1. **Model A — i2pd (preferred).** If an `i2pd` binary resolves, the app spawns and manages a **dedicated i2pd process** (its own `i2pd.conf`, SAM on a private loopback port, every other i2pd service disabled) and drives it through the SAME SAMv3 code path as Model B. The app owns the destination key; i2pd is only the router. See "I2P Provider Contract".
-2. **Model B — external SAM bridge.** Else, if a SAMv3 bridge is reachable (`127.0.0.1:7656` by default — an already-running i2pd or Java I2P router), the app talks raw SAMv3 over TCP (no new dependency): it creates a `STREAM` session from a persisted destination and issues `STREAM FORWARD` so the router forwards incoming eepsite connections to the app's backend port.
+2. **Model B — external SAM bridge.** Else, if a SAMv3 bridge is reachable (the address the operator sets in `i2p.sam_address`, typically `127.0.0.1:7656` — an already-running i2pd or Java I2P router), the app talks raw SAMv3 over TCP (no new dependency): it creates a `STREAM` session from a persisted destination and issues `STREAM FORWARD` so the router forwards incoming eepsite connections to the app's backend port.
 3. **Neither available → log a warning and skip** (mirrors Tor's "binary not found → disabled, not an error").
 
 **Key Architecture Points:**
@@ -49592,7 +49599,7 @@ i2p:
 | Feature | All OSes |
 |---------|----------|
 | Model A control | i2pd child process (owned by server binary) |
-| Model B control | SAMv3 over TCP to `sam_address` (default `127.0.0.1:7656`) |
+| Model B control | SAMv3 over TCP to `sam_address` (empty by default: no external router is used until the operator sets it, typically `127.0.0.1:7656`) |
 | Eepsite target | `127.0.0.1:{i2p_backend_port}` (plain loopback listener — no PROXY header) |
 | Security | Backend port loopback-only; keys 0600 under `{data_dir}/i2p/site/` |
 
@@ -49796,7 +49803,7 @@ func DefaultI2PConfig() I2PConfig {
         // Base value only; see the computed default above
         Enabled:          false,
         Binary:           "",
-        SAMAddress:       "127.0.0.1:7656",
+        SAMAddress:       "",
     }
 }
 
@@ -50491,7 +50498,7 @@ func ensureI2PDirs() error {
 }
 ```
 
-**I2P has no toggle and is configured via `server.yml` and CLI only. No REST API for I2P configuration** (mirrors Tor — this is the operator variant, no admin-panel WebUI).
+**I2P is switched by the `i2p.enabled` key only (there is no `--i2p` flag) and is configured via `server.yml` and CLI only. No REST API for I2P configuration** (mirrors Tor — this is the operator variant, no admin-panel WebUI).
 
 ### Behavior
 
