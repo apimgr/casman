@@ -4667,7 +4667,7 @@ Content-Type: application/json
 {
   "ok": false,
   "error": "MAINTENANCE",
-  "message": "Service temporarily unavailable"
+  "message": "Service unavailable"
 }
 ```
 
@@ -7669,13 +7669,13 @@ Self-Healing Successful?                        │
 
 ### API Responses in Maintenance Mode
 
-**All write operations return HTTP `503 Service Unavailable` with the canonical error body (see PART 14 → "Error Response"). Maintenance-specific context goes in `details` and in response headers — never in ad-hoc top-level fields.**
+**All write operations return HTTP `503 Service Unavailable` with the canonical error body (see PART 14 → "Error Response"). Maintenance-specific context goes in `details` and in response headers — never in ad-hoc top-level fields. `message` is always the canonical text of the code table (localized), never a free-text reason; the reason, when shown, is the `details.reason` code.**
 
 ```json
 {
   "ok": false,
   "error": "MAINTENANCE",
-  "message": "Server is in maintenance mode due to: Database connection failed",
+  "message": "Service unavailable",
   "details": {
     "reason": "database_connection",
     "self_healing": true
@@ -46590,8 +46590,8 @@ func LanguageMiddleware(next http.Handler) http.Handler {
                     MaxAge:   365 * 24 * 60 * 60,
                     SameSite: http.SameSiteLaxMode,
                     Secure:   r.TLS != nil,
-                    // Not HttpOnly: preference cookies are read by JavaScript (PART 16, one visibility rule for theme, lang and the _pref_ cookies)
-                    HttpOnly: false
+                    // HttpOnly: no script reads preference cookies (PART 16, one visibility rule for theme, lang and the _pref_ cookies)
+                    HttpOnly: true,
                 })
             }
         }
