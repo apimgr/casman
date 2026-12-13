@@ -8052,7 +8052,7 @@ func (req *CreateResourceRequest) Parse() (*Resource, error) {
 | `BACKUP_DIR` | `--backup` | Backup directory (changeable) |
 | `CACHE_DIR` | `--cache` | Cache directory (precedence: `--cache`, then this variable, then the platform default; PART 4) |
 
-**Directory variables are applied on EVERY startup, never "once".** Precedence: flag, then environment variable, then the matching `{section}.dir` key (`data.dir`, `log.dir`, `cache.dir`, `backup.dir`), then the platform default (PART 4). `CONFIG_DIR` and `--config` locate `server.yml` itself, so `config.dir` can only come from them and is never written to the file; `DATABASE_DIR` has no key.
+**Directory variables are applied on EVERY startup, never "once".** Precedence: flag, then environment variable, then the matching `{section}.dir` key (`data.dir`, `log.dir`, `cache.dir`, `backup.dir`), then the platform default (PART 4). `CONFIG_DIR` and `--config` locate `server.yml` itself, so `config.dir` can only come from them and the app never writes it to the file; a `config.dir` line an operator writes there is accepted and ignored (it is informational and never used to find the file); `DATABASE_DIR` has no key.
 
 **`DATABASE_DIR` locates the SQLite files.** `{db_dir}` is `DATABASE_DIR` when it is set, otherwise `{data_dir}/db` natively and in a container alike (container detection is not part of the default); the default SQLite file is `{db_dir}/server.db` (and `{db_dir}/users.db` where the project has it). Every path in this specification written as `{data_dir}/db/server.db` is that default with `DATABASE_DIR` unset; the container image sets `DATABASE_DIR=/data/db/sqlite`, so the same file is `/data/db/sqlite/server.db` there. A configured `db.url` always wins over the default path.
 
@@ -8226,7 +8226,7 @@ metrics:
 
 | Key | Default | Description |
 |-----|---------|-------------|
-| `config.dir` | `{config_dir}` | Configuration directory (`--config`, then `CONFIG_DIR`, then the platform default; the file locates itself through these, so a value written here is informational and never used to find the file) |
+| `config.dir` | `{config_dir}` | Configuration directory (`--config`, then `CONFIG_DIR`, then the platform default; the file locates itself through these, so the app never writes this key to the file, and a value an operator writes here is accepted but informational and never used to find the file) |
 
 #### `data.*`: Directories
 
@@ -8898,7 +8898,7 @@ These values are constants in code, never settings. A key of this name in a conf
 |------------|---------|
 | `server.{section}.…` (every key of the previous layout) | the new key: `{section}.…` for every section except the process identity keys, which stay `server.{key}` (`server.tor.enabled` → `tor.enabled`); renamed sections `logs` → `log`, `database` → `db`, `rate_limit` and `limits` → `limit`, `notifications` → `notify`, `users` → `user`, `orgs` → `org`, `pages` → `page`, `tokens` → `token`, `trusted_proxies` → `proxy`; `{kind}.format` → `{kind}.type` and `{kind}.filename` → `{kind}.file` under `log`; `logs.loki.*` → `metrics.loki.*` (`push_url` → `url`, `tenant_id` → `tenant`, `auth_bearer_token` → `token.push`); `metrics.auth.tokens.{service}` → `metrics.{service}.token` (`metrics.loki.token.pull` for `loki`); `server.pidfile` → `server.pid`; `server.cors` → `web.cors`; `server.csrf.*` → `web.csrf.*`; a key of more than three levels joins its tail with underscores |
 | `metrics.loki.token` (the earlier single token) | `metrics.loki.token.push`; a `metrics.loki.token.pull` is generated when none is set |
-| `server.logging.*` | `log.*` (`access_format` becomes `log.access.type`, `level` becomes `log.level`; the per-kind `filename`, `format`, `rotate` and `keep` keep their names) |
+| `server.logging.*` | `log.*` (`access_format` becomes `log.access.type`, `level` becomes `log.level`; the per-kind `filename` becomes `file` and `format` becomes `type`, as in the `{kind}` row above, while `rotate` and `keep` keep their names) |
 | `server.schedule.{id}` scalar schedule | `scheduler.{id}.schedule`; preserve the exact schedule value and all other task fields. A canonical destination value wins; otherwise copy the legacy value. Unknown IDs or malformed values remain in the `.bak` of their file, are not silently discarded, and produce one warning. |
 | `server.web.*` | `web.*` |
 | `server.web.cookie_consent.message`, `.policy_url` | `privacy.consent.message`, `privacy.consent.policy_url` (`cookie_consent.enabled` is removed) |
@@ -17858,7 +17858,7 @@ The application does **not** implement database-level encryption. This is intent
 
 | Detection Type | Trigger | Severity | Auto-Action |
 |----------------|---------|----------|-------------|
-| **Request Flood** | Requests from one IP exceed 10x the configured endpoint-class limit within the configured window, counting even responses already rejected with 429 | Medium | Temporarily block the IP for `block_duration`, alert |
+| **Request Flood** | Requests from one IP exceed 10x the configured endpoint-class limit within the 60-second abuse window, counting even responses already rejected with 429 | Medium | Temporarily block the IP for `block_duration`, alert |
 | **API Abuse** | Requests associated with one valid token exceed 10x that token's configured endpoint-class limit within 60 seconds, counting rejected requests; this is token-scoped and can trigger behind a shared IP without triggering Request Flood | Medium | Throttle that token, alert; never block the shared IP solely for this signal |
 | **Database Anomaly** | The active database driver's scheduled integrity/foreign-key check fails, or a required database invariant fails during a transaction | Critical | Reject the affected write and enter maintenance for the affected database; do not classify SQL-looking parameter values as query anomalies |
 | **Invalid Config Change** | A watched config edit cannot be parsed, or a key has the wrong container type, during hot reload (a bad scalar value is not this event: it falls through to the next lower layer with one warning); file-only config has no authenticated editor identity, so valid edits are not classified as tampering | High | Keep the active last-known-good in-memory configuration, reject the reload, leave the operator's file untouched and log `config.reload_rejected` (log-only: a rejected edit is an operator mistake, not an attack, so it sends no email and no `security_alert`, as the operator notification rules say) |
@@ -17868,8 +17868,8 @@ The application does **not** implement database-level encryption. This is intent
 **Fixed values:** multiplier `10`, window `60s`, block duration `1h`, automatic IP block and email alert on; abuse detection cannot be disabled and has no settings.
 
 **Request-flood semantics:**
-- **Counted:** every request received from the IP, including those answered `429`, in a sliding `window` (default `60s`, the rate-limit window).
-- **"10x" means the class limit:** a flood is detected when the count in one endpoint class (read, write, health) exceeds `multiplier` × that class's per-window limit, or when the total across all classes exceeds `multiplier` × `limit.global_burst`.
+- **Counted:** every request received from the IP, including those answered `429`, in a sliding 60-second `window`. The abuse window is fixed and independent of the configurable `limit.*.window` values.
+- **"10x" means the class limit:** a flood is detected when the count in one endpoint class (read, write, health) exceeds `multiplier` × that class's limit normalized to the abuse window (`limit.{class}.requests` × 60 ÷ `limit.{class}.window`, rounded up), or when the total across all classes exceeds `multiplier` × `limit.global_burst`.
 - **Action:** an automatic temporary block of `block_duration`, an `abuse.request_flood` audit event and an email. Allowlisted IPs are never counted or blocked.
 
 ### IP Block Management
@@ -43699,7 +43699,7 @@ Use mode `0700` for the project root and run directories when they may hold cred
 
 | Phase | Files | Run With | Tests |
 |-------|-------|----------|-------|
-| **Phase 1 — Toolchain Gate** | `*_test.go` | `make test` | Source-code logic via `go test`; pre-commit gate |
+| **Phase 1 — Toolchain Gate** | `*_test.go` | `make test` (its first part: the unit tier; the Phase 2 basic tier follows in the same target) | Source-code logic via `go test`; pre-commit gate |
 | **Phase 2 — Binary Validation** | `./tests/*.sh` | The basic tier runs inside `make test` (`./tests/run_tests.sh`); the other scripts are run explicitly | Compiled binary behavior — start, `--help`, `--version`, CLI, routes, auth; the basic tier is part of `make test`, the rest is **manual, developer-initiated** |
 
 **Phase 1 — Toolchain Gate (`*_test.go`):**
@@ -43740,7 +43740,7 @@ Use mode `0700` for the project root and run directories when they may hold cred
 
 **Both test phases are REQUIRED for all projects:**
 
-1. **Phase 1 — Toolchain Gate** (`make test`) — source-code logic via `go test`, pre-commit gate
+1. **Phase 1 — Toolchain Gate** (`make test`, first part; the Phase 2 basic tier follows in the same target) — source-code logic via `go test`, pre-commit gate
 2. **Phase 2 — Binary Validation** (`./tests/*.sh`) — compiled binary behavior, debugging — the basic tier runs inside `make test`; the other scripts are **manual, developer-initiated**
 
 **Integration tests MUST be comprehensive:**
