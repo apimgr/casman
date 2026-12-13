@@ -2279,7 +2279,7 @@ This distinction exists for clarity. When referring to OS-level resources that b
 |------|------------|
 | **Rate Limiting** | Server protection against abuse/DDoS - NOT usage limits for monetization (we never do that) |
 | **Background Job** | Server-side scheduled or queued task (backup, sync, cleanup) - managed by internal scheduler, NOT cron |
-| **Canonical Terms Only** | New rules, docs, config, APIs, and UI MUST use the current canonical name only. Do NOT add legacy/compatibility aliases, duplicate terms, or migration wording unless the user explicitly asks for a migration feature. The one built-in exception is the template's own canonical column renames, which the schema step applies in place ("Canonical Column Renames"). |
+| **Canonical Terms Only** | New rules, docs, config, APIs, and UI MUST use the current canonical name only. Do NOT add legacy/compatibility aliases, duplicate terms, or migration wording unless the user explicitly asks for a migration feature. The built-in exceptions are the template's own canonical column renames, which the schema step applies in place ("Canonical Column Renames"), and the "Legacy Keys" table, which rewrites a previous layout's configuration names in place at every start. |
 
 ## Account Types
 
