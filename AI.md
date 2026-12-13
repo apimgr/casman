@@ -8798,7 +8798,7 @@ metrics:
 | Key | Default | Description |
 |-----|---------|-------------|
 | `i18n.default_language` | `en` | Language used when the visitor has no preference |
-| `i18n.available_languages` | `[en, es, fr, de, it, ar]` | Languages offered in the language picker |
+| `i18n.available_languages` | `[en, es, fr, de, it, ar]` | Languages offered in the language picker (enabled languages); the shown default is the required minimum, and every extra locale the project embeds and registers is added to it |
 
 #### `debug.*`: Debug
 
@@ -8884,7 +8884,7 @@ These values are constants in code, never settings. A key of this name in a conf
 | Loki | batch 1000 lines, flush every 1 s, queue 10,000, the `service` label is `{project_name}`; authentication follows what is set (`metrics.loki.token.push` is a bearer token, `metrics.loki.username` with `metrics.loki.password` is Basic) |
 | CSP | no operator additions: the policy comes from the declared third-party services, the tracking provider and the resolved hosts |
 | Contact antispam | per IP 5, per email 3, all senders 60 per 1 h, minimum fill time 3 s, form token valid 12 h, at most 10 links, markup rejected, 3 strikes for a 24 h ban, review 2 to 900 s, duplicate window 24 h |
-| Breach and abuse detection | the thresholds of "Detection Configuration" tables, always on |
+| Breach and abuse detection | the fixed values of "Abuse Detection" (PART 11), always on |
 | Cookie descriptions | translated strings, not configuration; essential cookies are always on and have no key |
 | Database pool | `db.pool.*` only; there is no second set of `max_open`, `max_idle` and `max_lifetime` keys |
 | Rate limits | the login, password-reset and registration limits are `limit.auth_failures` and the endpoint classes; there is no `limit.auth.*` |
@@ -17862,7 +17862,7 @@ The application does **not** implement database-level encryption. This is intent
 
 | Type | Duration | Release | Description |
 |------|----------|---------|-------------|
-| **Temporary** | Configurable (default 1h) | Auto-release after expiry | Rate limit abuse |
+| **Temporary** | Fixed 1h | Auto-release after expiry | Rate limit abuse |
 | **Permanent** | Indefinite | Manual only | Config file entry only |
 
 **Auto-Release:**
@@ -46542,7 +46542,7 @@ make test
 |------|--------|
 | **Supported = has a complete locale file** | A language is supported if and only if a locale file whose message keys exactly match `en.json` (plural messages by key, categories per "Plural key parity") is embedded in the binary (the build-time key check applies to it). No locale file = not supported, anywhere |
 | **One registry** | The supported set comes from ONE registry (code, native name, direction, CLDR plural categories) that is checked at build time against the embedded locale files: registry entries, locale files and the runtime default list MUST be the same set. No separate hardcoded language list in config defaults, the language selector, `Accept-Language` matching or `isSupported` |
-| **Defaults** | The runtime default enabled languages are every embedded locale (the required minimum six plus any extra); an operator may narrow the list but never below the six |
+| **Defaults** | The runtime default enabled languages are the required minimum six plus every extra locale the project embeds and registers (step 3 adds it to the default of `i18n.available_languages`); "configured" means enabled, so a locale that is embedded but not listed is not offered; an operator may narrow the list but never below the six |
 | **Documentation** | README, `--help` and the language selector list only supported languages, derived from or verified against the registry; the stated count MUST equal the number of locale files. Claiming a language with no locale file (for example a README listing Korean without `ko.json`) is a defect |
 | **Adding a language** | Add the locale file, the registry entry (direction + plural categories) and the table row above in the project's docs in one change; the build fails if any of the three is missing |
 
@@ -46612,7 +46612,7 @@ func LanguageMiddleware(next http.Handler) http.Handler {
             lang = parseAcceptLanguage(r.Header.Get("Accept-Language"))
         }
 
-        // 4. Configured default (server.i18n.default_language, a supported code; "en" unless configured)
+        // 4. Configured default (i18n.default_language, a supported code; "en" unless configured)
         if lang == "" {
             lang = defaultLanguage
         }
@@ -47240,7 +47240,7 @@ funcMap := template.FuncMap{
 // Extracts language from request context (set by language detection middleware)
 // If language is unsupported, silently falls back to "en"
 func t(r *http.Request, key string) string {
-    // ?lang= → cookie → Accept-Language → server.i18n.default_language → "en"
+    // ?lang= → cookie → Accept-Language → i18n.default_language → "en"
     lang := i18n.LangFromRequest(r)
     // unsupported lang → falls back to "en"
     return i18n.Translate(lang, key)
@@ -47253,7 +47253,7 @@ func tf(r *http.Request, key string, args map[string]string) string {
 
 // LangFromRequest extracts language preference from request.
 // Falls back to "en" if unsupported. Never returns an invalid language.
-// Priority: ?lang= query param → lang cookie → best supported Accept-Language match → server.i18n.default_language → "en"
+// Priority: ?lang= query param → lang cookie → best supported Accept-Language match → i18n.default_language → "en"
 func LangFromRequest(r *http.Request) string {
     // 1. Query param (the middleware writes the cookie only with Preferences consent)
     if lang := r.URL.Query().Get("lang"); lang != "" {
@@ -47278,7 +47278,7 @@ func LangFromRequest(r *http.Request) string {
             return lang
         }
     }
-    // 4. Configured default (server.i18n.default_language, validated at startup; "en" unless configured)
+    // 4. Configured default (i18n.default_language, validated at startup; "en" unless configured)
     return defaultLanguage
 }
 
@@ -47532,7 +47532,7 @@ LANG=es_ES.UTF-8 {project_name}-cli --help
 
 1. Copy `src/common/i18n/locales/en.json` to `src/common/i18n/locales/{lang}.json` (`{lang}` = the BCP 47 language code, lowercase, e.g. `pt`, `pt-br`, `ko`)
 2. Translate ALL keys (no key may be omitted) and fill the `meta` block: `language` (code), `name` (English name), `native_name`, `direction` (`ltr` or `rtl`), `version`; optional `translators` (names or handles)
-3. Register the language: add it to the language registry (code, native name, direction, CLDR plural categories) and to `config.server.i18n.available_languages`
+3. Register the language: add it to the language registry (code, native name, direction, CLDR plural categories) and to `i18n.available_languages`
 4. Language automatically appears in the language selector (WebUI) and `--lang` flag (CLI)
 5. Run `make test` (or the raw Docker command below) to verify all keys are present
 6. Rebuild ALL binaries — server and CLI both get the new language via `go:embed`
