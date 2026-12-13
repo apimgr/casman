@@ -12909,7 +12909,7 @@ The app automatically watches config files and hot-reloads what it can. Settings
 | Branding/SEO | `branding.*`, `seo.*` |
 | Logging level | `log.level` |
 | Notification settings | `notify.*` (including its `email.smtp.*`) |
-| Security headers | `web.headers.*`; the retained `server.security.headers.clear_site_data.*` compatibility alias (the legacy dotted form, `.on_logout` becoming `_on_logout`) is normalized to `web.headers.clear_site_data_*` before reload classification; other legacy keys are discarded during migration |
+| Security headers | `web.headers.*`; the retained `server.security.headers.clear_site_data.*` compatibility alias (the legacy dotted form: `.{name}` becomes `_{name}`; a legacy name with no canonical setting in this template is discarded with the other legacy keys) is normalized to `web.headers.clear_site_data_*` before reload classification; other legacy keys are discarded during migration |
 | Allowed origins | `web.cors` |
 
 **Requires Graceful Reload (no downtime):**
