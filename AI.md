@@ -8209,7 +8209,7 @@ metrics:
 
 | Key | Default | Description |
 |-----|---------|-------------|
-| `config.dir` | `{config_dir}` | Configuration directory (`--config`, then `CONFIG_DIR`, then this key) |
+| `config.dir` | `{config_dir}` | Configuration directory (`--config`, then `CONFIG_DIR`, then the platform default; the file locates itself through these, so a value written here is informational and never used to find the file) |
 
 #### `data.*`: Directories
 
@@ -53880,7 +53880,7 @@ maintainer_email: jane@example.com
 - Click: id, link_id, timestamp, ip, user_agent, referrer
 
 **Business rules:**
-- Short codes: 6-char alphanumeric (62^6 possibilities)
+- Short codes: 6 generated characters from the lowercase alphabet `a-z0-9` (36^6 possibilities), matched case-insensitively like every name ("Reserved-name matching")
 - Custom slugs: 3–20 chars, alphanumeric + hyphens
 - Expired links return 410 Gone
 - Click tracking excludes bot traffic
