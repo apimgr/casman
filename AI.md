@@ -4709,7 +4709,7 @@ Content-Type: application/json
 | **Variables** | `camelCase` | `userEmail`, `isValid`, `retryCount` |
 | **Interfaces** | `PascalCase` + `-er` suffix | `Reader`, `UserStore`, `Authenticator` |
 
-**Operator page content** is rendered only through the one helper defined in "Page Content" (`branding.content`); no handler reads that configuration itself, except the source helper of the JSON `about` and `terms` responses defined there.
+**Operator page content** is rendered only through the one helper defined in "Page Content" (`branding.content`); no handler reads that configuration itself, except the source helper of the JSON `about` and `terms` responses and the `extension` field of the JSON `privacy` response, both defined there.
 
 ### Naming Rules
 
@@ -19089,11 +19089,11 @@ privacy:
 
 | Keys | Role |
 |------|------|
-| `consent.*` (banner message, `message_if_sold`, buttons, policy link, `show_preferences`, `preferences_text`; the banner is always fixed to the bottom of the viewport), `cookies.*.enabled` | Banner text and behavior: an empty text value falls back to the built-in translation key of the visitor's language, a set value is shown as written in every language; the other keys change what the server does and add no page text. `cookies.*.enabled` decides only whether a category is offered to the visitor; the consent state is the visitor's own `cookie_consent` cookie, and without it every non-essential category is off |
+| `consent.*` (banner message, `message_if_sold`, buttons, policy link, `show_preferences`, `preferences_text`; the banner is always fixed to the bottom of the viewport), `cookies.preferences_enabled`, `cookies.analytics_enabled` | Banner text and behavior: an empty text value falls back to the built-in translation key of the visitor's language, a set value is shown as written in every language; the other keys change what the server does and add no page text. `cookies.preferences_enabled` and `cookies.analytics_enabled` decide only whether a category is offered to the visitor; the consent state is the visitor's own `cookie_consent` cookie, and without it every non-essential category is off |
 | `privacy.data.sold` | Behavior AND page: picks the banner message variant (`message` or `message_if_sold`), the CCPA opt-out and the Data Usage text |
-| `privacy.data.stored_on_server`, `privacy.data.sharing`, `retention.*`, `cookies.*.description`, `third_party.services` | Page content only: they fill the Data Storage, Data Retention, Cookie Policy and Third Parties sections of `/server/privacy` |
+| `privacy.data.stored_on_server`, `privacy.data.sharing`, `retention.*`, `third_party.services` | Page content only: they fill the Data Storage, Data Retention and Third Parties sections of `/server/privacy`; the category descriptions of the Cookie Policy section are translated strings of the locale catalog, not configuration |
 
-**Privacy settings schema contract.** The YAML tree above is the one complete `privacy.*` schema, with its defaults; every consumer (the cookie banner, the privacy page, the compliance controls, the CCPA opt-out) reads these keys and no others. Client IP addresses (IPv4 and IPv6) are never hashed, truncated or anonymized anywhere in the server's own records: access logs, security and audit events, rate-limit state and abuse blocking record the real address, because a log that cannot name the address cannot be used to investigate or block it; privacy is served by log retention and access control, not by altering the address. What the server SENDS to a third party is separate: the address itself is never sent, only a value derived from it (the analytics example's country). Persistence: the tree is set in `server.yml` or any `server.d/` drop-in (file mode `0600`; PART 5 → "Configuration Files"); the server never writes it. Validation, applied at load and on every hot reload: booleans are real booleans; `consent.message`, `consent.message_if_sold` and `retention.period` at most 2000 characters; every `description`, `description_suffix_*` and `privacy.data.sharing[].data` / `.when` / `.condition` at most 500 characters; button labels and `preferences_text` at most 40; `consent.policy_text` at most 80; `consent.policy_version` 1-32 characters of `[A-Za-z0-9._-]`; `consent.policy_url` a relative path starting with a single `/` or an `https://` URL; `third_party.services` at most 50 entries, each with `name`, `purpose`, `data_sent` (at most 200 characters each) and `policy_url` (`https://`); `privacy.data.sharing` at most 20 entries; all text is plain text and is escaped when rendered; `cookies.essential.enabled` is always `true` and a different value is rejected. A bad value in the file is the configuration-input case ("Invalid → default"): that key falls through to the next lower layer (finally its default) with ONE warning naming the key, at start and on a hot reload alike; only a file that cannot be parsed, or a key of the wrong container type (a list where a mapping is required), is rejected as a whole on a reload, and the last-known-good configuration stays active (`config.reload_rejected`). This project has no settings API, so there is no save route and no `400`: an edit of the file takes effect without a restart through the hot reload and is recorded as `config.file_changed` (changed keys, never text values).
+**Privacy settings schema contract.** The YAML tree above is the one complete `privacy.*` schema, with its defaults; every consumer (the cookie banner, the privacy page, the compliance controls, the CCPA opt-out) reads these keys and no others. Client IP addresses (IPv4 and IPv6) are never hashed, truncated or anonymized anywhere in the server's own records: access logs, security and audit events, rate-limit state and abuse blocking record the real address, because a log that cannot name the address cannot be used to investigate or block it; privacy is served by log retention and access control, not by altering the address. What the server SENDS to a third party is separate: the address itself is never sent, only a value derived from it (the analytics example's country). Persistence: the tree is set in `server.yml` or any `server.d/` drop-in (file mode `0600`; PART 5 → "Configuration Files"); the server never writes it. Validation, applied at load and on every hot reload: booleans are real booleans; `consent.message`, `consent.message_if_sold` and `retention.period` at most 2000 characters; every `privacy.data.sharing[].data` / `.when` / `.condition` at most 500 characters; button labels and `preferences_text` at most 40; `consent.policy_text` at most 80; `consent.policy_version` 1-32 characters of `[A-Za-z0-9._-]`; `consent.policy_url` a relative path starting with a single `/` or an `https://` URL; `third_party.services` at most 50 entries, each with `name`, `purpose`, `data_sent` (at most 200 characters each) and `policy_url` (`https://`); `privacy.data.sharing` at most 20 entries; all text is plain text and is escaped when rendered; `cookies.essential.enabled` is always `true` and a different value is rejected. A bad value in the file is the configuration-input case ("Invalid → default"): that key falls through to the next lower layer (finally its default) with ONE warning naming the key, at start and on a hot reload alike; only a file that cannot be parsed, or a key of the wrong container type (a list where a mapping is required), is rejected as a whole on a reload, and the last-known-good configuration stays active (`config.reload_rejected`). This project has no settings API, so there is no save route and no `400`: an edit of the file takes effect without a restart through the hot reload and is recorded as `config.file_changed` (changed keys, never text values).
 
 ### Built-in privacy text (not configurable)
 
@@ -19226,22 +19226,11 @@ type ConsentConfig struct {
     } `yaml:"buttons"`
 }
 
-// CookieCategories with dynamic description suffixes
+// CookieCategories says which optional categories are offered. The category descriptions are translated
+// strings of the locale catalog (privacy.cookies.*), never configuration
 type CookieCategories struct {
-    Essential   CookieCategory `yaml:"essential"`
-    Preferences CookieCategory `yaml:"preferences"`
-    Analytics   AnalyticsCookie `yaml:"analytics"`
-}
-
-type CookieCategory struct {
-    Enabled     bool   `yaml:"enabled"`
-    Description string `yaml:"description"`
-}
-
-type AnalyticsCookie struct {
-    CookieCategory         `yaml:",inline"`
-    DescriptionSuffixNotSold string `yaml:"description_suffix_not_sold"`
-    DescriptionSuffixSold    string `yaml:"description_suffix_sold"`
+    PreferencesEnabled bool `yaml:"preferences_enabled"`
+    AnalyticsEnabled   bool `yaml:"analytics_enabled"`
 }
 
 // PrivacyContent is the built-in privacy text with sold/not-sold variants.
@@ -19271,13 +19260,13 @@ func (p *PrivacyConfig) GetConsentMessage() string {
     return p.Consent.Message
 }
 
-// GetAnalyticsDescription returns appropriate description
-func (p *PrivacyConfig) GetAnalyticsDescription() string {
-    base := p.Cookies.Analytics.Description
+// GetAnalyticsDescription returns the translated analytics description with the sold or not-sold suffix
+func (p *PrivacyConfig) GetAnalyticsDescription(lang string) string {
+    suffix := "privacy.cookies.analytics_suffix_not_sold"
     if p.Data.Sold {
-        return base + " " + p.Cookies.Analytics.DescriptionSuffixSold
+        suffix = "privacy.cookies.analytics_suffix_sold"
     }
-    return base + " " + p.Cookies.Analytics.DescriptionSuffixNotSold
+    return i18n.T(lang, "privacy.cookies.analytics") + " " + i18n.T(lang, suffix)
 }
 
 // GetDataUsageContent returns appropriate content
@@ -29729,7 +29718,7 @@ branding:
 | **Variables** | The placeholders of "Footer Customization → Available Footer Variables" work in every body |
 | **Links** | A body MUST NOT link `/server/contact` (PART 16 → "Who can reach the form"). Scripts, styles, forms and frames are stripped by the sanitizer |
 | **Limits** | At most 256 KiB per body. A larger body, an unknown `format` or any other unusable value is ignored, one warning names the key, and the built-in content is used (the "Invalid → default" rule, PART 5) |
-| **Rendering** | One helper returns the final, sanitized, language-resolved HTML for a request: `operatorHTML(r *http.Request, name string) template.HTML`, where `name` is `header`, `about`, `privacy`, `terms` or `footer`. It returns an empty string when there is no usable entry, and then the built-in content applies. Every template calls it. The only other readers are the JSON responses that carry the content itself (`/api/{api_version}/server/about` and `/api/{api_version}/server/terms`): each calls the source helper `operatorSource(r *http.Request, name string) (body, format string, ok bool)`, which returns the language-resolved body after placeholder substitution as written (not sanitized or rendered: the client renders it), with its configured `format` (`md`, `html` or `txt`; the JSON field names them `markdown`, `html` and `text`), and `ok` false when there is no usable entry, then the built-in text applies. No other handler reads the configuration itself |
+| **Rendering** | One helper returns the final, sanitized, language-resolved HTML for a request: `operatorHTML(r *http.Request, name string) template.HTML`, where `name` is `header`, `about`, `privacy`, `terms` or `footer`. It returns an empty string when there is no usable entry, and then the built-in content applies. Every template calls it. The only other readers are the JSON responses that carry the content itself (`/api/{api_version}/server/about` and `/api/{api_version}/server/terms`): each calls the source helper `operatorSource(r *http.Request, name string) (body, format string, ok bool)`, which returns the language-resolved body after placeholder substitution as written (not sanitized or rendered: the client renders it), with its configured `format` (`md`, `html` or `txt`; the JSON field names them `markdown`, `html` and `text`), and `ok` false when there is no usable entry, then the built-in text applies. The JSON `privacy` response (`/api/{api_version}/server/privacy`) carries only the sanitized extension, as its `extension` field from `operatorHTML(r, "privacy")` (empty when there is none), and never the source. No other handler reads the configuration itself |
 | **Overlay hosts** | Bodies are served as written. The Tor and I2P privacy rules apply to built-in content only, so an operator must not put clearnet identity into a body that is also shown on `.onion` or `.i2p` |
 
 ### Image Files (`{data_dir}/assets/`)
@@ -31493,15 +31482,15 @@ Language is detected automatically and changed in Preferences. It is never a hea
     <p>We use cookies to ensure our website functions properly and to improve your experience.</p>
 
     <h3>Essential Cookies</h3>
-    <p>{{ .Privacy.Cookies.Essential.Description }}</p>
+    <p>{{t .Lang "privacy.cookies.essential"}}</p>
 
     <h3>Preference Cookies</h3>
-    <p>{{ .Privacy.Cookies.Preferences.Description }}</p>
+    <p>{{t .Lang "privacy.cookies.preferences"}}</p>
 
     <h3>Analytics Cookies</h3>
     {{ if .Tracking.Type }}
     <!-- Dynamic: GetAnalyticsDescription() returns description + appropriate suffix based on data.sold -->
-    <p>{{ .Privacy.GetAnalyticsDescription }}</p>
+    <p>{{ .Privacy.GetAnalyticsDescription .Lang }}</p>
     <p>We use <strong>{{ .Tracking.TypeName }}</strong> for analytics.</p>
     {{ else }}
     <p>We do not use analytics tracking on this site.</p>
@@ -31726,18 +31715,20 @@ Language is detected automatically and changed in Preferences. It is never a hea
     "content": {
       "consent_message": "...",
       "data_usage": "..."
-    }
+    },
+    "extension": ""
   }
 }
 ```
 
 **Dynamic Fields:**
 - `summary.data_sold`: Reflects `privacy.data.sold`
-- `cookies.analytics.description`: From `GetAnalyticsDescription()` (includes suffix)
+- `cookies.analytics.description`: From `GetAnalyticsDescription(lang)`: the translated analytics description plus the sold or not-sold suffix
 - `content.consent_message`: From `GetConsentMessage()` (returns sold/not-sold message)
 - `content.data_usage`: From `GetDataUsageContent()` (returns sold/not-sold content)
 - `ccpa.applicable`: `true` only when `privacy.data.sold = true` (the `ccpa` object is always included; the CCPA opt-out UI is only shown when `applicable` is `true`; when it is `false` the page shows the "we do not sell" notice and no control)
 - `ccpa.user_opted_out`: From the `ccpa_opt_out` cookie check
+- `extension`: The sanitized `branding.content.privacy` extension for the request's language, from `operatorHTML(r, "privacy")`; `""` when there is none
 
 **Note:** The `tracking` and `third_party.services` fields are populated based on `tracking` config. If no tracking is configured, they remain empty.
 
@@ -31749,7 +31740,7 @@ Language is detected automatically and changed in Preferences. It is never a hea
 | **Consent Banner** | `privacy.consent.message`, `privacy.consent.message_if_sold`, `privacy.consent.policy_url`, `privacy.consent.policy_text`, `privacy.consent.policy_version`, `privacy.consent.buttons_decline`, `privacy.consent.buttons_accept` |
 
 When a configured string is empty, use localized built-in keys `privacy.consent.message`, `privacy.consent.policy_label`, `privacy.consent.accept`, `privacy.consent.decline`, and `privacy.consent.preferences`; include all five in every shipped locale, with English complete as the fallback.
-| **Cookie Descriptions** | `privacy.cookies.essential`, `privacy.cookies.preferences`, `privacy.cookies.analytics` |
+| **Cookie Descriptions** | None: translated strings of the locale catalog (`privacy.cookies.essential`, `privacy.cookies.preferences`, `privacy.cookies.analytics`, and the analytics suffixes `privacy.cookies.analytics_suffix_sold` and `privacy.cookies.analytics_suffix_not_sold`; every shipped locale has all five), not configuration; `privacy.cookies.preferences_enabled` and `privacy.cookies.analytics_enabled` only decide which categories are offered |
 | **Privacy text** | Built-in, not configurable (`data_collection`, `data_usage`, `data_usage_if_sold`, `data_security`); the operator extends the page with `branding.content.privacy` |
 | **Data Retention** | `privacy.retention.period` (operator text, localized by the per-language map; empty = the translated built-in key), `privacy.retention.export_available`, `privacy.retention.deletion_available` |
 | **Third Parties** | `privacy.third_party.services[]` (name, purpose, data_sent, policy_url) |
@@ -46963,6 +46954,13 @@ var localeFS embed.FS
     "preference_cookies": "Cookies de preferencia",
     "analytics_cookies": "Cookies de análisis",
     "no_analytics": "No usamos seguimiento analítico en este sitio.",
+    "cookies": {
+      "essential": "Necesarias para que el sitio funcione: la cookie del propietario, los tokens de seguridad y la propia cookie de consentimiento.",
+      "preferences": "Recuerdan sus ajustes, como el tema, el idioma y las preferencias de la interfaz.",
+      "analytics": "Nos ayudan a entender cómo usan el sitio los visitantes. Los datos de análisis se anonimizan.",
+      "analytics_suffix_not_sold": "Nunca se venden.",
+      "analytics_suffix_sold": "Pueden compartirse con terceros."
+    },
     "manage_cookies": "Gestionar preferencias de cookies",
     "data_we_collect": "Datos que recopilamos",
     "how_we_use": "Cómo usamos sus datos",
