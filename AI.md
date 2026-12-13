@@ -26292,9 +26292,11 @@ document.querySelectorAll('.theme-toggle-form').forEach((form) => {
     const next = nextTheme(live);
     form.elements.theme.value = next;
     try {
-      // The 303 is not followed: an opaque redirect means the server stored the value
-      const response = await fetch(form.action, { method: 'POST', body: new FormData(form), credentials: 'same-origin', redirect: 'manual' });
-      if (!response.ok && response.type !== 'opaqueredirect') throw new Error(String(response.status));
+      // The same-origin 303 is followed: its landing URL carries consent_required=1 when the server stored nothing
+      const response = await fetch(form.action, { method: 'POST', body: new FormData(form), credentials: 'same-origin', redirect: 'follow' });
+      if (!response.ok) throw new Error(String(response.status));
+      // Without Preferences consent nothing was stored: the plain form POST below shows the consent notice
+      if (new URL(response.url).searchParams.has('consent_required')) throw new Error('consent');
       document.documentElement.classList.remove(...THEMES.map((t) => `theme-${t}`));
       document.documentElement.classList.add(`theme-${next}`);
       form.elements.theme.value = nextTheme(next);
@@ -28532,9 +28534,11 @@ document.querySelectorAll('.theme-toggle-form').forEach((form) => {
     const next = nextTheme(live);
     form.elements.theme.value = next;
     try {
-      // The 303 is not followed: an opaque redirect means the server stored the value
-      const response = await fetch(form.action, { method: 'POST', body: new FormData(form), credentials: 'same-origin', redirect: 'manual' });
-      if (!response.ok && response.type !== 'opaqueredirect') throw new Error(String(response.status));
+      // The same-origin 303 is followed: its landing URL carries consent_required=1 when the server stored nothing
+      const response = await fetch(form.action, { method: 'POST', body: new FormData(form), credentials: 'same-origin', redirect: 'follow' });
+      if (!response.ok) throw new Error(String(response.status));
+      // Without Preferences consent nothing was stored: the plain form POST below shows the consent notice
+      if (new URL(response.url).searchParams.has('consent_required')) throw new Error('consent');
       document.documentElement.classList.remove(...THEMES.map((t) => `theme-${t}`));
       document.documentElement.classList.add(`theme-${next}`);
       form.elements.theme.value = nextTheme(next);
