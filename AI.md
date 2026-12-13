@@ -8904,7 +8904,7 @@ These values are constants in code, never settings. A key of this name in a conf
 | `server.security_headers.hsts`, `.hsts_max_age` | `web.hsts.enabled`, `web.hsts.max_age_seconds` (the other `security_headers.*` keys are removed: the spec fixes them) |
 | `server.security.hsts.*` | `web.hsts.*` |
 | `server.security.nel.*` | `web.headers.nel_*` |
-| `server.security.headers.clear_site_data.*` | `web.headers.clear_site_data_*`; this retained compatibility alias is normalized to the canonical path before hot-reload classification (the other `security.headers.*` keys are removed) |
+| `server.security.headers.clear_site_data.*` | `web.headers.clear_site_data_*`; this retained compatibility alias is normalized to the canonical path before hot-reload classification (the other `server.security.headers.*` keys are removed) |
 | `server.security.csrf.*`, `web.csrf.*` | `web.csrf.*` |
 | top-level `db.*` | `db.*` (`type` becomes `driver`; the keys under `primary` move up one level) |
 | `server.title`, `server.description` | `branding.title`, `branding.description` |
@@ -12909,7 +12909,7 @@ The app automatically watches config files and hot-reloads what it can. Settings
 | Branding/SEO | `branding.*`, `seo.*` |
 | Logging level | `log.level` |
 | Notification settings | `notify.*` (including its `email.smtp.*`) |
-| Security headers | `web.headers.*`; the retained `security.headers.clear_site_data_*` compatibility alias is normalized to `web.headers.clear_site_data_*` before reload classification; other legacy keys are discarded during migration |
+| Security headers | `web.headers.*`; the retained `server.security.headers.clear_site_data.*` compatibility alias (the legacy dotted form, `.on_logout` becoming `_on_logout`) is normalized to `web.headers.clear_site_data_*` before reload classification; other legacy keys are discarded during migration |
 | Allowed origins | `web.cors` |
 
 **Requires Graceful Reload (no downtime):**
