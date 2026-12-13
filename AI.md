@@ -1251,7 +1251,7 @@ Quick reference: Accept `yes/no`, `true/false`, `1/0`, `on/off`, `enable/disable
 
 | NEVER | Instead |
 |-------|---------|
-| Use bcrypt or any hash for the backup password | The backup password is never hashed: it is encrypted at rest (`enc:v1:`, PART 11) and Argon2id only derives the archive key; Argon2id (never bcrypt) hashes login passwords |
+| Use bcrypt or any hash for the backup password | The backup password is never hashed: it is encrypted at rest (`enc:v1:`, PART 11) and Argon2id only derives the archive key; Argon2id (never bcrypt) hashes login passwords, in a project that defines account login |
 | Put Dockerfile in project root | Put in `docker/Dockerfile` |
 | Use .env files | Hardcode sane defaults in docker-compose |
 | Run docker-compose in project dir | Use temp directory workflow |
@@ -1264,7 +1264,7 @@ Quick reference: Accept `yes/no`, `true/false`, `1/0`, `on/off`, `enable/disable
 | Use external cron for scheduling | Use internal scheduler (PART 18) |
 | Add comments to JSON files | JSON has no comment syntax |
 | Use `-musl` suffix in binary names | Alpine builds are not musl-specific |
-| Store passwords, the backup password or tokens in plaintext | Login passwords: Argon2id hash; the backup password: `enc:v1:` encryption at rest; tokens: SHA-256 hash |
+| Store passwords, the backup password or tokens in plaintext | Login passwords (only where a project defines account login): Argon2id hash; the backup password: `enc:v1:` encryption at rest; tokens: SHA-256 hash |
 | Implement usage limits/quotas | Rate limits protect servers; usage limits extract money |
 | Create enterprise/premium tiers | All features free for all users, always |
 | Use plural directory names | Use singular: `handler/`, `model/`, not `handlers/` (the fixed exceptions are `src/paths/`, because its singular `path` would collide with the standard library `path` package, and `src/server/metrics/`, the established name of the Prometheus subject) |
@@ -1459,7 +1459,7 @@ paths:
 ## KEY DECISIONS (pre-answered)
 | Question | Answer | Reference |
 |----------|--------|-----------|
-| Password hashing? | Login passwords: Argon2id (NEVER bcrypt); the backup password is encrypted, not hashed | PART 11 |
+| Password hashing? | Login passwords (only where a project defines account login): Argon2id (NEVER bcrypt); the backup password is encrypted, not hashed | PART 11 |
 | Where is Dockerfile? | `docker/Dockerfile` (NEVER root) | PART 26 |
 | CGO enabled? | NEVER (CGO_ENABLED=0 always) | PART 7 |
 | Premium features? | NEVER (all features free) | PART 1 |
@@ -1715,12 +1715,12 @@ Purpose:
 - `{project_name}` = [actual project name]
 - `{project_org}` = [organization name]
 ## NEVER Do (Top 19) - VIOLATIONS ARE BUGS
-1. Use bcrypt or any hash for passwords → Argon2id for login passwords; the backup password is encrypted at rest, never hashed
+1. Use bcrypt or any hash for passwords → Argon2id for login passwords (only where a project defines account login); the backup password is encrypted at rest, never hashed
 2. Put Dockerfile in root → `docker/Dockerfile`
 3. Use CGO → CGO_ENABLED=0 always
 4. Hardcode dev values → Detect at runtime
 5. Use external cron → Internal scheduler (PART 18)
-6. Store passwords or the backup password in plaintext → Argon2id hash (login), `enc:v1:` encryption (backup password); API tokens use SHA-256
+6. Store passwords or the backup password in plaintext → Argon2id hash (login, only where a project defines account login), `enc:v1:` encryption (backup password); API tokens use SHA-256
 7. Create premium tiers → All features free, no paywalls
 8. Use Makefile in CI/CD → Explicit commands only
 9. Guess or assume values that a command can produce → Run the command (`date`, `basename "$PWD"`, `git config user.email`, `git rev-parse --short=7 HEAD`, `uname -m`, etc.) — when no command applies, read spec or ask user
@@ -17828,7 +17828,7 @@ In the audit events below, `User ID` means the owner id in this project (a rando
 
 | Data Type | Protection | Method |
 |-----------|------------|--------|
-| Login passwords | Always hashed | Argon2id |
+| Login passwords (only where a project defines account login) | Always hashed | Argon2id |
 | Backup password (`backup.encryption.password`) | Encrypted at rest (`enc:v1:`), never hashed, because the server must use it | AES-256-GCM at rest; Argon2id derives the archive key from it |
 | API tokens | Always hashed | SHA-256 |
 | Backups | Encrypted if password set | AES-256-GCM (derived key) |
