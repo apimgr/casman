@@ -1126,7 +1126,8 @@ src/
 │   ├── store/                 # Data access layer
 │   │   ├── store.go           # Store interface
 │   │   ├── sqlite.go          # SQLite implementation
-│   │   └── libsql.go          # libsql/Turso remote implementation
+│   │   ├── libsql.go          # libsql/Turso remote implementation
+│   │   └── sql.go             # PostgreSQL, MySQL/MariaDB and MSSQL remote implementation
 │   └── template/              # HTML templates (if not embedded)
 │       ├── layout/            # Base layouts
 │       ├── page/              # Full pages
@@ -2271,7 +2272,7 @@ This distinction exists for clarity. When referring to OS-level resources that b
 
 | Term | Definition |
 |------|------------|
-| **Single Instance** | This app runs as a single instance with a local SQLite database (or remote libsql/Turso). There is no cluster mode, no horizontal scaling, no node election, and no cluster join; the CLI client connects to ONE server (`server.primary`) and has no `cluster` node list. |
+| **Single Instance** | This app runs as a single instance with a local SQLite database, or with ONE remote database (libsql/Turso, PostgreSQL, MySQL/MariaDB or MSSQL): a remote database is still used by this one instance. There is no cluster mode, no horizontal scaling, no node election, and no cluster join; the CLI client connects to ONE server (`server.primary`) and has no `cluster` node list. |
 
 ## Extended Functionality Terms
 
@@ -4083,9 +4084,12 @@ Enter choice [1-4]:
 Which database should be used?
 
 a) SQLite (local, default)
-b) libsql/Turso (remote)
+b) PostgreSQL (remote)
+c) MySQL/MariaDB (remote)
+d) MSSQL (remote)
+e) libsql/Turso (remote)
 
-Enter choice [a-b]:
+Enter choice [a-e]:
 ```
 
 **Rules:**
@@ -5758,6 +5762,7 @@ For MIT, ISC and BSD-2-Clause licenses, a summary table is sufficient. BSD-3-Cla
 | github.com/go-chi/chi/v5 | {version} | MIT | 2015-present Peter Kieltyka, Google Inc. |
 | modernc.org/sqlite | {version} | BSD-3-Clause | 2017 The Sqlite Authors |
 | github.com/tursodatabase/libsql-client-go | {version} | MIT | 2023-2024 Turso Authors |
+| github.com/jackc/pgx/v5 | {version} | MIT | 2013-2024 Jack Christensen |
 
 BSD-3-Clause: neither the names of the copyright holders nor the names of their contributors may be used to endorse or promote products derived from this software without specific prior written permission.
 
@@ -5804,6 +5809,7 @@ This software includes the following third-party libraries:
 |---------|---------|---------|-----------|
 | github.com/go-chi/chi/v5 | {version} | MIT | 2015-present Peter Kieltyka, Google Inc. |
 | github.com/tursodatabase/libsql-client-go | {version} | MIT | 2023-2024 Turso Authors |
+| github.com/jackc/pgx/v5 | {version} | MIT | 2013-2024 Jack Christensen |
 | github.com/redis/go-redis/v9 | {version} | BSD-2-Clause | 2012-2024 The go-redis Authors |
 | modernc.org/sqlite | {version} | BSD-3-Clause | 2017 The Sqlite Authors |
 | golang.org/x/crypto | {version} | BSD-3-Clause | 2009 The Go Authors |
@@ -6656,8 +6662,11 @@ require (
 |----------|---------|-------------|----------------|-------|
 | **SQLite** | `modernc.org/sqlite` | `sqlite` | `sqlite`, `sqlite2`, `sqlite3` | Pure Go, NO CGO |
 | **libSQL** | `github.com/tursodatabase/libsql-client-go` | `libsql` | `libsql`, `turso` | Pure Go, remote only (Turso/sqld) |
+| **PostgreSQL** | `github.com/jackc/pgx/v5/stdlib` | `pgx` | `postgres`, `pgsql`, `postgresql` | Pure Go, best performance |
+| **MySQL/MariaDB** | `github.com/go-sql-driver/mysql` | `mysql` | `mysql`, `mariadb` | Pure Go |
+| **MSSQL** | `github.com/microsoft/go-mssqldb` | `sqlserver` | `mssql` | Pure Go |
 
-**Driver Name vs Config Aliases:** The "Driver Name" column shows what Go's `sql.Open()` expects. The "Config Aliases" column shows what users can put in config files - these get normalized to the actual driver name internally. Users should use the friendly aliases (`sqlite`, `libsql`) in configs.
+**Driver Name vs Config Aliases:** The "Driver Name" column shows what Go's `sql.Open()` expects. The "Config Aliases" column shows what users can put in config files - these get normalized to the actual driver name internally. Users should use the friendly aliases (`postgres`, `mysql`, `mssql`, `sqlite`, `libsql`) in configs.
 
 ### Cache
 
@@ -6730,6 +6739,15 @@ func normalizeDriver(driver string) string {
     case "libsql", "turso":
         // Turso/libSQL remote database
         return "libsql"
+    case "postgres", "pgsql", "postgresql":
+        // pgx is the actual driver name
+        return "pgx"
+    case "mysql", "mariadb":
+        // MariaDB uses same driver as MySQL
+        return "mysql"
+    case "mssql":
+        // Microsoft driver uses "sqlserver"
+        return "sqlserver"
     default:
         return driver
     }
@@ -6829,7 +6847,7 @@ func openLibSQL(url, token string) (*sql.DB, error) {
 require github.com/tursodatabase/libsql-client-go {version}
 ```
 
-**When to use libSQL vs SQLite:**
+**When to use which driver:**
 
 | Use Case | Driver |
 |----------|--------|
@@ -6837,6 +6855,7 @@ require github.com/tursodatabase/libsql-client-go {version}
 | Single server, local data | `sqlite` (modernc.org/sqlite) |
 | A single instance whose database is hosted (Turso cloud) | `libsql` |
 | Self-hosted libSQL server | `libsql` |
+| A managed or shared PostgreSQL, MySQL/MariaDB or MSSQL server | `postgres`, `mysql` or `mssql` |
 | Embedded, no network | `sqlite` |
 
 ### Forbidden Libraries
@@ -6845,7 +6864,7 @@ require github.com/tursodatabase/libsql-client-go {version}
 |---------|--------|-------------|
 | `github.com/mattn/go-sqlite3` | Requires CGO | `modernc.org/sqlite` |
 | `github.com/tursodatabase/go-libsql` | Requires CGO (`CGO_ENABLED=1`) and ships native libraries for four platforms only | `github.com/tursodatabase/libsql-client-go` (remote, pure Go) |
-| `github.com/lib/pq` | PostgreSQL driver, not needed | use `libsql` for remote |
+| `github.com/lib/pq` | Outdated, less performant | `github.com/jackc/pgx/v5` |
 | `github.com/ooni/go-libtor` | Requires CGO | `github.com/cretz/bine` + external Tor |
 | `github.com/dgrijalva/jwt-go` | Unmaintained, security issues | `github.com/golang-jwt/jwt/v5` |
 | `github.com/gorilla/mux` | Archived, no longer maintained | `github.com/go-chi/chi/v5` |
@@ -6868,6 +6887,12 @@ require (
 	modernc.org/sqlite {version}
 	// libSQL/Turso (remote)
 	github.com/tursodatabase/libsql-client-go {version}
+	// PostgreSQL
+	github.com/jackc/pgx/v5 {version}
+	// MySQL/MariaDB
+	github.com/go-sql-driver/mysql {version}
+	// MSSQL
+	github.com/microsoft/go-mssqldb {version}
 
 	// Cache
 	// Valkey/Redis
@@ -7490,7 +7515,7 @@ func setupMiddleware(handler http.Handler) http.Handler {
 |------|---------|
 | **server.yml** | YAML configuration file on disk |
 | **Configuration** | Settings (stored only in the config files: `server.yml`, `server.d/*` and `secrets.yml`) |
-| **Database** | SQLite (local) or libsql/Turso (remote) |
+| **Database** | SQLite (local) or one remote database: libsql/Turso, PostgreSQL, MySQL/MariaDB or MSSQL |
 | **Server Address** | The bind address for the server (e.g., `[::]`, `0.0.0.0`, `127.0.0.1`) |
 | **FQDN** | Fully Qualified Domain Name (e.g., `api.example.com`) |
 
@@ -7498,7 +7523,7 @@ func setupMiddleware(handler http.Handler) http.Handler {
 
 ### Configuration Source of Truth
 
-The merged configuration (`server.yml`, the ordered `server.d/*` drop-ins and `secrets.yml`; see "Configuration Files") is the sole source of truth for configuration. The SQLite (or remote libsql/Turso) database stores resource state, owner tokens, audit log entries, etc. — never user accounts or operator-editable configuration.
+The merged configuration (`server.yml`, the ordered `server.d/*` drop-ins and `secrets.yml`; see "Configuration Files") is the sole source of truth for configuration. The SQLite (or remote) database stores resource state, owner tokens, audit log entries, etc. — never user accounts or operator-editable configuration.
 
 ```
 server.yml + server.d/* + secrets.yml merged (source of truth)
@@ -7622,11 +7647,11 @@ Self-Healing Successful?                        │
 │  1. Check database status                                   │
 │     └─ {project_name} db status                             │
 │                                                             │
-│  2. Verify network connectivity (libsql/Turso only)         │
-│     └─ ping your-db.turso.io                                │
+│  2. Verify network connectivity (remote database only)      │
+│     └─ ping your-db.example.com                             │
 │                                                             │
 │  3. Check database credentials                              │
-│     └─ Verify TURSO_AUTH_TOKEN in server.yml or environment │
+│     └─ Verify the database credentials in secrets.yml       │
 │                                                             │
 │  4. Check database logs                                     │
 │     └─ {project_name} db logs                               │
@@ -7643,8 +7668,8 @@ Self-Healing Successful?                        │
 | Check | Command/Action | What to Look For |
 |-------|----------------|------------------|
 | DB status | `{project_name} db status` | Connected |
-| Network (libsql) | `ping your-db.turso.io` | Response |
-| Credentials | Check secrets.yml / TURSO_AUTH_TOKEN | Correct token |
+| Network (remote) | `ping your-db.example.com` | Response |
+| Credentials | Check secrets.yml (`db.password` or `db.token`) | Correct credential |
 | SQLite file | Check `{data_dir}/db/server.db` | File exists and readable |
 
 **Disk Full:**
@@ -7807,19 +7832,23 @@ maintenance:
 
 ```yaml
 db:
-  # or "libsql" for remote Turso/libsql
+  # sqlite (default), or one remote driver: libsql, postgres, mysql (mariadb) or mssql
   driver: sqlite
   # auto-created for sqlite
   url: "{data_dir}/db/server.db"
-    # For remote libsql:
+    # For a remote libsql:
     # driver: libsql
     # url: libsql://your-db-name.turso.io
     # token: ${TURSO_AUTH_TOKEN} (never in the URL: the driver refuses it there); it is a secret, so it lives in secrets.yml as database.token
+    # For a remote PostgreSQL, MySQL/MariaDB or MSSQL:
+    # driver: postgres
+    # url: postgresql://{user}@host:5432/{database}
+    # the password is a secret, so it lives in secrets.yml as db.password
 ```
 
 ### Full Database Schema Summary
 
-**Table names:** the SQLite names are the unprefixed names (`rate_limits`, `audit_log`), all in `server.db`. In a remote libsql/Turso database the same tables carry the prefix `srv_` (`rate_limits` becomes `srv_rate_limits`), and there is no other prefix. The specification's SQL is written with the unprefixed names; the database layer owns the mapping: every table and index name goes through ONE function that returns the name unchanged for SQLite and `srv_` plus the name for libsql, and no query, `CREATE` or schema-update statement spells a table or index name any other way, so the same statements and the same code serve both drivers. An index name follows its table (`idx_rate_limits_window` becomes `srv_idx_rate_limits_window`), because index names are database-wide.
+**Table names:** the SQLite names are the unprefixed names (`rate_limits`, `audit_log`), all in `server.db`. In a remote database (libsql/Turso, PostgreSQL, MySQL/MariaDB or MSSQL; MSSQL uses the `dbo` schema with the same prefixed names) the same tables carry the prefix `srv_` (`rate_limits` becomes `srv_rate_limits`), and there is no other prefix. The specification's SQL is written with the unprefixed names; the database layer owns the mapping: every table and index name goes through ONE function that returns the name unchanged for SQLite and `srv_` plus the name for every remote driver, and no query, `CREATE` or schema-update statement spells a table or index name any other way, so the same statements and the same code serve every driver. An index name follows its table (`idx_rate_limits_window` becomes `srv_idx_rate_limits_window`), because index names are database-wide.
 
 **Server Tables (srv_* prefix in remote DB, or server.db in SQLite):**
 
@@ -8074,7 +8103,7 @@ func (req *CreateResourceRequest) Parse() (*Resource, error) {
 |----------|-------|
 | `APPLICATION_NAME` | `branding.title` |
 | `APPLICATION_TAGLINE` | `branding.tagline` |
-| `DB_TYPE`, `DB_HOST`, `DB_TOKEN` | The separate database settings (the driver, the URL built from `DB_HOST`, and the libSQL token, saved to `secrets.yml`) when `DATABASE_URL` is not set ("Connection Strings" → "Separate settings (`DB_*`)"). `DATABASE_DRIVER` is a deprecated alias of `DB_TYPE`; `DB_PORT`, `DB_NAME`, `DB_USER` and `DB_PASSWORD` are ignored with one warning (no supported driver uses them) |
+| `DB_TYPE`, `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `DB_TOKEN` | The separate database settings (`driver`, `host`, `port`, `name`, `username`, and the password or libSQL token, saved to `secrets.yml`) when `DATABASE_URL` is not set ("Connection Strings" → "Separate settings (`DB_*`)"). `DATABASE_DRIVER` is a deprecated alias of `DB_TYPE` |
 | `DATABASE_URL` | The full database connection string, saved to `secrets.yml` when it carries a credential, otherwise to `server.yml` ("Connection Strings") |
 | `CACHE_URL` | The full cache connection string (`valkey://`, `valkeys://`, `redis://`, `rediss://`, or a Unix socket as `unix://`), saved the same way |
 | `CACHE_TYPE`, `CACHE_HOST`, `CACHE_PORT`, `CACHE_DB`, `CACHE_USER`, `CACHE_PASSWORD` | The separate cache settings (`type`, `host`, `port`, `db`, `username`, and the password, saved to `secrets.yml`) when `CACHE_URL` is not set ("Connection Strings" → "Separate settings (`CACHE_*`)") |
@@ -8267,9 +8296,15 @@ metrics:
 
 | Key | Default | Description |
 |-----|---------|-------------|
-| `db.driver` | `sqlite` | `sqlite` or `libsql`; empty keeps the SQLite default (this template specifies no other driver; a project that adds one defines its schema, dialect and pool rules in IDEA.md `## Business logic`, and MongoDB is never `db.driver`) |
+| `db.driver` | `sqlite` | `sqlite`, `libsql`, `postgres`, `mysql` (`mariadb`) or `mssql`; empty keeps the SQLite default (MongoDB is only a project-specific block, never `db.driver`) |
 | `db.url` | `""` | Full connection URL; empty uses SQLite at `{db_dir}/server.db`; when set it wins over host, port, name, username and password; `${DATABASE_URL}` ties it to the environment |
 | `db.token` | `""` | libSQL auth token (secret, kept in `secrets.yml`; "Secrets File") |
+| `db.host` | `localhost` | Database host (remote drivers) |
+| `db.port` | `""` | Database port; empty uses the driver default (PostgreSQL `5432`, MySQL and MariaDB `3306`, SQL Server `1433`) |
+| `db.name` | `{project_name}` | Database name |
+| `db.username` | `{project_name}` | Database user |
+| `db.password` | `""` | Database password (secret); `${DB_PASSWORD}` ties it to the environment |
+| `db.sslmode` | `""` | `disable`, `prefer`, `require`, `verify-ca` or `verify-full`; empty: TLS only when the connection string asks for it ("TLS") |
 | `db.cache.path` | `{data_dir}/db/cache.db` | Local SQLite mirror file kept beside a remote primary database |
 | `db.cache.sync_interval` | `30s` | How often the mirror pulls changes from the remote |
 | `db.cache.max_age` | `1h` | Mirror age after which a read goes to the remote while it is reachable |
@@ -8277,6 +8312,9 @@ metrics:
 | `db.pool.max_idle` | `5` | Max idle connections |
 | `db.pool.max_lifetime` | `5m` | Max connection lifetime |
 | `db.pool.max_idle_time` | `1m` | Max idle time before close |
+| `db.ssl_ca` | `""` | Private CA and client certificate |
+| `db.ssl_cert` | `""` | Client certificate path (mutual TLS) |
+| `db.ssl_key` | `""` | Client key path (mutual TLS) |
 
 #### `log.*`: Logging
 
@@ -8946,7 +8984,7 @@ These values are constants in code, never settings. A key of this name in a conf
 
 | Rule | Behavior |
 |------|----------|
-| **Keys** | Only these, for every one the project has: `server.token`; `security.encryption_key` and `security.encryption_key_version`; `notify.email.smtp_password`; `cache.password`; `db.token` (libsql only); `db.url` and `cache.url` (each only while the URL carries a credential); `page.contact.captcha_secret_key`; `ssl.letsencrypt.dns_credentials`; `data.cve.api_key`; `backup.encryption.password`; `metrics.{prometheus,grafana}.token` and `metrics.loki.token.pull`; `metrics.loki.token.push`, `metrics.loki.username` and `metrics.loki.password`; every webhook URL `contact.{role}.webhooks_{transport}` and its `contact.{role}.webhooks_{transport}_secret`; and every PROJECT-SPECIFIC server-level credential (a billing provider key, a notification channel token, an OAuth client secret, a third-party API key) under its own dotted key, which the project lists as a secret key in IDEA.md `## Business logic`, so it gets every rule of this table. `secrets.yml` holds SERVER settings only: credentials that belong to a user or an organization (their tokens, their own webhooks and channel settings) are never in it; they live in the database, encrypted at rest (PART 11). `token.*` is token policy, not a secret. Every other key may live in `server.yml` or any drop-in ("Configuration Files"); a non-credential key found in `secrets.yml` is ignored with ONE warning naming it (it never overrides a drop-in or `server.yml`) and is left in the file for the operator to move |
+| **Keys** | Only these, for every one the project has: `server.token`; `security.encryption_key` and `security.encryption_key_version`; `notify.email.smtp_password`; `cache.password`; `db.password` and `db.token`; `db.url` and `cache.url` (each only while the URL carries a credential); `page.contact.captcha_secret_key`; `ssl.letsencrypt.dns_credentials`; `data.cve.api_key`; `backup.encryption.password`; `metrics.{prometheus,grafana}.token` and `metrics.loki.token.pull`; `metrics.loki.token.push`, `metrics.loki.username` and `metrics.loki.password`; every webhook URL `contact.{role}.webhooks_{transport}` and its `contact.{role}.webhooks_{transport}_secret`; and every PROJECT-SPECIFIC server-level credential (a billing provider key, a notification channel token, an OAuth client secret, a third-party API key) under its own dotted key, which the project lists as a secret key in IDEA.md `## Business logic`, so it gets every rule of this table. `secrets.yml` holds SERVER settings only: credentials that belong to a user or an organization (their tokens, their own webhooks and channel settings) are never in it; they live in the database, encrypted at rest (PART 11). `token.*` is token policy, not a secret. Every other key may live in `server.yml` or any drop-in ("Configuration Files"); a non-credential key found in `secrets.yml` is ignored with ONE warning naming it (it never overrides a drop-in or `server.yml`) and is left in the file for the operator to move |
 | **Generated** | When one of these keys is empty or missing at start, the server generates it BEFORE it serves anything, writes it to `secrets.yml` (atomic, `0600`) and records `config.secret_generated` (the key name only) in `audit.log`: `server.token`; `security.encryption_key` (with `encryption_key_version: 1`); `metrics.prometheus.token`, `metrics.grafana.token` and `metrics.loki.token.pull`; and a `contact.{role}.webhooks_{transport}_secret` whenever its webhook URL `contact.{role}.webhooks_{transport}` is set. A nonempty `server.token` that fails the exact required `adm_` plus 32 random base62 characters format is preserved, never replaced automatically, and the server still starts: operator authentication fails closed and health is `degraded` with `server_token_invalid` in `degraded_reasons`; the log names the key, never the value. To repair, the operator removes only that key from `secrets.yml` and restarts, which generates and discloses a replacement once. `server.token` is an `adm_` token and each metrics service token an `mtr_` token, each plus 32 random base62 characters ("Token Catalogue") and the encryption key is 32 random bytes. Only `server.token` is printed, once, to the console at first creation ("First-start disclosure") and never logged; every other value is read from `secrets.yml` |
 | **Never generated** | Credentials that someone else issues stay empty until the operator sets them: `notify.email.smtp_password`, `cache.password`, `db.token`, `db.url` and `cache.url` with a credential in them, `page.contact.captcha_secret_key`, `ssl.letsencrypt.dns_credentials`, `data.cve.api_key`, `backup.encryption.password`, the webhook URLs and every project-specific credential; remote Loki credentials (`metrics.loki.token.push`, `metrics.loki.username` and `metrics.loki.password`) |
 | **Rotation** | Blank a generated key in `secrets.yml` and restart: a new value is generated. `--maintenance secret rotate {name}` rotates `installation_secret` or the encryption key with their grace periods (PART 11); those are the only two with a manual rotation, while `cookie_signing_key` and `csrf_token_secret` rotate automatically and any other name is rejected with a usage error |
@@ -8967,15 +9005,19 @@ These values are constants in code, never settings. A key of this name in a conf
 | Database | `db.url`, or the separate fields below | `DATABASE_URL` (first run only; the driver comes from the scheme), or the separate `DB_*` variables ("Separate settings (`DB_*`)" below) |
 | Cache | `cache.url`, or the separate fields below | `CACHE_URL` (first run only; the type comes from the scheme), or the separate `CACHE_*` variables ("Separate settings (`CACHE_*`)" below) |
 
-**Separate settings (`DB_*`).** Instead of one URL, the database may be given as separate values: `db.driver` and `db.token` in the files (SQLite and libSQL have no host, port, name or user fields: a host or a file becomes `db.url`), or these INIT-ONLY variables, which seed them on the first run exactly like `DATABASE_URL` seeds the URL ("Precedence" below):
+**Separate settings (`DB_*`).** Instead of one URL, the database may be given as separate values, in the files (the fields `driver`, `host`, `port`, `name`, `username`, `password`, `sslmode` under `db`) or as these INIT-ONLY variables, which seed those fields on the first run exactly like `DATABASE_URL` seeds the URL ("Precedence" below):
 
 | Variable | Field | Values |
 |----------|-------|--------|
-| `DB_TYPE` | `driver` | `sqlite` (`sqlite3`), `libsql` (`turso`), case-insensitive. `DATABASE_DRIVER` is a deprecated alias: `DB_TYPE` wins when both are set and differ, with ONE warning |
-| `DB_HOST` | `url` | A libSQL host (`your-db.turso.io`, saved as the URL `libsql://{host}`), or, for SQLite, the database file as `file:///{db_dir}/server.db` or an absolute path (`/{db_dir}/server.db`), saved as the URL |
+| `DB_TYPE` | `driver` | `sqlite` (`sqlite3`), `postgres` (`pgsql`, `postgresql`), `mysql` (`mariadb`), `mssql`, `libsql` (`turso`), case-insensitive. `DATABASE_DRIVER` is a deprecated alias: `DB_TYPE` wins when both are set and differ, with ONE warning |
+| `DB_HOST` | `host` | a host name or IP (`mydbserver`); a Unix socket as `unix:///run/postgresql` (PostgreSQL: the socket directory) or `unix:///run/mysqld/mysqld.sock` (MySQL/MariaDB: the socket file); a libSQL host (`your-db.turso.io`, used as `libsql://{host}`); or, for SQLite, the database file as `file:///{db_dir}/server.db` or an absolute path (`/{db_dir}/server.db`). A SQLite file is saved as the URL (`db.url`), not as `host` |
+| `DB_PORT` | `port` | The port; the driver's default when unset (PostgreSQL `5432`, MySQL/MariaDB `3306`, SQL Server `1433`) |
+| `DB_NAME` | `name` | The database name |
+| `DB_USER` | `username` | The user name |
+| `DB_PASSWORD` | `password` | `db.password`, saved to `secrets.yml` (not used by `libsql`) |
 | `DB_TOKEN` | `token` | The libSQL auth token (`db.token`), saved to `secrets.yml`; used only by `libsql` |
 
-`DB_PORT`, `DB_NAME`, `DB_USER` and `DB_PASSWORD` do not apply to SQLite or libSQL: when set, they are ignored with ONE warning naming them. `DATABASE_URL` wins over every `DB_*` variable; when both are set, the `DB_*` ones are ignored with ONE warning naming them. Without `DB_TYPE`, the type comes from `DB_HOST`: a `file:` URL or an absolute path means `sqlite`; any other host needs `DB_TYPE` (without it: ONE error naming `DB_TYPE`, handled like a rejected URL, "Not accepted" below). With neither a URL nor any `DB_*` value, the default is SQLite at `{db_dir}/server.db`.
+`DATABASE_URL` wins over every `DB_*` variable; when both are set, the `DB_*` ones are ignored with ONE warning naming them. Without `DB_TYPE`, the type comes from `DB_HOST`: a `file:` URL or an absolute path means `sqlite`; a host name or a `unix://` socket needs `DB_TYPE`, and without it the server logs ONE error naming `DB_TYPE` and treats the connection like a rejected URL ("Not accepted" below: it starts, in maintenance with the database-connection reason). With neither a URL nor any `DB_*` value, the default is SQLite at `{db_dir}/server.db`.
 
 **Separate settings (`CACHE_*`).** The cache takes separate values the same way, in the files (`type`, `host`, `port`, `db`, `username`, `password` under `cache`) or as these INIT-ONLY variables, which seed those fields on the first run:
 
@@ -8992,15 +9034,16 @@ These values are constants in code, never settings. A key of this name in a conf
 
 | Rule | Behavior |
 |------|----------|
-| **Precedence** | First run, with no saved connection: the environment variable seeds the saved connection (a URL that carries a credential goes to `secrets.yml`, any other to `server.yml`); after that the variable is IGNORED, and one warning (variable name only) is logged when it differs from the saved value. Every later change comes from the CLI or the files. At any time a saved `url` wins over the separate fields (the cache's `host`, `port`, `username`, `password` and `db`), which are then ignored; the database `token` always applies, because a libSQL URL never carries it ("libSQL token in a URL") |
+| **Precedence** | First run, with no saved connection: the environment variable seeds the saved connection (a URL that carries a credential goes to `secrets.yml`, any other to `server.yml`); after that the variable is IGNORED, and one warning (variable name only) is logged when it differs from the saved value. Every later change comes from the CLI or the files. At any time a saved `url` wins over the separate fields (`host`, `port`, `name`, `username`, `password`, `sslmode`, and the cache equivalents), which are then ignored; the database `token` always applies, because a libSQL URL never carries it ("libSQL token in a URL") |
 | **Driver** | The scheme (or a native connection string's own form) selects the driver ("Accepted forms"). When `DB_TYPE` (or its deprecated alias `DATABASE_DRIVER`) disagrees with it, the connection string wins, with one warning |
-| **Not accepted** | ADO.NET or key-value strings (`Server=...;Password=...`, `host=... user=...`) and `jdbc:` URLs. The server reports one error that names the key and says "use the URL form", never the value. The "Invalid → default" rule does NOT apply to a connection URL: a rejected database URL is never replaced by another database (not even SQLite) and is reported exactly like an unreachable database: the process still starts, enters maintenance mode with the database-connection reason ("Maintenance Mode"), and serves the maintenance page and the health endpoint. Like every `db.*` setting, a corrected URL is restart-required ("Smart Config Reload"): it applies at the next start, which `--service restart` or the admin restart action triggers; the running process never swaps its active database. Self-healing ("Maintenance Mode") only reconnects to the connection the process started with, during an outage or otherwise; no recovery path applies a changed URL to a running server, so the restart rule has no exception. It is the one configuration value with no default substitute, and it never stops startup |
-| **Encoding** | The user does NOT have to encode a password. The userinfo ends at the LAST `@` before the host (a host name cannot contain `@`), and the user name is split from the password at the FIRST `:`, so a password may hold `@`, `:`, `/`, `?`, `#`, `[`, `]` and spaces as typed. A valid `%XX` is read as already encoded and decoded; a `%` that is not followed by two hex digits is a literal. A password that literally contains something like `%41` is ambiguous: put it in the separate `password` field (cache) or `token` field (database), raw value, or write the percent sign as `%25`. Query values are left as written. The server never rewrites a URL it was given; a URL it builds itself (for example from the setup wizard fields) is percent-encoded per RFC 3986. In a Docker Compose file a `$` in the value must be written `$$` (Compose's own rule) |
+| **Native forms** | Besides URLs, each driver's OWN documented connection-string form is accepted and parsed into the same fields: SQL Server ADO.NET (`Server=myServerAddress;Database=myDataBase;User Id=myUsername;Password=myPassword;Encrypt=True;TrustServerCertificate=True`: `;`-separated `Key=Value` pairs, keys case-insensitive, `Server=host,port` for a port, a value holding `;` written in braces `{...}`; `Encrypt=True` turns TLS on, `TrustServerCertificate=True` leaves the certificate unverified ("require") and `False` verifies it ("verify-full")) and PostgreSQL libpq key-value (`host=mydbserver port=5432 dbname=mydb user=root password=secret sslmode=require`: space-separated, a value holding spaces in single quotes). A native string is stored as given and follows every rule of this table (a `Password`/`password` in it makes it a secret, and it is shown redacted) |
+| **Not accepted** | `jdbc:` URLs and a key-value form of any other driver. The server reports one error that names the key and says "use the URL form or the driver's native form", never the value. The "Invalid → default" rule does NOT apply to a connection URL: a rejected database URL is never replaced by another database (not even SQLite) and is reported exactly like an unreachable database: the process still starts, enters maintenance mode with the database-connection reason ("Maintenance Mode"), and serves the maintenance page and the health endpoint. Like every `db.*` setting, a corrected URL is restart-required ("Smart Config Reload"): it applies at the next start, which `--service restart` triggers; the running process never swaps its active database. Self-healing ("Maintenance Mode") only reconnects to the connection the process started with, during an outage or otherwise; no recovery path applies a changed URL to a running server, so the restart rule has no exception. It is the one configuration value with no default substitute, and it never stops startup |
+| **Encoding** | The user does NOT have to encode a password. The userinfo ends at the LAST `@` before the host (a host name cannot contain `@`), and the user name is split from the password at the FIRST `:`, so a password may hold `@`, `:`, `/`, `?`, `#`, `[`, `]` and spaces as typed. A valid `%XX` is read as already encoded and decoded; a `%` that is not followed by two hex digits is a literal. A password that literally contains something like `%41` is ambiguous: put it in the separate `password` field (raw value) or write the percent sign as `%25`. Query values are left as written. The server never rewrites a URL it was given; a URL it builds itself (for example from the setup wizard fields) is percent-encoded per RFC 3986. In a Docker Compose file a `$` in the value must be written `$$` (Compose's own rule) |
 | **Password only** | A cache URL may carry only a password: `valkey://:{password}@host:6379/0` (empty user name), or `valkey://{password}@host:6379/0` (no colon: the whole userinfo is the password) |
-| **Query options** | Driver options in the query (`tls` for the cache, ...) are read and passed to the driver (libSQL is the exception: its driver accepts NO query option, so a token in the query, `authToken`, `auth_token` or `jwt`, is moved to the `token` key, "libSQL token in a URL", and any other parameter is removed with one warning that names it); the TLS ones are mapped as in "TLS" below. An option in the URL wins over the matching separate field |
-| **Credentials** | A URL that carries a password or a token (in the userinfo, or as a `password`, `pwd`, `token` or `authToken` query value) is a secret: it lives in `secrets.yml` under the same key (`db.url`, `cache.url`) and the server moves it there from `server.yml` or a drop-in at the next start ("Secrets File"). A URL with no credential (`valkey://cache:6379`) stays in `server.yml` |
-| **Never shown** | Logs, `--maintenance config show` output, the admin panel and error messages show only the redacted form `scheme://user:********@host:port/name?authToken=********`. The full URL is never logged, never returned by an API and never part of a health response (PART 11) |
-| **Backup** | A backup holds the URL (and so its credential) through `secrets.yml` and `server.yml`, and the TLS files named by the three cache file keys, even without `--include-ssl` (PART 21 → "Backup Contents"). The seeded connection is saved at first run, so it is part of every later backup |
+| **Query options** | Driver options in the query (`sslmode`, `database`, `encrypt`, `tls`, ...) are read and passed to the driver; the TLS ones are mapped as in "TLS" below. An option in the URL wins over the matching separate field. Exception, libSQL: its driver accepts NO query option in the URL (it refuses `tls`, the token names and every parameter it does not know), so a libSQL URL is used without a query: a token in it (`authToken`, `auth_token`, `jwt`) is moved to the `token` key ("libSQL token in a URL"), and any other parameter is removed from the saved URL with one warning that names it |
+| **Credentials** | A URL that carries a password or a token (in the userinfo, or as a `password`, `pwd`, `token` or `authToken` query value), or a native string with a `Password`/`password` key, is a secret: it lives in `secrets.yml` under the same key (`db.url`, `cache.url`) and the server moves it there from `server.yml` or a drop-in at the next start ("Secrets File"). A URL with no credential (`valkey://cache:6379`) stays in `server.yml` |
+| **Never shown** | Logs, `--maintenance config show` output and error messages show only the redacted form `scheme://user:********@host:port/name?authToken=********` (a native string: its `Password=********`/`password=********`). The full URL is never logged, never returned by an API and never part of a health response (PART 11) |
+| **Backup** | A backup holds the URL (and so its credential) through `secrets.yml` and `server.yml`, and the TLS files named by the six file keys, even without `--include-ssl` (PART 22 → "Backup Contents"). The seeded connection is saved at first run, so it is part of every later backup |
 | **References** | `${NAME}` and `${NAME:-default}` inside any string value are replaced from the environment after the files are merged and are never written back. `url: ${DATABASE_URL}` therefore keeps the URL tied to the environment on every start, which `DATABASE_URL` alone does not do (it is init-only, read on the first run only). An unset name without a default becomes an empty string. A reference is read at every load, so it keeps a value tied to the environment |
 
 **Accepted forms** (placeholders in braces; replace them with the real values, typed as they are):
@@ -9009,24 +9052,31 @@ These values are constants in code, never settings. A key of this name in a conf
 |---------------------------|-------------|---------|
 | `sqlite` (`sqlite2`, `sqlite3`) | a file path, or `file:` | `{data_dir}/db/server.db` (no credentials, no TLS) |
 | `libsql` (`turso`) | `libsql://`, `https://`, `http://` (a loopback or private-network host only) | `libsql://{database}-{org}.turso.io` (the token is the separate `token` key; a URL that arrives with `authToken` is normalized, "libSQL token in a URL") |
+| `postgres` (`pgsql`, `postgresql`) | `postgres://`, `postgresql://`, or libpq key-value ("Native forms") | `postgresql://{user}:{password}@host:5432/{database}?connect_timeout=20`, or `host=host port=5432 dbname={database} user={user} password={password}` |
+| `mysql` (`mariadb`) | `mysql://`, `mariadb://` | `mariadb://{user}:{password}@host:3306/{database}?ssl=optional` |
+| `mssql` | `sqlserver://`, `mssql://`, or ADO.NET ("Native forms") | `sqlserver://{user}:{password}@host:1433?database={database}&encrypt=true`, or `Server=host;Database={database};User Id={user};Password={password};Encrypt=True;TrustServerCertificate=True` |
 | cache `valkey` | `valkey://`, `valkeys://` (TLS) | `valkey://:{password}@host:6379/0` |
 | cache `redis` | `redis://`, `rediss://` (TLS) | `rediss://{user}:{password}@host:6379/0` |
 | cache over a Unix socket (type `valkey`; the protocol is the same for Redis) | `unix://` | `unix:///run/valkey/valkey.sock?db=0` (a local socket: no TLS, optional password as `unix://:{password}@/path`) |
 
 **SQLite location.** The `url` of a SQLite database is resolved to ONE plain absolute file path before it is opened, and the open helper ("SQLite Concurrency Contract") takes only that path, never a URL: a `file:` URL loses its scheme (`file:///var/lib/app/db/server.db` → `/var/lib/app/db/server.db`, percent-escapes decoded), a relative path is resolved under `{db_dir}`, and a URL that carries a query (`?mode=ro`, `?_pragma=...`) is refused at start with ONE error naming the key, because the pragmas, the busy timeout and the transaction mode belong to the helper. Passing the stored URL straight to the driver is a defect: the helper prefixes its own scheme and query, so a `file:` value becomes `file:file:///...` or `sqlite://file:///...`, which opens a different file (or none) and every write fails.
 
-**TLS ("the ssl equivalents").** There is NO default mode and no separate switch: TLS is on only when the connection string (or the fields) asks for it, and then it is enabled automatically and the certificate is NOT verified, so a self-signed certificate just works. Verification is opt-in. One meaning for every driver, written as the `tls` and `tls_skip_verify` keys (cache) or as the URL option in the table:
+**TLS ("the ssl equivalents").** There is NO default mode and no separate switch: TLS is on only when the connection string (or the fields) asks for it, and then it is enabled automatically and the certificate is NOT verified, so a self-signed certificate just works. Verification is opt-in. One meaning for every driver, written as the `sslmode` key (database) or the `tls` and `tls_skip_verify` keys (cache), or as the URL option in the table:
 
 | Mode | Meaning | Cache keys |
 |------|---------|------------|
 | `disable` | No TLS | `tls: false` |
+| `prefer` | TLS when the server offers it, plain otherwise; the certificate is NOT verified. Only asked for explicitly (PostgreSQL `sslmode=prefer`, MySQL/MariaDB `ssl=optional` or `tls=preferred`); it is never chosen by default | (not for the cache) |
 | `require` | TLS, certificate NOT verified. This is what any TLS request in a connection string means, unless verification is asked for below | `tls: true`, `tls_skip_verify: true` (the default whenever `tls` is on) |
-| `verify-full` | TLS, certificate chain and host name verified. Chosen explicitly: `tls_skip_verify: false`, or by setting `tls_ca` (a private CA only makes sense when it is checked) | `tls: true`, `tls_skip_verify: false` |
+| `verify-full` | TLS, certificate chain and host name verified. Chosen explicitly: `sslmode: verify-full`, the PostgreSQL URL option `sslmode=verify-full` or `verify-ca`, `tls_skip_verify: false`, or by setting `ssl_ca` (cache: `tls_ca`) when no mode is stated (a private CA only makes sense when it is checked); an explicit `sslmode` stays as written, and `disable` together with `ssl_ca` (cache: `tls: false` with `tls_ca`) is a configuration error that stops startup | `tls: true`, `tls_skip_verify: false` |
 
-`tls_cert` and `tls_key` add a client certificate. The three file keys take a path inside `{config_dir}/ssl/` (a relative name is resolved there) and are private paths (PART 8). A scheme or URL option that turns TLS on (`rediss://`, `valkeys://`, `libsql://`, `https://`, `tls=true`) selects `require`. `http://` to a libsql host is rejected unless the host is loopback (`127.0.0.0/8`, `::1`) or a private address (RFC 1918 `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, or IPv6 unique-local `fc00::/7`); a host name counts only when EVERY address it resolves to is in those ranges.
+`ssl_cert` and `ssl_key` (cache: `tls_cert`, `tls_key`) add a client certificate. The three file keys take a path inside `{config_dir}/ssl/` (a relative name is resolved there) and are private paths (PART 8). These are files, not `secrets.yml` keys. PostgreSQL's own `verify-ca` is accepted and passed through unchanged. A scheme or URL option that turns TLS on (`rediss://`, `valkeys://`, `libsql://`, `https://`, `tls=true`, `encrypt=true`) selects `require`. `http://` to a libsql host is rejected unless the host is loopback (`127.0.0.0/8`, `::1`) or a private address (RFC 1918 `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, or IPv6 unique-local `fc00::/7`); a host name counts only when EVERY address it resolves to is in those ranges.
 
 | Driver | URL option that sets the mode |
 |--------|-------------------------------|
+| PostgreSQL | `sslmode=disable\|prefer\|require\|verify-ca\|verify-full` (`allow` is read as `prefer`), `sslrootcert`, `sslcert`, `sslkey`. The one PostgreSQL exception to "an explicit `sslmode` stays as written": `sslmode=require` together with `sslrootcert` is libpq's own `verify-ca` (the chain is verified against that CA, the host name is not), the behavior of the PostgreSQL driver, which is kept and never overridden, because a private CA only makes sense when it is checked |
+| MySQL, MariaDB | `tls=false` or `ssl=false`/`ssl=disabled` (disable), `tls=preferred` or `ssl=optional`/`ssl=preferred` (prefer), `tls=skip-verify`, `tls=true` or `ssl=true`/`ssl=required` (require); verification only through the keys above |
+| SQL Server | `encrypt=disable` (disable), `encrypt=true` (require, the server certificate is trusted); verification only through the keys above |
 | libsql | always TLS |
 | Valkey, Redis | the scheme (`valkey://` and `redis://` off; `valkeys://` and `rediss://` on), or `tls=true` |
 
@@ -13024,7 +13074,7 @@ func (m *ConfigManager) applyConfigChanges(newConfig *Config) {
 
 **Database Schema :**
 
-Every project supports two database modes, one at a time: local SQLite (the default, described here) and a remote libsql/Turso database (`db.driver: libsql`; the driver is always compiled in, so remote support is required of every project and is switched on only by configuration). The local mode uses a single database file:
+Every project supports two database modes, one at a time: local SQLite (the default, described here) and ONE remote database (`db.driver`: `libsql`, `postgres`, `mysql` or `mssql`; every driver is always compiled in, so remote support is required of every project and is switched on only by configuration). A remote database is still used by one server instance: there is no cluster, node join or shared-state protocol in this template. The local mode uses a single database file:
 - `server.db` - Server state (rate limits, audit log, scheduler, backups) — never configuration, which lives only in the config files (`server.yml`, `server.d/*`, `secrets.yml`)
 
 | Database | Table | Purpose |
@@ -13056,7 +13106,7 @@ CREATE TABLE IF NOT EXISTS app_secrets (
 | Mode | Database | Cache | Use Case |
 |------|----------|-------|----------|
 | Local | SQLite (default) | memory (default) | Default deployment |
-| Remote | libsql/Turso | memory or valkey/redis | Edge-distributed storage |
+| Remote | libsql/Turso, PostgreSQL, MySQL/MariaDB or MSSQL | memory or valkey/redis | Hosted or managed storage |
 
 **Supported Databases:**
 
@@ -13064,8 +13114,11 @@ CREATE TABLE IF NOT EXISTS app_secrets (
 |----------|-------|
 | **SQLite** | Embedded, zero config. Default. See below. |
 | **libsql/Turso** | Remote, edge-distributed, Turso cloud or self-hosted sqld. |
+| **PostgreSQL** | Remote, recommended for production. |
+| **MySQL/MariaDB** | Remote, widely supported. |
+| **MSSQL** | Remote, Windows environments. |
 
-**Standard schema uses SQLite (local) or libsql (remote).**
+**Standard schema uses SQLite (local) or one remote database (libsql, PostgreSQL, MySQL/MariaDB or MSSQL).**
 
 **SQLite Details:**
 
@@ -13087,15 +13140,15 @@ CREATE TABLE IF NOT EXISTS app_secrets (
 **NOT good for:**
 - Multiple app instances (no shared state)
 - High write concurrency (SQLite locks on write)
-- Large datasets (> 10GB, consider libsql/Turso remote)
+- Large datasets (> 10GB, consider a remote database)
 
 ### Local SQLite Mirror
 
-**With a remote libsql/Turso DB:**
+**With a remote database (libsql/Turso, PostgreSQL, MySQL/MariaDB or MSSQL):**
 
 ```yaml
 db:
-  # Primary: remote libsql/Turso database
+  # Primary: remote database (libsql, postgres, mysql or mssql)
   driver: libsql
   # libsql://your-db.turso.io (the token goes in database.token)
   url: ${DATABASE_URL}
@@ -13129,14 +13182,16 @@ See **PART 10: DATABASE** for full database configuration.
 
 **SQLite vs Remote - Key Differences:**
 
-| Feature | SQLite | libsql/Turso |
-|---------|--------|--------------|
-| Files | `server.db` (local file) | Single remote DB, prefixed tables (`srv_*`) |
-| Timestamps | `strftime('%s','now')` | `strftime('%s','now')` (libsql is SQLite-compatible) |
-| Auto-increment | `AUTOINCREMENT` | `AUTOINCREMENT` |
-| Upsert | `ON CONFLICT DO UPDATE` | `ON CONFLICT DO UPDATE` |
-| Boolean | `INTEGER (0/1)` | `INTEGER (0/1)` |
+| Feature | SQLite | libsql/Turso | PostgreSQL/MySQL |
+|---------|--------|--------------|------------------|
+| Files | `server.db` (local file) | Single remote DB, prefixed tables (`srv_*`) | Single remote DB, prefixed tables (`srv_*`) |
+| Timestamps | `strftime('%s','now')` | `strftime('%s','now')` (libsql is SQLite-compatible) | `EXTRACT(EPOCH FROM NOW())::bigint` / `UNIX_TIMESTAMP()` (MySQL 8.0.28+ or MariaDB 11.5+, which return values past 2038; on older servers the application writes the time itself) |
+| Unix-seconds and integer columns | `INTEGER` (always 64-bit) | `INTEGER` (always 64-bit) | `BIGINT` on every remote driver, never `INT`: a 32-bit column overflows on 2038-01-19 |
+| Auto-increment | `AUTOINCREMENT` | `AUTOINCREMENT` | `SERIAL` / `AUTO_INCREMENT` |
+| Upsert | `ON CONFLICT DO UPDATE` | `ON CONFLICT DO UPDATE` | `ON CONFLICT DO UPDATE` / `ON DUPLICATE KEY` |
+| Boolean | `INTEGER (0/1)` | `INTEGER (0/1)` | `BOOLEAN` / `TINYINT(1)` |
 
+**MSSQL equivalents:** timestamps `DATEDIFF_BIG(SECOND, '1970-01-01', SYSUTCDATETIME())`, auto-increment `IDENTITY(1,1)`, upsert `MERGE … WHEN MATCHED THEN UPDATE WHEN NOT MATCHED THEN INSERT`, boolean `BIT`.
 
 **Automatic Detection:**
 
@@ -15292,8 +15347,12 @@ var schemaUpdates = []string{
 // isColumnExistsError checks if error is "column already exists"
 func isColumnExistsError(err error) bool {
     msg := err.Error()
-    // SQLite and libsql
-    return strings.Contains(msg, "duplicate column")
+    // SQLite
+    return strings.Contains(msg, "duplicate column") ||
+           // PostgreSQL
+           strings.Contains(msg, "already exists") ||
+           // MySQL
+           strings.Contains(msg, "Duplicate column name")
 }
 ```
 
@@ -15348,14 +15407,24 @@ func (p *Paste) SetSlug(slug string) {
 
 ### Remote Database Updates
 
-**Same approach for SQLite and libsql/Turso.**
+**Same approach for SQLite and every remote database (libsql/Turso, PostgreSQL, MySQL/MariaDB, MSSQL).**
 
 | Database | `CREATE TABLE IF NOT EXISTS` | `ALTER TABLE ADD COLUMN` |
 |----------|------------------------------|--------------------------|
 | SQLite | ✓ Native support | Ignore the `duplicate column name` error |
 | libsql | ✓ Same statement over the remote connection | Same statement; the `duplicate column name` error is ignored |
+| PostgreSQL | ✓ Native support | `ADD COLUMN IF NOT EXISTS` (v9.6+) |
+| MySQL | ✓ Native support | Ignore error code 1060 |
+| MSSQL | No `IF NOT EXISTS` form: `IF OBJECT_ID(N'dbo.{table}', N'U') IS NULL CREATE TABLE dbo.{table} (...)` | `IF COL_LENGTH(N'dbo.{table}', N'{column}') IS NULL ALTER TABLE dbo.{table} ADD {column} {type}` (no `COLUMN` keyword) |
 
 libSQL is SQLite-compatible, and neither it nor SQLite has an `IF NOT EXISTS` form for a column, so the column-add procedure is the same on both: run the plain `ALTER TABLE ... ADD COLUMN`, treat the `duplicate column name` error as success, and, on any other error, log one error and continue in degraded maintenance mode; never exit solely because a schema migration failed. Table and index statements use `IF NOT EXISTS` on both. On libsql the table and index names carry the `srv_` prefix ("Table names").
+
+MSSQL has no `CREATE INDEX IF NOT EXISTS` either: guard it with `IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'{index}' AND object_id = OBJECT_ID(N'dbo.{table}')) CREATE INDEX ...`. The migration runner emits these guarded forms for MSSQL, so a schema update is idempotent there like on the other engines.
+
+**PostgreSQL-specific (v9.6+):**
+```sql
+ALTER TABLE pastes ADD COLUMN IF NOT EXISTS slug TEXT DEFAULT '';
+```
 
 **Cross-database compatible:**
 ```go
@@ -15365,6 +15434,8 @@ if err != nil && !isColumnExistsError(err) {
     return err
 }
 ```
+
+**One statement set, five dialects.** Every schema statement runs on SQLite, libSQL, PostgreSQL, MySQL/MariaDB and MSSQL: the driver layer maps the types, writes `IF NOT EXISTS` (or the dialect's guarded form) for tables and indexes, and recognizes "column already exists" by the driver's own error code (SQLite `duplicate column name`, PostgreSQL `42701`, MySQL/MariaDB `1060`, MSSQL `2705`), so a repeated statement is ignored on every driver. The pool, the table prefix (`srv_`) and the remote-only rules are those of "Table names" and "Database Drivers".
 
 ---
 
@@ -46458,7 +46529,7 @@ A missing, `null`, empty or invalid value falls through to the next lower layer.
 ## Environment Variables
 
 Every start: `PORT`, `LISTEN`, `DOMAIN`, `HOSTNAME` (read only as the hostname fallback), `MODE`, `DEBUG`, `PID_FILE`, `TZ`, `{PROJECT_NAME}_OUTPUT_COLOR`, `{PROJECT_NAME}_OUTPUT_EMOJI`, the directory variables, `NO_COLOR`, `TERM`.
-First run only (init-only): `APPLICATION_NAME`, `APPLICATION_TAGLINE`, `DATABASE_URL`, `DB_TYPE`, `DB_HOST`, `DB_TOKEN`, `CACHE_URL`, `CACHE_TYPE`, `CACHE_HOST`, `CACHE_PORT`, `CACHE_DB`, `CACHE_USER`, `CACHE_PASSWORD`, `I2P_ENABLED`, `SMTP_*`.
+First run only (init-only): `APPLICATION_NAME`, `APPLICATION_TAGLINE`, `DATABASE_URL`, `DB_TYPE`, `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `DB_TOKEN`, `CACHE_URL`, `CACHE_TYPE`, `CACHE_HOST`, `CACHE_PORT`, `CACHE_DB`, `CACHE_USER`, `CACHE_PASSWORD`, `I2P_ENABLED`, `SMTP_*`.
 
 ```bash
 PORT=8080 DOMAIN=example.com {project_name}
