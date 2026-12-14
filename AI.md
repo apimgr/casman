@@ -5763,8 +5763,12 @@ For MIT, ISC and BSD-2-Clause licenses, a summary table is sufficient. BSD-3-Cla
 | modernc.org/sqlite | {version} | BSD-3-Clause | 2017 The Sqlite Authors |
 | github.com/tursodatabase/libsql-client-go | {version} | MIT | 2023-2024 Turso Authors |
 | github.com/jackc/pgx/v5 | {version} | MIT | 2013-2024 Jack Christensen |
+| github.com/go-sql-driver/mysql | {version} | MPL-2.0 | The Go-MySQL-Driver Authors |
+| github.com/microsoft/go-mssqldb | {version} | BSD-3-Clause | 2012 The Go Authors, Microsoft Corporation |
 
 BSD-3-Clause: neither the names of the copyright holders nor the names of their contributors may be used to endorse or promote products derived from this software without specific prior written permission.
+
+MPL-2.0: the library's own source stays available at its repository (https://mozilla.org/MPL/2.0/); a file of the library that is modified keeps the MPL-2.0 and its source is published.
 
 Full license texts available at: https://spdx.org/licenses/
 
@@ -5810,12 +5814,16 @@ This software includes the following third-party libraries:
 | github.com/go-chi/chi/v5 | {version} | MIT | 2015-present Peter Kieltyka, Google Inc. |
 | github.com/tursodatabase/libsql-client-go | {version} | MIT | 2023-2024 Turso Authors |
 | github.com/jackc/pgx/v5 | {version} | MIT | 2013-2024 Jack Christensen |
+| github.com/go-sql-driver/mysql | {version} | MPL-2.0 | The Go-MySQL-Driver Authors |
+| github.com/microsoft/go-mssqldb | {version} | BSD-3-Clause | 2012 The Go Authors, Microsoft Corporation |
 | github.com/redis/go-redis/v9 | {version} | BSD-2-Clause | 2012-2024 The go-redis Authors |
 | modernc.org/sqlite | {version} | BSD-3-Clause | 2017 The Sqlite Authors |
 | golang.org/x/crypto | {version} | BSD-3-Clause | 2009 The Go Authors |
 | github.com/charmbracelet/bubbletea | {version} | MIT | 2020-2024 Charmbracelet Inc. |
 
 BSD-3-Clause: neither the names of the copyright holders nor the names of their contributors may be used to endorse or promote products derived from this software without specific prior written permission.
+
+MPL-2.0: the library's own source stays available at its repository (https://mozilla.org/MPL/2.0/); a file of the library that is modified keeps the MPL-2.0 and its source is published.
 
 Full license texts: https://spdx.org/licenses/
 
@@ -8235,7 +8243,7 @@ metrics:
 
 - A key of a PROJECT-SPECIFIC feature (a raw-service port, a limit on the project's own content) is not in these tables: the project lists it in IDEA.md `## Business logic` under a section named for the feature, with its default and meaning, and it follows the rules of this list; it is not an unknown key, and a key this specification defines is never redefined there.
 - Keys follow "Key Layout and Examples": up to four levels, short singular sections, a group for related settings, `_` only inside one setting's name.
-- Secrets (`*.password`, `*.token`, `*.api_key`, `*_secret_key`, `security.encryption_key`, `ssl.letsencrypt.dns_credentials*`) belong in `secrets.yml`, which uses the same key paths.
+- Secrets (`*.password`, `*.token`, `*.api_key`, `*_secret_key`, `security.encryption_key`, `ssl.letsencrypt.dns_credentials`) belong in `secrets.yml`, which uses the same key paths.
 - Client keys (`cli.yml`) are defined in "Client Configuration Key Reference" (PART 32), never in these tables; the SERVER's own `cli.binary_download.*` keys (the CLI distribution) are the `cli.*` section below.
 - Reload: every key is live-reloadable except the restart-required settings of "Smart Config Reload" (a listener, a directory, the database connection, and the process-level keys `server.daemonize`, `server.pid`, `log.audit.group` and `log.audit.file`), which apply at the next start.
 
@@ -8352,7 +8360,6 @@ metrics:
 | `log.audit.keep` | `none` | none, N, Nd, Nw, Nm |
 | `log.audit.group` | `""` | System mode: an existing group that may read the audit log; empty = none |
 | `log.audit.include_user_agent` | `true` | Add the User-Agent to audit entries |
-| `log.include_debug` | `false` | Include debug lines in remote log delivery |
 
 #### `output.*`: Terminal output
 
@@ -8398,12 +8405,7 @@ metrics:
 | `ssl.letsencrypt.staging` | `false` | Use staging server for testing |
 | `ssl.letsencrypt.domains` | `[]` | Certificate domains |
 | `ssl.letsencrypt.dns_provider` | `""` | DNS provider ID; used by the `dns-01` challenge only |
-| `ssl.letsencrypt.dns_credentials_{NAME}` | (provider) | One provider credential per `NAME` (for example `DNSUPDATE_TSIG_KEY`), kept in `secrets.yml` |
-| `ssl.letsencrypt.dns_credentials` | `{}` | Provider credentials as `KEY: value` pairs (secrets) |
-| `ssl.letsencrypt.dns_credentials_DNSUPDATE_NAMESERVER` | `"ns1.example.com:53"` | DNS provider credential `DNSUPDATE_NAMESERVER` (secret) |
-| `ssl.letsencrypt.dns_credentials_DNSUPDATE_TSIG_KEY` | `"acme"` | DNS provider credential `DNSUPDATE_TSIG_KEY` (secret) |
-| `ssl.letsencrypt.dns_credentials_DNSUPDATE_TSIG_ALGORITHM` | `"hmac-sha256."` | DNS provider credential `DNSUPDATE_TSIG_ALGORITHM` (secret) |
-| `ssl.letsencrypt.dns_credentials_DNSUPDATE_TSIG_SECRET` | `"{base64_secret}"` | DNS provider credential `DNSUPDATE_TSIG_SECRET` (secret) |
+| `ssl.letsencrypt.dns_credentials` | `{}` | ONE flat map of the provider's lego environment variable names to string values (secrets, kept in `secrets.yml`), for example `DNSUPDATE_TSIG_KEY: "acme"` |
 
 #### `limit.*`: Limits
 
@@ -8575,7 +8577,7 @@ metrics:
 | `notify.email.events_update_installed` | `true` | E-mail on update installed |
 | `notify.email.events_update_failed` | `true` | E-mail on update failed |
 | `notify.email.events_update_staged` | `true` | E-mail on update staged |
-| `notify.email.events_ip_blocked` | `false` | E-mail on an IP block (through the `security_alert` template) |
+| `notify.email.events_ip_blocked` | `false` | E-mail on an IP block other than the abuse-detection block, which always emails (through the `security_alert` template) |
 
 #### `contact.*`: Contacts
 
@@ -8942,6 +8944,7 @@ These values are constants in code, never settings. A key of this name in a conf
 
 | Legacy key | Becomes |
 |------------|---------|
+| `ssl.letsencrypt.dns_credentials_{NAME}` (one flat key per credential) | the entry `NAME` of the `ssl.letsencrypt.dns_credentials` map; when both define the same `NAME` the map entry wins and the flat key is dropped with one warning that names it |
 | `server.{section}.…` (every key of the previous layout) | the new key: `{section}.…` for every section except the process identity keys, which stay `server.{key}` (`server.tor.enabled` → `tor.enabled`); renamed sections `logs` → `log`, `database` → `db`, `rate_limit` and `limits` → `limit`, `notifications` → `notify`, `users` → `user`, `orgs` → `org`, `pages` → `page`, `tokens` → `token`, `trusted_proxies` → `proxy`; `{kind}.format` → `{kind}.type` and `{kind}.filename` → `{kind}.file` under `log`; `logs.loki.*` → `metrics.loki.*` (`push_url` → `url`, `tenant_id` → `tenant`, `auth_bearer_token` → `token.push`); `metrics.auth.tokens.{service}` → `metrics.{service}.token` (`metrics.loki.token.pull` for `loki`); `server.pidfile` → `server.pid`; `server.cors` → `web.cors`; `server.csrf.*` → `web.csrf.*`; a key of more than three levels joins its tail with underscores |
 | `metrics.loki.token` (the earlier single token) | `metrics.loki.token.push`; a `metrics.loki.token.pull` is generated when none is set |
 | `server.logging.*` | `log.*` (`access_format` becomes `log.access.type`, `level` becomes `log.level`; the per-kind `filename` becomes `file` and `format` becomes `type`, as in the `{kind}` row above, while `rotate` and `keep` keep their names) |
@@ -8972,7 +8975,7 @@ These values are constants in code, never settings. A key of this name in a conf
 | `server.ssl.dns01.provider`, `server.ssl.letsencrypt.provider` | `ssl.letsencrypt.dns_provider` (canonical provider ID); if both aliases are present and differ while the canonical key is absent, preserve both and skip their migration with degraded configuration health; equal aliases migrate once. An existing canonical value wins and both aliases are removed. |
 | `server.ssl.dns01.credentials_encrypted`, `server.ssl.letsencrypt.credentials_encrypted` | decrypt `enc:v1:` using the existing `security.encryption_key`, parse a JSON object whose keys are lego environment-variable names and values are strings, then merge those fields into the single flat `ssl.letsencrypt.dns_credentials` map. Store the provider separately in `dns_provider`; never nest credentials under a provider key. Reject collisions with existing credential names. Never write plaintext to disk or logs. If provider, decryption, JSON validation, or merge validation fails, preserve the legacy value in the original source file and its `.bak`, leave that path unmigrated, log an error, and mark configuration health degraded; never write plaintext or silently delete the value. |
 | `server.security.installation_secret`, `.installation_secret_previous`, `.installation_secret_previous_expires`, `.encryption_key_previous`, `.encryption_key_previous_expires` | imported into the database `app_secrets` row of the same name when that row is missing (the legacy `..._previous_expires` keys become the canonical `{name}_previous_until` rows), then removed from the file (PART 11 → "Rotation contract") |
-| Settings that no longer exist | removed: `web.llms.enabled`, `privacy.content.*`, `mcp`, `limit.enabled` and the old flat `limit.requests` and `limit.window` (directly under `rate_limit`; the per-class `limit.{class}.requests` and `.window` are current keys and stay), the old `rate_limit.auth.*` and `limits.auth.*` keys (there is no `limit.auth.*`: the login, password-reset and registration limits are `limit.auth_failures` and the endpoint classes; the value stays in that file's `.bak`), `scheduler.enabled`, `server.maintenance_mode`, `i18n.auto_detect`, `.rtl_languages`, `.show_selector`, `.translations_dir`, `geoip.enabled`, `geoip.dir`, `.databases`, `.country_mode`, `db.sqlite`, `db.cache.enabled`, `db.cache.offline_mode` (the mirror is always on with a remote primary), `metrics.endpoint`, `notify.email_enabled`, `.webhook_enabled`, `server.secret_key`, `web.permissions_policy`, `web.honor_dnt`, `web.robots.ai_bots` |
+| Settings that no longer exist | removed: `log.include_debug` (debug lines reach a remote sink only through that sink's `forward_debug`), `web.llms.enabled`, `privacy.content.*`, `mcp`, `limit.enabled` and the old flat `limit.requests` and `limit.window` (directly under `rate_limit`; the per-class `limit.{class}.requests` and `.window` are current keys and stay), the old `rate_limit.auth.*` and `limits.auth.*` keys (there is no `limit.auth.*`: the login, password-reset and registration limits are `limit.auth_failures` and the endpoint classes; the value stays in that file's `.bak`), `scheduler.enabled`, `server.maintenance_mode`, `i18n.auto_detect`, `.rtl_languages`, `.show_selector`, `.translations_dir`, `geoip.enabled`, `geoip.dir`, `.databases`, `.country_mode`, `db.sqlite`, `db.cache.enabled`, `db.cache.offline_mode` (the mirror is always on with a remote primary), `metrics.endpoint`, `notify.email_enabled`, `.webhook_enabled`, `server.secret_key`, `web.permissions_policy`, `web.honor_dnt`, `web.robots.ai_bots` |
 
 **Scheduler tasks.** A task `scheduler.{id}` has exactly the keys `enabled`, `schedule`, `retry_on_fail`, `retry_delay` and `timeout` (default `1h`, the run limit that the lock lease is derived from) (backup retention is NOT a task key: it lives only in `backup.retention`, PART 21). Any other per-task key is removed by the migration, and a built-in task that still has its default values is not written at all.
 
@@ -9068,7 +9071,7 @@ These values are constants in code, never settings. A key of this name in a conf
 | `disable` | No TLS | `tls: false` |
 | `prefer` | TLS when the server offers it, plain otherwise; the certificate is NOT verified. Only asked for explicitly (PostgreSQL `sslmode=prefer`, MySQL/MariaDB `ssl=optional` or `tls=preferred`); it is never chosen by default | (not for the cache) |
 | `require` | TLS, certificate NOT verified. This is what any TLS request in a connection string means, unless verification is asked for below | `tls: true`, `tls_skip_verify: true` (the default whenever `tls` is on) |
-| `verify-full` | TLS, certificate chain and host name verified. Chosen explicitly: `sslmode: verify-full`, the PostgreSQL URL option `sslmode=verify-full` or `verify-ca`, `tls_skip_verify: false`, or by setting `ssl_ca` (cache: `tls_ca`) when no mode is stated (a private CA only makes sense when it is checked); an explicit `sslmode` stays as written, and `disable` together with `ssl_ca` (cache: `tls: false` with `tls_ca`) is a configuration error that stops startup | `tls: true`, `tls_skip_verify: false` |
+| `verify-full` | TLS, certificate chain and host name verified. Chosen explicitly: `sslmode: verify-full`, the PostgreSQL URL option `sslmode=verify-full` or `verify-ca`, `tls_skip_verify: false`, or by setting `ssl_ca` (cache: `tls_ca`) when no mode is stated (a private CA only makes sense when it is checked); an explicit `sslmode` stays as written, and `disable` together with `ssl_ca` (cache: `tls: false` with `tls_ca`) is a configuration error that is never a startup stop: the connection is rejected like an invalid URL ("Not accepted" above), so the process still starts, with the database in maintenance mode (for the cache, the in-process counters serve, "Counter backend unavailable"), and one error names the two keys | `tls: true`, `tls_skip_verify: false` |
 
 `ssl_cert` and `ssl_key` (cache: `tls_cert`, `tls_key`) add a client certificate. The three file keys take a path inside `{config_dir}/ssl/` (a relative name is resolved there) and are private paths (PART 8). These are files, not `secrets.yml` keys. PostgreSQL's own `verify-ca` is accepted and passed through unchanged. A scheme or URL option that turns TLS on (`rediss://`, `valkeys://`, `libsql://`, `https://`, `tls=true`, `encrypt=true`) selects `require`. `http://` to a libsql host is rejected unless the host is loopback (`127.0.0.0/8`, `::1`) or a private address (RFC 1918 `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, or IPv6 unique-local `fc00::/7`); a host name counts only when EVERY address it resolves to is in those ranges.
 
@@ -14300,7 +14303,7 @@ All templates, Swagger/OpenAPI, GraphQL, email links, etc. MUST use these resolv
 1. `https` when the server itself serves HTTPS: `ssl.enabled`, the single port `443`, or the HTTPS listener of a dual port. The app knows its own listeners, so no guessing is involved;
 2. otherwise `http`: the proxy is expected to redirect to HTTPS, and a link that arrives as `http` is upgraded by it. This template keeps no learned proxy scheme, so a deployment behind a TLS-terminating proxy sets `PORT`/`DOMAIN` for its public host and relies on the proxy's redirect or on the request-time `{proto}` resolution.
 
-**The request `Host` header (between priorities 1 and 2).** Priority 1 applies only when the TCP peer is a trusted proxy (PART 12 → "Trusted Proxies"); forwarded headers from any other peer are ignored. When no usable forwarded host exists, the request's own `Host` header is used when it is a valid hostname (RFC 1123, optional port) AND an OWN host: a host name of the own-origin set defined once in "Own-origin trust" below (host names only, without scheme and port; nothing is restated here). A `Host` that is not an own host is NEVER copied into a URL, redirect, sitemap, feed, `robots.txt` or email link: priorities 2-7 supply the host instead, the first `DOMAIN` entry when `DOMAIN` is set (host-header injection defense). Priorities 2-7 apply when no request exists (the startup banner) or when this rule found nothing.
+**The request `Host` header (between priorities 1 and 2).** Priority 1 applies only when the TCP peer is a trusted proxy (PART 12 → "Trusted Proxies"); forwarded headers from any other peer are ignored. When no usable forwarded host exists, the request's own `Host` header is used when it is a valid hostname (RFC 1123, optional port) AND an OWN host: a host name of the own-origin set defined once in "Own-origin trust" below (host names only, without scheme and port; nothing is restated here). A `Host` that is not an own host is NEVER copied into a URL, redirect, sitemap, feed, `robots.txt` or email link: priorities 2-7 supply the host instead, the first `DOMAIN` entry when `DOMAIN` is set (host-header injection defense). The loopback names of the node's self-identity (`localhost` and the loopback addresses) belong to the own-origin set for `Origin` checks only: a request `Host` of that kind is never used as `{fqdn}` or in a URL, redirect, sitemap, feed or email link, because `localhost` is never a value of `{fqdn}` (priority 7). Priorities 2-7 apply when no request exists (the startup banner) or when this rule found nothing.
 
 **Own-origin trust (the `Origin` checks of MCP and WebSocket).** A check that asks whether an `Origin` is this server's OWN never compares it with the request `Host` alone: with `DOMAIN` empty the `Host` header is whatever the client sent, so a DNS-rebinding page whose name resolves to this server sends `Host: evil.example` with `Origin: http://evil.example`, and the two always match. The own-origin set is the origins (scheme, host and port) of: every `DOMAIN` host and every host matching the wildcard inferred from them ("Auto-infer wildcard"); the Tor and I2P addresses when exposed; every host learned through a trusted proxy (PART 12 → "Trusted Proxies"); and, only while `DOMAIN` is empty, the node's self-identity: `localhost` and the loopback addresses, its system hostname, and the addresses configured on its own network interfaces. Each is taken with the listening port(s) and the schemes the listener serves. An `Origin` outside the set is not own, whatever the `Host` says, and the CORS `*` fallback never adds to it.
 
@@ -15808,8 +15811,15 @@ func WithSerializableRetry(ctx context.Context, db *sql.DB, maxRetries int, fn f
 
 func isSerializationError(err error) bool {
     // SQLite/libsql: SQLITE_BUSY or database is locked
-    return strings.Contains(err.Error(), "SQLITE_BUSY") ||
-           strings.Contains(err.Error(), "database is locked")
+    // PostgreSQL: 40001 serialization_failure
+    // MySQL/MariaDB: 1213 Deadlock found
+    // MSSQL: 1205 deadlock victim
+    msg := err.Error()
+    return strings.Contains(msg, "SQLITE_BUSY") ||
+           strings.Contains(msg, "database is locked") ||
+           strings.Contains(msg, "40001") ||
+           strings.Contains(msg, "1213") ||
+           strings.Contains(msg, "1205")
 }
 ```
 
@@ -15859,7 +15869,7 @@ For SQLite this retry lives in the `Write` helper of "SQLite Concurrency Contrac
 | `go_version` | `/server/healthz` (under `runtime`) | Build metadata, not a vulnerability vector on its own |
 | `uptime` (compact human string, `{d}d {h}h {m}m`) | `/server/healthz` | Operational diagnostic |
 | `mode` (`production` / `development` / `debug`) | `/server/healthz` | Operational diagnostic; debug is gated separately |
-| `db_type` (`sqlite` / `libsql`) | `/server/healthz` | Just the engine family — no host, no creds |
+| `db_type` (`sqlite`, `libsql`, `postgres`, `mysql` or `mssql`) | `/server/healthz` | Just the engine family — no host, no creds |
 | `db_locality` (`local` / `remote`) | `/server/healthz` | Fuzzy — no host name or IP |
 | `request_count_24h`, `active_connections`, `total_connections` | `/server/healthz` (under `metrics`) | Operational, aggregate |
 | `unique_visitors_24h`, `peak_concurrent` | `/server/healthz` (aggregate only) | Bragging rights / monitoring; no per-IP detail |
@@ -17013,9 +17023,11 @@ CREATE TABLE IF NOT EXISTS security_thanks (
     severity     VARCHAR(16) NOT NULL,
     disclosed_on DATE NOT NULL
 );
+```
 
 **Researcher-language schema upgrade:** If an existing `security_reports` table lacks `researcher_language`, add it as `VARCHAR(255) NOT NULL DEFAULT 'en'` in the idempotent schema transaction. Existing rows use `en` because their request language was not persisted; new rows store the canonical supported locale resolved at submission. This is additive and requires no table rebuild.
-```
+
+**Legacy `credit_name` constraint.** The canonical `credit_name` is nullable from the first release of a project built on this template, so the schema step never alters it. An installation that predates the template and holds a `NOT NULL` `credit_name` is converted ONLY by the one-time adoption step ("Canonical Column Renames" → "A primary key is never converted by the schema step"): in its transaction it rebuilds `security_reports` with a nullable `credit_name`, copies every row and swaps the table, so no legacy column remains. Until that step has run, the code reads an empty `credit_name` as NULL and writes an empty string where this specification says NULL.
 
 **Legacy schema upgrade:** if an existing `security_reports` table lacks `id_window`, add it as a nullable `BIGINT` and backfill each row in the same schema-upgrade transaction with `floor(unix_seconds(created_at) / 172800)`, interpreting the stored `created_at` timestamp as UTC. If the column already exists as `NOT NULL` from an earlier schema version, preserve that constraint: fresh and migrated rows always have a computable window, so no table rebuild or destructive alteration is needed. The report's creation time is the successful submission time, so it identifies the validated 48-hour window. Never attempt to reverse the truncated HMAC in a legacy `security_id_used` value. If an existing row has no parseable `created_at`, do not guess its window: leave the migration incomplete, log the schema error, and start in degraded (`maintenance`) mode per PART 10. Fresh rows always write a non-null `id_window`; no table rebuild or data deletion is permitted.
 
@@ -17305,7 +17317,6 @@ Remote delivery is optional and disabled by default. Local log files remain the 
 
 ```yaml
 log:
-  include_debug: false
   syslog:
     enabled: false # requires a valid address when enabled
     forward_debug: false # true also forwards the debug stream to this sink only
@@ -17391,7 +17402,7 @@ metrics:
 | `config.secret_generated` | A missing secret was generated at start ("Secrets File" → Generated) | Key name only |
 | `config.file_changed` | A watched configuration file changed and passed validation/reload | Changed keys (NOT values), source `config_file`; actor is system because the process cannot identify the local editor |
 | `config.headers_auto_tightened` | First-run setup tightened a header default from the IDEA.md `## Header profile` declarations ("IDEA.md → Header Tightening Auto-Map") | Header key, new value, the declaration that caused it; actor `system` |
-| `config.reload_rejected` | A watched configuration edit was rejected as a whole during hot reload: it cannot be parsed, or a key has the wrong container type (a bad scalar value is not a rejection: it falls through to the next lower layer with one warning) | `rejected_keys` (NOT values; empty when a parse error prevents identifying keys), source `config_file`; actor is system, no ID/IP; record parse-error line/column when available, never raw file content; last-known-good settings remain active and the file is not overwritten |
+| `config.reload_rejected` | A watched configuration edit was rejected as a whole during hot reload: it cannot be parsed, a key has the wrong container type, or the file is not private (group or others can access it and the mode cannot be fixed, "Configuration Files" → Permissions) (a bad scalar value is not a rejection: it falls through to the next lower layer with one warning) | `rejected_keys` (NOT values; empty when a parse error prevents identifying keys or the rejection is a permission one, which records the file path instead), source `config_file`; actor is system, no ID/IP; record parse-error line/column when available, never raw file content; last-known-good settings remain active and the file is not overwritten |
 | `config.smtp_updated` | SMTP settings changed | Actor and IP, only when the change came from an interactive source (web, API, MCP or CLI): a file edit is `config.file_changed` and carries no IP (NOT credentials) |
 | `config.ssl_updated` | SSL certificate changed | Subject, expiry |
 | `config.ssl_expired` | SSL certificate expired | Domain |
@@ -17943,9 +17954,9 @@ The application does **not** implement database-level encryption. This is intent
 | **Request Flood** | Requests from one IP exceed 10x the configured endpoint-class limit within the 60-second abuse window, counting even responses already rejected with 429 | Medium | Temporarily block the IP for `block_duration`, alert |
 | **API Abuse** | Requests associated with one valid token exceed 10x that token's configured endpoint-class limit within 60 seconds, counting rejected requests; this is token-scoped and can trigger behind a shared IP without triggering Request Flood | Medium | Throttle that token, alert; never block the shared IP solely for this signal |
 | **Database Anomaly** | The active database driver's scheduled integrity/foreign-key check fails, or a required database invariant fails during a transaction | Critical | Reject the affected write and enter maintenance for the affected database; do not classify SQL-looking parameter values as query anomalies |
-| **Invalid Config Change** | A watched config edit cannot be parsed, or a key has the wrong container type, during hot reload (a bad scalar value is not this event: it falls through to the next lower layer with one warning); file-only config has no authenticated editor identity, so valid edits are not classified as tampering | High | Keep the active last-known-good in-memory configuration, reject the reload, leave the operator's file untouched and log `config.reload_rejected` (log-only: a rejected edit is an operator mistake, not an attack, so it sends no email and no `security_alert`, as the operator notification rules say) |
+| **Invalid Config Change** | A watched config edit cannot be parsed, has a key of the wrong container type, or is a file that is not private and cannot be fixed, during hot reload (a bad scalar value is not this event: it falls through to the next lower layer with one warning); file-only config has no authenticated editor identity, so valid edits are not classified as tampering | High | Keep the active last-known-good in-memory configuration, reject the reload, leave the operator's file untouched and log `config.reload_rejected` (log-only: a rejected edit is an operator mistake, not an attack, so it sends no email and no `security_alert`, as the operator notification rules say) |
 
-**Database anomaly signals (the complete list; nothing else is an anomaly).** A database anomaly is raised only by one of these structured signals: (1) a scheduled check fails: `PRAGMA integrity_check` returns anything but `ok`, or `PRAGMA foreign_key_check` returns a row; (2) an engine error whose NUMERIC code is in this list, matched by the driver's typed error and never by message text: SQLite: primary result codes `SQLITE_CORRUPT` (11), `SQLITE_NOTADB` (26) and `SQLITE_IOERR` (10); libSQL has no engine-code signal, because its remote driver does not return the numeric result code in a typed error and message text is never inspected, so a libSQL database is covered by signals (1) and (3) only; (3) the post-migration schema check fails: a table or column of the schema is missing (the schema carries no stored version number, "No version tracking" in PART 10, so the check compares the live schema with the one the running binary creates). Everything else is an ordinary failure and is answered by its normal status: a `UNIQUE`, `CHECK`, `NOT NULL` or foreign-key violation caused by a request value (`409` or `422`), a busy or locked database, a timeout or a serialization failure (`503` with `Retry-After`). The classifier never inspects parameter values or error message text, so a value that looks like SQL (`' OR 1=1 --`) is plain input and never an anomaly; injection is prevented by parameterized queries, not detected. On an anomaly the affected write is rejected and the affected database enters maintenance mode.
+**Database anomaly signals (the complete list; nothing else is an anomaly).** A database anomaly is raised only by one of these structured signals: (1) a scheduled check fails: `PRAGMA integrity_check` returns anything but `ok`, or `PRAGMA foreign_key_check` returns a row (the equivalents: MySQL and MariaDB `CHECK TABLE` of the schema tables, MSSQL `DBCC CHECKDB`; PostgreSQL has no scheduled integrity check and relies on signals 2 and 3); (2) an engine error whose NUMERIC code is in this list, matched by the driver's typed error and never by message text: SQLite: primary result codes `SQLITE_CORRUPT` (11), `SQLITE_NOTADB` (26) and `SQLITE_IOERR` (10); libSQL has no engine-code signal, because its remote driver does not return the numeric result code in a typed error and message text is never inspected, so a libSQL database is covered by signals (1) and (3) only; PostgreSQL: SQLSTATE class `XX` (internal error, data corrupted) and class `58` (system error); MySQL and MariaDB: error numbers 1030 (storage engine error), 1194 and 1195 (crashed table); MSSQL: error numbers 823, 824 and 825 (I/O and consistency errors); (3) the post-migration schema check fails: a table or column of the schema is missing (the schema carries no stored version number, "No version tracking" in PART 10, so the check compares the live schema with the one the running binary creates). Everything else is an ordinary failure and is answered by its normal status: a `UNIQUE`, `CHECK`, `NOT NULL` or foreign-key violation caused by a request value (`409` or `422`), a busy or locked database, a timeout or a serialization failure (`503` with `Retry-After`). The classifier never inspects parameter values or error message text, so a value that looks like SQL (`' OR 1=1 --`) is plain input and never an anomaly; injection is prevented by parameterized queries, not detected. On an anomaly the affected write is rejected and the affected database enters maintenance mode.
 
 **Fixed values:** multiplier `10`, window `60s`, block duration `1h`, automatic IP block and email alert on; abuse detection cannot be disabled and has no settings.
 
@@ -19891,7 +19902,7 @@ type StatsInfo struct {
 | `build.date` | `version.Date` (build var) | 7 |
 | `uptime` | `formatUptime(startTime)` | - |
 | `mode` | `cfg.Server.Mode` | 6 |
-| `db_type` | database manager's normalized engine family (`sqlite` or `libsql`) | 10 |
+| `db_type` | database manager's normalized engine family: `sqlite`, `libsql`, `postgres`, `mysql` (MySQL and MariaDB) or `mssql`; the configuration aliases (`sqlite2`, `sqlite3`, `turso`, `pgsql`, `postgresql`, `mariadb`) never appear in output | 10 |
 | `db_locality` | database manager's normalized locality (`local` or `remote`) | 10 |
 | `timestamp` | `time.Now().UTC()` | - |
 | `features.tor.*` | `torManager.*` | 31.1 |
@@ -20424,7 +20435,7 @@ Same underlying health response as `/server/healthz`, but formatted using the st
 | `build.date` | Build timestamp |
 | `uptime` | Compact uptime `{d}d {h}h {m}m` (zero leading units dropped, `45s` under a minute); the frontend shows `format.Duration()` |
 | `mode` | production, development, debug |
-| `db_type` | Database manager engine family (`sqlite` or `libsql`); never a DSN or host |
+| `db_type` | Database manager engine family: `sqlite`, `libsql`, `postgres`, `mysql` (MySQL and MariaDB) or `mssql`; never a DSN or host |
 | `db_locality` | `local` or `remote`; never a host name or IP |
 | `timestamp` | RFC 3339, UTC, whole seconds (`2026-11-20T17:21:53Z`) |
 | `features.*` | Feature status; shape is feature-specific |
@@ -22517,7 +22528,7 @@ Before proceeding, confirm you understand:
 **DNS-01 Provider Configuration (config file):**
 
 1. Set `ssl.letsencrypt.dns_provider` to the desired provider name
-2. Set provider credentials in `ssl.letsencrypt.dns_credentials_*` (encrypted at rest)
+2. Set provider credentials in `ssl.letsencrypt.dns_credentials` (encrypted at rest)
 3. Server validates credentials on startup and before certificate requests
 
 **DNS-01 credential contract:**
@@ -22577,10 +22588,12 @@ ssl:
   letsencrypt:
     challenge: dns-01
     dns_provider: rfc2136
-    dns_credentials_DNSUPDATE_NAMESERVER: "ns1.example.com:53"
-    dns_credentials_DNSUPDATE_TSIG_KEY: "acme"
-    dns_credentials_DNSUPDATE_TSIG_ALGORITHM: "hmac-sha256."
-    dns_credentials_DNSUPDATE_TSIG_SECRET: "{base64_secret}"
+    # secrets: kept in secrets.yml under the same key path
+    dns_credentials:
+      DNSUPDATE_NAMESERVER: "ns1.example.com:53"
+      DNSUPDATE_TSIG_KEY: "acme"
+      DNSUPDATE_TSIG_ALGORITHM: "hmac-sha256."
+      DNSUPDATE_TSIG_SECRET: "{base64_secret}"
 ```
 
 The matching BIND configuration limits the key to the challenge name:
@@ -31696,7 +31709,7 @@ Language is detected automatically and changed in Preferences. It is never a hea
     </ul>
   </section>
 
-  <!-- CCPA "Do Not Sell" - ONLY shown when privacy.data.sold = true -->
+  <!-- CCPA: the "Do Not Sell" opt-out section when privacy.data.sold = true, the no-sale notice when it is false -->
   {{ if .Privacy.Data.Sold }}
   <section id="ccpa-opt-out" class="ccpa-section">
     <h2>California Privacy Rights (CCPA)</h2>
@@ -31732,6 +31745,11 @@ Language is detected automatically and changed in Preferences. It is never a hea
     </div>
 
     <p class="ccpa-note">Note: This opt-out applies to the sale of personal information. Essential cookies and site functionality will continue to work normally.</p>
+  </section>
+  {{ else }}
+  <section id="ccpa-notice" class="ccpa-section">
+    <h2>California Privacy Rights (CCPA)</h2>
+    <p>We do not sell your personal information.</p>
   </section>
   {{ end }}
 
@@ -32840,7 +32858,7 @@ Templates are stored as files on disk. Override any built-in template by placing
 
 ### Template Preview
 
-**Preview:** `--dry-run` prints each template's subject and body with the sample data. **Reset to default:** delete the override file in `{config_dir}/template/`; the embedded default applies on the next reload.
+**Preview:** `--dry-run` prints each template's subject and body with the sample data. **Reset to default:** delete the override file of that template in `{config_dir}/template/email/` (the same file name as the embedded default); the embedded default applies on the next reload.
 
 **Sample Data for Preview:**
 | Variable | Sample Value |
@@ -32938,7 +32956,7 @@ Every row of this table is a BLOCKING error: the template is not loaded (the emb
 | Event | Log Level | Email | Description |
 |-------|-----------|:-----:|-------------|
 | Config validation error | WARN | ✗ | An invalid config value, ignored with ONE warning so the next lower layer applies; it never fails startup ("Invalid → default") |
-| Config reload rejected | ERROR | ✗ | `config.reload_rejected`: a watched edit that cannot be parsed or has a key of the wrong container type; the last-known-good configuration stays active; log-only |
+| Config reload rejected | ERROR | ✗ | `config.reload_rejected`: a watched edit that cannot be parsed, has a key of the wrong container type, or is a file that is not private and cannot be fixed; the last-known-good configuration stays active; log-only |
 | Config reloaded | INFO | ✗ | Config file change applied |
 | Server started | INFO | Optional | Startup finished (version, mode); `events.startup`, default off |
 | Server stopped | INFO | Optional | Graceful shutdown completed; `events.shutdown`, default off |
@@ -32956,7 +32974,8 @@ Every row of this table is a BLOCKING error: the template is not loaded (the emb
 | Scheduler task failed | ERROR | ✓ | Needs attention when away (suppressed when `Backup failed` or `SSL renewal failed` fires for the same execution) |
 | Scheduler task success | — | ✗ | No notification needed (task log only) |
 | Rate limit exceeded | WARN | ✗ | Abuse detection notice (log only, never email) |
-| IP blocked | WARN | Optional | Abuse detection; email only when `events.ip_blocked` is `true` (default off), sent with the `security_alert` template |
+| Abuse request flood | WARN | ✓ | `abuse.request_flood`: the automatic block always emails, through the `security_alert` template (a fixed value of "Abuse Detection", no setting) |
+| IP blocked | WARN | Optional | Any other IP block (a configured or manual one); email only when `events.ip_blocked` is `true` (default off), sent with the `security_alert` template |
 | Security alert | ERROR | ✓ | Critical - needs record |
 | SMTP not configured | WARN | — | Logged at startup (email impossible by definition) |
 | Database connection issue | ERROR | ✓ | Critical warning |
@@ -33106,7 +33125,7 @@ notify:
     events_ssl_renewed: false
     events_ssl_renewal_failed: true
     events_security_alert: true
-    # IP blocks are emailed through the security_alert template only when this is true
+    # An IP block other than the abuse-detection block is emailed through the security_alert template only when this is true
     events_ip_blocked: false
     events_scheduler_error: true
     events_update_available: false
@@ -33411,13 +33430,13 @@ Execute task
        │   │
        │   ▼
        │   Update: last_run, last_status=success, run_count++
-       │   Log to audit log
+       │   Record the run in scheduler_history (task log only: no audit event)
        │
        └─► Failure
            │
            ▼
            Update: last_status=failed, last_error, fail_count++
-           Log to audit log
+           Record the run in scheduler_history and audit scheduler.task_failed (unless a subsystem event covers it)
            Send notification (if configured)
            Schedule retry (if retryable)
 ```
@@ -35331,7 +35350,7 @@ groups:
 
 **Remote restore and mismatched key material.** A restore into a remote database compares the archive's `installation_secret` and PGP fingerprint with the live remote rows. When they differ, the archive's secrets and `pgp.*` files are NOT installed (the live remote key material stays authoritative, because other nodes use it), the restore logs one `restore.key_material_kept` WARN naming the mismatch, and reports encrypted under the archived key stay unreadable unless the operator imports that key explicitly (`--maintenance pgp import`).
 
-**Remote database (libSQL/Turso driver):** the remote database itself is never part of a backup (its `app_secrets` rows are the one exception, exported as `app_secrets.json`), and that is neither an error nor a warning (a remote database is backed up by its own provider; the backup writes one `info` line naming the driver and records it as the manifest field `source_driver`). On restore with a remote driver configured there is no `server.db` to restore: the archive's `app_secrets.json` is applied to the remote database ONLY when its `app_secrets` rows are absent (a new setup generates them exactly as at first start), and a remote database that already holds data is left untouched. An archive taken with the SQLite driver (manifest `source_driver` is `sqlite`; an older archive without the field counts as SQLite exactly when its `contents` list `server.db`) seeds an empty remote database from its `server.db`, exactly as a new setup initializes it.
+**Remote database (libSQL/Turso, PostgreSQL, MySQL/MariaDB or MSSQL: every remote driver):** the remote database itself is never part of a backup (its `app_secrets` rows are the one exception, exported as `app_secrets.json`), and that is neither an error nor a warning (a remote database is backed up by its own provider; the backup writes one `info` line naming the driver and records it as the manifest field `source_driver`). On restore with a remote driver configured there is no `server.db` to restore: the archive's `app_secrets.json` is applied to the remote database ONLY when its `app_secrets` rows are absent (a new setup generates them exactly as at first start), and a remote database that already holds data is left untouched. An archive taken with the SQLite driver (manifest `source_driver` is `sqlite`; an older archive without the field counts as SQLite exactly when its `contents` list `server.db`) seeds an empty remote database from its `server.db`, exactly as a new setup initializes it.
 
 ### What Is in server.db
 
@@ -35797,7 +35816,7 @@ part of a chain.
 | **Order in the 02:00 run** | Daily incremental FIRST (previous full -> `T0`), then the new full at `T0`. An incremental taken after the new full would cover an empty interval, which is the bug this order prevents |
 | **Base** | The most recent full on disk before this run. Hourly incremental: the newest full (including today's). The daily and the hourly incremental coexist on disk (one of each, each replaced by its own task) and may name different fulls: the exemption from pruning applies to both bases |
 | **Cumulative** | An incremental holds EVERY change since its base's `snapshot_at`, not since the previous incremental; each new run replaces the old one |
-| **Manifest fields** | `manifest.json` of every archive: `type` (`full`/`incremental`), `snapshot_at` (UTC ISO 8601), `source_driver` (the database driver the server ran with when the archive was made: `sqlite`, `libsql` or `mssql`; in an encrypted archive it is inside the ciphertext and covered by the AES-GCM tag, in a plain one it is only as trustworthy as the file, so restore uses it ONLY to decide seeding, never to skip a check), `sha256`; incrementals add `base_backup` (file name), `base_sha256`, `deleted` (list of paths removed since the base) |
+| **Manifest fields** | `manifest.json` of every archive: `type` (`full`/`incremental`), `snapshot_at` (UTC ISO 8601), `source_driver` (the database driver the server ran with when the archive was made: `sqlite`, `postgres`, `mysql`, `mariadb`, `libsql` or `mssql`; in an encrypted archive it is inside the ciphertext and covered by the AES-GCM tag, in a plain one it is only as trustworthy as the file, so restore uses it ONLY to decide seeding, never to skip a check), `sha256`; incrementals add `base_backup` (file name), `base_sha256`, `deleted` (list of paths removed since the base) |
 | **Changed-file detection** | Compare each file's size + mtime + SHA-256 against the base manifest's file list (the full's manifest lists `path`, `size`, `mtime` (Unix seconds) and `sha256` for every file). Changed or new files go in the archive, removed ones in `deleted` |
 | **Database** | A SQLite database that changed is stored whole in the incremental (no page-level delta) |
 | **Archive format** | Same `tar.gz[.enc]` and encryption as a full; contains only changed/new files plus `manifest.json` |
