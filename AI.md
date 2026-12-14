@@ -22530,7 +22530,7 @@ zone "example.com" {
 
 | Priority | Source |
 |----------|--------|
-| 1 | Reverse Proxy Headers (`X-Forwarded-Host`, etc.) |
+| 1 | Reverse Proxy Headers (`X-Forwarded-Host`, etc.), only from a trusted original TCP peer (PART 12 "Trusted Proxies"); then the request `Host` header under the rule of PART 8 "Resolution Order" |
 | 2 | `DOMAIN` env var |
 | 3 | `os.Hostname()` |
 | 4 | `$HOSTNAME` env var |
@@ -22570,18 +22570,26 @@ DOMAIN=google.co.uk,www.google.co.uk
 ```go
 // GetHostFromRequest - use this for request-time host resolution (preferred)
 func GetHostFromRequest(r *http.Request, projectName string, devMode bool) string {
-    // 1. Reverse proxy headers (highest priority - we prefer to be behind a proxy)
-    for _, header := range []string{"X-Forwarded-Host", "X-Real-Host", "X-Original-Host"} {
-        if host := r.Header.Get(header); host != "" {
-            // Strip port if present (we handle port separately)
-            if h, _, err := net.SplitHostPort(host); err == nil {
-                return h
+    // 1. Honor forwarding headers only when the original TCP peer is trusted.
+    if isTrustedPeer(r) {
+        for _, header := range []string{"X-Forwarded-Host", "X-Real-Host", "X-Original-Host"} {
+            if host := r.Header.Get(header); host != "" {
+                // Strip port if present (we handle port separately)
+                if h, _, err := net.SplitHostPort(host); err == nil {
+                    return h
+                }
+                return host
             }
-            return host
         }
     }
 
-    // 2. Fall back to static resolution
+    // 2. The request Host header, when it is a valid host name and DOMAIN is empty or lists it
+    // (PART 8 "Resolution Order": the request Host header rule)
+    if host := allowedRequestHost(r); host != "" {
+        return host
+    }
+
+    // 3. Fall back to static resolution
     return GetFQDN(projectName, devMode)
 }
 
