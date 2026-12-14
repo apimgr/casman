@@ -8253,7 +8253,7 @@ metrics:
 | `cache.password` | `""` | Cache password (secret) |
 | `cache.db` | `0` | Cache database number |
 | `cache.tls` | `false` | TLS settings (for secure connections) |
-| `cache.tls_skip_verify` | `true` | true = accept any certificate (self-signed) |
+| `cache.tls_skip_verify` | `true` | true = accept any certificate (self-signed); a set `cache.tls_ca` with no mode stated verifies the certificate instead ("TLS", `verify-full`) |
 | `cache.tls_ca` | `""` | Private CA and client certificate |
 | `cache.tls_cert` | `""` | Client certificate for TLS |
 | `cache.tls_key` | `""` | Client key for TLS |
@@ -14229,6 +14229,7 @@ All templates, Swagger/OpenAPI, GraphQL, email links, etc. MUST use these resolv
 |----------|--------|-------------|
 | 0 | **`tor.onion_address` match** | Only when `Host == tor.onion_address`; forces `http://` proto, no port; bypasses proxy headers |
 | 1 | **Reverse Proxy Headers** | `X-Forwarded-Host`, `X-Real-Host`, `X-Original-Host` |
+| 1b | **Request `Host` header** | A valid host name that is allowed by `DOMAIN` (empty `DOMAIN` allows any valid host name; otherwise it must be a listed entry or match the inferred wildcard); the rule below the table |
 | 2 | **DOMAIN env var** | Comma-separated list (first is primary) |
 | 3 | **os.Hostname()** | Go's hostname function |
 | 4 | **$HOSTNAME env var** | Shell fallback |
