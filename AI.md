@@ -19983,6 +19983,16 @@ type StatsInfo struct {
 
 **Frontend labels:** the Component Status table shows one row per check. Labels come from i18n keys `health.check.{key}`; a key with no translation uses the translated generic label `health.check.unknown` ("Check: {key}") with the stable key as the `{key}` value (`blocklist_ads` → "Check: blocklist_ads"); the key is data, so no English label is ever built or humanized in code. Dataset rows follow the core rows, grouped under their kind.
 
+**Health page rendering contract (`/server/healthz`).** The Component Status and Server Statistics blocks are exactly the markup of the page example above, never a plainer variant:
+
+| Part | Rule |
+|------|------|
+| **Check label** | Every registered check key has a translation `health.check.{key}` in EVERY shipped language, with its emoji (`🌍 GeoIP country`, `🛡️ Blocklist: ads`, `📄 Data: countries`). The `health.check.unknown` text is the fallback for a key a project forgot, and seeing it on a rendered page is a DEFECT, not a design: the conformance test fails on it. A key with a number in it (`public_ip_1`, `public_ip_2`) is never a stable key: one dependency is one key, and the row count never depends on how many items it loaded |
+| **Status cell** | Every row ends in `<span class="status status-ok|status-warning|status-error">` holding the icon and the word (`✅ OK`, `⚠️ Degraded`, `❌ Error`); a bare word without the icon or the class is a defect |
+| **Statistics** | One `<dl class="info-list stats-grid">` with a `<dt>` per figure (an emoji and the label without a colon: `📥 Total Requests`, `📅 Requests (24 hours)`, `🔌 Active Connections`) and its `<dd>` |
+| **Refresh line** | `<p class="auto-refresh">Auto-refreshing in <span id="countdown">{n}</span>s</p>` and the `Last checked` line with a `<time datetime>` element |
+
+
 #### Frontend Display Order
 
 **Frontend displays sections in same order as backend. Uses PART 16 patterns.**
@@ -24157,6 +24167,22 @@ body {
 /* Tight row spacing - rows are consecutive <p> elements, never <br /> spacers */
 .site-footer p {
   margin: 0.25rem 0;
+}
+
+/* An address row is ONE line: the icon link on the left, the address, then the copy button; a long address wraps inside itself, never the icon above it */
+.site-footer .footer-onion,
+.site-footer .footer-i2p {
+  display: flex;
+  flex-wrap: nowrap;
+  justify-content: center;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.site-footer .footer-onion code,
+.site-footer .footer-i2p code {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 @media (min-width: 768px) {
@@ -30856,7 +30882,7 @@ When `branding.content.footer` is set, the server logs at startup and on every r
 </footer>
 ```
 
-**No `<br />` spacers between rows** — rows are consecutive `<p>` elements; vertical rhythm comes from CSS (`footer p { margin: 0.25rem 0; }`), kept tight. Row order is fixed: onion address (Tor only) → I2P address (I2P only) → page links → branding → last update. A disabled feature drops its row entirely without leaving a gap.
+**No `<br />` spacers between rows** — rows are consecutive `<p>` elements; vertical rhythm comes from CSS (`footer p { margin: 0.25rem 0; }`), kept tight. Row order is fixed: onion address (Tor only) → I2P address (I2P only) → page links → branding → last update. A disabled feature drops its row entirely without leaving a gap. **An address row is one line in the reading direction:** the icon link (🧅 or 🔗) is the FIRST item, to the left of the address in a left-to-right language (to the right in a right-to-left one), the address follows and the copy button is last; the icon is never stacked above the address at any width, and a long address wraps inside its own `<code>` element (the CSS above).
 
 ### Footer Configuration (config file)
 
@@ -31376,7 +31402,7 @@ func trackingScript(r *http.Request) template.HTML {
 
 **Polish standard (what "uniform and professional" means, all measurable):** spacing only from the `--space-*` tokens and corners from the `--radius-*` tokens; one type scale; prose lines at most `70ch`; the same card padding, border and radius everywhere; destructive actions visually separate from safe ones and always behind a confirmation popover; sentence-case labels without trailing punctuation; the same word for the same thing on every page ("token", "revoke", "sync"); no layout shift on load; visible focus rings; contrast from the token pairs only; phone, tablet and desktop layouts defined per page type (one column on phones, content never wider than its container modifier).
 
-**Page conformance test (required, runs in CI).** For every registered page (see below) and every error page the test renders the HTML and asserts: exactly one `<main>` and one `<h1>`; the skip links come first; no inline `style` attribute, no `<style>` element, no executable `<script>` body (the one exception is the `<script type="application/ld+json">` structured-data block, which is data and is never executed), and no `on*` attribute; every `<img>` has `alt`; every form control has a label; every `POST` form carries `csrf_token`; every `<table>` has a `<thead>` and sits in `.table-wrapper`; every internal link resolves; the header contains only the elements allowed by "Header and Navigation Conformance"; no install wording or install control appears on any page except the `#install` card of `/server/help`; a sub-page has exactly one breadcrumb link to its hub and a hub has none. The same test asserts the `<body>` child order of "Body and Page-Chrome Conformance", that every header and drawer name of header rule 9 exists in the markup and has a CSS rule, that every drawer selector matches a rendered element, that no stylesheet selects a bare `header`, `footer`, `nav` or `main` element, and that no page is wider than a 320 px viewport.
+**Page conformance test (required, runs in CI).** For every registered page (see below) and every error page the test renders the HTML and asserts: exactly one `<main>` and one `<h1>`; the skip links come first; no inline `style` attribute, no `<style>` element, no executable `<script>` body (the one exception is the `<script type="application/ld+json">` structured-data block, which is data and is never executed), and no `on*` attribute; every `<img>` has `alt`; every form control has a label; every `POST` form carries `csrf_token`; every `<table>` has a `<thead>` and sits in `.table-wrapper`; every internal link resolves; the header contains only the elements allowed by "Header and Navigation Conformance"; no install wording or install control appears on any page except the `#install` card of `/server/help`; a sub-page has exactly one breadcrumb link to its hub and a hub has none. The same test asserts the `<body>` child order of "Body and Page-Chrome Conformance", that every header and drawer name of header rule 9 exists in the markup and has a CSS rule, that every drawer selector matches a rendered element, that no stylesheet selects a bare `header`, `footer`, `nav` or `main` element, and that no page is wider than a 320 px viewport. **The test works from the rendered page, never from a description or a screenshot:** it requests every registered page over HTTP (and in a headless browser for layout) and compares what comes back with the HTML example of the template section that defines the page, so a person never has to supply a screenshot for a defect to be found. For `/server/healthz` it asserts the "Health page rendering contract" (no `health.check.unknown` text, no label without its emoji, every status cell with its icon and `status-*` class, the `dl.info-list` statistics, the `auto-refresh` line); for every page it asserts the footer rows of "Default Application Footer" with their exact link labels (`About`, `Privacy`, `Terms`, `Help`, `API`, `Preferences`, the language name), and that an address row's icon link lies on the same line as its address, to its left in a left-to-right language, at 320, 768 and 1280 px.
 
 ### Preferences and Help Hubs (page registry)
 
