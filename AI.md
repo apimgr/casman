@@ -8346,7 +8346,7 @@ metrics:
 | `log.access.type` | `apache` | Access log layout: `apache`, `nginx`, `json` or `custom` |
 | `log.access.file` | `access.log` | Access log file name inside `log.dir` |
 | `log.error.file` | `error.log` | Error log file name inside `log.dir` |
-| `log.custom` | `""` | Format string of the ACCESS log when `log.access.type` is `custom` (`custom` is accepted for the access log only; every other kind accepts `text` or `json`, and a `type: custom` set on another kind is invalid and ignored with one warning, the kind keeping its default). `log.access.custom` wins over this key. When the type is `custom` and both are empty, the access log uses its default layout, `apache`, with ONE warning; a configuration is never rejected for it ("Startup Never Fails") |
+| `log.custom` | `""` | Format string of the ACCESS log when `log.access.type` is `custom` (`custom` is accepted for the access log only; every other kind keeps the formats of its own row in "Log Files", and a `type: custom` set on another kind is invalid and ignored with one warning, the kind keeping its default). `log.access.custom` wins over this key. When the type is `custom` and both are empty, the access log uses its default layout, `apache`, with ONE warning; a configuration is never rejected for it ("Startup Never Fails") |
 | `log.rotate` | `weekly,50MB` | Rotation policy for every log: any combination the "Rotation Options" table lists (`never`, `daily`, `weekly`, `monthly`, `yearly`, a size alone such as `50MB` or `1GB`, or a time and a size joined by a comma, whichever comes first) |
 | `log.keep` | `none` | Rotated files kept: `none` deletes each file right after rotation, `N` keeps N files, `Nd`, `Nw` and `Nm` keep files for N days, weeks or months, `forever` never deletes ("Retention Options") |
 | `log.access.rotate` | `monthly` | Rotation policy of the access log, overriding `log.rotate` |
@@ -30555,7 +30555,7 @@ web:
 | `web.cors: "remote"` | The learned origins ("CORS Allow-list Resolution Order"), plus the `DOMAIN` entries, credentials allowed |
 | `web.cors: "https://a.com,https://b.com"` | The listed origins (keywords may be mixed in) plus the `DOMAIN` entries and learned origins, credentials allowed |
 | `web.cors: ""` | No CORS headers (same-origin only) |
-| Preflight (OPTIONS) | Return CORS headers, 204 No Content |
+| Preflight (OPTIONS) | For a path that matches a route and an allowed origin: the CORS headers, `204 No Content`. For a path that matches no route: `404` with no CORS headers ("CORS Headers") |
 
 **One policy for every route:** API routes follow this same policy (there is no separate API policy). There is no separate credentials switch: `Access-Control-Allow-Credentials: true` is sent only for a request whose `Origin` matches an explicit origin (a `fqdn` or `remote` match included); with `*` the `Access-Control-Allow-Credentials` header is never sent, whatever `allow_credentials` says. A browser client that needs cookies or credentialed requests therefore needs its origin in `allowed_origins`.
 
