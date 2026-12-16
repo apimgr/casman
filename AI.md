@@ -10727,7 +10727,7 @@ security:
 | Domain match targets | A `domain` source is matched against exactly these values, never the request `Host` (that is this server's own name) and never a reverse DNS lookup of the client: (1) the host of the `Origin` header, else of the `Referer` header; (2) the domain of an email address the request submits (the contact and security forms); (3) the host of every URL the request asks the server to fetch or store (webhook targets, link destinations, any `url` field). A match on any target rejects the request with `403 FORBIDDEN` before the handler runs and counts against `blocklist_{id}` |
 | Domain normalization | Before matching and when loading: trim, lowercase, convert to ASCII (IDNA A-labels), drop a trailing dot, a port and userinfo, and ignore a request value that is an IP literal (the IP lists cover those). An entry `example.com` matches that name only; `*.example.com` matches every subdomain at a label boundary but not `example.com` itself, so list both to cover both. A wildcard over a public suffix (`*.com`, `*.co.uk`) is skipped and counted at load |
 
-**NVD (`cve_update`):** the API is paged. Request `resultsPerPage=2000` and advance `startIndex` until `totalResults` is reached. The first run downloads everything; later runs ask only for changes (`lastModStartDate` and `lastModEndDate`, a window of at most 120 days; a longer gap is walked in 120-day windows). Stay at or below 5 requests per 30 seconds without a key and 50 with `data.cve.api_key` set. Each NVD page request, including its response-body read, has a 5-minute timeout; only the configured scheduler task deadline bounds the full update. Records are stored as the API's `cve` objects in `nvd.json` (a JSON array); an incremental update replaces records with the same CVE `id`. Network timeouts, response-body read failures, `5xx`, `403`, and `429` are retryable task failures. When `cve_update.retry_on_fail` is true, the scheduler applies its standard policy of up to 3 retries with 5/10/20-minute backoff (PART 18 → "Retry Policy"); after exhaustion, the next daily scheduled run starts a fresh retry budget. Download pages into temporary state and validate the complete response, pagination, and merged JSON before atomically replacing `nvd.json`; any timeout, short body, parse error, or incomplete pagination keeps the previous file untouched. A first download that never succeeds leaves no partial file. Startup never fails; health is `degraded` while serving a last-known-good file and `error` only when no valid file has ever loaded (never `critical` or maintenance mode).
+**NVD (`cve_update`):** the API is paged. Request `resultsPerPage=2000` and advance `startIndex` until `totalResults` is reached. The first run downloads everything; later runs ask only for changes (`lastModStartDate` and `lastModEndDate`, a window of at most 120 days; a longer gap is walked in 120-day windows). Stay at or below 5 requests per 30 seconds without a key and 50 with `data.cve.api_key` set. Each NVD page request, including its response-body read, has a 5-minute timeout; only the configured scheduler task deadline bounds the full update. Records are stored as the API's `cve` objects in `nvd.json` (a JSON array); an incremental update replaces records with the same CVE `id`. Network timeouts, response-body read failures, `5xx`, `403`, and `429` are retryable task failures. When `cve_update.retry_on_fail` is true, the scheduler applies its standard policy of up to 3 retries with 5/10/20-minute backoff (PART 18 → "Retry Policy"); after exhaustion, the next daily scheduled run starts a fresh retry budget. Download pages into temporary state and validate the complete response, pagination, and merged JSON before atomically replacing `nvd.json`; any timeout, short body, parse error, or incomplete pagination keeps the previous file untouched. A first download that never succeeds leaves no partial file. Startup never fails; health is `degraded` while serving a last-known-good file and `error` only when no valid file has ever loaded (never `critical` or maintenance mode). **Timestamps:** NVD returns `published` and `lastModified` in UTC with no zone suffix (`1988-10-01T04:00:00.000`), which is not RFC 3339. Parse a value without a suffix as UTC and also accept one that carries `Z` or an offset. A record that cannot be parsed is skipped and counted, with ONE WARN per run giving the count and the first CVE `id`; it never fails the run. The run fails only when a non-empty page yields no valid record.
 
 **Trivy DB (`cve_update`, when `data.trivy.enabled`):** pull `data.trivy.source` with an OCI registry client, read the `application/vnd.aquasec.trivy.db.layer.v1.tar+gzip` layer and extract its `trivy.db` and `metadata.json` into `trivy/`. The pull is skipped while `NextUpdate` in the stored `metadata.json` is still in the future.
 
@@ -16318,13 +16318,12 @@ web:
 
 ## Sec-Fetch-* Request Validation
 
-**The spec uses the `Sec-Fetch-*` family as a defense-in-depth layer against CSRF and clickjacking. These are browser-set request headers (not response headers) — the binary validates them on FRONTEND requests only (never `/api/**` or compatibility-layer routes): `Sec-Fetch-Site` on state-changing requests, `Sec-Fetch-Dest` on media and document endpoints, `Sec-Fetch-User` on the sensitive navigations in the table. An ABSENT header always passes through (see the browser-support fallback below); only a PRESENT value that is wrong is rejected.**
+**The spec uses the `Sec-Fetch-*` family as a defense-in-depth layer against CSRF and clickjacking. These are browser-set request headers (not response headers) — the binary validates them on FRONTEND requests only (never `/api/**` or compatibility-layer routes): `Sec-Fetch-Site` on state-changing requests, `Sec-Fetch-Dest` on frontend documents. An ABSENT header always passes through (see the browser-support fallback below); only a PRESENT value that is wrong is rejected.**
 
 | Header | Validated on | Reject if |
 |--------|--------------|-----------|
 | `Sec-Fetch-Site` | POST/PUT/PATCH/DELETE | `cross-site` AND frontend route (never `/api/**` or a compatibility-layer route) AND no Bearer token AND path is not in CSRF `exempt_paths` |
-| `Sec-Fetch-Dest` | media/document endpoints | `iframe` for endpoints not in `frame-ancestors` allow-list |
-| `Sec-Fetch-User` | authenticated state-changers | present with a value showing the navigation was not user-initiated (`?0`) on a sensitive operator-token flow; an absent header passes |
+| `Sec-Fetch-Dest` | every frontend page | `iframe` or `frame` on a page whose effective CSP `frame-ancestors` is `'none'` (every other page leaves framing to the browser's `frame-ancestors` enforcement) |
 
 **Why a separate layer when CSRF tokens already exist:** CSRF tokens defend against cross-origin form POSTs from attacker-controlled pages. `Sec-Fetch-Site=cross-site` catches the same class earlier (before token validation runs), and also catches subresource fetches that don't carry tokens. Both layers stay enabled — see PART 11 → "Public Endpoint Safety Principle" → defense in depth.
 
@@ -17332,17 +17331,14 @@ log:
   # Global log level: debug, info, warn, error. Empty follows the mode (production info, development and debug debug); a value set here overrides the mode
   level: ""
 
-  # Defaults every log kind inherits when it does not set the key itself:
-  #   custom: access log format string (used only when access.type=custom)
-  #   rotate: rotation policy
-  #   keep: retention policy
-  #   compress: gzip rotated files (true or false)
-  # A kind's own value always wins. Every kind also accepts an optional `file`
-  # (a bare file name inside {log_dir}), default {kind}.log (access.log, server.log, error.log,
-  # audit.log, security.log, debug.log); it is omitted below when default.
+  # custom, rotate and keep below apply to every log kind unless that kind has its own key in
+  # "Configuration Key Reference" (the kind's key then wins). compress applies to every kind; only
+  # log.audit.compress overrides it. `access`, `error` and `audit` also accept an optional `file`
+  # (a bare file name inside {log_dir}), default {kind}.log; it is omitted below when default.
   custom: ""
   rotate: weekly,50MB
   keep: none
+  compress: false
 
   # Each kind lists only what differs from the defaults
   access:
@@ -17363,8 +17359,8 @@ log:
     # Format: json only (text not supported for audit - must be machine-parseable)
     type: json
     rotate: daily
-    # Compress rotated logs (only useful if keep > 0)
-    compress: false
+    # true or false; empty follows log.compress (only useful when keep is not none)
+    compress: ""
 
   security:
     # Format: fail2ban, syslog, cef, json, text
@@ -17605,7 +17601,7 @@ log:
     rotate: daily
     # none, N, Nd, Nw, Nm
     keep: none
-    compress: false
+    compress: ""
     # system mode only: an EXISTING group that may read audit.log (the server never creates groups); empty = no group; ignored in user mode
     group: ""
 
@@ -23435,7 +23431,7 @@ started on {startup_datetime}
 
 | Output | Icons | ASCII Art | Colors | Format |
 |--------|-------|-----------|--------|--------|
-| **Startup banner** | ✅ Responsive (none when stdout is not a TTY) | ❌ Never (a box at x-large only) | ✅ Yes (TTY only) | The lines of "Responsive Startup Banner", by console width |
+| **Startup banner** | ✅ Responsive (Plain when stdout is not a TTY) | ❌ Never (a box at x-large only) | ✅ Yes (TTY only) | The lines of "Responsive Startup Banner", by console width |
 | **Interactive console** | ✅ Yes | ✅ Yes | ✅ Yes | Pretty |
 | **Log files** | ❌ Never | ❌ Never | ❌ Never | Raw text |
 | **Log output (stdout)** | ❌ Never | ❌ Never | ❌ Never | Raw text |
@@ -32967,6 +32963,8 @@ For every email template, `{fqdn}` means the public application/server FQDN. SSL
 
 **Suppression:** `scheduler_error` fires only for tasks that have no dedicated failure event of their own. It is suppressed when a subsystem emits a more specific failure notification for the same execution: `backup_failed` suppresses it for backup tasks; `ssl_renewal_failed` suppresses it for SSL renewal tasks. Tasks with no dedicated failure event (`token_cleanup`, `log_rotation`, `update_check`) still fire `scheduler_error` normally.
 
+**Repeat limit for scheduled task failures.** A task that keeps failing sends one email when it starts failing, then at most one every 24 hours while it keeps failing (a fixed interval, not a config key). This covers `scheduler_error` and the `backup_failed` and `ssl_renewal_failed` messages of scheduled runs, each counted per task. A successful run resets it, so the next failure emails at once. Retries never send their own email. Every run is still recorded in `scheduler_history`, the audit log and the server log. The state is held in memory, so a restart, or a cluster task moving to another node, may send one more.
+
 ### Email Language Selection
 
 **Every email is rendered in exactly one language, chosen in this order:**
@@ -33023,6 +33021,8 @@ Templates are stored as files on disk. Override any built-in template by placing
 | Invalid syntax | `Invalid template syntax at line 5` |
 
 Every row of this table is a BLOCKING error: the template is not loaded (the embedded default stays in use) and `--dry-run` exits `65`. Only the warnings below never block.
+
+**No literal placeholders are ever sent.** Every variable a template lists gets a value when the message is rendered; one with no value at that moment renders as `n/a`, never as `{name}`. This applies to every channel, test sends included, and a test renders each template with no event variables and asserts that no `{` placeholder remains.
 
 **Warnings (non-blocking):**
 - Using a deprecated variable: `Deprecated variable: {old}. Use {new}.` This template deprecates none; a project that renames a variable keeps the old name working and lists each pair (old, replacement, version) in IDEA.md `## Business logic`, which is the set the validator warns about
@@ -33391,6 +33391,8 @@ Every project MUST include these scheduled tasks:
 | **Timezone** | `scheduler.timezone` is an IANA name for cron tasks, except `log_rotation`, whose schedule is always evaluated in UTC to match PART 11's log-rotation trigger and archive-date rules. The binary embeds the zone database (Go: `import _ "time/tzdata"` or the `timetzdata` build tag; Rust: `chrono-tz`), so a scratch or minimal image works without tzdata files. An unknown configured name logs ONE warning that names the key and the default, and the default is used; if the default itself cannot load, the scheduler uses `UTC` and the warning says so. A message such as `invalid scheduler.timezone "X", using default "X"` is a bug |
 | **DST** | Cron expressions are evaluated in that timezone. A local time that does not exist (the spring-forward gap) runs once at the first valid instant after the gap; a local time that occurs twice (the autumn overlap) runs once, at its first occurrence. `@every` and UTC schedules are unaffected |
 
+**Self health check (`healthcheck_self`):** one `GET` of `{baseurl}/api/{api_version}/server/healthz` over loopback to the port the server has actually bound (the HTTPS listener when there is one, without certificate verification; `127.0.0.1` or `::1` for a wildcard bind, matching its address family), with no proxy and a fixed 10-second timeout. `200` succeeds, as does the `503` of maintenance mode (maintenance sends its own notification). Anything else fails the run. The handler reads only cached results ("Health Checks"), including before the first `health_probe` run, so this request never waits on a probe.
+
 ### Task Configuration
 
 ```yaml
@@ -33570,7 +33572,7 @@ Execute task
            ▼
            Update: last_status=failed, last_error, fail_count++
            Record the run in scheduler_history and audit scheduler.task_failed (unless a subsystem event covers it)
-           Send notification (if configured)
+           Send notification (if configured; email is repeat-limited)
            Schedule retry (if retryable)
 ```
 
@@ -37640,6 +37642,16 @@ exec /usr/local/bin/{project_name} 2>&1
 #!/bin/sh
 exec svlogd -tt /var/log/{internal_org}/{internal_name}
 ```
+
+The service is enabled by linking it into the scan directory of the running system `runsvdir`: that process's first non-option argument (`/proc/{pid}/cmdline`), or, when it cannot be read, the first of `/var/service`, `/etc/service` and `/service` that exists. `{scandir}` below is that directory. Both `run` scripts are mode `0755`.
+
+| Action | Commands |
+|--------|----------|
+| Install and enable | write the directory, `ln -s /etc/sv/{internal_name} {scandir}/{internal_name}`, then wait up to 10 seconds for `{scandir}/{internal_name}/supervise/ok` (`runsvdir` rescans every 5 seconds and starts the service) |
+| Start / stop / restart | `sv up` / `sv down` / `sv restart` `{scandir}/{internal_name}` |
+| Status | `sv status {scandir}/{internal_name}` |
+| Disable | `sv down {scandir}/{internal_name}`, then remove the link |
+| Uninstall | disable, then remove `/etc/sv/{internal_name}` |
 
 ### s6 (Linux)
 
