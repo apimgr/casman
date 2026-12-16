@@ -3817,7 +3817,7 @@ Dockerfile                         docker/Dockerfile
 ```bash
 # Create standard directories
 mkdir -p src/{config,mode,paths,scheduler,server,service,ssl}
-mkdir -p docker .github/workflows binaries
+mkdir -p docker .github/workflows
 
 # Create required files
 touch AI.md README.md LICENSE.md Makefile go.mod
@@ -8359,6 +8359,7 @@ metrics:
 | `log.access.custom` | `""` | The access log's own format string, used when `log.access.type` is `custom`; it wins over `log.custom`; an empty value falls back to `log.custom`, and when both are empty the access log uses `apache` with ONE warning |
 | `log.rotate` | `weekly,50MB` | Rotation policy for every log: any combination the "Rotation Options" table lists (`never`, `daily`, `weekly`, `monthly`, `yearly`, a size alone such as `50MB` or `1GB`, or a time and a size joined by a comma, whichever comes first) |
 | `log.keep` | `none` | Rotated files kept: `none` deletes each file right after rotation, `N` keeps N files, `Nd`, `Nw` and `Nm` keep files for N days, weeks or months, `forever` never deletes ("Retention Options") |
+| `log.compress` | `false` | Compress rotated files of every log kind with gzip (only useful when `log.keep` is not `none`); a kind's own `{kind}.compress` (for example `log.audit.compress`) wins |
 | `log.access.rotate` | `monthly` | Rotation policy of the access log, overriding `log.rotate` |
 | `log.server.type` | `text` | Server log format |
 | `log.error.type` | `text` | Error log format |
@@ -8698,7 +8699,7 @@ metrics:
 |-----|---------|-------------|
 | `backup.dir` | `{backup_dir}` | Backup directory (`--backup`, then `BACKUP_DIR`, then this key) |
 | `backup.encryption.password` | `""` | Backup password (secret, kept in `secrets.yml`); when set, backups are encrypted with it |
-| `backup.encryption.enabled` | `true` | `true` exactly when a backup password is set (derived, read-only) |
+| `backup.encryption.enabled` | `false` | Derived and read-only: `true` exactly when a backup password is set, so it is `false` until the operator sets one (the password is optional) |
 | `backup.retention.max_backups` | `1` | Most backups kept (1-365) |
 | `backup.retention.keep_weekly` | `0` | Weekly backups kept (0-52) |
 | `backup.retention.keep_monthly` | `0` | Monthly backups kept (0-12) |
@@ -8976,6 +8977,7 @@ These values are constants in code, never settings. A key of this name in a conf
 | `metrics.loki.token` (the earlier single token) | `metrics.loki.token.push`; a `metrics.loki.token.pull` is generated when none is set |
 | `server.logging.*` | `log.*` (`access_format` becomes `log.access.type`, `level` becomes `log.level`; the per-kind `filename` becomes `file` and `format` becomes `type`, as in the `{kind}` row above, while `rotate` and `keep` keep their names) |
 | `server.schedule.{id}` scalar schedule | `scheduler.{id}.schedule`; preserve the exact schedule value and all other task fields. A canonical destination value wins; otherwise copy the legacy value. Unknown IDs or malformed values remain in the `.bak` of their file, are not silently discarded, and produce one warning. |
+| `scheduler.log_rotation.compress` (the task-wide switch of earlier versions) | `log.compress` (it applied to every log, so it becomes the global default and never only the audit key; a canonical `log.compress` or `{kind}.compress` value wins) |
 | `server.web.*` | `web.*` |
 | `server.web.cookie_consent.message`, `.policy_url` | `privacy.consent.message`, `privacy.consent.policy_url` (`cookie_consent.enabled` is removed) |
 | `server.security_headers.hsts`, `.hsts_max_age` | `web.hsts.enabled`, `web.hsts.max_age_seconds` (the other `security_headers.*` keys are removed: the spec fixes them) |
@@ -17250,6 +17252,24 @@ Successful health-check requests are excluded from EVERY request log output (`ac
 2024-10-10T13:55:40-04:00 [security] Rate limit exceeded from 192.168.1.100
 ```
 
+**Fail2ban support (the application never changes Fail2ban or the firewall).** The server only WRITES the `fail2ban` format to `security.log` and documents the rules; it never edits a Fail2ban filter, jail or action, never talks to Fail2ban, and never changes a firewall or any other system setting. The project documentation ships a ready filter and jail the operator copies and enables themselves, for example:
+
+```
+# filter.d/{internal_name}.conf
+[Definition]
+failregex = ^\S+ \[security\] Failed login attempt from <HOST> for user .*$
+            ^\S+ \[security\] Rate limit exceeded from <HOST>$
+
+# jail.d/{internal_name}.local
+[{internal_name}]
+enabled  = true
+filter   = {internal_name}
+logpath  = {log_dir}/security.log
+maxretry = 5
+```
+
+**Rules, not control.** Fail2ban is the operator's: the server provides the format and the rules above, and the admin API of a SERVER or HYBRID project only SHOWS them ("Log settings, export, Fail2ban rules and format test"); nothing in any template changes Fail2ban or the firewall.
+
 ### Custom Format Variables
 
 When using `format: custom`, these variables are available:
@@ -17311,6 +17331,7 @@ log:
   #   custom: access log format string (used only when access.type=custom)
   #   rotate: rotation policy
   #   keep: retention policy
+  #   compress: gzip rotated files (true or false)
   # A kind's own value always wins. Every kind also accepts an optional `file`
   # (a bare file name inside {log_dir}), default {kind}.log (access.log, server.log, error.log,
   # audit.log, security.log, debug.log); it is omitted below when default.
@@ -18455,6 +18476,7 @@ These rules apply to **all responses** when the request is detected as a Tor req
 | Rule | Requirement |
 |------|-------------|
 | **Email** | Show `tor.contact_email` only; if unset, omit email entirely from all responses (security.txt, contact pages, error pages, footers). Never fall back to the clearnet contact email. |
+| **I2P email** | I2P responses carry NO email address at all: no I2P contact key exists, so `security.txt`, contact pages, error pages and footers served on the `.b32.i2p` host omit every email contact, and the clearnet contact email (and a user's public-profile email) is never shown there either, exactly as on Tor when `tor.contact_email` is unset |
 | **URLs** | All absolute URLs in responses must use `tor.onion_address`. Never embed clearnet FQDN. Applies to: `security.txt`, `llms.txt`, OpenAPI `servers[0].url`, GraphQL endpoint, OAuth redirect URIs, email verification links, pagination links. |
 | **Clearnet links** | Any link that would normally point to the clearnet site must use the onion address or be omitted entirely. |
 | **Third-party and user-authored links** | An operator-authored external link (a privacy-policy URL, a Markdown link) is rendered as plain text without a link, so a Tor visitor's browser never contacts a clearnet host. `/api/autodiscover` answers a Tor request with an empty `urls` (never a clearnet origin) and the onion address only in its dedicated `onion` field, and only when `tor.expose` is `true`: overlay addresses are never in `urls`. |
@@ -20005,7 +20027,7 @@ type StatsInfo struct {
 | **Check label** | Every registered check key has a label in EVERY shipped language, with its emoji (`🌍 GeoIP country`, `🛡️ Blocklist: ads`, `📄 Data: countries`). A key from a FINITE set (`database`, `cache`, `geoip_country`, `cve_nvd`) has its own translation `health.check.{key}`. A key whose id is open-ended or operator-defined (`blocklist_{id}` for an `extra_sources` entry, `data_{id}`, `{kind}_{id}`) uses the translated category template `health.check_kind.{kind}` with the id as its `{id}` value (`health.check_kind.blocklist` is `🛡️ Blocklist: {id}`), where `{kind}` is the part of the key before the first `_` that the registry declares; a built-in id may still add its own `health.check.{key}`, which wins. The `health.check.unknown` text is the last fallback for a key that matches neither, and seeing it on a rendered page is a DEFECT, not a design: the conformance test fails on it. A key with a number in it (`public_ip_1`, `public_ip_2`) is never a stable key: one dependency is one key, and the row count never depends on how many items it loaded |
 | **Status cell** | Every row ends in `<span class="status status-ok|status-warning|status-error">` holding the icon and the word (`✅ OK`, `⚠️ Degraded`, `❌ Error`); a bare word without the icon or the class is a defect |
 | **Statistics** | One `<dl class="info-list stats-grid">` with a `<dt>` per figure (an emoji and the label without a colon: `📥 Total Requests`, `📅 Requests (24 hours)`, `🔌 Active Connections`) and its `<dd>` |
-| **Refresh line** | `<p class="auto-refresh">Auto-refreshing in <span id="countdown">{n}</span>s</p>` and the `Last checked` line with a `<time datetime>` element |
+| **Refresh** | A plain `Refresh` link and the `Last checked` line with a `<time datetime>` element always; with JavaScript also `<p class="auto-refresh">Auto-refreshing in <span id="countdown">{n}</span>s</p>` and a `Pause` button ("Refresh contract"); never a `<meta>` refresh |
 
 
 #### Frontend Display Order
@@ -20271,10 +20293,10 @@ type StatsInfo struct {
 }
 ```
 
-**Auto-refresh (optional):**
-- Page may auto-refresh every 30-60 seconds
-- Use `<meta http-equiv="refresh" content="30">` or JavaScript
-- Show countdown or "Auto-refreshing in Xs" indicator
+**Refresh contract (accessible, and the one definition of the countdown).** WCAG 2.2.1 and 2.2.2 fail a timed refresh the visitor cannot stop, so the page NEVER uses `<meta http-equiv="refresh">`.
+- **Always (no JavaScript):** a plain `Refresh` link to the same URL, beside the `Last checked` line. That is the working baseline.
+- **With JavaScript (an `app.js` enhancement, never required):** the page refreshes in place every 30 seconds and shows the `p.auto-refresh` line (`Auto-refreshing in {n}s`) with a `Pause` button (`aria-pressed`, label switching to `Resume`); a paused or reduced-motion visitor (`prefers-reduced-motion: reduce`) starts paused, and the countdown text is not a live region (it is not announced every second).
+- **Without JavaScript** the `p.auto-refresh` line is not rendered, so the conformance assertion for the line applies only to the JavaScript run of the test.
 
 #### JSON (Accept: application/json)
 
@@ -24230,7 +24252,7 @@ body {
 | **Opaque surfaces** | Modals, drawers, dropdowns and popovers have solid backgrounds; page content never shows through |
 | **No overlap, no touching** | No two text-bearing or interactive elements overlap; boxes may intersect only for an intended overlay (modal, drawer, toast, popover, a badge on a tile). Sibling cards and sections are separated by `--space-6`, form groups by `--space-4`, and a button row is followed by `--space-6`: two adjacent blocks with a gap of 0 are a defect |
 | **Controls render as designed** | A custom control (toggle, tile picker, segmented control, custom select) renders every part at its declared size and inside its container; no absolutely positioned part (a thumb, a check mark, a badge) overlaps the control's own label. Every `[role="switch"]`, `[role="radio"]` and `[role="tab"]` has a visible, non-collapsed visual and a hit area of at least 44 x 44 px |
-| **No raw keys or placeholders** | Visible text never matches a translation-key shape (`^([a-z_][a-z0-9_]*\.)+[a-z_][a-z0-9_]*$`) and never contains `undefined`, `null`, `NaN`, `[object Object]`, `{{`, `}}` or `TODO` |
+| **No raw keys or placeholders** | Visible text never matches a translation-key shape (`^([a-z_][a-z0-9_]*\.)+[a-z_][a-z0-9_]*$`; a valid `.onion` or `.b32.i2p` hostname, a host name, a file name or a URL is data, not a key, and is exempt when it is rendered in a `<code>` element or carries the `literal` marker) and never contains `undefined`, `null`, `NaN`, `[object Object]`, `{{`, `}}` or `TODO` |
 | **Clickable looks clickable** | A link in running text is underlined or otherwise distinguishable beyond color; a link list entry (hub, nav, table action) shows an underline or a chevron; every interactive element has hover and `:focus-visible` states; a disabled control looks disabled and says why (help text or `title`) |
 | **One alignment per column** | Headings, labels, descriptions and controls of a column share one start edge and are start-aligned (`text-align: start`); centered text is for hero blocks, empty states and the footer only. A centered paragraph inside a left-aligned card is a defect |
 | **Icons are sized** | Every `<svg>` is sized by the base rule or a size class ("Icons and SVG"); none renders larger than `--icon-hero` unless it is an `.illustration`; the main content (the form or result the page exists for) starts within the first viewport |
@@ -30868,8 +30890,8 @@ When `branding.content.footer` is set, the server logs at startup and on every r
   </p>
   {{ end }}
 
-  <!-- I2P address (only shown if I2P is enabled, running, and a .b32.i2p address is published) -->
-  {{ if and .I2PEnabled .I2PRunning .I2PAddress }}
+  <!-- I2P address (only shown if I2P is enabled, running, a .b32.i2p address is published and `i2p.expose` is true: .I2PExpose mirrors i2p.expose) -->
+  {{ if and .I2PEnabled .I2PRunning .I2PAddress .I2PExpose }}
   <p class="footer-i2p">
     <a href="/server/help#i2p-access" aria-label="I2P Support">🔗</a>
     <code class="i2p-address">{i2p_address}</code>
@@ -31428,7 +31450,7 @@ func trackingScript(r *http.Request) template.HTML {
 
 **Polish standard (what "uniform and professional" means, all measurable):** spacing only from the `--space-*` tokens and corners from the `--radius-*` tokens; one type scale; prose lines at most `70ch`; the same card padding, border and radius everywhere; destructive actions visually separate from safe ones and always behind a confirmation popover; sentence-case labels without trailing punctuation; the same word for the same thing on every page ("token", "revoke", "sync"); no layout shift on load; visible focus rings; contrast from the token pairs only; phone, tablet and desktop layouts defined per page type (one column on phones, content never wider than its container modifier).
 
-**Page conformance test (required, runs in CI).** For every registered page (see below) and every error page the test renders the HTML and asserts: exactly one `<main>` and one `<h1>`; the skip links come first; no inline `style` attribute, no `<style>` element, no executable `<script>` body (the one exception is the `<script type="application/ld+json">` structured-data block, which is data and is never executed), and no `on*` attribute; every `<img>` has `alt`; every form control has a label; every `POST` form carries `csrf_token`; every `<table>` has a `<thead>` and sits in `.table-wrapper`; every internal link resolves; the header contains only the elements allowed by "Header and Navigation Conformance"; no install wording or install control appears on any page except the `#install` card of `/server/help`; a sub-page has exactly one breadcrumb link to its hub and a hub has none. The same test asserts the `<body>` child order of "Body and Page-Chrome Conformance", that every header and drawer name of header rule 9 exists in the markup and has a CSS rule, that every drawer selector matches a rendered element, that no stylesheet selects a bare `header`, `footer`, `nav` or `main` element, and that no page is wider than a 320 px viewport. For a data page it also asserts the three side-column, label and command-block rules of the layout contract at 1024, 1200 and 1440 px. **The test works from the rendered page, never from a description or a screenshot:** it requests every registered page over HTTP (and in a headless browser for layout) and compares what comes back with the HTML example of the template section that defines the page, so a person never has to supply a screenshot for a defect to be found. For `/server/healthz` it asserts the "Health page rendering contract" (no `health.check.unknown` text, every finite key with its `health.check.{key}` and every dynamic kind with its `health.check_kind.{kind}`, no label without its emoji, every status cell with its icon and `status-*` class, the `dl.info-list` statistics, the `auto-refresh` line); for every page it asserts the footer rows of "Default Application Footer" with their exact link labels (`About`, `Privacy`, `Terms`, `Help`, `API`, `Preferences`, the language name), and that an address row's icon link lies on the same line as its address, to its left in a left-to-right language, at 320, 768 and 1280 px.
+**Page conformance test (required, runs in CI).** For every registered page (see below) and every error page the test renders the HTML and asserts: exactly one `<main>` and one `<h1>`; the skip links come first; no inline `style` attribute, no `<style>` element, no executable `<script>` body (the one exception is the `<script type="application/ld+json">` structured-data block, which is data and is never executed), and no `on*` attribute; every `<img>` has `alt`; every form control has a label; every `POST` form carries `csrf_token`; every `<table>` has a `<thead>` and sits in `.table-wrapper`; every internal link resolves; the header contains only the elements allowed by "Header and Navigation Conformance"; no install wording or install control appears on any page except the `#install` card of `/server/help`; a sub-page has exactly one breadcrumb link to its hub and a hub has none. The same test asserts the `<body>` child order of "Body and Page-Chrome Conformance", that every header and drawer name of header rule 9 exists in the markup and has a CSS rule, that every drawer selector matches a rendered element, that no stylesheet selects a bare `header`, `footer`, `nav` or `main` element, and that no page is wider than a 320 px viewport. For a data page it also asserts the three side-column, label and command-block rules of the layout contract at 1024, 1200 and 1440 px. **The test works from the rendered page, never from a description or a screenshot:** it requests every registered page over HTTP (and in a headless browser for layout) and compares what comes back with the HTML example of the template section that defines the page, so a person never has to supply a screenshot for a defect to be found. For `/server/healthz` it asserts the "Health page rendering contract" (no `health.check.unknown` text, every finite key with its `health.check.{key}` and every dynamic kind with its `health.check_kind.{kind}`, no label without its emoji, every status cell with its icon and `status-*` class, the `dl.info-list` statistics, the `Refresh` link and, in the JavaScript run, the `auto-refresh` line with its `Pause` button, and no `<meta http-equiv="refresh">`); for every page it asserts the footer rows of "Default Application Footer" with their exact link labels (`About`, `Privacy`, `Terms`, `Help`, `API`, `Preferences`, the language name), and that an address row's icon link lies on the same line as its address, to its left in a left-to-right language, at 320, 768 and 1280 px.
 
 ### Preferences and Help Hubs (page registry)
 
@@ -31611,7 +31633,7 @@ Language is detected automatically and changed in Preferences. It is never a hea
 
 **Note:** Tor address is NOT shown here. Tor access is available via:
 - **Footer**: "Tor Support" link → `/server/help#tor-access` (shown when Tor is enabled)
-- **Footer**: "I2P Support" link → `/server/help#i2p-access` (shown when I2P is enabled and running)
+- **Footer**: "I2P Support" link → `/server/help#i2p-access` (shown under the footer's I2P row condition: enabled, running, an address and `i2p.expose` true)
 - **`/server/help`**: Tor Access section with .onion address, copy button, and setup instructions
 - **`/server/healthz`**: Tor status and .onion address (technical/status view)
 
@@ -32248,9 +32270,9 @@ curl -H "Accept: application/xml" https://jokes.example.com/api/v1/joke</code></
 {{ end }}
 ```
 
-**I2P Access section (only shown if I2P is enabled, running, and a `.b32.i2p` address is published):**
+**I2P Access section (only shown if I2P is enabled, running, a `.b32.i2p` address is published and `i2p.expose` is `true`, the same condition as the footer row):**
 ```html
-{{ if and .I2PEnabled .I2PRunning .I2PAddress }}
+{{ if and .I2PEnabled .I2PRunning .I2PAddress .I2PExpose }}
 <section id="i2p-access" class="i2p-access">
   <h3>I2P Access</h3>
   <p>This application is available as an I2P eepsite for enhanced privacy.</p>
