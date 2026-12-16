@@ -7860,7 +7860,7 @@ db:
     # For a remote libsql:
     # driver: libsql
     # url: libsql://your-db-name.turso.io
-    # token: ${TURSO_AUTH_TOKEN} (never in the URL: the driver refuses it there); it is a secret, so it lives in secrets.yml as database.token
+    # token: ${TURSO_AUTH_TOKEN} (never in the URL: the driver refuses it there); it is a secret, so it lives in secrets.yml as db.token
     # For a remote PostgreSQL, MySQL/MariaDB or MSSQL:
     # driver: postgres
     # url: postgresql://{user}@host:5432/{database}
@@ -8346,7 +8346,7 @@ metrics:
 | `log.access.type` | `apache` | Access log layout: `apache`, `nginx`, `json` or `custom` |
 | `log.access.file` | `access.log` | Access log file name inside `log.dir` |
 | `log.error.file` | `error.log` | Error log file name inside `log.dir` |
-| `log.custom` | `""` | Format string used when a kind's `type` is `custom`: the kind's own `{kind}.custom` wins, otherwise this one. When both are empty the `custom` type has no format, so that kind logs in its default layout (`apache` for the access log, `text` for the others) and ONE warning names the kind; a configuration is never rejected for it ("Startup Never Fails") |
+| `log.custom` | `""` | Format string of the ACCESS log when `log.access.type` is `custom` (`custom` is accepted for the access log only; every other kind accepts `text` or `json`, and a `type: custom` set on another kind is invalid and ignored with one warning, the kind keeping its default). `log.access.custom` wins over this key. When the type is `custom` and both are empty, the access log uses its default layout, `apache`, with ONE warning; a configuration is never rejected for it ("Startup Never Fails") |
 | `log.rotate` | `weekly,50MB` | Rotation policy for every log: any combination the "Rotation Options" table lists (`never`, `daily`, `weekly`, `monthly`, `yearly`, a size alone such as `50MB` or `1GB`, or a time and a size joined by a comma, whichever comes first) |
 | `log.keep` | `none` | Rotated files kept: `none` deletes each file right after rotation, `N` keeps N files, `Nd`, `Nw` and `Nm` keep files for N days, weeks or months, `forever` never deletes ("Retention Options") |
 | `log.access.rotate` | `monthly` | Rotation policy of the access log, overriding `log.rotate` |
@@ -8680,7 +8680,7 @@ metrics:
 | `maintenance.cleanup.disk_threshold` | `90` | Start cleanup above this used-disk percent |
 | `maintenance.cleanup.log_retention_days` | `7` | Days of logs kept by cleanup |
 | `maintenance.notify.on_enter` | `true` | Email when maintenance mode starts (the `maintenance_entered` template, to `contact.admin.email`; needs email configured) |
-| `maintenance.notify.on_exit` | `true` | Notify when maintenance mode ends |
+| `maintenance.notify.on_exit` | `true` | The one switch of the `maintenance_recovered` email, sent to `contact.admin.email` when the server leaves maintenance mode (needs email configured); it gates no other notification, and the `server.maintenance_exited` audit event is written either way |
 
 #### `backup.*`: Backup
 
@@ -13177,7 +13177,7 @@ CREATE TABLE IF NOT EXISTS app_secrets (
 db:
   # Primary: remote database (libsql, postgres, mysql or mssql)
   driver: libsql
-  # libsql://your-db.turso.io (the token goes in database.token)
+  # libsql://your-db.turso.io (the token goes in db.token)
   url: ${DATABASE_URL}
 
   # Local SQLite mirror: always on with a remote primary, there is no switch
@@ -13223,7 +13223,7 @@ See **PART 10: DATABASE** for full database configuration.
 **Automatic Detection:**
 
 ```go
-// If database.url provided → remote, otherwise SQLite
+// If db.url provided → remote, otherwise SQLite
 func OpenDatabase(cfg *Config) (*Database, error) {
     if cfg.DB.URL != "" {
         return openRemoteDB(cfg.DB.Driver, cfg.DB.URL)
@@ -15486,7 +15486,7 @@ db:
   # For Turso remote:
   # driver: libsql
   # url: libsql://your-db-name.turso.io
-  # token: ${TURSO_AUTH_TOKEN} (never in the URL: the driver refuses it there); it is a secret, so it lives in secrets.yml as database.token
+  # token: ${TURSO_AUTH_TOKEN} (never in the URL: the driver refuses it there); it is a secret, so it lives in secrets.yml as db.token
 
   # Connection pool settings. SQLite: max_open sizes the READ pool only; the write pool is always exactly 1 connection (see "SQLite Concurrency Contract"). libsql: adjust as needed
   pool:
@@ -16781,7 +16781,7 @@ web:
     report_url: "https://github.com/{project_org}/{project_name}/security/advisories/new"
     # The secondary/CC contact email is `contact.security.email` (PART 12, Contact Configuration); there is no key for it here
     # The security PGP public key is served at /.well-known/pgp-key.asc and as the Encryption: line of security.txt for as long as a keypair exists; there is no switch
-    # Keyservers the public key is published to: a list of bare host names (no scheme or path), validated at load; [] publishes nowhere. Stored in the config files only
+    # Keyservers the public key is published to: a list of bare host names (no scheme or path), validated at load; [] publishes nowhere. An ordinary key: in the config files on a single instance, shared through `srv_config` in Cluster Mode like every other key
     keyservers:
       - keys.openpgp.org
     # Auto-calculated 1 year from generation
@@ -17298,7 +17298,7 @@ log:
   level: ""
 
   # Defaults every log kind inherits when it does not set the key itself:
-  #   custom: custom format string (used when format=custom)
+  #   custom: access log format string (used only when access.type=custom)
   #   rotate: rotation policy
   #   keep: retention policy
   # A kind's own value always wins. Every kind also accepts an optional `file`
@@ -30537,7 +30537,7 @@ web:
 | Header | Value |
 |--------|-------|
 | `Access-Control-Allow-Origin` | Configured origin(s) or `*` |
-| `Access-Control-Allow-Methods` | `GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS` |
+| `Access-Control-Allow-Methods` | The methods registered for the requested route plus `OPTIONS` (the matched route decides; there is no methods setting), always a subset of `GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS`; a preflight for a path that matches no route answers `404` with no CORS headers |
 | `Access-Control-Allow-Headers` | `Content-Type, Accept, X-Requested-With, Authorization, X-CSRF-Token, X-XSRF-Token, MCP-Protocol-Version, Mcp-Method, Mcp-Name` |
 | `Access-Control-Allow-Credentials` | `true` (only when specific origin, not `*`) |
 | `Access-Control-Max-Age` | `86400` (24 hours) |
