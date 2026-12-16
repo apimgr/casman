@@ -35,6 +35,7 @@ have_internal_org=$(grep -cE '^internal_org:[[:space:]]*.+$' IDEA.md 2>/dev/null
 | `{project_org}` | IDEA.md `## Project variables` | The git remote (`git remote get-url origin`), then `basename "$(dirname "$PWD")"` |
 | `{internal_name}` | IDEA.md `## Project variables` (always — set at first run; reset only on an explicit rename or fork) | First-time setup: copy from `{project_name}` |
 | `{internal_org}` | IDEA.md `## Project variables` (always — set at first run; reset only on an explicit rename or fork) | First-time setup: copy from `{project_org}` |
+| `{app_name}` | IDEA.md `## Project variables` (the display name people see) | `{project_name}` (the default of `branding.title`) |
 | `{maintainer_name}` | IDEA.md `## Project variables` | `{project_org}` (the maintainer label used in Docker `maintainer` labels, package metadata and `authors`) |
 | `{maintainer_email}` | IDEA.md `## Project variables` | Unset: every use omits the email part, nothing is invented |
 | `{plist_name}` | **Derived (not stored)**: `io.github.{internal_org}.{internal_name}` | — |
@@ -175,7 +176,7 @@ Free-form prose. This is the human-readable elevator pitch.)
 
 (All project variables in `key: value` form. Values are the canonical source used to
 resolve placeholders referenced in AI.md. Required keys at minimum: `project_name`, `project_org`,
-`internal_name`, `internal_org`. Add more as the project needs — `app_name`, `official_site` (only when the user supplies it — never invented),
+`internal_name`, `internal_org`. Add more as the project needs — `app_name` (the DISPLAY name people see, for example `VidVeil` or `Jokes API`; when absent it is `project_name`), `official_site` (only when the user supplies it — never invented),
 `maintainer_name`, `maintainer_email`, etc. Use lower_snake_case for keys.)
 
 Example:
@@ -186,7 +187,7 @@ Example:
     internal_name: jokes
     # STABLE — set at first-time setup; change only on an explicit rename or fork reset
     internal_org:  casjay
-    app_name:      jokes
+    app_name:      Jokes API
     # official_site is OPTIONAL: add it only when the user gives the real URL; omit the key otherwise
     # Optional UI labels (defaults: item / items)
     resource_label: joke
@@ -1514,7 +1515,7 @@ For complete details, see AI.md PART 0, 1
 - ✅ All settings configurable via the config files (`server.yml`, the `server.d/` drop-ins and `secrets.yml`; file-only: no runtime config API, no admin UI)
 - ✅ WCAG 2.1 AA accessibility
 - ✅ Touch targets minimum 44x44px
-- ✅ /server/about content from IDEA.md (description, features, links; the name is `branding.title`, whose default is the IDEA.md Project Name (display name); the tagline is the optional `branding.tagline`)
+- ✅ /server/about content from IDEA.md (description, features, links; the name is `branding.title`, whose default is the IDEA.md project variable `app_name` (the display name); the tagline is the optional `branding.tagline`)
 - ✅ /server/help content from IDEA.md (real endpoints, real examples)
 - ✅ All pages fully functional - no "coming soon" or placeholder pages
 - ✅ All routes this specification or the project's IDEA.md defines are implemented - no 501 Not Implemented responses
@@ -1524,7 +1525,7 @@ For complete details, see AI.md PART 0, 1
 ## PAGE CONTENT SOURCING
 | Page | Content Source |
 |------|----------------|
-| /server/about | IDEA.md → description, features, links; the name is `branding.title` (default: the IDEA.md Project Name, the display name); the tagline is the optional `branding.tagline`, shown only when set |
+| /server/about | IDEA.md → description, features, links; the name is `branding.title` (default: the IDEA.md project variable `app_name`, the display name); the tagline is the optional `branding.tagline`, shown only when set |
 | /server/help | IDEA.md → real endpoints, real curl examples, real FAQ |
 | /server/privacy | Built-in privacy text (project data), extended by `branding.content.privacy`; `privacy.*` holds the behavior switches (consent, `data.sold`) AND the deployment facts the page shows (`data.sharing`, `retention`, `cookies`, `third_party`); the other sections are built-in text |
 | /server/terms | Config → customizable, default template |
@@ -8806,7 +8807,7 @@ metrics:
 
 | Key | Default | Description |
 |-----|---------|-------------|
-| `branding.title` | the IDEA.md Project Name | The application name shown everywhere (brand, page titles, About): the display name of IDEA.md (e.g. `JokeAPI`), never the lowercase `{project_name}` slug; setting the key overrides it |
+| `branding.title` | `{app_name}` | The application name shown everywhere (brand, page titles, About, email `{app_name}`): the IDEA.md project variable `app_name` (the display name, for example `Jokes API`; `project_name` when `app_name` is absent), never the lowercase slug unless that is the display name; setting the key overrides it |
 | `branding.tagline` | `""` | Short slogan: one string, or a map of language tag to string |
 | `branding.description` | `""` | Longer description for page metadata (meta and OpenGraph description, manifest, `llms.txt`, health); it never replaces the visible About content, which comes from IDEA.md |
 | `branding.favicon` | `""` | https URL, data |
@@ -31544,7 +31545,7 @@ Language is detected automatically and changed in Preferences. It is never a hea
 
 | Field | Source | Example |
 |-------|--------|---------|
-| Application name | `branding.title` (default: `IDEA.md` → Project Name) | "JokeAPI" |
+| Application name | `branding.title` (default: the IDEA.md project variable `app_name`) | "JokeAPI" |
 | Tagline | `IDEA.md` → Tagline | "A free API for random jokes" |
 | Description | `IDEA.md` → Description section | Actual project description |
 | Features | `IDEA.md ## Business logic` (features and user flows) | List actual features from IDEA.md |
