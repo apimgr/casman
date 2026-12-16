@@ -13114,7 +13114,7 @@ Every project supports two database modes, one at a time: local SQLite (the defa
 | `server.db` | `scheduler_history` | Task run history |
 | `server.db` | `backups` | Backup metadata and history |
 
-**`app_secrets` schema (`server.db`):** a key-value table that holds the generated secrets of PART 11 and their rotation bookkeeping.
+**`app_secrets` schema (the primary database: `server.db` for a SQLite primary; with a remote primary the table is `srv_app_secrets` there and `server.db` holds only the encrypted mirror copy, "Local SQLite Mirror"):** a key-value table that holds the generated secrets of PART 11 and their rotation bookkeeping.
 
 ```sql
 CREATE TABLE IF NOT EXISTS app_secrets (
@@ -16088,7 +16088,7 @@ The root secret all other derived material hangs off. Without it, in-flight HMAC
 | Property | Detail |
 |----------|--------|
 | Length | 32 bytes (256 bits) of `crypto/rand` |
-| Generated | First start. Stored in `server.db` row `app_secrets.installation_secret`, base64-encoded. |
+| Generated | First start. Stored in the primary database (`server.db` for a SQLite primary, the remote database otherwise) as the row `app_secrets.installation_secret`, base64-encoded. |
 | Scope | Server-wide. Generated on first start and persisted to `server.db`. NEVER appears in a request, response, or log. |
 | Used by | `{security_id}` HMAC (PART 11 → "Security Reports"); PGP private-key KDF (PART 11 → "GPG Keypair Management"); future derived material (cookie signing salts, etc.). |
 | Rotation | Manual via `--maintenance secret rotate installation_secret` (PART 11 → "Secret Rotation"). Sensitive-operation flow (PART 5 → "Sensitive Operations"): require a typed confirmation and, when the run is authorized by `server.token`, re-prompt for it (a run as root is not asked for the token), log to `audit.log` as `security.installation_secret_rotated`. Rotation re-encrypts the PGP private key and switches every new HMAC to the new secret (security ids are stateless HMACs: nothing stored is re-keyed, and ids issued under the previous secret keep validating during the grace). The previous secret is kept for 7 days to validate any in-flight `{security_id}` URLs that referenced it. |
@@ -16099,8 +16099,8 @@ The root secret all other derived material hangs off. Without it, in-flight HMAC
 
 | Secret | Length | Storage | Purpose | Rotation |
 |--------|--------|---------|---------|----------|
-| `cookie_signing_key` | 32 bytes (HMAC-SHA256) | `server.db` row `app_secrets.cookie_signing_key` | Signs the short-lived values the server gives a browser so tampering is detected (the one-use token view cookie; the contact-form token is keyed with `installation_secret`, see the contact antispam rules). There is no session cookie: the product has no sessions. Wire format of every signed value: `base64url(payload) "." base64url(HMAC-SHA256(key, "v1." + payload))`; a verifier splits at the LAST `.`, recomputes in constant time and treats a value that is malformed, badly signed or unsigned (a legacy value) as absent, so the visitor simply gets a new session and no unsigned value is ever accepted. While a previous key is valid it also verifies; new values are always signed with the current key. | Auto-rotated by the `cookie_key_rotation` task once it is 90 days old ("Scheduled rotation of `cookie_signing_key`"); previous key valid for 7 days. |
-| `csrf_token_secret` | 32 bytes | `server.db` row `app_secrets.csrf_token_secret` | HMAC key for the signed double-submit CSRF token (PART 16 → CSRF); its MAC binds the nonce to the current owner-token cookie value. | Auto-rotated when `server.token` is regenerated + every 180 days (automatic only: `--maintenance secret rotate` rejects this name). |
+| `cookie_signing_key` | 32 bytes (HMAC-SHA256) | Primary database row `app_secrets.cookie_signing_key` | Signs the short-lived values the server gives a browser so tampering is detected (the one-use token view cookie; the contact-form token is keyed with `installation_secret`, see the contact antispam rules). There is no session cookie: the product has no sessions. Wire format of every signed value: `base64url(payload) "." base64url(HMAC-SHA256(key, "v1." + payload))`; a verifier splits at the LAST `.`, recomputes in constant time and treats a value that is malformed, badly signed or unsigned (a legacy value) as absent, so the visitor simply gets a new session and no unsigned value is ever accepted. While a previous key is valid it also verifies; new values are always signed with the current key. | Auto-rotated by the `cookie_key_rotation` task once it is 90 days old ("Scheduled rotation of `cookie_signing_key`"); previous key valid for 7 days. |
+| `csrf_token_secret` | 32 bytes | Primary database row `app_secrets.csrf_token_secret` | HMAC key for the signed double-submit CSRF token (PART 16 → CSRF); its MAC binds the nonce to the current owner-token cookie value. | Auto-rotated when `server.token` is regenerated + every 180 days (automatic only: `--maintenance secret rotate` rejects this name). |
 
 **Pre-existing key (auto-generated in `secrets.yml` on first run):**
 
@@ -16121,7 +16121,7 @@ The root secret all other derived material hangs off. Without it, in-flight HMAC
 
 | Rule | Detail |
 |------|--------|
-| Previous value | Kept in `server.db` as the rows `app_secrets.{name}_previous` and `app_secrets.{name}_previous_until` (a UTC timestamp: the rotation time plus the grace period: 7 days for `installation_secret` and `cookie_signing_key`, 30 days for `encryption_key`). A previous `encryption_key` is stored AES-256-GCM-wrapped under the new key, never in plaintext |
+| Previous value | Kept in the primary database as the rows `app_secrets.{name}_previous` and `app_secrets.{name}_previous_until` (a UTC timestamp: the rotation time plus the grace period: 7 days for `installation_secret` and `cookie_signing_key`, 30 days for `encryption_key`). A previous `encryption_key` is stored AES-256-GCM-wrapped under the new key, never in plaintext |
 | Order | (1) write the previous-value rows (the `encryption_key` rotation may first stage the new key in `secrets.yml.new`, which is not active until the wrapped previous key is durable: see its order below), (2) generate the new value and persist it (a config file is written to a temp file and atomically renamed), (3) re-encrypt or re-base every dependent row EAGERLY, in batches, (4) write the audit event. A row is decrypted with the current key first and the previous key second, so a re-run skips rows that are already done |
 | Failure | The previous value is stored before the new one is used, so a crash or a failed step loses nothing. At the next start the server finishes any unfinished re-encryption: a row readable only with the previous key is re-encrypted then. A second rotation while a previous value still exists is refused until every row is readable under the current key |
 | Reads during grace | A value that fails under the current key is tried with the previous key; a success also re-encrypts that row under the current key |
@@ -22586,7 +22586,7 @@ Before proceeding, confirm you understand:
 | Field discovery | The server hardcodes no field list for VALIDATION (lego decides what is missing); the table below only prefills the form. For one `dns.NewDNSChallengeProviderByName` call it sets the map as the provider's environment (under a mutex), then restores the environment. lego's error names a missing or invalid variable; the server reports the variable NAME only, never a value |
 | Passing to lego | Only through that constructor call: the resulting provider object is given to the ACME client as its DNS-01 solver. Credentials are never written to a file or kept in the process environment |
 | Validation | At startup and before every certificate request the provider is constructed (no DNS record is touched). A failure makes the request fail with the variable name and logs at ERROR; no other challenge type is tried silently. Real proof of the credentials is a successful issuance |
-| `validated_at` | Server-written, never in YAML: the row `app_secrets.dns_validated_at` in `server.db` (UTC ISO 8601), set when a certificate was issued or renewed through the provider and cleared when `dns_provider` or any `dns_credentials` value changes |
+| `validated_at` | Server-written, never in YAML: the row `app_secrets.dns_validated_at` in the primary database (UTC ISO 8601), set when a certificate was issued or renewed through the provider and cleared when `dns_provider` or any `dns_credentials` value changes |
 | Key rotation | `dns_credentials` values depend on `security.encryption_key`; the rotation re-encrypts them (PART 11 → "Rotation contract") |
 
 **Common Providers (examples; the variable names are lego's, and the lego page for a provider is authoritative):**
