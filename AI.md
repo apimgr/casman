@@ -1514,7 +1514,7 @@ For complete details, see AI.md PART 0, 1
 - ✅ All settings configurable via the config files (`server.yml`, the `server.d/` drop-ins and `secrets.yml`; file-only: no runtime config API, no admin UI)
 - ✅ WCAG 2.1 AA accessibility
 - ✅ Touch targets minimum 44x44px
-- ✅ /server/about content from IDEA.md (name, description, features; the tagline is the optional `branding.tagline`)
+- ✅ /server/about content from IDEA.md (description, features, links; the name is `branding.title`, whose default is the IDEA.md project name; the tagline is the optional `branding.tagline`)
 - ✅ /server/help content from IDEA.md (real endpoints, real examples)
 - ✅ All pages fully functional - no "coming soon" or placeholder pages
 - ✅ All routes this specification or the project's IDEA.md defines are implemented - no 501 Not Implemented responses
@@ -1524,7 +1524,7 @@ For complete details, see AI.md PART 0, 1
 ## PAGE CONTENT SOURCING
 | Page | Content Source |
 |------|----------------|
-| /server/about | IDEA.md → name, description, features, links; the tagline is the optional `branding.tagline`, shown only when set |
+| /server/about | IDEA.md → description, features, links; the name is `branding.title` (default: the IDEA.md project name); the tagline is the optional `branding.tagline`, shown only when set |
 | /server/help | IDEA.md → real endpoints, real curl examples, real FAQ |
 | /server/privacy | Built-in privacy text (project data), extended by `branding.content.privacy`; `privacy.*` holds the behavior switches (consent, `data.sold`) AND the deployment facts the page shows (`data.sharing`, `retention`, `cookies`, `third_party`); the other sections are built-in text |
 | /server/terms | Config → customizable, default template |
@@ -5556,7 +5556,7 @@ curl -L https://api.example.com/server/healthz
 | **No AI/ML** | Smart logic only, no machine learning |
 | **Concise Responses** | Short, descriptive, and helpful |
 | **Everything Configurable** | ALL settings MUST be configurable in the configuration files (`server.yml`, the `server.d/` drop-ins and `secrets.yml`; PART 5 → "Configuration Files") |
-| **Live Reload** | Configuration changes apply without restart (file-watch hot-reload), except the restart-required settings of "Smart Config Reload" (listen port and address, `ssl.*` (the TLS listener keys, not `ssl.letsencrypt.*`), `db.*`, the five directory keys (`config.dir`, `data.dir`, `cache.dir`, `log.dir`, `backup.dir`), `server.daemonize`, `server.pid`, `log.audit.group`, `log.audit.file`), which are logged as a warning and apply at the next start |
+| **Live Reload** | Configuration changes apply without restart (file-watch hot-reload), except the restart-required settings of "Smart Config Reload" (listen port and address, `ssl.*` (the TLS listener keys, not `ssl.letsencrypt.*`), `db.*`, the five directory keys (`config.dir`, `data.dir`, `cache.dir`, `log.dir`, `backup.dir`), `server.mode` (fixed at start), `server.daemonize`, `server.pid`, `log.audit.group`, `log.audit.file`), which are logged as a warning and apply at the next start |
 | **Built-in Scheduler** | NEVER use cron, Task Scheduler, or external schedulers (PART 18) |
 
 ### File-Only Configuration
@@ -5581,7 +5581,7 @@ curl -L https://api.example.com/server/healthz
 | **Hot reload** | Application watches for config changes and reloads |
 | **Graceful** | In-flight requests complete before new config applies |
 | **Feedback** | User sees confirmation that changes are active |
-| **Exceptions** | The restart-required settings of "Smart Config Reload" (`server.port`, `server.address`, `ssl.*` (the TLS listener keys, not `ssl.letsencrypt.*`), `server.daemonize`, `server.pid`, the five directory keys (`config.dir`, `data.dir`, `cache.dir`, `log.dir`, `backup.dir`), `db.*`, `log.audit.group`, `log.audit.file`) apply at the next start, with a clear warning; the graceful-reload settings apply without downtime |
+| **Exceptions** | The restart-required settings of "Smart Config Reload" (`server.port`, `server.address`, `ssl.*` (the TLS listener keys, not `ssl.letsencrypt.*`), `server.mode` (fixed at start), `server.daemonize`, `server.pid`, the five directory keys (`config.dir`, `data.dir`, `cache.dir`, `log.dir`, `backup.dir`), `db.*`, `log.audit.group`, `log.audit.file`) apply at the next start, with a clear warning; the graceful-reload settings apply without downtime |
 
 **What MUST live reload:**
 - Branding (title, tagline, description)
@@ -5598,6 +5598,7 @@ curl -L https://api.example.com/server/healthz
 **What requires restart (with warning), exactly the "Requires Restart" list of "Smart Config Reload":**
 - Listen address and port number
 - `ssl.*` (the TLS listener keys: `enabled`, `cert`, `key`, `min_version`; the `ssl.letsencrypt.*` settings apply without a restart, the ACME client reads them at its next issuance or renewal)
+- `server.mode` (the app mode is fixed at start; `--maintenance mode` writes it for the next start)
 - `server.daemonize`
 - `server.pid` (PID file creation and checking)
 - `config.dir`, `data.dir`, `cache.dir`, `log.dir`, `backup.dir` (resolved and created once at start)
@@ -8258,7 +8259,7 @@ metrics:
 - Keys follow "Key Layout and Examples": up to four levels, short singular sections, a group for related settings, `_` only inside one setting's name.
 - Secrets (`*.password`, `*.token`, `*.api_key`, `*_secret_key`, `security.encryption_key`, `ssl.letsencrypt.dns_credentials`) belong in `secrets.yml`, which uses the same key paths.
 - Client keys (`cli.yml`) are defined in "Client Configuration Key Reference" (PART 32), never in these tables; the SERVER's own `cli.binary_download.*` keys (the CLI distribution) are the `cli.*` section below.
-- Reload: every key is live-reloadable except the restart-required settings of "Smart Config Reload" (a listener, a directory, the database connection, and the process-level keys `server.daemonize`, `server.pid`, `log.audit.group` and `log.audit.file`), which apply at the next start.
+- Reload: every key is live-reloadable except the restart-required settings of "Smart Config Reload" (a listener, a directory, the database connection, and the process-level keys `server.mode` (fixed at start), `server.daemonize`, `server.pid`, `log.audit.group` and `log.audit.file`), which apply at the next start.
 
 #### `server.*`: Server identity
 
@@ -8347,6 +8348,7 @@ metrics:
 | `log.access.file` | `access.log` | Access log file name inside `log.dir` |
 | `log.error.file` | `error.log` | Error log file name inside `log.dir` |
 | `log.custom` | `""` | Format string of the ACCESS log when `log.access.type` is `custom` (`custom` is accepted for the access log only; every other kind keeps the formats of its own row in "Log Files", and a `type: custom` set on another kind is invalid and ignored with one warning, the kind keeping its default). `log.access.custom` wins over this key. When the type is `custom` and both are empty, the access log uses its default layout, `apache`, with ONE warning; a configuration is never rejected for it ("Startup Never Fails") |
+| `log.access.custom` | `""` | The access log's own format string, used when `log.access.type` is `custom`; it wins over `log.custom`; an empty value falls back to `log.custom`, and when both are empty the access log uses `apache` with ONE warning |
 | `log.rotate` | `weekly,50MB` | Rotation policy for every log: any combination the "Rotation Options" table lists (`never`, `daily`, `weekly`, `monthly`, `yearly`, a size alone such as `50MB` or `1GB`, or a time and a size joined by a comma, whichever comes first) |
 | `log.keep` | `none` | Rotated files kept: `none` deletes each file right after rotation, `N` keeps N files, `Nd`, `Nw` and `Nm` keep files for N days, weeks or months, `forever` never deletes ("Retention Options") |
 | `log.access.rotate` | `monthly` | Rotation policy of the access log, overriding `log.rotate` |
@@ -8959,7 +8961,7 @@ These values are constants in code, never settings. A key of this name in a conf
 | Legacy key | Becomes |
 |------------|---------|
 | `ssl.letsencrypt.dns_credentials_{NAME}` (one flat key per credential) | the entry `NAME` of the `ssl.letsencrypt.dns_credentials` map; when both define the same `NAME` the map entry wins and the flat key is dropped with one warning that names it |
-| `server.{section}.…` (every key of the previous layout) | the new key: `{section}.…` for every section except the process identity keys, which stay `server.{key}` (`server.tor.enabled` → `tor.enabled`); renamed sections `logs` → `log`, `database` → `db`, `rate_limit` and `limits` → `limit`, `notifications` → `notify`, `users` → `user`, `orgs` → `org`, `pages` → `page`, `tokens` → `token`, `trusted_proxies` → `proxy`; `{kind}.format` → `{kind}.type` and `{kind}.filename` → `{kind}.file` under `log`; `logs.loki.*` → `metrics.loki.*` (`push_url` → `url`, `tenant_id` → `tenant`, `auth_bearer_token` → `token.push`); `metrics.auth.tokens.{service}` → `metrics.{service}.token` (`metrics.loki.token.pull` for `loki`); `server.pidfile` → `server.pid`; `server.cors` → `web.cors`; `server.csrf.*` → `web.csrf.*`; a key of more than three levels joins its tail with underscores |
+| `server.{section}.…` (every key of the previous layout) | the new key: `{section}.…` for every section except the process identity keys, which stay `server.{key}` (`server.tor.enabled` → `tor.enabled`); renamed sections `logs` → `log`, `database` → `db`, `rate_limit` and `limits` → `limit`, `notifications` → `notify`, `users` → `user`, `orgs` → `org`, `pages` → `page`, `tokens` → `token`, `trusted_proxies` → `proxy`; `{kind}.format` → `{kind}.type` and `{kind}.filename` → `{kind}.file` under `log`; `logs.loki.*` → `metrics.loki.*` (`push_url` → `url`, `tenant_id` → `tenant`, `auth_bearer_token` → `token.push`); `metrics.auth.tokens.{service}` → `metrics.{service}.token` (`metrics.loki.token.pull` for `loki`); `server.pidfile` → `server.pid`; `server.cors` → `web.cors`; `server.csrf.*` → `web.csrf.*`; **precedence and the tail rule:** a more specific row of this table always wins over this general row (the specific row is applied alone); otherwise the `server.` prefix is dropped, the renamed section is applied, and a key that is then deeper than FOUR levels keeps its first three levels and joins the rest with `_` as the fourth (a key with no row of its own, such as `server.web.cache.static.max.age`, becomes `web.cache.static.max_age`); a key of four levels or fewer is unchanged apart from the rename |
 | `server.email.smtp.host`, `.port`, `.username`, `.tls` and `server.notifications.email.smtp.host`, `.port`, `.username`, `.tls` (these SMTP rows win over the general `server.{section}` row above, which would give a wrong key) | `notify.email.smtp_host`, `.smtp_port`, `.smtp_username`, `.smtp_tls` (the value is kept; a canonical destination value wins) |
 | `server.email.smtp.password`, `server.notifications.email.smtp.password` | `notify.email.smtp_password`, renamed in the file where it was found; the secret rule ("Operator-set values") then moves it to `secrets.yml` at the same start |
 | `server.email.from_name`, `.from_email` and `server.notifications.email.from_name`, `.from_email` | `notify.email.from_name`, `notify.email.from_email` (the value is kept; a canonical destination value wins) |
@@ -13610,10 +13612,10 @@ The `server_state.owner_cookie_legacy_window` row stores `value` as JSON: `{"sta
 | `POST /server/preferences/token/create` | `POST /api/{api_version}/server/preferences/tokens/primary` | Issue a new owner and its primary token on request (no token required) |
 | `POST /server/preferences/token/forget` | — | Forget the token saved in THIS browser (web only): clears the owner cookie (`Max-Age=0`, same attributes) and sends `Clear-Site-Data: "storage"` to clear noncredential browser storage, then `303` to the tokens page. The primary token stays valid and no resource is touched; restore it by pasting the primary token |
 | `POST /server/preferences/tokens` | `POST /api/{api_version}/server/preferences/tokens` | Create a linked token |
-| `POST /server/preferences/tokens/{id}/reveal` | `POST /api/{api_version}/server/preferences/tokens/{id}/reveal` | Reveal a linked token |
-| `POST /server/preferences/tokens/{id}/rotate` | `POST /api/{api_version}/server/preferences/tokens/{id}/rotate` | Rotate a linked token in place |
-| `POST /server/preferences/tokens/{id}/update` | `PATCH /api/{api_version}/server/preferences/tokens/{id}` | Rename / change expiry |
-| `POST /server/preferences/tokens/{id}/revoke` | `DELETE /api/{api_version}/server/preferences/tokens/{id}` | Revoke a linked token |
+| `POST /server/preferences/tokens/{token_id}/reveal` | `POST /api/{api_version}/server/preferences/tokens/{token_id}/reveal` | Reveal a linked token |
+| `POST /server/preferences/tokens/{token_id}/rotate` | `POST /api/{api_version}/server/preferences/tokens/{token_id}/rotate` | Rotate a linked token in place |
+| `POST /server/preferences/tokens/{token_id}/update` | `PATCH /api/{api_version}/server/preferences/tokens/{token_id}` | Rename / change expiry |
+| `POST /server/preferences/tokens/{token_id}/revoke` | `DELETE /api/{api_version}/server/preferences/tokens/{token_id}` | Revoke a linked token |
 
 **Route inventory (methoded).** The pairing table above explains the web/API mirror; the rows below are the inventory the drift test reads, one row per path and method:
 
@@ -13633,14 +13635,14 @@ The `server_state.owner_cookie_legacy_window` row stores `value` as JSON: `{"sta
 | `/server/preferences/token/forget` | POST | Forget the token saved in THIS browser (web only): clears the owner cookie (`Max-Age=0`, same attributes) and sends `Clear-Site-Data: "storage"` to clear noncredential browser storage, then `303` to the tokens page (web form) |
 | `/server/preferences/tokens` | POST | Create a linked token (web form) |
 | `/api/{api_version}/server/preferences/tokens` | POST | Create a linked token |
-| `/server/preferences/tokens/{id}/reveal` | POST | Reveal a linked token (web form) |
-| `/api/{api_version}/server/preferences/tokens/{id}/reveal` | POST | Reveal a linked token |
-| `/server/preferences/tokens/{id}/rotate` | POST | Rotate a linked token in place (web form) |
-| `/api/{api_version}/server/preferences/tokens/{id}/rotate` | POST | Rotate a linked token in place |
-| `/server/preferences/tokens/{id}/update` | POST | Rename / change expiry (web form) |
-| `/api/{api_version}/server/preferences/tokens/{id}` | PATCH | Rename / change expiry |
-| `/server/preferences/tokens/{id}/revoke` | POST | Revoke a linked token (web form) |
-| `/api/{api_version}/server/preferences/tokens/{id}` | DELETE | Revoke a linked token |
+| `/server/preferences/tokens/{token_id}/reveal` | POST | Reveal a linked token (web form) |
+| `/api/{api_version}/server/preferences/tokens/{token_id}/reveal` | POST | Reveal a linked token |
+| `/server/preferences/tokens/{token_id}/rotate` | POST | Rotate a linked token in place (web form) |
+| `/api/{api_version}/server/preferences/tokens/{token_id}/rotate` | POST | Rotate a linked token in place |
+| `/server/preferences/tokens/{token_id}/update` | POST | Rename / change expiry (web form) |
+| `/api/{api_version}/server/preferences/tokens/{token_id}` | PATCH | Rename / change expiry |
+| `/server/preferences/tokens/{token_id}/revoke` | POST | Revoke a linked token (web form) |
+| `/api/{api_version}/server/preferences/tokens/{token_id}` | DELETE | Revoke a linked token |
 
 **Linked-token JSON (envelope `{ "ok": true, "data": ... }`; field names are fixed).** A token object never carries the raw value: `{ "id": "<uuid>", "name": "ci", "kind": "linked", "scope": "read-write", "token_masked": "own_...XXXX", "created_at": "<RFC 3339 UTC>", "last_used_at": "<RFC 3339 UTC>|null", "expires_at": "<RFC 3339 UTC>|null", "status": "active|expired|revoked" }`.
 
@@ -13648,10 +13650,10 @@ The `server_state.owner_cookie_legacy_window` row stores `value` as JSON: `{"sta
 |-----------|--------------|---------|--------|
 | List `GET /api/{api_version}/server/preferences/tokens` | none | `200`, `data`: `{ "primary": <token object, kind "primary">, "linked": [<token object>], "max_linked": 25 }` (masked values only) | `401` |
 | Create `POST /api/{api_version}/server/preferences/tokens` | `{ "name": "ci", "scope": "read-write", "expires": "never" }` or `{ "name": "ci", "scope": "read", "expires_on": "2027-01-31" }`; `scope` is `read` or `read-write` (default `read-write`; `global` is never accepted for a linked token and answers `400`), it is returned as `scope` on every token object (the primary token reports `"global"`) and it cannot be changed afterwards: revoke the token and create a new one; `expires` is one of `never`, `7d`, `30d`, `90d`, `1y` (default `never`), `expires_on` is a date; sending both is `400` | `201`, `data`: the token object plus `"linked_token": "own_..."` (the raw value, the field name is fixed like `owner_token`) | `400 VALIDATION_FAILED`, `409 CONFLICT` (name already used by this owner, or `token.max_linked` reached), `401`, `403` |
-| Reveal `POST /api/{api_version}/server/preferences/tokens/{id}/reveal` | none | `200`, `data`: the token object plus `linked_token` | `404 NOT_FOUND`, `401`, `403` |
-| Rotate `POST /api/{api_version}/server/preferences/tokens/{id}/rotate` | none | `200`, `data`: the token object (same `id`, `name` and `expires_at`) plus the new `linked_token` | `404 NOT_FOUND`, `401`, `403` |
-| Update `PATCH /api/{api_version}/server/preferences/tokens/{id}` | any of `name`, `expires`, `expires_on` (same rules as create) | `200`, `data`: the token object, no raw value | `400 VALIDATION_FAILED`, `409 CONFLICT`, `404 NOT_FOUND`, `401`, `403` |
-| Revoke `DELETE /api/{api_version}/server/preferences/tokens/{id}` | none | `200`, `data`: `{ "id": "<uuid>", "status": "revoked" }` | `404 NOT_FOUND`, `401`, `403` |
+| Reveal `POST /api/{api_version}/server/preferences/tokens/{token_id}/reveal` | none | `200`, `data`: the token object plus `linked_token` | `404 NOT_FOUND`, `401`, `403` |
+| Rotate `POST /api/{api_version}/server/preferences/tokens/{token_id}/rotate` | none | `200`, `data`: the token object (same `id`, `name` and `expires_at`) plus the new `linked_token` | `404 NOT_FOUND`, `401`, `403` |
+| Update `PATCH /api/{api_version}/server/preferences/tokens/{token_id}` | any of `name`, `expires`, `expires_on` (same rules as create) | `200`, `data`: the token object, no raw value | `400 VALIDATION_FAILED`, `409 CONFLICT`, `404 NOT_FOUND`, `401`, `403` |
+| Revoke `DELETE /api/{api_version}/server/preferences/tokens/{token_id}` | none | `200`, `data`: `{ "id": "<uuid>", "status": "revoked" }` | `404 NOT_FOUND`, `401`, `403` |
 
 **Expiry semantics (one rule for the page and the API).** `7d`, `30d`, `90d` and `1y` run from the moment of creation or change, to the second. A chosen date (`expires_on`, `YYYY-MM-DD`) is a UTC date: the token stays valid through that whole day and is rejected from `00:00:00 UTC` of the next day, and `expires_at` is stored and returned as that instant. The date must be today or later in UTC; a past date is `400`. The tokens page shows every expiry in UTC and labels it so.
 
@@ -16176,7 +16178,7 @@ Strict-Transport-Security: max-age=63072000; includeSubDomains; preload
 Clear-Site-Data: "cache", "storage"
 ```
 
-The `"cookies"` directive is never used: it would erase the theme, language and consent cookies, which a token revocation keeps. The owner cookie itself is removed with an explicit `Set-Cookie` of the same name and attributes with `Max-Age=0`.
+**The two `web.headers.clear_site_data_on_*` keys are real switches.** `clear_site_data_on_token_revocation` governs the token-revocation response and `clear_site_data_on_consent_withdrawal` the consent-withdrawal response. `true` (the default) sends the header; an explicit `false` omits it for that response type only: the token is still revoked, the owner cookie is still expired and the action is still audited, so `false` changes nothing but what the browser clears. The `"cookies"` directive is never used: it would erase the theme, language and consent cookies, which a token revocation keeps. The owner cookie itself is removed with an explicit `Set-Cookie` of the same name and attributes with `Max-Age=0`.
 
 **On consent-withdrawal responses (a decline, or a save that removes a category) include `Clear-Site-Data: "cache", "storage"` and never `"cookies"`:** the response itself stores the new `cookie_consent` value, and clearing cookies would erase that choice (the banner would come back) and the owner token cookie. The server expires the cookies of the withdrawn categories with their own `Set-Cookie` headers instead.
 
@@ -16664,7 +16666,7 @@ func extractContextFromPath(path string) (*Context, error) {
 
 | Tier | Entries | Rule |
 |------|---------|------|
-| **Required** (every project, no toggle) | `security.txt`, `llms.txt` | Always served; never disabled by config; an operator file in `{data_dir}/web/.well-known/` may replace the generated body of the SAME entry, but the entry itself cannot be turned off |
+| **Required** (every project, no toggle) | `security.txt`, `llms.txt` | Always served; never disabled by config; an operator file in `{data_dir}/web/.well-known/` may replace the generated body of the SAME entry for clearnet requests, but the entry itself cannot be turned off; over Tor the operator file is never served ("Tor Privacy Rules"), the generated Tor variant answers |
 | **Feature-gated** (exists automatically with its feature) | `pgp-key.asc` and `acme-challenge/{token}` | Present exactly while the feature exists and `404` otherwise; there is no separate toggle, because the feature IS the toggle |
 | **Optional** (present when defined) | `webfinger`, `nodeinfo`, `openid-configuration`, `oauth-protected-resource`, `oauth-authorization-server`, `assetlinks.json`, `apple-app-site-association`, `mta-sts.txt`, `gpc.json`, `openpgpkey/`, `est/`, `autoconfig/mail/config-v1.1.xml` | Present only when the matching feature is defined in `IDEA.md` or project config (Optional-entry rule); there is no runtime switch: once present it is always served, and a project that does not define the feature has no such route (it answers `404` like any unknown entry) |
 
@@ -18450,6 +18452,7 @@ These rules apply to **all responses** when the request is detected as a Tor req
 | **Third-party and user-authored links** | An operator-authored external link (a privacy-policy URL, a Markdown link) is rendered as plain text without a link, so a Tor visitor's browser never contacts a clearnet host. `/api/autodiscover` answers a Tor request with an empty `urls` (never a clearnet origin) and the onion address only in its dedicated `onion` field, and only when `tor.expose` is `true`: overlay addresses are never in `urls`. |
 | **CORS** | The onion address is added to the CORS allow-list automatically when `tor.onion_address` is set. The clearnet origin must NOT appear in Tor response CORS headers. |
 | **OAuth / external auth** | Redirect URIs must use the onion address. If the OAuth provider does not support `.onion` redirect URIs, that provider is disabled for Tor requests with a `503` error. |
+| **Operator override file** | An operator file that replaces the `security.txt` (or `llms.txt`) body applies to clearnet requests only. Over Tor it is bypassed and the generated Tor variant answers (onion URLs, `tor.contact_email`, no clearnet identifier), because a hand-written body cannot be checked for a clearnet host name |
 | **`Preferred-Languages`** | Omitted from `security.txt` served over Tor — locale selection leaks fingerprinting information. |
 
 ### Tor Variant of `/.well-known/security.txt`
@@ -19980,7 +19983,7 @@ type StatsInfo struct {
 | **Aggregation** | `error` on `database` or `disk` → `unhealthy`. `error` on `cache` → `degraded` when an optional configured external cache is unavailable (`checkCache()` then always sets `features.cache.fallback` to `true`, so the two never disagree, while local rate-limit counters continue serving). Cache failure alone never makes the service `unhealthy`. A dataset check at `degraded` → `degraded`, whether or not it is `critical`. A dataset check at `error` → `degraded`, unless it was registered `critical` (the app cannot do its core job without it; downloaded datasets such as GeoIP, blocklists and CVE data and third-party upstreams such as search engines are never critical, "Startup Never Fails"), which makes the service `unhealthy` |
 | **Overlay networks** | A Tor or I2P check at `degraded` → overall `degraded`. It is never `critical` and never makes the overall status `unhealthy` (see "Overlay Network Health") |
 | **Stable keys** | `{kind}_{id}` is a stable snake_case identifier — NEVER a file path, URL, or filename (public-safe; see Security) |
-| **Order** | Core checks first (`database`, `cache`, `disk`, `scheduler`), then `tor`, `i2p`, then dataset checks in registration order. JSON emits keys in exactly this order (custom marshaller — never an unordered map) |
+| **Order** | Core checks first (`database`, `cache`, `disk`, `scheduler`), then `tor`, `i2p`, then dataset checks in registration order; the struct, the JSON example and the HTML table all use this one order. JSON emits keys in exactly this order (custom marshaller — never an unordered map) |
 | **Cost** | `/server/healthz` reads CACHED results. The scheduler re-runs dataset checks at most every 60 seconds and after every data-set reload/update; a request NEVER triggers a probe, disk scan, parse, or network fetch |
 | **Freshness** | Each data set declares a `max_age` (e.g. 21 days for GeoIP, 72 hours for every blocklist source, fixed, not configurable per source (each source's own last-update time is a stored `{id}.last_updated` file, PART 17); the GeoIP update itself runs weekly, so 21 days is three missed runs, and each database uses its own `{data_dir}/security/geoip/{database}.last_updated` marker); each check compares that database’s last successful replacement against its max age |
 | **Public-safe** | `ok` / `degraded` / `error` only — no paths, URLs, sizes, record counts, versions, or error text |
@@ -20039,7 +20042,7 @@ type StatsInfo struct {
 |------|--------|
 | **Applies to** | `/server/healthz` and `/healthz` in HTML AND text (curl). The API routes (`/api/**`) and JSON keep machine values |
 | **Uptime** | `format.Duration()` → `3 days 10 hours` (never `3d 10h 37m`) |
-| **Timestamps** | `timestamp` and `build.date` render as `%B %d, %Y at %H:%M:%S %Z` (`November 10, 2026 at 22:24:04 UTC`); HTML keeps the ISO value in `<time datetime="...">` |
+| **Timestamps** | In the HTML page, `timestamp` and `build.date` use the one user-facing timestamp contract ("Footer timestamp format"): `%B %d, %Y at %H:%M:%S %Z` is its `en` rendering (`November 10, 2026 at 22:24:04 UTC`), the layout is the locale's `format.datetime` and the zone is the one resolved per request (Tor `UTC`, then the user's timezone, then the server timezone, so not always UTC); the page keeps the ISO value in `<time datetime="...">`. The JSON payload keeps RFC 3339 |
 | **Build commit** | the short hash is shown as-is (it is an identifier, not a value to format) |
 | **Counts** | thousands separators (`22,087`) |
 | **Features** | ONE per line / one `<li>` each; address on the same entry (HTML: nested copy block) |
@@ -20398,7 +20401,7 @@ Statistics
 | **One feature per line** | `{Label}: {status}` plus ` - {hostname}` when the feature has an address. Never one line per sub-field (`enabled`/`running`/`status`/`hostname` are NOT separate lines) |
 | **Status words** | `healthy`, `starting`, `disabled`, `error: {short message}` (from `features.*.status`, for non-overlay features only: Tor and I2P use their fixed status words and never free text, and a Tor or I2P failure is the word `unavailable` in JSON, text and CLI output alike, with the reason in the log only); a boolean feature shows `enabled` / `disabled` |
 | **Durations** | `format.Duration()` — `2 days 5 hours`, never `2d 5h 30m` or raw seconds |
-| **Timestamps** | `%B %d, %Y at %H:%M:%S %Z` — never ISO 8601, never `Z`-suffixed machine form |
+| **Timestamps** | The same user-facing timestamp contract as the HTML page ("Footer timestamp format": `%B %d, %Y at %H:%M:%S %Z` is the `en` rendering, locale `format.datetime`, request-resolved zone) — never ISO 8601 and never the `Z`-suffixed machine form in the text output |
 | **Counts** | thousands separators (`1,234,567`) |
 | **Labels** | translated (i18n keys), aligned in columns |
 
@@ -20699,7 +20702,7 @@ Plain text, no color. The first line is always `{project_name} {project_version}
 | **Lowercase** | All routes MUST be lowercase | `/api/{api_version}/Items` | `/api/{api_version}/items` |
 | **Hyphens** | Multi-word routes use hyphens | `/api/{api_version}/saved_searches` | `/api/{api_version}/saved-searches` |
 | **No trailing slash** | Routes MUST NOT end with `/` (see PART 16 URL Normalization); the API root is `/api/{api_version}`, and `/api/{api_version}/` is not a route: the trailing-slash normalization of PART 16 answers it with the same `301` every trailing-slash path gets, so it has no route-inventory row, no OpenAPI entry and no GraphQL field | `/api/{api_version}/items/` | `/api/{api_version}/items` |
-| **Nouns by default** | Resource routes use nouns; POST command endpoints may use an action suffix only for a one-off operation that is not a resource representation (for example token `reveal` or `rotate`) | `/api/{api_version}/getItems` | `GET /api/{api_version}/items`; `POST /api/{api_version}/tokens/{id}/rotate` |
+| **Nouns by default** | Resource routes use nouns; POST command endpoints may use an action suffix only for a one-off operation that is not a resource representation (for example token `reveal` or `rotate`) | `/api/{api_version}/getItems` | `GET /api/{api_version}/items`; `POST /api/{api_version}/tokens/{token_id}/rotate` |
 
 ### Unversioned API Exceptions (Exhaustive)
 
@@ -24938,7 +24941,8 @@ The `.btn-sm`, `.btn-lg`, `.btn-xl` sizes, the busy state and the print and forc
 | Replaces | Feature | Status to check before use |
 |----------|---------|----------------------------|
 | Accordion, single open | `<details name="group">` | widely available |
-| Modal, menu, tooltip | `<dialog>`, `popover` with `popovertarget` | widely available |
+| Modal | `<dialog>` opened with `showModal()` (JavaScript) or shown by `:target` (no JavaScript); never `popover` | widely available |
+| Menu, tooltip, non-modal popover | `popover` with `popovertarget` | widely available |
 | Exit and enter animation of a toast or dialog | `@starting-style`, `transition-behavior: allow-discrete` | newly available: the fallback is no animation |
 | Light dismiss of a dialog | `closedby="any"` | limited (no Safari): keep the backdrop click handler of `app.js` |
 | Button that opens a dialog without script | `commandfor` and `command` | newly available: keep the `app.js` handler |
@@ -25285,7 +25289,7 @@ No other stylesheet is written by hand: a project never adds a file per page. Th
 | Badge | `.badge` | `-ok`, `-warning`, `-error`, `-info`, `-neutral`, `-production`, `-development`, `-debug` | `sm`, `lg` | none |
 | Alert | `.alert`, `.alert-title` | `-info`, `-success`, `-warning`, `-error` | none | none |
 | Toast | `.toast-container`, `.toast`, `.toast-icon`, `.toast-message`, `.toast-progress`, `.toast-close` | `-success`, `-info`, `-warning`, `-error` | none | `.toast-removing` (the exit animation, set by `app.js` just before the toast is removed) |
-| Modal, popover | `.modal`, `.modal-body`, `.modal-actions` on `<dialog>` or `[popover]` | none | none | `[open]`, `:popover-open` |
+| Modal, popover | `.modal`, `.modal-body`, `.modal-actions` on a `<dialog>` (a MODAL) or on a `[popover]` element (a NON-modal popover only) | none | none | `[open]`, `:popover-open` |
 | Table | `.table-wrapper`, `.data-table` | none | `sm` | `[aria-sort]` |
 | Navigation | `.nav-links`, `.nav-link`, and the drawer: `.nav-panel`, `.nav-toggle`, `.nav-overlay`, `.nav-checkbox`, `.nav-close` | none | none | `[aria-current]`, `[aria-expanded]` |
 | Header, footer | `.site-header`, `.site-brand`, `.site-header-actions`, `.site-header-link`, `.site-footer`, `.footer-onion`, `.footer-i2p` | none | none | none |
@@ -25431,7 +25435,7 @@ No other stylesheet is written by hand: a project never adds a file per page. Th
 | Cookie banner | `.cookie-banner` (in flow inside `.banner-dock`, never `position: fixed` itself), `.cookie-banner-content`, `.cookie-message`, `.cookie-buttons`, `.policy-link` (both links of the message: the policy and Manage Preferences; links, never buttons); the decline and accept buttons are the catalog `.btn btn-secondary btn-sm` and `.btn btn-primary btn-sm` | Cookie banner section |
 | Navigation drawer | `.nav-panel`, `.nav-toggle`, `.nav-overlay`, `.nav-checkbox`, and `.nav-collapsed` (the state class `app.js` sets on `<html>` when the links overflow a wide viewport; the drawer selectors rely on that ancestor) | Navigation section |
 | Menus | `.menu` (the `<details>` overflow menu of per-item actions), `.dropdown`, `.dropdown-content` | Per-item actions and CSS-First Patterns |
-| Status | `.status`, `.status-ok`, `.status-info`, `.status-warning`, `.status-error`, `.status-neutral`, `.status-banner`, `.status-text`, `.spinner`, `.auto-refresh` | Status and health sections |
+| Status | `.status`, `.status-ok`, `.status-info`, `.status-warning`, `.status-error`, `.status-neutral`, `.status-banner`, `.status-text`, `.spinner`, `.auto-refresh`, `.status-icon` (the icon span inside a `.status` or a status banner) | Status and health sections |
 | Code and copy | `.code-block`, `.code-content`, `.code-block-multi`, `.code-header`, `.code-lang`, `.copy-btn` (state `.is-copied`), `.copy-icon`, `.copy-text`, `.copy-value`, `.long-string`, `.onion-address`, `.i2p-address`, `.monospace-data`, `.ip-address`, `.uuid`, `.api-token`, `.hash` | Code Elements, Long Strings and URL Lists sections |
 | Stats and lists | `.feature-list`, `.feature-enabled`, `.feature-disabled`, `.node-list`, `.node-item` | Feature Lists and URL Lists sections (the health page) |
 | Admin shell | `.topbar`, `.sidebar`, `.admin-footer`, `.dropdown-item`, `.notification-bell`, `.profile-menu`, `.avatar` | Admin panel section |
@@ -26055,6 +26059,8 @@ window.addEventListener('pageshow', (event) => {
 | Escape key pressed | Close immediately |
 | Backdrop clicked | Close immediately |
 | Form with unsaved changes | Warn before closing |
+
+**Modal versus popover.** A MODAL (focus trap, backdrop, the page inert, Escape) is a `<dialog>` opened with `showModal()`; `[popover]` is for NON-modal surfaces only (menus, tooltips, a light-dismiss panel) and never satisfies the modal contract below. Without JavaScript a modal is the `:target` form: the `.modal` element is shown over the page by `.modal:target` and closed by a link to `#`, with the `role`, `aria-modal` and label attributes of the table below, but without the focus trap and the inert page, which only `showModal()` provides; `app.js` upgrades it to `showModal()` when JavaScript runs.
 
 **Modal Features:**
 - Focus trap (Tab stays within modal)
