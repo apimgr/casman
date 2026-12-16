@@ -3349,7 +3349,7 @@ Logout cleared the cookie in the browser but kept the session row valid, so a co
 - third-party actions pinned to full SHA
 - no secrets/write tokens exposed to fork PRs
 - ci.yml security jobs (secret-scan, vuln-scan, workflow-policy) exist and block on failures
-- `.github/trufflehog-exclude.txt` exists and lists only `AI.md`, `go.sum` and the fixtures directory `testdata/` (plus any other non-production file, with a reason in its commit)
+- `.github/trufflehog-exclude.txt` exists and lists only `AI.md`, `go.sum`, `.env.example` and `.env.sample` (placeholder secrets by design) and the fixtures directory `testdata/` (plus any other non-production file, with a reason in its commit)
 
 ### Step 4: AI Tool Configuration (Rule Files)
 **Do AI rule files exist and follow the required format?**
@@ -39345,7 +39345,7 @@ ${TMPDIR:-$HOME/.local/tmp}/casapps/linktree/
 
 | Rule | Description |
 |------|-------------|
-| **NEVER** | Create `.env`, `.env.example`, `.env.sample` files |
+| **NEVER** | Create a real `.env` file, or make any code, compose file or script read one (a committed `.env.example` or `.env.sample` of placeholder values is allowed in the repository as documentation, an AI may create it, and nothing ever loads it) |
 | **NEVER** | Use `${VAR}` without a fallback (stack breaks if var is unset) |
 | **NEVER** | Use list-style env vars (`- KEY=value`) — always YAML map style (`KEY: value`) |
 | **ALWAYS** | Use `${VAR:-default}` for operator-tunable values (see the compose table above) so the stack works without any `.env`; every other value is hardcoded |
@@ -39354,7 +39354,7 @@ ${TMPDIR:-$HOME/.local/tmp}/casapps/linktree/
 **Why inline fallbacks?**
 - Works out of the box — no setup required
 - Operators can still override any value via environment
-- No outdated `.env.example` files to maintain
+- A committed `.env.example` is only documentation that nothing reads, so it never decides behavior
 
 ### Docker Compose (Test) - AI/AUTOMATED TESTING
 
@@ -39794,7 +39794,7 @@ jobs:
 | **Flag** | `--results=verified,unknown` or `--results=verified`, always with `--exclude-paths=.github/trufflehog-exclude.txt`. The old `--only-verified` flag is not used. `unknown` means verification was attempted and could not complete; `unverified` (checked and found inactive) is reported and does not fail the job |
 | **Never `default_branch`** | `base` is never `repository.default_branch`: after a push it equals the pushed commit and truffleHog skips the scan ("BASE and HEAD commits are the same") |
 | **Documentation examples** | `AI.md`, `IDEA.md`, `README.md` and `docs/` never contain a credential-shaped string (the one identifier allowed to look random is the `owner_token` cookie-name suffix: 8 lowercase letters, PART 8). Connection strings use `{user}:{password}` placeholders; a flagged example is rewritten, not allowlisted, because a copied spec file is read-only in the projects that receive it |
-| **Excluded paths** | `.github/trufflehog-exclude.txt` (the same path on every provider), passed as `--exclude-paths=.github/trufflehog-exclude.txt`. One regex per line, no comments (it is a data file). It lists ONLY files that are not production code: `^go\.sum$` (dependency hashes), `(^|/)testdata/` (test fixtures) and `^AI\.md$` (the read-only copy of this specification, which carries example values; the template repository scans the original itself). Source, test code, docs, configuration and the exclude file itself are never listed. Adding a path needs a reason in the commit message. Everything else is handled by the placeholder rule or the allowlist below |
+| **Excluded paths** | `.github/trufflehog-exclude.txt` (the same path on every provider), passed as `--exclude-paths=.github/trufflehog-exclude.txt`. One regex per line, no comments (it is a data file). It lists ONLY files that are not production code: `^go\.sum$` (dependency hashes), `(^|/)testdata/` (test fixtures) and `^AI\.md$` (the read-only copy of this specification, which carries example values; the template repository scans the original itself) and `(^|/)\.env\.(example|sample)$` (placeholder values by design). Source, test code, docs, configuration and the exclude file itself are never listed. Adding a path needs a reason in the commit message. Everything else is handled by the placeholder rule or the allowlist below |
 | **Test fixtures** | Fixtures live ONLY in `testdata/` (the one directory the exclude file lists). Their values are obviously fake (`EXAMPLE`, `xxxx`, `{placeholder}`) and never a real credential, because that directory is not scanned. A test that needs a credential-shaped string builds it at run time in the test code, which IS scanned |
 | **Allowlist** | Only a reviewed true false positive. In project code or a test fixture: truffleHog's inline `trufflehog:ignore` comment on that line. In content that cannot carry a comment without changing it (a binary such as an embedded SQLite database, generated output, imported upstream text, vendored files): its exact path in `.github/trufflehog-exclude.txt` (truffleHog `--exclude-paths`), one path or anchored regex per line with a `#` comment above naming the source and why it is safe; the generator's or importer's own inputs stay scanned. Hand-written project source is never path-excluded, and no root config file exists for this |
 | **Other providers** | GitLab and Jenkins run the same contract in Docker: `trufflehog git file://. --since-commit HEAD~1 --results=verified,unknown --exclude-paths=.github/trufflehog-exclude.txt --fail` for a range, `trufflehog git file://. --results=verified --exclude-paths=.github/trufflehog-exclude.txt --fail` for the full history. A GitLab merge-request pipeline is a range scan from `$CI_MERGE_REQUEST_DIFF_BASE_SHA` (`--since-commit`, `verified,unknown`), because GitLab sets `CI_COMMIT_BEFORE_SHA` to all zeros in every merge-request pipeline; only scheduled and new-branch pipelines fall back to the full-history scan |
