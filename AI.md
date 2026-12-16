@@ -24965,7 +24965,7 @@ The `.btn-sm`, `.btn-lg`, `.btn-xl` sizes, the busy state and the print and forc
 |------|--------|
 | **One container** | `<main>` holds ONE `.container` class: `.container-xs` 28 rem, `.container-sm` 40 rem, `.container-md` 56 rem, `.container-lg` 72 rem, or `.container` (the `--container-xl` maximum, 87.5 rem). The page header, lead, filter bar, cards, widgets and notes are all inside it, so their start edges line up. |
 | **Narrower blocks center themselves** | A block narrower than its container (the lead search box, a recent-searches card) is `max-width` plus `margin-inline: auto`; it is never pushed by padding, and it never sits beside a start-aligned heading. |
-| **Heading, lead and actions share one alignment** | A content page start-aligns all three. A hero (`.page-header--hero`) centers the title, the lead (`.page-lead`, at most `--measure`, centered as a block) and its actions together. A centered `<h1>` over a lead that sits in an off-center box is a defect. |
+| **Heading, lead and actions share one alignment** | A content page start-aligns all three. A hero (`.page-header--hero`) centers the title, the lead (`.page-lead`, at most `--measure`, centered as a block) and its actions together. A centered `<h1>` over a lead that sits in an off-center box is a defect: the hero sets `justify-items: center`, and its `.page-lead` is `margin-inline: auto` with `text-align: center`, so the lead's box (not only its text) is centered under the title at every width, 320 to 1920 px, and the page test asserts that the horizontal centers of the title, the lead and the main action are within 1 px of each other. |
 | **A grid cell never clips its content** | Every child of `.page-grid` and `.form-grid` has `min-width: 0`; a table inside one is in a `.table-wrapper`, which scrolls instead of cutting. A table's right edge is never beyond its cell's right edge and never under the next column. |
 | **The banner dock never hides content** | The dock is fixed to the bottom edge, so the page reserves its height: while the dock holds a banner, `<body>` gets `padding-block-end` of `--size-dock-reserve`, and the last line of the footer is readable at the end of the scroll (a footer line half under the consent banner is a defect). |
 
@@ -25415,6 +25415,8 @@ No other stylesheet is written by hand: a project never adds a file per page. Th
 .progress-sm { height: 0.25rem; }
 .progress-lg { height: 0.75rem; }
 .page-header--hero { padding-block: var(--space-12) var(--space-8); }
+.page-header--hero { justify-items: center; text-align: center; }
+.page-header--hero .page-lead { margin-inline: auto; text-align: center; }
 .page-header--hero .page-title { font-size: clamp(var(--font-size-2xl), 6vw, var(--font-size-4xl)); }
 .hub-icon { width: var(--icon-xl); height: var(--icon-xl); color: var(--color-primary); }
 ```
