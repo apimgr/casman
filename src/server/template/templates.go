@@ -40,12 +40,13 @@ type Templates struct {
 // New creates a new Templates instance.
 func New() (*Templates, error) {
 	funcMap := htmltemplate.FuncMap{
-		"lower":    strings.ToLower,
-		"upper":    strings.ToUpper,
-		"title":    titleCaser.String,
-		"contains": strings.Contains,
-		"join":     strings.Join,
-		"safe":     func(s string) htmltemplate.HTML { return htmltemplate.HTML(s) },
+		"lower":            strings.ToLower,
+		"upper":            strings.ToUpper,
+		"title":            titleCaser.String,
+		"contains":         strings.Contains,
+		"join":             strings.Join,
+		"safe":             func(s string) htmltemplate.HTML { return htmltemplate.HTML(s) },
+		"frontendMessages": FrontendMessages,
 		"markdownToHTML": func(source string) htmltemplate.HTML {
 			return renderPageContent(source, "markdown", "")
 		},
@@ -83,6 +84,30 @@ func New() (*Templates, error) {
 			_, ok := value.(HomeData)
 			return ok
 		},
+		"isHealthPage": func(value interface{}) bool {
+			_, ok := value.(HealthData)
+			return ok
+		},
+		"isComparePage": func(value interface{}) bool {
+			_, ok := value.(CompareData)
+			return ok
+		},
+		"isSearchPage": func(value interface{}) bool {
+			switch value.(type) {
+			case HomeData, SearchData:
+				return true
+			default:
+				return false
+			}
+		},
+		"isManPage": func(value interface{}) bool {
+			_, ok := value.(ManPageData)
+			return ok
+		},
+		"isBookmarkPage": func(value interface{}) bool {
+			_, ok := value.(BookmarkData)
+			return ok
+		},
 		"path": func(value string) string { return prefixTemplatePath("/", value) },
 	}
 
@@ -92,6 +117,38 @@ func New() (*Templates, error) {
 	}
 
 	return &Templates{templates: t}, nil
+}
+
+// FrontendMessages returns localized strings for progressive enhancement data attributes.
+func FrontendMessages(lang string) string {
+	read := func(locale string) map[string]string {
+		data, ok := i18n.LocaleJSON(locale)
+		if !ok {
+			return nil
+		}
+		type localeDocument struct {
+			Frontend map[string]string `json:"frontend"`
+		}
+		var document localeDocument
+		if json.Unmarshal(data, &document) != nil {
+			return nil
+		}
+		return document.Frontend
+	}
+	messages := read(lang)
+	if messages == nil {
+		messages = make(map[string]string)
+	}
+	for key, value := range read("en") {
+		if messages[key] == "" {
+			messages[key] = value
+		}
+	}
+	encoded, err := json.Marshal(messages)
+	if err != nil {
+		return "{}"
+	}
+	return string(encoded)
 }
 
 // Render renders a template to the writer.
@@ -722,6 +779,7 @@ type HealthData struct {
 // SEOData is the fully resolved, escaped-template-ready metadata for one page.
 type SEOData struct {
 	Request                       *http.Request
+	APIVersion                    string
 	Announcements                 []AnnouncementBanner
 	ToastPosition                 string
 	ToastDuration                 int

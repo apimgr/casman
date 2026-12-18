@@ -39,7 +39,7 @@ stages:
     # in casjaysdev/go:latest — never `apk add` or `go install` inside a CI job.
     - mkdir -p "$PROJECT_TMP_DIR/go/mod" "$PROJECT_TMP_DIR/go/build" "$PROJECT_TMP_DIR/runs"
     - export GOMODCACHE="$PROJECT_TMP_DIR/go/mod" GOCACHE="$PROJECT_TMP_DIR/go/build"
-    - export VERSION="${CI_COMMIT_TAG#v}"
+    - export VERSION="${CI_COMMIT_TAG#[vV]}"
     - export COMMIT_ID="${CI_COMMIT_SHA:0:7}"
     - export BUILD_EPOCH="$(date -u +%s)"
     - export BUILD_DATE="$(date -u -d @${BUILD_EPOCH} +"%Y-%m-%dT%H:%M:%SZ")"
@@ -160,7 +160,7 @@ build:check:
     - if: $CI_COMMIT_BRANCH == "main"
 
 # =============================================================================
-# RELEASE BUILDS (Tag Push: v* or semver)
+# RELEASE BUILDS (Tag Push: SemVer with an optional v or V prefix)
 # =============================================================================
 
 build:linux-amd64:
@@ -177,7 +177,7 @@ build:linux-amd64:
     # variables or dotenv exported by an UPSTREAM job, never its own; this
     # job only runs on tag pipelines (see rules: below) so CI_COMMIT_TAG is
     # always set here, but the guard keeps release.env empty on any other trigger
-    - if [ -n "$CI_COMMIT_TAG" ]; then echo "RELEASE_VERSION=${CI_COMMIT_TAG#v}" > release.env; fi
+    - if [ -n "$CI_COMMIT_TAG" ]; then echo "RELEASE_VERSION=${CI_COMMIT_TAG#[vV]}" > release.env; fi
   artifacts:
     paths:
       - ${PROJECT_NAME}-linux-amd64*
@@ -185,7 +185,7 @@ build:linux-amd64:
       dotenv: release.env
     expire_in: 1 week
   rules:
-    - if: $CI_COMMIT_TAG =~ /^v?\d+\.\d+\.\d+/
+    - if: $CI_COMMIT_TAG =~ /^[vV]?\d+\.\d+\.\d+$/
 
 build:linux-arm64:
   <<: *go-build
@@ -201,7 +201,7 @@ build:linux-arm64:
       - ${PROJECT_NAME}-linux-arm64*
     expire_in: 1 week
   rules:
-    - if: $CI_COMMIT_TAG =~ /^v?\d+\.\d+\.\d+/
+    - if: $CI_COMMIT_TAG =~ /^[vV]?\d+\.\d+\.\d+$/
 
 build:darwin-amd64:
   <<: *go-build
@@ -217,7 +217,7 @@ build:darwin-amd64:
       - ${PROJECT_NAME}-darwin-amd64*
     expire_in: 1 week
   rules:
-    - if: $CI_COMMIT_TAG =~ /^v?\d+\.\d+\.\d+/
+    - if: $CI_COMMIT_TAG =~ /^[vV]?\d+\.\d+\.\d+$/
 
 build:darwin-arm64:
   <<: *go-build
@@ -233,7 +233,7 @@ build:darwin-arm64:
       - ${PROJECT_NAME}-darwin-arm64*
     expire_in: 1 week
   rules:
-    - if: $CI_COMMIT_TAG =~ /^v?\d+\.\d+\.\d+/
+    - if: $CI_COMMIT_TAG =~ /^[vV]?\d+\.\d+\.\d+$/
 
 build:windows-amd64:
   <<: *go-build
@@ -249,7 +249,7 @@ build:windows-amd64:
       - ${PROJECT_NAME}-windows-amd64*.exe
     expire_in: 1 week
   rules:
-    - if: $CI_COMMIT_TAG =~ /^v?\d+\.\d+\.\d+/
+    - if: $CI_COMMIT_TAG =~ /^[vV]?\d+\.\d+\.\d+$/
 
 build:windows-arm64:
   <<: *go-build
@@ -265,7 +265,7 @@ build:windows-arm64:
       - ${PROJECT_NAME}-windows-arm64*.exe
     expire_in: 1 week
   rules:
-    - if: $CI_COMMIT_TAG =~ /^v?\d+\.\d+\.\d+/
+    - if: $CI_COMMIT_TAG =~ /^[vV]?\d+\.\d+\.\d+$/
 
 build:freebsd-amd64:
   <<: *go-build
@@ -281,7 +281,7 @@ build:freebsd-amd64:
       - ${PROJECT_NAME}-freebsd-amd64*
     expire_in: 1 week
   rules:
-    - if: $CI_COMMIT_TAG =~ /^v?\d+\.\d+\.\d+/
+    - if: $CI_COMMIT_TAG =~ /^[vV]?\d+\.\d+\.\d+$/
 
 build:freebsd-arm64:
   <<: *go-build
@@ -297,7 +297,7 @@ build:freebsd-arm64:
       - ${PROJECT_NAME}-freebsd-arm64*
     expire_in: 1 week
   rules:
-    - if: $CI_COMMIT_TAG =~ /^v?\d+\.\d+\.\d+/
+    - if: $CI_COMMIT_TAG =~ /^[vV]?\d+\.\d+\.\d+$/
 
 # =============================================================================
 # TEST
@@ -317,10 +317,13 @@ test:
       PCT=$(go tool cover -func="$COVDIR/coverage.out" | awk '/^total:/ {gsub("%","",$3); print int($3)}')
       if [ "$PCT" -lt 60 ]; then echo "coverage ${PCT}% is below the 60% threshold"; exit 1; fi
   rules:
+    - if: $CI_PIPELINE_SOURCE == "schedule" && $SCHEDULE_TARGET == "binary"
+    - if: $CI_PIPELINE_SOURCE == "schedule"
+      when: never
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
-    - if: $CI_COMMIT_TAG =~ /^v?\d+\.\d+\.\d+/
+    - if: $CI_COMMIT_TAG =~ /^[vV]?\d+\.\d+\.\d+$/
     - if: $CI_COMMIT_BRANCH == "main"
-    - if: $CI_COMMIT_TAG =~ /^\d{14}-beta$/
+    - if: $CI_COMMIT_TAG =~ /^([vV]?\d+\.\d+\.\d+|\d{14})-beta$/
 
 # =============================================================================
 # RELEASE (GitLab Release)
@@ -346,7 +349,7 @@ release:
     # a job's declarative release: block can only see predefined CI variables
     # or dotenv exported by an UPSTREAM job, never its own, so this can't be
     # self-exported here; it's also unusable for shell parameter expansion
-    # (${CI_COMMIT_TAG#v}) directly in that block, which is why the upstream
+    # (${CI_COMMIT_TAG#[vV]}) directly in that block, which is why the upstream
     # job pre-strips the `v` prefix before exporting
     - echo "${RELEASE_VERSION}" > version.txt
     # Source archive - the job runs in the full repo checkout (not an isolated
@@ -404,10 +407,10 @@ release:
         - name: "sha512.txt"
           url: "${CI_PROJECT_URL}/-/jobs/artifacts/${CI_COMMIT_TAG}/raw/sha512.txt?job=release"
   rules:
-    - if: $CI_COMMIT_TAG =~ /^v?\d+\.\d+\.\d+/
+    - if: $CI_COMMIT_TAG =~ /^[vV]?\d+\.\d+\.\d+$/
 
 # =============================================================================
-# BETA BUILDS (push of a YYYYMMDDHHMMSS-beta tag)
+# BETA BUILDS (timestamp or SemVer beta tag)
 # =============================================================================
 
 build:beta:
@@ -458,7 +461,7 @@ build:beta:
       dotenv: release.env
     expire_in: 1 week
   rules:
-    - if: $CI_COMMIT_TAG =~ /^\d{14}-beta$/
+    - if: $CI_COMMIT_TAG =~ /^([vV]?\d+\.\d+\.\d+|\d{14})-beta$/
 
 # =============================================================================
 # DEVEL BUILDS (Scheduled + main push) - All 8 platforms
@@ -510,7 +513,9 @@ build:devel:
       dotenv: release.env
     expire_in: 1 day
   rules:
+    - if: $CI_PIPELINE_SOURCE == "schedule" && $SCHEDULE_TARGET == "binary"
     - if: $CI_PIPELINE_SOURCE == "schedule"
+      when: never
     - if: $CI_COMMIT_BRANCH == "main"
       when: manual
       allow_failure: true
@@ -527,7 +532,7 @@ sbom:release:
   needs:
     - test
   before_script:
-    - export VERSION="${CI_COMMIT_TAG#v}"
+    - export VERSION="${CI_COMMIT_TAG#[vV]}"
   script:
     - cyclonedx-gomod mod -json -output "${PROJECT_NAME}-${VERSION}-sbom.cdx.json"
   artifacts:
@@ -535,7 +540,7 @@ sbom:release:
       - ${PROJECT_NAME}-*-sbom.cdx.json
     expire_in: 1 week
   rules:
-    - if: $CI_COMMIT_TAG =~ /^v?\d+\.\d+\.\d+/
+    - if: $CI_COMMIT_TAG =~ /^[vV]?\d+\.\d+\.\d+$/
 
 sbom:beta:
   image: $BUILD_IMAGE
@@ -551,7 +556,7 @@ sbom:beta:
       - ${PROJECT_NAME}-*-sbom.cdx.json
     expire_in: 1 week
   rules:
-    - if: $CI_COMMIT_TAG =~ /^\d{14}-beta$/
+    - if: $CI_COMMIT_TAG =~ /^([vV]?\d+\.\d+\.\d+|\d{14})-beta$/
 
 sbom:devel:
   image: $BUILD_IMAGE
@@ -568,7 +573,9 @@ sbom:devel:
       - ${PROJECT_NAME}-*-sbom.cdx.json
     expire_in: 1 day
   rules:
+    - if: $CI_PIPELINE_SOURCE == "schedule" && $SCHEDULE_TARGET == "binary"
     - if: $CI_PIPELINE_SOURCE == "schedule"
+      when: never
     - if: $CI_COMMIT_BRANCH == "main"
       when: manual
       allow_failure: true
@@ -637,7 +644,7 @@ release:beta:
         - name: "sha512.txt"
           url: "${CI_PROJECT_URL}/-/jobs/artifacts/${CI_COMMIT_TAG}/raw/sha512.txt?job=release:beta"
   rules:
-    - if: $CI_COMMIT_TAG =~ /^\d{14}-beta$/
+    - if: $CI_COMMIT_TAG =~ /^([vV]?\d+\.\d+\.\d+|\d{14})-beta$/
 
 release:devel:
   stage: release
@@ -704,7 +711,9 @@ release:devel:
         - name: "sha512.txt"
           url: "${CI_PROJECT_URL}/-/jobs/artifacts/${CI_COMMIT_SHA}/raw/sha512.txt?job=release:devel"
   rules:
+    - if: $CI_PIPELINE_SOURCE == "schedule" && $SCHEDULE_TARGET == "binary"
     - if: $CI_PIPELINE_SOURCE == "schedule"
+      when: never
     - if: $CI_COMMIT_BRANCH == "main"
       when: manual
       allow_failure: true
@@ -732,7 +741,7 @@ docker:build:
         VERSION="${CI_COMMIT_TAG}"
         TAGS="-t $CI_REGISTRY_IMAGE:beta -t $CI_REGISTRY_IMAGE:${CI_COMMIT_SHA:0:7}"
       elif [ -n "$CI_COMMIT_TAG" ]; then
-        VERSION="${CI_COMMIT_TAG#v}"
+        VERSION="${CI_COMMIT_TAG#[vV]}"
         YYMM=$(date +%y%m)
         TAGS="-t $CI_REGISTRY_IMAGE:$VERSION -t $CI_REGISTRY_IMAGE:latest -t $CI_REGISTRY_IMAGE:$YYMM -t $CI_REGISTRY_IMAGE:${CI_COMMIT_SHA:0:7}"
       else
@@ -793,9 +802,9 @@ docker:build:
         --push \
         .
   rules:
-    - if: $CI_COMMIT_TAG =~ /^v?\d+\.\d+\.\d+/
+    - if: $CI_COMMIT_TAG =~ /^[vV]?\d+\.\d+\.\d+$/
     - if: $CI_COMMIT_BRANCH == "main"
-    - if: $CI_COMMIT_TAG =~ /^\d{14}-beta$/
+    - if: $CI_COMMIT_TAG =~ /^([vV]?\d+\.\d+\.\d+|\d{14})-beta$/
 
 # =============================================================================
 # DEVEL IMAGE BUILD (own job — push to main + daily schedule)
@@ -869,5 +878,7 @@ docker:devel:
         .
   rules:
     - if: $CI_COMMIT_TAG
+      when: never
+    - if: $CI_PIPELINE_SOURCE == "schedule" && $SCHEDULE_TARGET != "image"
       when: never
     - if: $CI_COMMIT_BRANCH == "main"

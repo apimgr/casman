@@ -52,7 +52,7 @@ func TestSQLiteUsesSingleWriterAndQueryOnlyReaderPool(t *testing.T) {
 	if busyTimeout != 10000 {
 		t.Fatalf("reader busy timeout = %d, want 10000ms", busyTimeout)
 	}
-	if _, err := db.readConn.Exec("UPDATE config_meta SET updated_at = updated_at"); err == nil || !strings.Contains(strings.ToLower(err.Error()), "readonly") {
+	if _, err := db.readConn.Exec("UPDATE maintenance_probe SET generation = generation WHERE id = 1"); err == nil || !strings.Contains(strings.ToLower(err.Error()), "readonly") {
 		t.Fatalf("query-only reader write error = %v, want readonly error", err)
 	}
 }
@@ -70,7 +70,7 @@ func TestSQLiteReadTimeoutsFollowQueryClass(t *testing.T) {
 		query string
 		want  time.Duration
 	}{
-		{"SELECT value FROM config WHERE key = ?", sqliteReadTimeout},
+		{"SELECT 1", sqliteReadTimeout},
 		{"SELECT * FROM manpages m JOIN page_views p ON p.manpage_id=m.id LIMIT 20", sqliteComplexTimeout},
 		{"SELECT * FROM manpages", sqliteBulkTimeout},
 		{"SELECT COUNT(*) FROM security_reports", sqliteReportTimeout},

@@ -1,5 +1,5 @@
 {{define "content"}}
-<div class="container container-lg manpage stack" data-js-manpage{{if gt (len .TOC) 1}} data-js-has-toc{{end}} data-name="{{.Name}}" data-section="{{.Section}}" data-platform="{{.Platform}}">
+<div class="container container-lg manpage stack page-manpage" data-js-manpage{{if gt (len .TOC) 1}} data-js-has-toc{{end}} data-name="{{.Name}}" data-section="{{.Section}}" data-platform="{{.Platform}}">
     {{if gt (len .TOC) 1}}
     <nav class="toc-sidebar" aria-label="{{t .Lang "common.table_of_contents"}}">
         <details open>
@@ -152,5 +152,6 @@
         </ul>
     </div>
     {{end}}
+    <template id="keyboard-help-template"><dialog class="modal" data-js-keyboard-help aria-labelledby="keyboard-help-heading"><div class="modal-body"><h2 id="keyboard-help-heading">{{t .Lang "frontend.keyboard_shortcuts"}}</h2><dl><dt><kbd>/</kbd> · <kbd>Ctrl</kbd>+<kbd>K</kbd></dt><dd>{{t .Lang "frontend.focus_search"}}</dd><dt><kbd>h</kbd></dt><dd>{{t .Lang "frontend.go_home"}}</dd><dt><kbd>b</kbd></dt><dd>{{t .Lang "frontend.go_browse"}}</dd><dt><kbd>j</kbd> / <kbd>k</kbd></dt><dd>{{t .Lang "frontend.scroll_down_up"}}</dd><dt><kbd>g</kbd> <kbd>g</kbd> / <kbd>G</kbd></dt><dd>{{t .Lang "frontend.top_bottom"}}</dd><dt><kbd>[</kbd> / <kbd>]</kbd></dt><dd>{{t .Lang "frontend.previous_next_section"}}</dd><dt><kbd>?</kbd></dt><dd>{{t .Lang "frontend.show_help"}}</dd><dt><kbd>Esc</kbd></dt><dd>{{t .Lang "frontend.close_modal"}}</dd></dl><form method="dialog"><button class="btn" type="submit">{{t .Lang "frontend.close"}}</button></form></div></dialog></template>
 </div>
 {{end}}

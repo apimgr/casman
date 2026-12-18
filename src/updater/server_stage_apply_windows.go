@@ -73,6 +73,14 @@ func verifyWindowsStagedServerUpdate(dataDir, currentVersion, buildEpoch, channe
 		}
 		return "", "", stagedServerUpdate{}, err
 	}
+	selectorData, err := readWindowsRegularFile(filepath.Join(updateDir, stagedServerVersionSelector), 64)
+	if err != nil {
+		return updateDir, "", stagedServerUpdate{}, fmt.Errorf("read staged server version selector: %w", err)
+	}
+	selector, err := parseStagedServerVersionSelector(selectorData)
+	if err != nil {
+		return updateDir, "", stagedServerUpdate{}, err
+	}
 	metadataPath := filepath.Join(updateDir, "casman.new.json")
 	data, err := readWindowsRegularFile(metadataPath, 16<<10)
 	var staged stagedServerUpdate
@@ -84,6 +92,9 @@ func verifyWindowsStagedServerUpdate(dataDir, currentVersion, buildEpoch, channe
 	}
 	if staged.GOOS != runtime.GOOS || staged.GOARCH != runtime.GOARCH || staged.Version == "" || staged.Tag == "" {
 		return updateDir, "", staged, errors.New("staged update platform or version metadata is invalid")
+	}
+	if selector != staged.Version || channel != staged.Channel || !validStagedServerVersion(selector, channel) {
+		return updateDir, "", staged, errors.New("staged version selector does not match the active update channel")
 	}
 	binaryPath := filepath.Join(updateDir, "casman.new")
 	binaryInfo, err := os.Lstat(binaryPath)
@@ -99,12 +110,12 @@ func verifyWindowsStagedServerUpdate(dataDir, currentVersion, buildEpoch, channe
 	}
 	var official ServerRelease
 	for _, candidate := range releases {
-		if candidate.TagName == staged.Tag {
+		if candidate.Version == selector && candidate.Channel == channel {
 			official = candidate
 			break
 		}
 	}
-	if official.TagName == "" || official.Version != staged.Version || official.Channel != staged.Channel || official.AssetName != serverBinaryAssetName(runtime.GOOS, runtime.GOARCH) {
+	if official.TagName == "" || official.Version != selector || official.Channel != channel || official.AssetName != serverBinaryAssetName(runtime.GOOS, runtime.GOARCH) {
 		return updateDir, "", staged, errors.New("staged release does not match the official release catalog")
 	}
 	buildTime := parseWindowsBuildEpoch(buildEpoch)
@@ -176,12 +187,6 @@ func readWindowsRegularFile(path string, limit int64) ([]byte, error) {
 	}
 	defer func() { _ = file.Close() }()
 	return io.ReadAll(io.LimitReader(file, limit+1))
-}
-
-func removeStagedServerFiles(updateDir string) {
-	for _, name := range []string{"casman.new", "casman.new.sha256", "casman.new.json"} {
-		_ = os.Remove(filepath.Join(updateDir, name))
-	}
 }
 
 func currentWindowsSID() (*windows.SID, error) {

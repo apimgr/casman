@@ -91,6 +91,9 @@ func TestHealthPageRendersLocalizedTimestamp(t *testing.T) {
 	if !strings.Contains(output.String(), ">01.01.2025 00:30</time>") {
 		t.Fatal("health page did not render the locale-formatted timestamp")
 	}
+	if !strings.Contains(output.String(), `<meta http-equiv="refresh" content="30">`) {
+		t.Fatal("health page does not refresh through its server-rendered no-JavaScript path")
+	}
 }
 
 func TestHealthPageUsesGeoIPChecksForAvailability(t *testing.T) {

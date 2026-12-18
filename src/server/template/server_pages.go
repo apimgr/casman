@@ -6,6 +6,7 @@ import (
 	"fmt"
 	htmltemplate "html/template"
 	"log"
+	"net"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -32,16 +33,17 @@ type operatorPageContext struct {
 	config   *config.Config
 	language string
 	version  string
+	host     string
 }
 
-// WithOperatorPageContext attaches the immutable configuration snapshot and
-// request-resolved locale needed by the shared operator-content renderer.
+// WithOperatorPageContext attaches the configuration snapshot, locale and
+// request host needed by the shared operator-content renderer.
 func WithOperatorPageContext(r *http.Request, cfg *config.Config, language, version string) *http.Request {
 	if r == nil {
 		return nil
 	}
 	ctx := context.WithValue(r.Context(), operatorPageContextKey{}, operatorPageContext{
-		config: cfg, language: language, version: version,
+		config: cfg, language: language, version: version, host: r.Host,
 	})
 	return r.WithContext(ctx)
 }
@@ -76,9 +78,9 @@ func operatorHTML(r *http.Request, name string) htmltemplate.HTML {
 		return ""
 	}
 	if name == "header" || name == "footer" {
-		return sanitizeBrandingHTML(expandPageVariables(body, pageContext.version))
+		return sanitizeBrandingHTMLForHost(expandPageVariables(body, pageContext.version), pageContext.host)
 	}
-	return renderPageSectionBody(body, format, pageContext.version)
+	return renderPageSectionBodyForHost(body, format, pageContext.version, pageContext.host)
 }
 
 func operatorPageConfig(cfg *config.Config, name string) (config.PageContentConfig, bool) {
@@ -316,7 +318,7 @@ func setOperatorAPIContent(data *ServerPageData, cfg *config.Config, language, n
 	data.ContentFormat = format
 }
 
-func sanitizeBrandingHTML(source string) htmltemplate.HTML {
+func sanitizeBrandingHTMLForHost(source, requestHost string) htmltemplate.HTML {
 	document, err := html.Parse(strings.NewReader(source))
 	if err != nil {
 		return ""
@@ -344,7 +346,7 @@ func sanitizeBrandingHTML(source string) htmltemplate.HTML {
 			}
 			return
 		}
-		attributes := brandingAttributes(node)
+		attributes := brandingAttributesForHost(node, requestHost)
 		output.WriteByte('<')
 		output.WriteString(node.Data)
 		for _, attribute := range attributes {
@@ -375,14 +377,14 @@ func allowedBrandingTag(name string) bool {
 	}
 }
 
-func brandingAttributes(node *html.Node) []html.Attribute {
+func brandingAttributesForHost(node *html.Node, requestHost string) []html.Attribute {
 	attributes := make([]html.Attribute, 0, len(node.Attr)+1)
 	for _, attribute := range node.Attr {
 		switch attribute.Key {
 		case "class", "id":
 			attributes = append(attributes, html.Attribute{Key: attribute.Key, Val: attribute.Val})
 		case "href":
-			if node.Data == "a" && safeBrandingHref(attribute.Val) {
+			if node.Data == "a" && safeBrandingHref(attribute.Val) && !suppressOverlayExternalLink(attribute.Val, requestHost) {
 				attributes = append(attributes, html.Attribute{Key: "href", Val: attribute.Val})
 			}
 		case "title", "target", "rel":
@@ -448,7 +450,10 @@ func safeBrandingHref(value string) bool {
 		return false
 	}
 	if parsed.IsAbs() {
-		return strings.EqualFold(parsed.Scheme, "https") && parsed.Host != ""
+		if strings.EqualFold(parsed.Scheme, "https") && parsed.Host != "" {
+			return true
+		}
+		return strings.EqualFold(parsed.Scheme, "http") && overlayAddressPattern.MatchString(strings.ToLower(parsed.Hostname()))
 	}
 	return !strings.HasPrefix(value, "//")
 }
@@ -604,6 +609,10 @@ func renderPageContent(source, format, version string) htmltemplate.HTML {
 }
 
 func renderPageSectionBody(source, format, version string) htmltemplate.HTML {
+	return renderPageSectionBodyForHost(source, format, version, "")
+}
+
+func renderPageSectionBodyForHost(source, format, version, requestHost string) htmltemplate.HTML {
 	if strings.TrimSpace(source) == "" || len(source) > maxPageContentBytes {
 		if len(source) > maxPageContentBytes {
 			log.Printf("WARNING: ignoring oversized public page content")
@@ -628,7 +637,7 @@ func renderPageSectionBody(source, format, version string) htmltemplate.HTML {
 		return ""
 	}
 	rendered = shiftPageHeadings(rendered)
-	return sanitizePageHTML(rendered)
+	return sanitizePageHTMLForHost(rendered, requestHost)
 }
 
 func shiftPageHeadings(source string) string {
@@ -695,6 +704,10 @@ func safePageLink(value string) bool {
 }
 
 func sanitizePageHTML(source string) htmltemplate.HTML {
+	return sanitizePageHTMLForHost(source, "")
+}
+
+func sanitizePageHTMLForHost(source, requestHost string) htmltemplate.HTML {
 	doc, err := html.Parse(strings.NewReader(source))
 	if err != nil {
 		return ""
@@ -723,7 +736,7 @@ func sanitizePageHTML(source string) htmltemplate.HTML {
 			attributes := []html.Attribute{}
 			if node.Data == "a" {
 				for _, attr := range node.Attr {
-					if attr.Key == "href" && safePageLink(attr.Val) {
+					if attr.Key == "href" && safePageLink(attr.Val) && !suppressOverlayExternalLink(attr.Val, requestHost) {
 						attributes = append(attributes, html.Attribute{Key: "href", Val: attr.Val})
 					}
 				}
@@ -761,6 +774,32 @@ func sanitizePageHTML(source string) htmltemplate.HTML {
 	}
 	walk(doc)
 	return htmltemplate.HTML(out.String())
+}
+
+func suppressOverlayExternalLink(value, requestHost string) bool {
+	host := strings.TrimSpace(strings.ToLower(requestHost))
+	if parsedHost, _, err := net.SplitHostPort(host); err == nil {
+		host = parsedHost
+	}
+	host = strings.TrimSuffix(host, ".")
+	if !overlayAddressPattern.MatchString(host) {
+		return false
+	}
+	parsed, err := url.Parse(strings.TrimSpace(value))
+	if err != nil || !parsed.IsAbs() {
+		return false
+	}
+	if parsed.Scheme == "mailto" {
+		return true
+	}
+	if !strings.EqualFold(parsed.Scheme, "http") && !strings.EqualFold(parsed.Scheme, "https") {
+		return false
+	}
+	target := strings.TrimSuffix(strings.ToLower(parsed.Hostname()), ".")
+	if target == "" || overlayAddressPattern.MatchString(target) {
+		return false
+	}
+	return target != host
 }
 
 func hasHTMLAncestor(node *html.Node, tag string) bool {

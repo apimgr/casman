@@ -68,7 +68,8 @@ PLATFORMS ?= linux/amd64,linux/arm64,darwin/amd64,darwin/arm64,windows/amd64,win
 REGISTRY ?= ghcr.io/$(PROJECT_ORG)/$(PROJECT_NAME)
 
 # Resource limits for build containers
-DOCKER_MEM  ?= 4g
+# 8g leaves room for `govulncheck`, whose heap is capped at 4 GiB below.
+DOCKER_MEM  ?= 8g
 DOCKER_CPUS ?= 2
 
 # CPU weight under contention (Docker's default is 1024): a build never starves the host's other work
@@ -233,7 +234,7 @@ else
 		go mod download && \
 		go vet ./... && \
 		staticcheck ./... && \
-		govulncheck ./... && \
+		GOMEMLIMIT=4GiB govulncheck ./... && \
 		if ls tests/*.sh scripts/*.sh >/dev/null 2>&1; then shellcheck -x tests/*.sh scripts/*.sh && shfmt -d -i 2 -ci tests/*.sh scripts/*.sh; fi && \
 		bash scripts/license_attribution_test.sh && \
 		bash scripts/catalog_license_test.sh && \

@@ -3,16 +3,55 @@ package requestinfo
 import (
 	"context"
 	"net/netip"
+	"sync"
+	"time"
 )
 
 type (
-	originalPeerKey struct{}
-	torCircuitIDKey struct{}
-	torRequestKey   struct{}
-	geoContentKey   struct{}
-	trustedProxyKey struct{}
-	clientIPKey     struct{}
+	originalPeerKey  struct{}
+	torCircuitIDKey  struct{}
+	torRequestKey    struct{}
+	geoContentKey    struct{}
+	trustedProxyKey  struct{}
+	clientIPKey      struct{}
+	requestTimingKey struct{}
 )
+
+type RequestTimings struct {
+	mu     sync.Mutex
+	db     time.Duration
+	render time.Duration
+}
+
+func WithRequestTimings(ctx context.Context) context.Context {
+	return context.WithValue(ctx, requestTimingKey{}, &RequestTimings{})
+}
+
+func RecordDatabaseDuration(ctx context.Context, duration time.Duration) {
+	if timings, ok := ctx.Value(requestTimingKey{}).(*RequestTimings); ok && timings != nil && duration > 0 {
+		timings.mu.Lock()
+		timings.db += duration
+		timings.mu.Unlock()
+	}
+}
+
+func RecordRenderDuration(ctx context.Context, duration time.Duration) {
+	if timings, ok := ctx.Value(requestTimingKey{}).(*RequestTimings); ok && timings != nil && duration > 0 {
+		timings.mu.Lock()
+		timings.render += duration
+		timings.mu.Unlock()
+	}
+}
+
+func RequestDurations(ctx context.Context) (time.Duration, time.Duration) {
+	timings, ok := ctx.Value(requestTimingKey{}).(*RequestTimings)
+	if !ok || timings == nil {
+		return 0, 0
+	}
+	timings.mu.Lock()
+	defer timings.mu.Unlock()
+	return timings.db, timings.render
+}
 
 func WithOriginalPeer(ctx context.Context, peer string) context.Context {
 	return context.WithValue(ctx, originalPeerKey{}, peer)

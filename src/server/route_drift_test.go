@@ -51,6 +51,8 @@ func TestTemplateAndProjectRouteInventoriesMatchLiveServer(t *testing.T) {
 	}
 
 	server := newRoutableServer(t)
+	server.cfg.RuntimeOverrides = map[string]any{"debug.enabled": true}
+	server.cfg.Server.Debug.PProf = true
 	router := server.setupRouter()
 	mounted := make(map[string]struct{})
 	if err := chi.Walk(router, func(method, route string, _ http.Handler, _ ...func(http.Handler) http.Handler) error {

@@ -49,6 +49,63 @@ func TestNewCreatesSchema(t *testing.T) {
 	if db.conn == nil {
 		t.Fatal("conn is nil")
 	}
+	for _, table := range []string{"config", "config_meta"} {
+		var count int
+		if err := db.conn.QueryRow("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name=?", table).Scan(&count); err != nil {
+			t.Fatalf("check %s table: %v", table, err)
+		}
+		if count != 0 {
+			t.Errorf("fresh schema created legacy %s table", table)
+		}
+	}
+}
+
+func TestInitSchemaPreservesLegacyConfigTablesWithoutUsingThem(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "legacy-config.db")
+	legacy, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	legacySchema := `
+		CREATE TABLE config (key TEXT PRIMARY KEY, value TEXT NOT NULL, type TEXT NOT NULL, updated_at INTEGER NOT NULL);
+		CREATE INDEX idx_config_key_prefix ON config(key);
+		CREATE TABLE config_meta (id INTEGER PRIMARY KEY, version INTEGER NOT NULL, updated_at INTEGER NOT NULL);
+		INSERT INTO config(key,value,type,updated_at) VALUES('legacy.key','legacy-value','string',123);
+		INSERT INTO config_meta(id,version,updated_at) VALUES(1,7,456);`
+	if _, err := legacy.Exec(legacySchema); err != nil {
+		_ = legacy.Close()
+		t.Fatal(err)
+	}
+	if err := legacy.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	db, err := New(path)
+	if err != nil {
+		t.Fatalf("open database with legacy configuration tables: %v", err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+
+	var value string
+	var version, timestamp int64
+	if err := db.conn.QueryRow("SELECT value FROM config WHERE key='legacy.key'").Scan(&value); err != nil || value != "legacy-value" {
+		t.Fatalf("legacy config value = %q, %v", value, err)
+	}
+	if err := db.conn.QueryRow("SELECT version, updated_at FROM config_meta WHERE id=1").Scan(&version, &timestamp); err != nil || version != 7 || timestamp != 456 {
+		t.Fatalf("legacy config metadata = (%d, %d), %v; want (7, 456)", version, timestamp, err)
+	}
+	var indexCount int
+	if err := db.conn.QueryRow("SELECT COUNT(*) FROM sqlite_master WHERE type='index' AND name='idx_config_key_prefix' AND tbl_name='config'").Scan(&indexCount); err != nil || indexCount != 1 {
+		t.Fatalf("legacy config index count = %d, %v; want 1", indexCount, err)
+	}
+
+	t.Setenv("SOURCE_DATE_EPOCH", "0")
+	if err := db.CompactCatalog(); err != nil {
+		t.Fatalf("CompactCatalog with legacy config tables: %v", err)
+	}
+	if err := db.conn.QueryRow("SELECT version, updated_at FROM config_meta WHERE id=1").Scan(&version, &timestamp); err != nil || version != 7 || timestamp != 456 {
+		t.Fatalf("legacy config metadata after compaction = (%d, %d), %v; want (7, 456)", version, timestamp, err)
+	}
 }
 
 func TestCriticalDatabaseWriteEntersMaintenanceAndRecovers(t *testing.T) {
@@ -676,13 +733,6 @@ func TestCompactCatalogPreservesVerifiedData(t *testing.T) {
 	}
 	if count != 1 {
 		t.Fatalf("page count after compaction = %d, want 1", count)
-	}
-	var metadataTimestamp int64
-	if err := db.conn.QueryRow("SELECT updated_at FROM config_meta WHERE id = 1").Scan(&metadataTimestamp); err != nil {
-		t.Fatal(err)
-	}
-	if metadataTimestamp != 0 {
-		t.Fatalf("config metadata timestamp = %d, want SOURCE_DATE_EPOCH 0", metadataTimestamp)
 	}
 }
 

@@ -8,6 +8,7 @@ import (
 	"io"
 	"time"
 
+	"github.com/casapps/casman/src/common/requestinfo"
 	"modernc.org/sqlite"
 )
 
@@ -89,7 +90,7 @@ func (c queryLoggingConn) ExecContext(ctx context.Context, query string, args []
 	}
 	if len(statements) > 1 && len(args) != 0 {
 		err := errors.New("multi-statement database commands cannot use query arguments")
-		c.log(query, time.Since(started), 0, len(args), err)
+		c.log(ctx, query, time.Since(started), 0, len(args), err)
 		return nil, err
 	}
 	var result driver.Result
@@ -139,7 +140,7 @@ func (c queryLoggingConn) ExecContext(ctx context.Context, query string, args []
 			}
 		}
 	}
-	c.log(query, time.Since(started), affected, len(args), err)
+	c.log(ctx, query, time.Since(started), affected, len(args), err)
 	return result, err
 }
 
@@ -151,10 +152,10 @@ func (c queryLoggingConn) QueryContext(ctx context.Context, query string, args [
 	started := time.Now()
 	rows, err := queryer.QueryContext(ctx, c.rewrite(query), args)
 	if err != nil {
-		c.log(query, time.Since(started), 0, len(args), err)
+		c.log(ctx, query, time.Since(started), 0, len(args), err)
 		return nil, err
 	}
-	return &queryLoggingRows{Rows: rows, query: query, started: started, args: len(args), logger: c.logger}, nil
+	return &queryLoggingRows{Rows: rows, query: query, started: started, args: len(args), logger: c.logger, ctx: ctx}, nil
 }
 
 func (c queryLoggingConn) rewrite(query string) string {
@@ -164,7 +165,8 @@ func (c queryLoggingConn) rewrite(query string) string {
 	return prefixDatabaseObjects(query)
 }
 
-func (c queryLoggingConn) log(query string, elapsed time.Duration, rows int64, args int, err error) {
+func (c queryLoggingConn) log(ctx context.Context, query string, elapsed time.Duration, rows int64, args int, err error) {
+	requestinfo.RecordDatabaseDuration(ctx, elapsed)
 	if c.logger != nil {
 		c.logger(query, elapsed, rows, args, err)
 	}
@@ -211,8 +213,10 @@ func (s queryLoggingStmt) ExecContext(ctx context.Context, args []driver.NamedVa
 	if result != nil {
 		affected, _ = result.RowsAffected()
 	}
+	elapsed := time.Since(started)
+	requestinfo.RecordDatabaseDuration(ctx, elapsed)
 	if s.logger != nil {
-		s.logger(s.query, time.Since(started), affected, len(args), err)
+		s.logger(s.query, elapsed, affected, len(args), err)
 	}
 	return result, err
 }
@@ -224,13 +228,15 @@ func (s queryLoggingStmt) QueryContext(ctx context.Context, args []driver.NamedV
 	}
 	started := time.Now()
 	rows, err := queryer.QueryContext(ctx, args)
+	elapsed := time.Since(started)
 	if err != nil {
+		requestinfo.RecordDatabaseDuration(ctx, elapsed)
 		if s.logger != nil {
-			s.logger(s.query, time.Since(started), 0, len(args), err)
+			s.logger(s.query, elapsed, 0, len(args), err)
 		}
 		return nil, err
 	}
-	return &queryLoggingRows{Rows: rows, query: s.query, started: started, args: len(args), logger: s.logger}, nil
+	return &queryLoggingRows{Rows: rows, query: s.query, started: started, args: len(args), logger: s.logger, ctx: ctx}, nil
 }
 
 type queryLoggingRows struct {
@@ -240,6 +246,7 @@ type queryLoggingRows struct {
 	args    int
 	count   int64
 	logger  queryLogFunc
+	ctx     context.Context
 	logged  bool
 }
 
@@ -266,8 +273,10 @@ func (r *queryLoggingRows) finish(err error) {
 		return
 	}
 	r.logged = true
+	elapsed := time.Since(r.started)
+	requestinfo.RecordDatabaseDuration(r.ctx, elapsed)
 	if r.logger != nil {
-		r.logger(r.query, time.Since(r.started), r.count, r.args, err)
+		r.logger(r.query, elapsed, r.count, r.args, err)
 	}
 }
 

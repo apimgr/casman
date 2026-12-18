@@ -2994,6 +2994,9 @@ func (s *Server) setupRouter() *chi.Mux {
 	r := chi.NewRouter()
 	s.router = r
 	h := s.handlers
+	r.Use(ServerTimingMiddleware(h.ConfigSnapshot, func() bool {
+		return debugEndpointsEnabled(h.ConfigSnapshot())
+	}))
 	r.MethodNotAllowed(func(w http.ResponseWriter, r *http.Request) {
 		if isAPIClassRoute(r.URL.Path) {
 			if allowed := apiAllowedMethods(s.swagger.Registry(), r.URL.Path); allowed != "" {

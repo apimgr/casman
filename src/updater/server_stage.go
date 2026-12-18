@@ -20,6 +20,8 @@ import (
 
 const maxServerBinarySize = 512 << 20
 
+const stagedServerVersionSelector = "casman.new.version"
+
 var sha256Line = regexp.MustCompile(`(?m)^([a-fA-F0-9]{64})[ \t]+\*?([^\r\n]+)[ \t]*$`)
 
 type stagedServerUpdate struct {
@@ -68,6 +70,15 @@ func StageServerRelease(ctx context.Context, release ServerRelease, dataDir stri
 	if err != nil {
 		return err
 	}
+	if err := clearStagedServerFiles(updateDir); err != nil {
+		return fmt.Errorf("clear previous staged server update: %w", err)
+	}
+	stageComplete := false
+	defer func() {
+		if !stageComplete {
+			removeStagedServerFiles(updateDir)
+		}
+	}()
 	expected, err := fetchServerChecksum(ctx, &clientCopy, release.ChecksumURL, release.AssetName)
 	if err != nil {
 		return fmt.Errorf("fetch server update checksum: %w", err)
@@ -134,11 +145,6 @@ func StageServerRelease(ctx context.Context, release ServerRelease, dataDir stri
 	binaryPath := filepath.Join(updateDir, "casman.new")
 	checksumPath := filepath.Join(updateDir, "casman.new.sha256")
 	metadataPath := filepath.Join(updateDir, "casman.new.json")
-	for _, path := range []string{metadataPath, checksumPath} {
-		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
-			return fmt.Errorf("remove previous staged metadata: %w", err)
-		}
-	}
 	if err := os.Rename(tmpPath, binaryPath); err != nil {
 		return fmt.Errorf("publish staged server binary: %w", err)
 	}
@@ -155,7 +161,41 @@ func StageServerRelease(ctx context.Context, release ServerRelease, dataDir stri
 		_ = os.Remove(checksumPath)
 		return fmt.Errorf("write staged server metadata: %w", err)
 	}
+	if err := writePrivateAtomic(filepath.Join(updateDir, stagedServerVersionSelector), []byte(release.Version+"\n")); err != nil {
+		return fmt.Errorf("write staged server version selector: %w", err)
+	}
+	stageComplete = true
 	return nil
+}
+
+func clearStagedServerFiles(updateDir string) error {
+	var cleanupErr error
+	for _, name := range []string{"casman.new", "casman.new.sha256", "casman.new.json", stagedServerVersionSelector} {
+		if err := os.Remove(filepath.Join(updateDir, name)); err != nil && !errors.Is(err, os.ErrNotExist) {
+			cleanupErr = errors.Join(cleanupErr, fmt.Errorf("remove %s: %w", name, err))
+		}
+	}
+	return cleanupErr
+}
+
+func removeStagedServerFiles(updateDir string) {
+	_ = clearStagedServerFiles(updateDir)
+}
+
+func parseStagedServerVersionSelector(data []byte) (string, error) {
+	if len(data) == 0 || len(data) > 64 || data[len(data)-1] != '\n' {
+		return "", errors.New("staged server version selector has an invalid size or terminator")
+	}
+	version := string(data[:len(data)-1])
+	if version == "" || strings.ContainsAny(version, "\r\n") {
+		return "", errors.New("staged server version selector is invalid")
+	}
+	return version, nil
+}
+
+func validStagedServerVersion(version, channel string) bool {
+	actualChannel, _ := serverVersionChannel(version)
+	return actualChannel != "" && actualChannel == channel
 }
 
 func prepareServerUpdateDirectory(dataDir string) (string, error) {

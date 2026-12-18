@@ -18,6 +18,70 @@ func TestNew(t *testing.T) {
 	}
 }
 
+func TestComparePageLoadsScopedScriptAfterGlobalScript(t *testing.T) {
+	tmpl, err := New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var output bytes.Buffer
+	data := CompareData{Lang: "es", Result: &model.CompareResult{}}
+	if err := tmpl.Render(&output, "compare.html", data); err != nil {
+		t.Fatalf("render compare page: %v", err)
+	}
+	page := output.String()
+	app := strings.Index(page, `/static/js/app.js`)
+	comparison := strings.Index(page, `/static/js/components/comparison.js`)
+	if app < 0 || comparison < 0 || comparison < app {
+		t.Fatal("compare page does not load its scoped script after app.js")
+	}
+	if !strings.Contains(page, "Copiar código") {
+		t.Fatal("page does not include resolved locale messages for progressive enhancements")
+	}
+}
+
+func TestPageScopedScriptsLoadOnlyForTheirPage(t *testing.T) {
+	tmpl, err := New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, test := range []struct {
+		name     string
+		data     any
+		want     []string
+		unwanted []string
+	}{
+		{
+			name:     "manpage.html",
+			data:     ManPageData{Name: "ls", Section: "1", Platform: "linux"},
+			want:     []string{"js/components/bookmarks.js", "js/pages/manpage.js", "js/components/code-clipboard.js", "js/components/manual-page.js"},
+			unwanted: []string{"js/components/search.js", "js/components/comparison.js", "js/pages/bookmarks.js"},
+		},
+		{
+			name:     "bookmarks.html",
+			data:     BookmarkData{},
+			want:     []string{"js/components/bookmarks.js", "js/pages/bookmarks.js"},
+			unwanted: []string{"js/pages/manpage.js", "js/components/search.js", "js/components/comparison.js"},
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			var output bytes.Buffer
+			if err := tmpl.Render(&output, test.name, test.data); err != nil {
+				t.Fatalf("render page: %v", err)
+			}
+			for _, path := range test.want {
+				if !strings.Contains(output.String(), path) {
+					t.Errorf("page did not request scoped script %q", path)
+				}
+			}
+			for _, path := range test.unwanted {
+				if strings.Contains(output.String(), path) {
+					t.Errorf("page loaded unrelated scoped script %q", path)
+				}
+			}
+		})
+	}
+}
+
 func TestOwnerTokenStatusesUseResolvedLocale(t *testing.T) {
 	tmpl, err := New()
 	if err != nil {
@@ -68,6 +132,11 @@ func TestRender_Home(t *testing.T) {
 	}
 	if !strings.Contains(buf.String(), `data-loading-text="Loading..."`) {
 		t.Fatal("rendered submit controls do not include localized loading text")
+	}
+	appScript := strings.Index(buf.String(), `/static/js/app.js`)
+	searchScript := strings.Index(buf.String(), `/static/js/components/search.js`)
+	if appScript < 0 || searchScript < appScript {
+		t.Fatal("home page does not load the scoped search script after app.js")
 	}
 }
 

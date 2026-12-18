@@ -1,5 +1,5 @@
 {{define "content"}}
-<div class="container container-sm">
+<div class="container container-sm page-bookmarks">
     <header class="page-header">
         <nav class="breadcrumb" aria-label="{{t .Lang "server_ui.breadcrumb"}}"><a class="nav-link" href="{{path "/server/preferences"}}">← {{t .Lang "nav.preferences"}}</a></nav>
         <h1 class="page-title">{{t .Lang "server_ui.bookmarks_title"}}</h1>
@@ -18,6 +18,15 @@
                 <button class="btn btn-danger" type="button" data-js-bookmarks-clear hidden>{{t .Lang "server_ui.bookmarks_clear"}}</button>
             </div>
         </div>
+        <dialog class="modal" data-js-bookmark-clear-confirm aria-labelledby="bookmark-clear-heading">
+            <div class="modal-body stack">
+                <h2 id="bookmark-clear-heading">{{t .Lang "frontend.remove_all_bookmarks"}}</h2>
+                <div class="button-row">
+                    <form method="dialog"><button class="btn btn-secondary" type="submit">{{t .Lang "server_ui.cancel"}}</button></form>
+                    <form method="dialog"><button class="btn btn-danger" type="submit" value="clear">{{t .Lang "server_ui.bookmarks_clear"}}</button></form>
+                </div>
+            </div>
+        </dialog>
         <noscript>
             <p>{{t .Lang "server_ui.bookmarks_javascript_required"}}</p>
             <section class="stack" aria-labelledby="bookmarks-file-heading">

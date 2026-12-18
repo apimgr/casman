@@ -1310,15 +1310,6 @@ func nullableInt(value sql.NullInt64) interface{} {
 
 // CompactCatalog packs imported rows into a stable, contiguous SQLite layout.
 func (db *DB) CompactCatalog() error {
-	if epochText, ok := os.LookupEnv("SOURCE_DATE_EPOCH"); ok {
-		epoch, err := strconv.ParseInt(epochText, 10, 64)
-		if err != nil {
-			return fmt.Errorf("invalid SOURCE_DATE_EPOCH: %w", err)
-		}
-		if _, err := db.exec("UPDATE config_meta SET updated_at = ? WHERE id = 1", epoch); err != nil {
-			return fmt.Errorf("normalizing catalog metadata timestamp: %w", err)
-		}
-	}
 	if _, err := db.maintenanceExec("VACUUM"); err != nil {
 		return fmt.Errorf("compacting catalog database: %w", err)
 	}
@@ -1422,26 +1413,6 @@ func (db *DB) initSchema() error {
 
 	CREATE INDEX IF NOT EXISTS idx_page_views_manpage ON page_views(manpage_id);
 	CREATE INDEX IF NOT EXISTS idx_page_views_date ON page_views(viewed_at);
-
-	-- Config key-value storage per AI.md PART 10
-	CREATE TABLE IF NOT EXISTS config (
-		key         TEXT PRIMARY KEY,
-		value       TEXT NOT NULL,
-		type        TEXT NOT NULL DEFAULT 'string',
-		updated_at  INTEGER NOT NULL DEFAULT (strftime('%s', 'now'))
-	);
-
-	-- Config metadata for change detection per AI.md PART 10
-	CREATE TABLE IF NOT EXISTS config_meta (
-		id          INTEGER PRIMARY KEY CHECK (id = 1),
-		version     INTEGER NOT NULL DEFAULT 1,
-		updated_at  INTEGER NOT NULL DEFAULT (strftime('%s', 'now'))
-	);
-
-	-- Initialize metadata row
-	INSERT OR IGNORE INTO config_meta (id, version) VALUES (1, 1);
-
-	CREATE INDEX IF NOT EXISTS idx_config_key_prefix ON config(key);
 
 	-- Rate limiting per AI.md PART 11
 	CREATE TABLE IF NOT EXISTS rate_limits (

@@ -3,6 +3,7 @@ package static
 import (
 	"bytes"
 	"io"
+	"io/fs"
 	"math"
 	"os"
 	"regexp"
@@ -16,7 +17,7 @@ import (
 )
 
 func TestBookmarkBundleDocumentUsesResolvedLocale(t *testing.T) {
-	javascript, err := Files.ReadFile("js/app.js")
+	javascript, err := Files.ReadFile("js/pages/bookmarks.js")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -35,6 +36,43 @@ func TestBookmarkBundleDocumentUsesResolvedLocale(t *testing.T) {
 		if strings.Contains(source, untranslated) {
 			t.Errorf("bookmark bundle retains hard-coded document content %q", untranslated)
 		}
+	}
+}
+
+func TestFrontendScriptsAvoidForbiddenMarkupAndPollingPatterns(t *testing.T) {
+	forbidden := []string{"innerHTML", "insertAdjacentHTML", "document.write", "setInterval", "/locales/", "confirm("}
+	err := fs.WalkDir(Files, "js", func(path string, entry fs.DirEntry, walkErr error) error {
+		if walkErr != nil || entry.IsDir() || !strings.HasSuffix(path, ".js") {
+			return walkErr
+		}
+		javascript, err := Files.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		source := string(javascript)
+		for _, pattern := range forbidden {
+			if strings.Contains(source, pattern) {
+				t.Errorf("%s contains forbidden frontend pattern %q", path, pattern)
+			}
+		}
+		lines := 0
+		for _, line := range strings.Split(source, "\n") {
+			line = strings.TrimSpace(line)
+			if line != "" && !strings.HasPrefix(line, "//") {
+				lines++
+			}
+		}
+		limit := 300
+		if path == "js/app.js" {
+			limit = 1500
+		}
+		if lines > limit {
+			t.Errorf("%s has %d nonblank, noncomment lines; limit is %d", path, lines, limit)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
 	}
 }
 

@@ -16,13 +16,14 @@ coverage before synchronizing the sitemap and user documentation.
   update version-selector lifecycle; stable tag-prefix detection; GitLab
   `SCHEDULE_TARGET`; and GUI-unavailable mode resolution. Record each criterion
   as complete only after checking its full AI.md contract and the relevant
-  implementation and acceptance coverage. `Server-Timing` now collects
+  implementation and acceptance coverage. `Server-Timing` collects
   request-scoped database and template-render durations and is gated by debug
-  mode, config, and production mode; primary validation is pending. Stable
+  mode, config, and production mode; the full Docker test gate passes. Stable
   previous-tag selection now handles bare, `v`, and `V` stable tags and excludes
-  beta tags in the GitHub/Gitea/Forgejo release workflows; hosted validation is
-  pending. No scoped JavaScript files are declared or present; inspect the
-  global `app.js` feature inventory against the scoped-file rules. GitLab's
+  beta tags in the GitHub/Gitea/Forgejo release workflows; local workflow
+  parsing passes and hosted validation is pending. The global `app.js` feature
+  inventory is split into scoped component and page scripts, declared in
+  IDEA.md, and covered by static asset and page-shell tests. GitLab's
   binary test/build/SBOM/
   release jobs now require `SCHEDULE_TARGET=binary`, and its devel image job
   skips schedules unless `SCHEDULE_TARGET=image`; hosted schedule execution

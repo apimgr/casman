@@ -3,6 +3,7 @@ package handler
 import (
 	"crypto/sha256"
 	"crypto/subtle"
+	"encoding/hex"
 	"errors"
 	"log"
 	"net/http"
@@ -11,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/casapps/casman/src/common/httputil"
 	"github.com/casapps/casman/src/common/i18n"
 	"github.com/casapps/casman/src/config"
 	"github.com/casapps/casman/src/i2p"
@@ -351,9 +353,30 @@ func (h *Handlers) tokenFromBearer(r *http.Request) (*store.APIToken, int) {
 	outcome := "success"
 	if status != 0 {
 		outcome = "failed"
+		if status == http.StatusUnauthorized && httputil.IsOurCLIClient(r) {
+			h.auditCLIRejectedToken(r)
+		}
 	}
 	h.recordAuthAttempt(method, outcome)
 	return token, status
+}
+
+func (h *Handlers) auditCLIRejectedToken(r *http.Request) {
+	value := bearerToken(r.Header.Get("Authorization"))
+	if len(value) > 12 {
+		value = value[:12]
+	}
+	prefixHash := sha256.Sum256([]byte(value))
+	details := `{"token_prefix_sha256":"` + hex.EncodeToString(prefixHash[:4]) + `"}`
+	recordAuditBestEffort(h.Database(), store.AuditEvent{
+		Level:     "warning",
+		Category:  "auth",
+		Action:    "cli.token_rejected",
+		Source:    "cli",
+		ActorType: "anonymous",
+		Details:   details,
+		Success:   false,
+	})
 }
 
 func (h *Handlers) recordAuthAttempt(method, outcome string) {
@@ -398,12 +421,8 @@ func (h *Handlers) APIAuthCheck(w http.ResponseWriter, r *http.Request) {
 	h.jsonResponse(w, map[string]interface{}{"ok": true, "data": map[string]string{"kind": kind}}, http.StatusOK)
 }
 
-func bearerChallenge(invalid bool) string {
-	challenge := `Bearer realm="` + config.ProjectName + `"`
-	if invalid {
-		challenge += `, error="invalid_token"`
-	}
-	return challenge
+func bearerChallenge(_ bool) string {
+	return `Bearer realm="` + config.ProjectName + `"`
 }
 
 func (h *Handlers) tokenAuthFailure(w http.ResponseWriter, r *http.Request, status int, message string) {

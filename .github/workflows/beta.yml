@@ -32,17 +32,18 @@ jobs:
             echo "::error::Select an existing beta tag when manually rerunning beta.yml"
             exit 1
           fi
-          if [[ ! "$GITHUB_REF_NAME" =~ ^[0-9]{14}-beta$ ]]; then
-            echo "::error::Beta tags must use the YYYYMMDDHHMMSS-beta format"
+          if [[ ! "$GITHUB_REF_NAME" =~ ^([0-9]{14}|[vV]?[0-9]+\.[0-9]+\.[0-9]+)-beta$ ]]; then
+            echo "::error::Beta tags must use YYYYMMDDHHMMSS-beta or MAJOR.MINOR.PATCH-beta"
             exit 1
           fi
           if ! git show-ref --verify --quiet "refs/tags/$GITHUB_REF_NAME"; then
             echo "::error::The selected beta tag does not exist in this checkout"
             exit 1
           fi
-          STAMP="${GITHUB_REF_NAME%-beta}"
-          echo "version=${STAMP}-beta" >> "$GITHUB_OUTPUT"
-          echo "tag=${STAMP}-beta" >> "$GITHUB_OUTPUT"
+          STAMP="${GITHUB_REF_NAME#[vV]}"
+          if [[ "$STAMP" =~ ^[0-9]{14}$ ]]; then STAMP="${STAMP}-beta"; fi
+          echo "version=${STAMP}" >> "$GITHUB_OUTPUT"
+          echo "tag=${STAMP}" >> "$GITHUB_OUTPUT"
 
   build:
     needs: [version]

@@ -2,7 +2,7 @@ name: Beta Release
 
 on:
   push:
-    # A beta is published by pushing the tag YYYYMMDDHHMMSS-beta (`make beta`); there is no beta branch
+    # `make beta` publishes timestamp tags; SemVer beta tags are also accepted.
     tags:
       - '*-beta'
   workflow_dispatch:
@@ -33,17 +33,18 @@ jobs:
             echo "::error::Select an existing beta tag when manually rerunning beta.yml"
             exit 1
           fi
-          if [[ ! "$FORGEJO_REF_NAME" =~ ^[0-9]{14}-beta$ ]]; then
-            echo "::error::Beta tags must use the YYYYMMDDHHMMSS-beta format"
+          if [[ ! "$FORGEJO_REF_NAME" =~ ^([0-9]{14}|[vV]?[0-9]+\.[0-9]+\.[0-9]+)-beta$ ]]; then
+            echo "::error::Beta tags must use YYYYMMDDHHMMSS-beta or MAJOR.MINOR.PATCH-beta"
             exit 1
           fi
           if ! git show-ref --verify --quiet "refs/tags/$FORGEJO_REF_NAME"; then
             echo "::error::The selected beta tag does not exist in this checkout"
             exit 1
           fi
-          STAMP="${FORGEJO_REF_NAME%-beta}"
-          echo "version=${STAMP}-beta" >> "$FORGEJO_OUTPUT"
-          echo "tag=${STAMP}-beta" >> "$FORGEJO_OUTPUT"
+          STAMP="${FORGEJO_REF_NAME#[vV]}"
+          if [[ "$STAMP" =~ ^[0-9]{14}$ ]]; then STAMP="${STAMP}-beta"; fi
+          echo "version=${STAMP}" >> "$FORGEJO_OUTPUT"
+          echo "tag=${STAMP}" >> "$FORGEJO_OUTPUT"
 
   build:
     needs: [version]

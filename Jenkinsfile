@@ -56,14 +56,14 @@ pipeline {
                 scmSkip(deleteBuild: true, skipPattern: '.*\\[skip ci\\]$')
                 script {
                     // Determine build type and version
-                    if ((env.TAG_NAME ?: '') ==~ /^\d{14}-beta$/) {
-                        // Beta build (tag YYYYMMDDHHMMSS-beta) - matches beta.yml
+                    if ((env.TAG_NAME ?: '') ==~ /^([vV]?\d+\.\d+\.\d+|\d{14})-beta$/) {
+                        // Beta build (tag YYYYMMDDHHMMSS-beta or MAJOR.MINOR.PATCH-beta) - matches beta.yml
                         env.BUILD_TYPE = 'beta'
-                        env.VERSION = env.TAG_NAME
+                        env.VERSION = env.TAG_NAME.replaceFirst('^[vV]', '')
                     } else if (env.TAG_NAME) {
                         // Release build (tag push) - matches release.yml
                         env.BUILD_TYPE = 'release'
-                        env.VERSION = env.TAG_NAME.replaceFirst('^v', '')
+                        env.VERSION = env.TAG_NAME.replaceFirst('^[vV]', '')
                     } else if (env.BRANCH_NAME == 'main') {
                         // Devel build - matches devel.yml
                         // Devel identity is the commit being built, not a timestamp

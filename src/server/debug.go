@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"expvar"
 	"fmt"
+	"html"
 	"net/http"
 	httpPprof "net/http/pprof"
 	"os"
@@ -194,10 +195,11 @@ func (s *Server) debugComponents(w http.ResponseWriter, r *http.Request) {
 	if direction != "rtl" {
 		direction = "ltr"
 	}
+	lang := s.handlers.LanguageForRequest(r)
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	markup := fmt.Sprintf(`<!doctype html>
-<html lang="en" class="theme-%s" data-theme="%s" dir="%s">
+<html lang="%s" class="theme-%s" data-theme="%s" dir="%s">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Component gallery</title>
 <link rel="stylesheet" href="/static/css/common.css"><link rel="stylesheet" href="/static/css/components.css"><link rel="stylesheet" href="/static/css/public.css"></head>
 <body><a class="skip-link" href="#gallery-main">Skip to content</a><main id="gallery-main" class="container"><header class="page-header"><h1>Component gallery</h1><nav aria-label="Gallery appearance">
@@ -242,10 +244,14 @@ func (s *Server) debugComponents(w http.ResponseWriter, r *http.Request) {
 <form class="theme-toggle-form" action="/server/preferences" method="get"><button class="theme-button" type="submit" name="theme" value="light">Light theme</button><button class="theme-button" type="submit" name="theme" value="dark">Dark theme</button></form>
 </div></section>
 %s
-</main><script defer src="/static/js/app.js"></script></body></html>`, theme, theme, direction, renderGalleryControlMatrix())
+</main>%s</body></html>`, html.EscapeString(lang), theme, theme, direction, renderGalleryControlMatrix(), debugAppScript(lang))
 	page := template.AddSubmitLoadingLabels([]byte(markup))
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write(page)
+}
+
+func debugAppScript(lang string) string {
+	return `<script defer src="/static/js/app.js" data-baseurl="/" data-messages="` + html.EscapeString(template.FrontendMessages(lang)) + `"></script>`
 }
 
 func renderGalleryControlMatrix() string {

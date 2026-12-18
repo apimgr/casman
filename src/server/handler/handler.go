@@ -33,6 +33,7 @@ import (
 
 	"github.com/casapps/casman/src/common/httputil"
 	"github.com/casapps/casman/src/common/i18n"
+	commonrequestinfo "github.com/casapps/casman/src/common/requestinfo"
 	"github.com/casapps/casman/src/common/theme"
 	"github.com/casapps/casman/src/config"
 	"github.com/casapps/casman/src/manpage"
@@ -892,10 +893,13 @@ func (h *Handlers) renderTemplate(w http.ResponseWriter, r *http.Request, name s
 		data = value
 	}
 	var body bytes.Buffer
+	renderStarted := time.Now()
 	if err := h.tmpl.RenderWithBaseURL(&body, name, data, requestBaseURLPrefix(r, h.ConfigSnapshot())); err != nil {
+		commonrequestinfo.RecordRenderDuration(r.Context(), time.Since(renderStarted))
 		http.Error(w, i18n.Translate(h.LanguageForRequest(r), "server_ui.http_errors.page_render_failed"), http.StatusInternalServerError)
 		return
 	}
+	commonrequestinfo.RecordRenderDuration(r.Context(), time.Since(renderStarted))
 	offlineVariant := ""
 	if status == http.StatusOK && offlineCacheEligible(r) {
 		offlineVariant = offlineVariantKey(theme, lang, r)
@@ -974,6 +978,10 @@ func (h *Handlers) pageSEOWithStatus(r *http.Request, title string, status int) 
 	}
 	_, language := h.currentPreferences(r)
 	data := template.NewSEOData(title, path, branding, seo, h.canonicalURL(r), noindex, language)
+	data.APIVersion = strings.TrimPrefix(strings.TrimSpace(strings.TrimPrefix(cfg.Server.APIVersion, "/")), "v")
+	if data.APIVersion == "" {
+		data.APIVersion = "1"
+	}
 	data.RepositoryURL = fmt.Sprintf("https://github.com/%s/%s", config.ProjectOrg, config.ProjectName)
 	toast := effectiveToastConfig(cfg.Server.Notifications.WebUI)
 	data.ToastPosition = toast.Position

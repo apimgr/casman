@@ -108,16 +108,24 @@ func verifyStagedServerUpdate(dataDir, currentVersion, buildEpoch string) (strin
 		}
 		return "", "", stagedServerUpdate{}, err
 	}
+	versionBytes, err := readStagedServerVersionSelector(updateDir)
+	if errors.Is(err, os.ErrNotExist) {
+		for _, name := range []string{"casman.new", "casman.new.sha256", "casman.new.json"} {
+			if _, statErr := os.Lstat(filepath.Join(updateDir, name)); !errors.Is(statErr, os.ErrNotExist) {
+				return updateDir, "", stagedServerUpdate{}, errors.New("staged server version selector is missing")
+			}
+		}
+		return updateDir, "", stagedServerUpdate{}, nil
+	}
+	if err != nil {
+		return updateDir, "", stagedServerUpdate{}, fmt.Errorf("read staged server version selector: %w", err)
+	}
+	version, err := parseStagedServerVersionSelector(versionBytes)
+	if err != nil {
+		return updateDir, "", stagedServerUpdate{}, err
+	}
 	metadataPath := filepath.Join(updateDir, "casman.new.json")
 	metadataBytes, err := readPrivateRegularFile(metadataPath, 16<<10)
-	if errors.Is(err, os.ErrNotExist) {
-		_, binaryErr := os.Lstat(filepath.Join(updateDir, "casman.new"))
-		_, checksumErr := os.Lstat(filepath.Join(updateDir, "casman.new.sha256"))
-		if errors.Is(binaryErr, os.ErrNotExist) && errors.Is(checksumErr, os.ErrNotExist) {
-			return updateDir, "", stagedServerUpdate{}, nil
-		}
-		return updateDir, "", stagedServerUpdate{}, errors.New("staged server metadata is missing")
-	}
 	var staged stagedServerUpdate
 	if err != nil {
 		return updateDir, "", staged, fmt.Errorf("read staged server metadata: %w", err)
@@ -127,6 +135,9 @@ func verifyStagedServerUpdate(dataDir, currentVersion, buildEpoch string) (strin
 	}
 	if staged.GOOS != runtime.GOOS || staged.GOARCH != runtime.GOARCH || staged.Tag == "" || staged.Version == "" {
 		return updateDir, "", staged, errors.New("staged update platform or version metadata is invalid")
+	}
+	if version != staged.Version || !validStagedServerVersion(version, staged.Channel) {
+		return updateDir, "", staged, errors.New("staged version selector does not match the staged release metadata")
 	}
 	binaryPath := filepath.Join(updateDir, "casman.new")
 	binaryInfo, err := os.Lstat(binaryPath)
@@ -138,11 +149,11 @@ func verifyStagedServerUpdate(dataDir, currentVersion, buildEpoch string) (strin
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	release, releases, err := fetchServerReleaseByTag(ctx, staged.Tag)
+	release, releases, err := fetchServerReleaseByVersion(ctx, version, staged.Channel)
 	if err != nil {
-		return updateDir, "", staged, fmt.Errorf("verify staged server release: %w", err)
+		return updateDir, "", staged, fmt.Errorf("verify staged server release version: %w", err)
 	}
-	if release.Version != staged.Version || release.Channel != staged.Channel {
+	if release.Version != version || release.Channel != staged.Channel {
 		return updateDir, "", staged, errors.New("staged version does not match the official release metadata")
 	}
 	buildTime := parseBuildEpoch(buildEpoch)
@@ -163,21 +174,54 @@ func verifyStagedServerUpdate(dataDir, currentVersion, buildEpoch string) (strin
 	return updateDir, binaryPath, staged, nil
 }
 
-func fetchServerReleaseByTag(ctx context.Context, tag string) (ServerRelease, []ServerRelease, error) {
+func fetchServerReleaseByVersion(ctx context.Context, version, channel string) (ServerRelease, []ServerRelease, error) {
 	client := NewServerReleaseClient(nil)
 	releases, err := client.Fetch(ctx)
 	if err != nil {
 		return ServerRelease{}, nil, err
 	}
 	for _, release := range releases {
-		if release.TagName == tag {
+		if release.Version == version && release.Channel == channel {
 			if release.AssetURL == "" || release.ChecksumURL == "" {
 				return ServerRelease{}, nil, errors.New("official release is missing its platform binary or checksum")
 			}
 			return release, releases, nil
 		}
 	}
-	return ServerRelease{}, nil, fmt.Errorf("official release tag %q was not found", tag)
+	return ServerRelease{}, nil, fmt.Errorf("official release version %q was not found for channel %q", version, channel)
+}
+
+func readStagedServerVersionSelector(updateDir string) ([]byte, error) {
+	path := filepath.Join(updateDir, stagedServerVersionSelector)
+	fd, err := syscall.Open(path, syscall.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_CLOEXEC, 0)
+	if err != nil {
+		return nil, err
+	}
+	file := os.NewFile(uintptr(fd), path)
+	defer func() { _ = file.Close() }()
+	info, err := file.Stat()
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() || info.Size() > 64 || info.Mode().Perm() != 0o600 {
+		return nil, errors.New("staged server version selector is not a private regular file")
+	}
+	selectorUID, _, err := unixFileOwner(info)
+	if err != nil {
+		return nil, err
+	}
+	directoryInfo, err := os.Lstat(updateDir)
+	if err != nil {
+		return nil, err
+	}
+	directoryUID, _, err := unixFileOwner(directoryInfo)
+	if err != nil {
+		return nil, err
+	}
+	if selectorUID != directoryUID {
+		return nil, errors.New("staged server version selector has an unexpected owner")
+	}
+	return io.ReadAll(io.LimitReader(file, 65))
 }
 
 func parseBuildEpoch(value string) time.Time {
@@ -228,12 +272,6 @@ func readPrivateRegularFile(path string, limit int64) ([]byte, error) {
 	}
 	defer func() { _ = file.Close() }()
 	return io.ReadAll(io.LimitReader(file, limit+1))
-}
-
-func removeStagedServerFiles(updateDir string) {
-	for _, name := range []string{"casman.new", "casman.new.sha256", "casman.new.json"} {
-		_ = os.Remove(filepath.Join(updateDir, name))
-	}
 }
 
 func applyVerifiedServerBinary(updateDir, configDir, stagedPath, version, expectedHash string, systemMode bool, restart func() error) (string, error) {

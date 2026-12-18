@@ -4,6 +4,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    {{if isHealthPage .}}<meta http-equiv="refresh" content="30">{{end}}
     <title>{{if .SEO.PageTitle}}{{.SEO.PageTitle}}{{else}}{{.SEO.BrandTitle}}{{end}}{{.SEO.TitleSeparator}}{{.SEO.BrandTitle}}</title>
     {{if .SEO.Description}}<meta name="description" content="{{.SEO.Description}}">{{end}}
     {{if .SEO.Keywords}}<meta name="keywords" content="{{.SEO.Keywords}}">{{end}}
@@ -128,7 +129,11 @@
             </div>
         </div>
     </dialog>{{end}}
-    <script src="{{path "/static/js/app.js"}}?v={{.AssetStamp}}" data-baseurl="{{path "/"}}" data-offline-app="casman" data-offline-lang="{{.Lang}}" data-offline-direction="{{direction .Lang}}" data-offline-title="{{t .Lang "offline.title"}}" data-offline-heading="{{t .Lang "offline.heading"}}" data-offline-message="{{t .Lang "offline.message"}}" data-offline-unavailable-title="{{t .Lang "offline.unavailable_title"}}" data-offline-unavailable-heading="{{t .Lang "offline.unavailable_heading"}}" data-offline-unavailable-message="{{t .Lang "offline.unavailable_message"}}" data-offline-reload="{{t .Lang "offline.reload"}}" data-loading-text="{{t .Lang "common.loading"}}" data-copied-label="{{t .Lang "frontend.copied"}}"></script>
+    <script src="{{path "/static/js/app.js"}}?v={{.AssetStamp}}" data-baseurl="{{path "/"}}" data-api-base="{{path (printf "/api/v%s" .SEO.APIVersion)}}" data-messages="{{frontendMessages .Lang}}" data-offline-app="casman" data-offline-lang="{{.Lang}}" data-offline-direction="{{direction .Lang}}" data-offline-title="{{t .Lang "offline.title"}}" data-offline-heading="{{t .Lang "offline.heading"}}" data-offline-message="{{t .Lang "offline.message"}}" data-offline-unavailable-title="{{t .Lang "offline.unavailable_title"}}" data-offline-unavailable-heading="{{t .Lang "offline.unavailable_heading"}}" data-offline-unavailable-message="{{t .Lang "offline.unavailable_message"}}" data-offline-reload="{{t .Lang "offline.reload"}}" data-loading-text="{{t .Lang "common.loading"}}" data-copied-label="{{t .Lang "frontend.copied"}}"></script>
+    {{if isSearchPage .}}<script src="{{path "/static/js/components/search.js"}}?v={{.AssetStamp}}" defer></script>{{end}}
+    {{if isComparePage .}}<script src="{{path "/static/js/components/comparison.js"}}?v={{.AssetStamp}}" defer></script>{{end}}
+    {{if isManPage .}}<script src="{{path "/static/js/components/bookmarks.js"}}?v={{.AssetStamp}}" defer></script><script src="{{path "/static/js/pages/manpage.js"}}?v={{.AssetStamp}}" defer></script><script src="{{path "/static/js/components/code-clipboard.js"}}?v={{.AssetStamp}}" defer></script><script src="{{path "/static/js/components/manual-page.js"}}?v={{.AssetStamp}}" defer></script>{{end}}
+    {{if isBookmarkPage .}}<script src="{{path "/static/js/components/bookmarks.js"}}?v={{.AssetStamp}}" defer></script><script src="{{path "/static/js/pages/bookmarks.js"}}?v={{.AssetStamp}}" defer></script>{{end}}
 </body>
 </html>
 {{end}}

@@ -1,4 +1,14 @@
 @layer components {
+.form-group-label,
+.info-list dt,
+.data-table th,
+.tile-label {
+        min-inline-size: min(8rem, 100%);
+        max-inline-size: 100%;
+        overflow-wrap: normal;
+        word-break: normal;
+    }
+
     .skip-link {
         position: absolute;
         z-index: var(--z-tooltip);
@@ -288,7 +298,15 @@
         gap: var(--space-2);
     }
 
-    .form-group-label { display: block; margin-block: var(--space-3); font-weight: var(--font-weight-medium); }
+    .form-group-label {
+        display: block;
+        min-inline-size: min(8rem, 100%);
+        max-inline-size: 100%;
+        margin-block: var(--space-3);
+        font-weight: var(--font-weight-medium);
+        overflow-wrap: normal;
+        word-break: normal;
+    }
     .form-group-help { color: var(--color-muted); font-size: var(--font-size-sm); }
     .form-group-error { color: var(--color-error-text); font-size: var(--font-size-sm); }
     .form-group--error .input { border-color: var(--color-error); }
@@ -476,7 +494,14 @@
     .table-wrapper { max-inline-size: 100%; overflow-x: auto; }
     .data-table { inline-size: 100%; border-collapse: collapse; }
     .data-table th, .data-table td { padding: var(--space-3); border-block-end: var(--border-width) solid var(--color-border); text-align: start; }
-    .data-table th { background: var(--color-bg-secondary); font-weight: var(--font-weight-semibold); }
+    .data-table th {
+        min-inline-size: min(8rem, 100%);
+        max-inline-size: 100%;
+        background: var(--color-bg-secondary);
+        font-weight: var(--font-weight-semibold);
+        overflow-wrap: normal;
+        word-break: normal;
+    }
     .data-table-sm th, .data-table-sm td { padding: var(--space-2); }
     .data-table [aria-sort] { cursor: pointer; }
 
@@ -1147,8 +1172,28 @@
 
 .status-icon { inline-size: var(--icon-xl); block-size: var(--icon-xl); font-size: var(--icon-xl); }
 
-.info-list dt { color: var(--color-muted); font-weight: var(--font-weight-medium); }
+.info-list dt {
+    inline-size: max-content;
+    min-inline-size: min(8rem, 100%);
+    max-inline-size: min(14rem, 100%);
+    color: var(--color-muted);
+    font-weight: var(--font-weight-medium);
+    overflow-wrap: normal;
+    word-break: normal;
+}
 .info-list dd { min-inline-size: 0; color: var(--color-text); overflow-wrap: anywhere; }
+
+.long-string,
+.ip-address,
+.onion-address,
+.i2p-address,
+.api-token,
+.hash,
+.uuid {
+    overflow-wrap: anywhere;
+    word-break: break-all;
+    font-family: var(--font-mono);
+}
 
     .search-form {
         display: grid;

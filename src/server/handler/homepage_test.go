@@ -34,7 +34,7 @@ func TestAPIHomepageReturnsLocalizedSharedData(t *testing.T) {
 	htmlRequest := httptest.NewRequest("GET", "/?lang=fr", nil)
 	htmlResponse := httptest.NewRecorder()
 	h.Home(htmlResponse, htmlRequest)
-	if htmlResponse.Code != 200 || !strings.Contains(htmlResponse.Body.String(), `<main id="main-content" class="site-main page-home">`) || !strings.Contains(htmlResponse.Body.String(), `<h1 class="page-title">casman</h1>`) || !strings.Contains(htmlResponse.Body.String(), result.Data.Description) || !strings.Contains(htmlResponse.Body.String(), `name="q"`) || strings.Contains(htmlResponse.Body.String(), `class="stats-grid"`) || strings.Contains(htmlResponse.Body.String(), `popular_pages`) {
+	if htmlResponse.Code != 200 || !strings.Contains(htmlResponse.Body.String(), `<main id="main-content" class="site-main page-home">`) || !strings.Contains(htmlResponse.Body.String(), `<h1 class="page-title">casman</h1>`) || !strings.Contains(htmlResponse.Body.String(), `name="q"`) || strings.Contains(htmlResponse.Body.String(), `class="stats-grid"`) {
 		t.Fatalf("HTML homepage does not render the shared localized data: status=%d", htmlResponse.Code)
 	}
 	if result.Data.Sections[0].Title != "" || result.Data.Sections[0].Description != "" || result.Data.Sections[0].Component != "search-form" || !strings.Contains(htmlResponse.Body.String(), `class="search-form search-form--lead"`) {

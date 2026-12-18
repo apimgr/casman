@@ -4,8 +4,8 @@ on:
   push:
     branches: [main]
     tags:
-      - 'v*'
-      - '*.*.*'
+      - '[vV][0-9]*'
+      - '[0-9]*'
       - '*-beta'
     paths-ignore:
       - '**.md'
@@ -38,8 +38,8 @@ jobs:
       - name: Validate Docker release tag
         if: github.ref_type == 'tag'
         run: |
-          if [[ ! "$GITHUB_REF_NAME" =~ ^(v?[0-9]+\.[0-9]+\.[0-9]+|[0-9]{14}-beta)$ ]]; then
-            echo "::error::Docker tag builds require numeric semver or YYYYMMDDHHMMSS-beta"
+          if [[ ! "$GITHUB_REF_NAME" =~ ^([vV]?[0-9]+\.[0-9]+\.[0-9]+(-beta)?|[0-9]{14}-beta)$ ]]; then
+            echo "::error::Docker tag builds require SemVer stable or beta, or YYYYMMDDHHMMSS-beta"
             exit 1
           fi
           if ! git show-ref --verify --quiet "refs/tags/$GITHUB_REF_NAME"; then
@@ -71,7 +71,7 @@ jobs:
           echo "YYMM=$(date +"%y%m")" >> "$GITHUB_ENV"
           if [ "$GITHUB_REF_TYPE" = "tag" ] && [[ "$GITHUB_REF_NAME" != *-beta ]]; then
             VERSION="${GITHUB_REF#refs/tags/}"
-            echo "VERSION=${VERSION#v}" >> "$GITHUB_ENV"
+            echo "VERSION=${VERSION#[vV]}" >> "$GITHUB_ENV"
             echo "IS_TAG=true" >> "$GITHUB_ENV"
           else
             echo "VERSION=$(git rev-parse --short=7 HEAD)" >> "$GITHUB_ENV"

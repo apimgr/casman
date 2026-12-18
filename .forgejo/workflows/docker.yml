@@ -5,8 +5,8 @@ on:
     # main only: branches are local and temporary, never pushed
     branches: [main]
     tags:
-      - 'v*'
-      - '*.*.*'
+      - '[vV][0-9]*'
+      - '[0-9]*'
       - '*-beta'
     paths-ignore:
       - '**.md'
@@ -41,8 +41,8 @@ jobs:
       - name: Validate Docker release tag
         if: startsWith(forgejo.ref, 'refs/tags/')
         run: |
-          if [[ ! "$FORGEJO_REF_NAME" =~ ^(v?[0-9]+\.[0-9]+\.[0-9]+|[0-9]{14}-beta)$ ]]; then
-            echo "::error::Docker tag builds require numeric semver or YYYYMMDDHHMMSS-beta"
+          if [[ ! "$FORGEJO_REF_NAME" =~ ^([vV]?[0-9]+\.[0-9]+\.[0-9]+(-beta)?|[0-9]{14}-beta)$ ]]; then
+            echo "::error::Docker tag builds require SemVer stable or beta, or YYYYMMDDHHMMSS-beta"
             exit 1
           fi
           if ! git show-ref --verify --quiet "refs/tags/$FORGEJO_REF_NAME"; then
@@ -85,7 +85,7 @@ jobs:
           if [[ "$CASMAN_WORKFLOW_REF" == refs/tags/* && "$CASMAN_WORKFLOW_REF" != refs/tags/*-beta ]]; then
             VERSION="${FORGEJO_REF_NAME}"
             # Strip 'v' prefix
-            echo "VERSION=${VERSION#v}" >> $FORGEJO_ENV
+            echo "VERSION=${VERSION#[vV]}" >> $FORGEJO_ENV
             echo "IS_TAG=true" >> $FORGEJO_ENV
           else
             echo "VERSION=$(git rev-parse --short=7 HEAD)" >> $FORGEJO_ENV

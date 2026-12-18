@@ -859,7 +859,7 @@ func TestAPIAuthCheckRecognizesOperatorAndOwnerTokens(t *testing.T) {
 	invalidRequest.Header.Set("Authorization", "Bearer invalid")
 	invalid := httptest.NewRecorder()
 	h.APIAuthCheck(invalid, invalidRequest)
-	if invalid.Code != http.StatusUnauthorized || !strings.Contains(invalid.Header().Get("WWW-Authenticate"), `error="invalid_token"`) {
+	if invalid.Code != http.StatusUnauthorized || invalid.Header().Get("WWW-Authenticate") != missing.Header().Get("WWW-Authenticate") {
 		t.Fatalf("invalid-token response = %d, %q", invalid.Code, invalid.Header().Get("WWW-Authenticate"))
 	}
 	metricsRequest := httptest.NewRequest(http.MethodGet, "/metrics", nil)
@@ -874,6 +874,149 @@ func TestAPIAuthCheckRecognizesOperatorAndOwnerTokens(t *testing.T) {
 		if !strings.Contains(metricsResponse.Body.String(), sample) {
 			t.Errorf("metrics output missing %q", sample)
 		}
+	}
+}
+
+func TestCLIRejectedTokenAuditIsCauseFree(t *testing.T) {
+	h := newTestHandlersWithDB(t)
+	db := h.Database()
+	vault, err := secret.LoadOrCreate(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC()
+	owner, _, err := ownertoken.NewPrimary(vault, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.CreateTokenOwner(owner); err != nil {
+		t.Fatal(err)
+	}
+	expiredAt := now.Add(-time.Minute)
+	expiredToken, expiredValue, err := ownertoken.NewLinked(vault, owner.ID, "expired", &expiredAt, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	expiredToken.Scope = "read"
+	if err := db.CreateLinkedToken(expiredToken, 10); err != nil {
+		t.Fatal(err)
+	}
+	revokedToken, revokedValue, err := ownertoken.NewLinked(vault, owner.ID, "revoked", nil, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	revokedToken.Scope = "read"
+	if err := db.CreateLinkedToken(revokedToken, 10); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.RevokeLinkedToken(owner.ID, revokedToken.ID, now); err != nil {
+		t.Fatal(err)
+	}
+
+	unknownValue := "own_00000000000000000000000000000000"
+	credentials := []struct {
+		name  string
+		value string
+	}{
+		{name: "missing"},
+		{name: "unknown", value: unknownValue},
+		{name: "expired", value: expiredValue},
+		{name: "revoked", value: revokedValue},
+	}
+	var wantBody string
+	for _, credential := range credentials {
+		t.Run(credential.name, func(t *testing.T) {
+			r := httptest.NewRequest(http.MethodGet, "/api/v1/server/auth/check", nil)
+			r.Header.Set("User-Agent", "casman-cli/1.0.0")
+			if credential.value != "" {
+				r.Header.Set("Authorization", "Bearer "+credential.value)
+			}
+			w := httptest.NewRecorder()
+			h.APIAuthCheck(w, r)
+			if w.Code != http.StatusUnauthorized || w.Header().Get("WWW-Authenticate") != `Bearer realm="casman"` {
+				t.Fatalf("rejected response = %d, %q", w.Code, w.Header().Get("WWW-Authenticate"))
+			}
+			if wantBody == "" {
+				wantBody = w.Body.String()
+			} else if w.Body.String() != wantBody {
+				t.Errorf("rejected body differs by credential cause: got %q, want %q", w.Body.String(), wantBody)
+			}
+		})
+	}
+
+	entries, err := db.GetAuditLogs(100, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var rejected []map[string]interface{}
+	for _, entry := range entries {
+		if entry["action"] == "cli.token_rejected" {
+			rejected = append(rejected, entry)
+		}
+	}
+	if len(rejected) != len(credentials) {
+		t.Fatalf("CLI rejection audit count = %d, want %d", len(rejected), len(credentials))
+	}
+	wantHashes := make(map[string]bool, len(credentials))
+	for _, raw := range []string{"", unknownValue, expiredValue, revokedValue} {
+		prefix := raw
+		if len(prefix) > 12 {
+			prefix = prefix[:12]
+		}
+		wantHashes[ownertoken.Hash(prefix)[:8]] = true
+	}
+	for _, entry := range rejected {
+		if entry["category"] != "auth" || entry["actor_type"] != "anonymous" || entry["success"] != false {
+			t.Errorf("CLI rejection audit metadata = %#v", entry)
+		}
+		var details map[string]string
+		if err := json.Unmarshal([]byte(entry["details"].(string)), &details); err != nil {
+			t.Fatalf("decode CLI rejection audit details: %v", err)
+		}
+		if len(details) != 1 {
+			t.Errorf("CLI rejection details = %#v, want only token_prefix_sha256", details)
+		}
+		prefixHash := details["token_prefix_sha256"]
+		if !wantHashes[prefixHash] {
+			t.Errorf("token_prefix_sha256 = %q, not one of the attempted prefixes", prefixHash)
+		}
+		delete(wantHashes, prefixHash)
+		for _, raw := range []string{unknownValue, expiredValue, revokedValue} {
+			if strings.Contains(entry["details"].(string), raw) {
+				t.Errorf("CLI rejection audit details expose credential %q", raw)
+			}
+		}
+	}
+	if len(wantHashes) != 0 {
+		t.Errorf("CLI rejection audit did not cover attempted prefix hashes: %#v", wantHashes)
+	}
+	cliRejectionsBefore := 0
+	for _, entry := range entries {
+		if entry["action"] == "cli.token_rejected" {
+			cliRejectionsBefore++
+		}
+	}
+
+	nonCLI := httptest.NewRequest(http.MethodGet, "/api/v1/server/auth/check", nil)
+	nonCLI.Header.Set("Authorization", "Bearer "+unknownValue)
+	nonCLI.Header.Set("User-Agent", "curl/8.0")
+	nonCLIResponse := httptest.NewRecorder()
+	h.APIAuthCheck(nonCLIResponse, nonCLI)
+	if nonCLIResponse.Code != http.StatusUnauthorized || nonCLIResponse.Body.String() != wantBody {
+		t.Fatalf("non-CLI rejected response = %d %q", nonCLIResponse.Code, nonCLIResponse.Body.String())
+	}
+	entries, err = db.GetAuditLogs(100, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cliRejectionsAfter := 0
+	for _, entry := range entries {
+		if entry["action"] == "cli.token_rejected" {
+			cliRejectionsAfter++
+		}
+	}
+	if cliRejectionsAfter != cliRejectionsBefore {
+		t.Fatalf("non-CLI rejection changed CLI audit event count: before=%d after=%d", cliRejectionsBefore, cliRejectionsAfter)
 	}
 }
 

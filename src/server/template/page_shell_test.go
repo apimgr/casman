@@ -487,11 +487,19 @@ func assertBodyShellOrder(t *testing.T, document *html.Node) {
 		}
 	}
 	index := len(expected)
-	for index < len(children)-1 && children[index].Data == "dialog" {
+	for index < len(children)-1 && (children[index].Data == "dialog" || children[index].Data == "template") {
 		index++
 	}
-	if index != len(children)-1 || children[index].Data != "script" || attributeValue(children[index], "src") == "" {
-		t.Errorf("body's final child must be the single external app script; found %d children", len(children))
+	if index >= len(children) || children[index].Data != "script" || !strings.Contains(attributeValue(children[index], "src"), "/static/js/app.js") {
+		t.Errorf("body must load the external app script after shared dialogs and templates; found %d children", len(children))
+		return
+	}
+	index++
+	for ; index < len(children); index++ {
+		if children[index].Data != "script" || attributeValue(children[index], "src") == "" {
+			t.Errorf("scoped scripts must follow app.js as external scripts; found <%s>", children[index].Data)
+			return
+		}
 	}
 }
 

@@ -983,8 +983,8 @@ func TestSetupRouterUsesConfiguredAPIVersion(t *testing.T) {
 		t.Fatal("default v1 API route remained registered")
 	}
 	static := httptest.NewRecorder()
-	r.ServeHTTP(static, httptest.NewRequest(http.MethodGet, "/static/js/app.js", nil))
-	if static.Code != http.StatusOK || !strings.Contains(static.Body.String(), "/api/v2/popular") || strings.Contains(static.Body.String(), "/api/v1/popular") {
+	r.ServeHTTP(static, httptest.NewRequest(http.MethodGet, "/static/js/components/search.js", nil))
+	if static.Code != http.StatusOK || !strings.Contains(static.Body.String(), "apiPath('/popular')") || strings.Contains(static.Body.String(), "/api/v1/popular") {
 		t.Fatalf("frontend API URLs did not use configured version: status=%d", static.Code)
 	}
 	for _, tool := range s.swagger.MCPTools() {

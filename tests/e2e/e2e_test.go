@@ -1728,6 +1728,15 @@ func TestDebugComponentGalleryThemesAndDirections(t *testing.T) {
 		if (!currentLink || !colorMatches(currentLink, 'color', '--color-text') || getComputedStyle(currentLink).textDecorationLine !== 'underline') failures.push('current-page link');
 		const defaultLink = document.querySelector('[data-gallery-link-interaction]');
 		if (!defaultLink || !colorMatches(defaultLink, 'color', '--color-info') || getComputedStyle(defaultLink).textDecorationLine === 'none') failures.push('default link');
+		const formLabel = document.querySelector('.form-group-label');
+		const definitionLabel = document.querySelector('.info-list dt');
+		const longValue = document.querySelector('.long-string');
+		for (const label of [formLabel, definitionLabel]) {
+			if (!label) { failures.push('label wrapping fixture'); continue; }
+			const style = getComputedStyle(label);
+			if (style.overflowWrap !== 'normal' || style.wordBreak !== 'normal' || parseFloat(style.minInlineSize) < 128) failures.push('label wraps inside a word or is narrower than 8rem');
+		}
+		if (!longValue || getComputedStyle(longValue).fontFamily !== getComputedStyle(document.body).getPropertyValue('--font-mono').trim() || getComputedStyle(longValue).wordBreak !== 'break-all') failures.push('long value wrapping');
 		if (defaultLink) {
 			defaultLink.focus({preventScroll:true,focusVisible:true});
 			const focusStyle = getComputedStyle(defaultLink);

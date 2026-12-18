@@ -1193,6 +1193,19 @@ the print-friendly `.shtml` response stays inline.
 - Custom page uploads
 - Real-time page fetching from external sources
 
+### JavaScript features
+
+| File | Page or component | User action | Why HTML, CSS, and the server cannot do it |
+|------|------------------|-------------|-------------------------------------------|
+| `static/js/app.js` | Shared page shell | Copy values, submit forms with feedback, dismiss toasts, manage consent/theme/banner forms, install the app, and handle service-worker updates | Clipboard access, browser install prompts, asynchronous enhancement of the same server forms, and service-worker lifecycle events require browser APIs; every underlying page and form works without this file. |
+| `static/js/components/search.js` | Search autocomplete component | Type a query, navigate suggestions, and revisit recent searches | Suggestions depend on the visitor's current input and fetched catalog results; HTML forms remain the search path without JavaScript. |
+| `static/js/components/bookmarks.js` | Browser bookmarks component | Add or remove a bookmark, edit its tags, and record or manage local history | These actions update browser-owned storage and depend on the current manual page; server-rendered working-copy forms remain available without JavaScript. |
+| `static/js/pages/bookmarks.js` | Bookmarks page | Review, clear, import, export, and bundle browser-owned bookmarks | The browser must read a user-selected file, manage local storage, fetch saved pages, and create downloadable Blobs; server-rendered working-copy forms remain the no-JavaScript path. |
+| `static/js/pages/manpage.js` | Manual page | Navigate headings with keyboard and touch gestures and open shortcut help | Heading positions and touch gestures depend on the rendered page and live viewport; links and the table of contents remain usable without JavaScript. |
+| `static/js/components/code-clipboard.js` | Code and clipboard controls | Copy code blocks, section links, and rendered page text | The browser clipboard API requires a user gesture and browser permission; the original content remains readable and selectable without JavaScript. |
+| `static/js/components/manual-page.js` | Manual page component | Show stale-translation guidance and previews for cross-references | Cross-reference descriptions are fetched on demand and positioned next to the hovered link; the linked pages remain available without JavaScript. |
+| `static/js/components/comparison.js` | Comparison component | Compare options across platform cards | The symmetric difference is computed from the server-rendered platform lists and improves their presentation; the page already shows all platform options without JavaScript. |
+
 ### UI components
 
 | Component | Block and elements | Variants | States |

@@ -429,6 +429,65 @@ func TestSafePageLinkRejectsContactAndUnsafeSchemes(t *testing.T) {
 	}
 }
 
+func TestOperatorContentSuppressesClearnetLinksOnlyOnOverlayHosts(t *testing.T) {
+	onionHost := strings.Repeat("a", 56) + ".onion"
+	i2pHost := strings.Repeat("b", 52) + ".b32.i2p"
+	onionHTML := `<p><a href="https://example.test/policy">Clearnet policy</a> <a href="https://` + onionHost + `/about">Overlay page</a> <a href="/server/help">Relative page</a> <a href="mailto:privacy@example.test">Email</a></p>`
+	for _, host := range []string{onionHost, onionHost + ":80", i2pHost} {
+		got := string(sanitizePageHTMLForHost(onionHTML, host))
+		if strings.Contains(got, `href="https://example.test/policy"`) || strings.Contains(got, `href="mailto:privacy@example.test"`) {
+			t.Errorf("overlay host %q retained a clearnet link: %s", host, got)
+		}
+		for _, want := range []string{`>Clearnet policy</a>`, `href="https://` + onionHost + `/about"`, `href="/server/help"`, `>Email</a>`} {
+			if !strings.Contains(got, want) {
+				t.Errorf("overlay host %q output missing %q: %s", host, want, got)
+			}
+		}
+	}
+	clearnet := string(sanitizePageHTMLForHost(onionHTML, "man.example.test"))
+	if !strings.Contains(clearnet, `href="https://example.test/policy"`) || !strings.Contains(clearnet, `href="mailto:privacy@example.test"`) {
+		t.Errorf("clearnet request lost valid operator links: %s", clearnet)
+	}
+
+	brandingHTML := `<p><a href="https://example.test/policy">Policy</a> <a href="/server/help">Help</a></p>`
+	branding := string(sanitizeBrandingHTMLForHost(brandingHTML, onionHost))
+	if strings.Contains(branding, `href="https://example.test/policy"`) || !strings.Contains(branding, `href="/server/help"`) {
+		t.Errorf("branding content did not apply overlay link policy: %s", branding)
+	}
+	brandingOverlayLink := string(sanitizeBrandingHTMLForHost(`<a href="http://`+onionHost+`/server/help">Overlay</a>`, onionHost))
+	if !strings.Contains(brandingOverlayLink, `href="http://`+onionHost+`/server/help"`) {
+		t.Errorf("branding sanitizer removed a same-overlay link: %s", brandingOverlayLink)
+	}
+
+	cfg := &config.Config{}
+	cfg.Server.Branding.Content.About = config.PageContentConfig{
+		Format: "html",
+		Body:   map[string]interface{}{"default": onionHTML},
+	}
+	request := httptest.NewRequest(http.MethodGet, "http://"+onionHost+"/server/about", nil)
+	request = WithOperatorPageContext(request, cfg, "en", "1.2.3")
+	operatorOutput := string(OperatorHTML(request, "about"))
+	if strings.Contains(operatorOutput, `href="https://example.test/policy"`) || !strings.Contains(operatorOutput, `href="/server/help"`) {
+		t.Errorf("request-scoped renderer did not use the request host: %s", operatorOutput)
+	}
+}
+
+func TestServerLabelAndLongValueStylesPreserveWords(t *testing.T) {
+	css, err := os.ReadFile("../static/css/components.css")
+	if err != nil {
+		t.Fatal(err)
+	}
+	styles := string(css)
+	for _, rule := range []string{
+		".form-group-label", "min-inline-size: min(8rem, 100%)", "overflow-wrap: normal", "word-break: normal",
+		".data-table th", ".info-list dt", ".long-string", "word-break: break-all", "overflow-wrap: anywhere",
+	} {
+		if !strings.Contains(styles, rule) {
+			t.Errorf("label/value CSS is missing %q", rule)
+		}
+	}
+}
+
 func TestServerPageMarkdownSupportsTablesAndSanitizesRawHTML(t *testing.T) {
 	got := renderPageContent("| Field | Value |\n| --- | --- |\n| safe | text |\n\n<script>alert(1)</script>", "markdown", "1.2.3")
 	if !strings.Contains(string(got), "<table class=\"data-table\">") || !strings.Contains(string(got), "<td>safe</td>") {

@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/casapps/casman/src/common/i18n"
+	commonrequestinfo "github.com/casapps/casman/src/common/requestinfo"
 	"github.com/casapps/casman/src/config"
 	"github.com/casapps/casman/src/i2p"
 	"github.com/casapps/casman/src/metrics"
@@ -40,6 +41,52 @@ func middlewareTestPathParams(routePath string) map[string]swagger.Parameter {
 		index += end + 1
 	}
 	return params
+}
+
+func TestServerTimingMiddlewareGatesAndReportsRequestStages(t *testing.T) {
+	tests := []struct {
+		name    string
+		mode    string
+		debug   bool
+		enabled bool
+		want    bool
+	}{
+		{name: "debug enabled", mode: "development", debug: true, enabled: true, want: true},
+		{name: "config disabled", mode: "development", debug: true, enabled: false},
+		{name: "debug disabled", mode: "development", debug: false, enabled: true},
+		{name: "production", mode: "production", debug: true, enabled: true},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			cfg := &config.Config{Server: config.ServerConfig{Mode: test.mode}, Web: config.WebConfig{
+				Headers: config.WebHeadersConfig{
+					ServerTimingInDebugOnly: test.enabled,
+				},
+			}}
+			handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				commonrequestinfo.RecordDatabaseDuration(r.Context(), 12*time.Millisecond)
+				commonrequestinfo.RecordRenderDuration(r.Context(), 3*time.Millisecond)
+				w.Header().Set("Server-Timing", "handler;dur=999")
+				w.WriteHeader(http.StatusOK)
+			})
+			recorder := httptest.NewRecorder()
+			middleware := ServerTimingMiddleware(func() *config.Config { return cfg }, func() bool { return test.debug })
+			middleware(handler).ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/", nil))
+
+			got := recorder.Header().Get("Server-Timing")
+			if !test.want {
+				if got != "" {
+					t.Fatalf("Server-Timing = %q, want no header", got)
+				}
+				return
+			}
+			for _, want := range []string{"db;dur=12.0", "render;dur=3.0", "total;dur="} {
+				if !strings.Contains(got, want) {
+					t.Errorf("Server-Timing = %q, want substring %q", got, want)
+				}
+			}
+		})
+	}
 }
 
 func TestMetricsMiddlewareRecordsAndExcludesProbePaths(t *testing.T) {

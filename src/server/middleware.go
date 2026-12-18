@@ -2,6 +2,7 @@
 package server
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"crypto/hmac"
@@ -30,6 +31,7 @@ import (
 
 	"github.com/casapps/casman/src/common/httputil"
 	"github.com/casapps/casman/src/common/i18n"
+	commonrequestinfo "github.com/casapps/casman/src/common/requestinfo"
 	"github.com/casapps/casman/src/config"
 	"github.com/casapps/casman/src/i2p"
 	"github.com/casapps/casman/src/metrics"
@@ -44,6 +46,75 @@ import (
 
 type allowlistedContextKey struct{}
 type baseURLPrefixContextKey struct{}
+
+type serverTimingWriter struct {
+	http.ResponseWriter
+	commit func()
+}
+
+func (w *serverTimingWriter) WriteHeader(status int) {
+	w.commit()
+	w.ResponseWriter.WriteHeader(status)
+}
+
+func (w *serverTimingWriter) Write(body []byte) (int, error) {
+	w.commit()
+	return w.ResponseWriter.Write(body)
+}
+
+func (w *serverTimingWriter) Flush() {
+	w.commit()
+	_ = http.NewResponseController(w.ResponseWriter).Flush()
+}
+
+func (w *serverTimingWriter) Hijack() (net.Conn, *bufio.ReadWriter, error) {
+	w.commit()
+	return http.NewResponseController(w.ResponseWriter).Hijack()
+}
+
+func (w *serverTimingWriter) Push(target string, options *http.PushOptions) error {
+	pusher, ok := w.ResponseWriter.(http.Pusher)
+	if !ok {
+		return http.ErrNotSupported
+	}
+	return pusher.Push(target, options)
+}
+
+func (w *serverTimingWriter) Unwrap() http.ResponseWriter {
+	return w.ResponseWriter
+}
+
+func ServerTimingMiddleware(configProvider func() *config.Config, debugEnabled func() bool) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			started := time.Now()
+			cfg := (*config.Config)(nil)
+			if configProvider != nil {
+				cfg = configProvider()
+			}
+			emit := cfg != nil && !strings.EqualFold(cfg.Server.Mode, "production") && cfg.Web.Headers.ServerTimingInDebugOnly && debugEnabled != nil && debugEnabled()
+			if emit {
+				r = r.WithContext(commonrequestinfo.WithRequestTimings(r.Context()))
+			}
+			committed := false
+			commit := func() {
+				if committed {
+					return
+				}
+				committed = true
+				w.Header().Del("Server-Timing")
+				if !emit {
+					return
+				}
+				dbDuration, renderDuration := commonrequestinfo.RequestDurations(r.Context())
+				totalDuration := time.Since(started)
+				w.Header().Set("Server-Timing", fmt.Sprintf("db;dur=%.1f, render;dur=%.1f, total;dur=%.1f", float64(dbDuration)/float64(time.Millisecond), float64(renderDuration)/float64(time.Millisecond), float64(totalDuration)/float64(time.Millisecond)))
+			}
+			next.ServeHTTP(&serverTimingWriter{ResponseWriter: w, commit: commit}, r)
+			commit()
+		})
+	}
+}
 
 // IsAllowlisted reports whether the request IP matched server.security.allowlist.
 func IsAllowlisted(ctx context.Context) bool {
