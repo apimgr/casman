@@ -1689,7 +1689,7 @@ Each AI tool directory MUST have a project memory file containing critical rules
 - Loader files must end up short and efficient, but valid existing guidance must be migrated, not discarded
 - After finalizing root `CLAUDE.md`, copy its exact content into `AGENTS.md` at the project root (create or overwrite it) — real file, never a symlink
 
-**Required Content Structure (~50-100 lines max):**
+**Required Content Structure (at most 150 lines and 16 KiB; hard ceiling 200 lines):**
 
 ```markdown
 # Project SPEC
@@ -1793,7 +1793,7 @@ No progress or date-specific state lives in this file or in AI.md: the loader st
 
 **Rules:**
 - This file is ALWAYS loaded first by the AI tool
-- Keep it under 100 lines - it's a quick reference, not the full spec
+- Keep it under 150 lines and 16 KiB - it's a quick reference, not the full spec. The hard ceiling is 200 lines, the per-file target Claude Code documents (longer files cost context and lower adherence); `AGENTS.md` is the same text, and Codex reads it under a 32 KiB combined cap counted in bytes with its other instruction files. Staying at half that cap means no harness truncates the loader and it never crowds the context window
 - Points to rules/ files and AI.md for details
 - Progress is tracked in `TODO.AI.md` / `PLAN.AI.md`, never in CLAUDE.md or AI.md
 - Existing valid `CLAUDE.md` content must be merged/migrated, not blindly replaced
@@ -2789,6 +2789,7 @@ Before I proceed, can you confirm [specific question]?
 5. Key rules summary (extracted from PART content)
 6. Reference: `For complete details, see AI.md PART X, Y, Z`
 7. `ai-rules.md` additionally carries the topic-inventory rule of PART 0 ("Search and read before every change") under CRITICAL - ALWAYS DO
+8. At most 200 lines; a topic that grows past it is split into two files (a rule file is auto-loaded, so its size is paid in every session)
 
 **Trigger Conditions:**
 - `.claude/rules/` directory does not exist → Create all files
@@ -3396,6 +3397,7 @@ Logout cleared the cookie in the browser but kept the session row valid, so a co
 5. Key rules summary (tables, lists)
 6. Reference: `For complete details, see AI.md PART X, Y, Z`
 7. `ai-rules.md` additionally carries the topic-inventory rule of PART 0 ("Search and read before every change") under CRITICAL - ALWAYS DO
+8. At most 200 lines; a topic that grows past it is split into two files
 
 **If rule files missing or incorrect:** Regenerate from AI.md using the templates in PART 0.
 
@@ -54715,6 +54717,7 @@ maintainer_email: jane@example.com
 - [ ] **CRITICAL - ALWAYS DO section** - lists mandatory requirements from relevant PARTs
 - [ ] **Reference line** - `For complete details, see AI.md PART X, Y, Z`
 - [ ] **`ai-rules.md` carries the topic-inventory rule** - under CRITICAL - ALWAYS DO, and the loader carries it in "Before ANY Code Change"
+- [ ] **Sizes** - `CLAUDE.md` and its identical `AGENTS.md` at most 150 lines and 16 KiB (hard ceiling 200 lines); each rule file at most 200 lines
 - [ ] **Not outdated** - rule files regenerated when AI.md modified
 
 ### Project Memory (.claude/memory/)
