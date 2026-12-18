@@ -5330,6 +5330,8 @@ if cfg.Server.Healthz.Root.Enabled {
 ### Docker (Recommended)
 
 ```bash
+# Run from a dedicated deployment directory, never from a source checkout
+mkdir -p /opt/{project_name} && cd /opt/{project_name}
 docker run -d \
   --name {project_name} \
   -p 172.17.0.1:64580:80 \
@@ -5341,6 +5343,8 @@ docker run -d \
 ### Docker Compose
 
 ```bash
+# Run from a dedicated deployment directory, never from a source checkout
+mkdir -p /opt/{project_name} && cd /opt/{project_name}
 curl -q -LSsf -O {PLATFORM_RAW_URL}/docker/docker-compose.yml
 docker compose up -d
 ```
@@ -7731,11 +7735,11 @@ Self-Healing Successful?                        │
 | Disk space | `df -h` | Usage % |
 | Large files | `du -sh /var/log/*` | Oversized logs |
 | Old backups | Check backup directory | Old files to delete |
-| Temp files | Check /tmp | Cleanup candidates |
+| Temp files | Check `{cache_dir}/tmp/` (never `/tmp`) | Cleanup candidates |
 
 **Auto-cleaned:**
 - Logs older than retention policy
-- Temp files older than 24 hours
+- Temporary files older than 24 hours in `{cache_dir}/tmp/`, the application's own temporary directory (it creates every temporary file of its own there, named with the prefix `{internal_name}-`). The cleanup removes only a regular file in that directory, or below it, that has that prefix and a modification time more than 24 hours old; it never follows a symbolic link, never leaves that directory and never touches `/tmp`, another application's file or an operator's file
 - Old backup files beyond the configured retention (`backup.retention`, PART 21): the disk-pressure cleanup applies that policy, never a fixed count
 
 **Permission Denied:**
@@ -8996,7 +9000,7 @@ These values are constants in code, never settings. A key of this name in a conf
 | `server.email.smtp.host`, `.port`, `.username`, `.tls` and `server.notifications.email.smtp.host`, `.port`, `.username`, `.tls` (these SMTP rows win over the general `server.{section}` row above, which would give a wrong key) | `notify.email.smtp_host`, `notify.email.smtp_port`, `notify.email.smtp_username`, `notify.email.smtp_tls` (the value is kept; a canonical destination value wins) |
 | `server.email.smtp.password`, `server.notifications.email.smtp.password` | `notify.email.smtp_password`, renamed in the file where it was found; the secret rule ("Operator-set values") then moves it to `secrets.yml` at the same start |
 | `server.email.from_name`, `.from_email` and `server.notifications.email.from_name`, `.from_email` | `notify.email.from_name`, `notify.email.from_email` (the value is kept; a canonical destination value wins) |
-| `metrics.loki.token` (the earlier single token) | `metrics.loki.token.push`; a `metrics.loki.token.pull` is generated when none is set |
+| `metrics.loki.token` (the earlier single token) | `metrics.loki.token.push`, renamed IN PLACE first like every row; because the push token is a credential, the credential rule of "Secrets File" then moves it to `secrets.yml` in the same start (the one move the server makes between files). On a directory that cannot be written both steps are skipped and the key is READ as `metrics.loki.token.push` for that run with the one warning. A `metrics.loki.token.pull` is generated when none is set |
 | `server.logging.*` | `log.*` (`access_format` becomes `log.access.type`, `level` becomes `log.level`; the per-kind `filename` becomes `file` and `format` becomes `type`, as in the `{kind}` row above, while `rotate` and `keep` keep their names) |
 | `server.schedule.{id}` scalar schedule | `scheduler.{id}.schedule`; preserve the exact schedule value and all other task fields. A canonical destination value wins; otherwise copy the legacy value. Unknown IDs or malformed values remain in the `.bak` of their file, are not silently discarded, and produce one warning. |
 | `scheduler.log_rotation.compress` (the task-wide switch of earlier versions) | `log.compress` (it applied to every log, so it becomes the global default and never only the audit key; a canonical `log.compress` or `log.audit.compress` value wins) |
@@ -10434,9 +10438,12 @@ go tool pprof http://localhost:64580/debug/pprof/block
 # Mutex contention (requires runtime.SetMutexProfileFraction)
 go tool pprof http://localhost:64580/debug/pprof/mutex
 
-# Execution trace (download and view)
-curl -q -LSsf -o trace.out http://localhost:64580/debug/pprof/trace?seconds=5
-go tool trace trace.out
+# Execution trace (download into a disposable run directory outside the checkout, view, then delete it)
+mkdir -p "${TMPDIR:-$HOME/.local/tmp}/{project_org}/{internal_name}/runs"
+RUN=$(mktemp -d "${TMPDIR:-$HOME/.local/tmp}/{project_org}/{internal_name}/runs/trace-XXXXXX")
+curl -q -LSsf -o "$RUN/trace.out" "http://localhost:64580/debug/pprof/trace?seconds=5"
+go tool trace "$RUN/trace.out"
+rm -rf "$RUN"
 
 # WebUI for profiles
 go tool pprof -http=:8081 http://localhost:64580/debug/pprof/heap
@@ -13039,6 +13046,7 @@ The app automatically watches config files and hot-reloads what it can. Settings
 | Notification settings | `notify.*` (including its `email.smtp.*`) |
 | Security headers | `web.headers.*`; the retained `server.security.headers.clear_site_data.*` compatibility alias (the legacy dotted form: `.{name}` becomes `_{name}`; a legacy name with no canonical setting in this template is discarded with the other legacy keys) is normalized to `web.headers.clear_site_data_*` before reload classification; other legacy keys are discarded during migration |
 | Allowed origins | `web.cors` |
+| Any setting that is the mount condition of a route (`x-mounted-when`), for example `third_party.maps.proxy` for `/server/maps/tiles/{z}/{x}/{y}` | The router and the served OpenAPI document evaluate the condition on every request against the live configuration, so the route starts or stops answering (`404`) and its `x-mounted-when` entry appears or disappears at the next request; no route is re-registered |
 
 **Requires Graceful Reload (no downtime):**
 
@@ -18508,7 +18516,7 @@ These rules apply to **all responses** when the request is detected as a Tor req
 | **I2P email** | I2P responses carry NO contact email address of the project, its operator or a user: no I2P contact key exists, so `security.txt`, contact pages, error pages and footers served on the `.b32.i2p` host omit every email contact, and the clearnet contact email (and a user's public-profile email) is never shown there either, exactly as on Tor when `tor.contact_email` is unset. An address a visitor types into the contact form is the visitor's own input, not a contact address: the form works on the I2P host and shows that address back on the review page and in the JSON response of that one submission |
 | **URLs** | All absolute URLs in responses must use `tor.onion_address`. Never embed clearnet FQDN. Applies to: `security.txt`, `llms.txt`, OpenAPI `servers[0].url`, GraphQL endpoint, OAuth redirect URIs, email verification links, pagination links. |
 | **Clearnet links** | Any link that would normally point to the clearnet site must use the onion address or be omitted entirely. |
-| **Third-party and user-authored links** | An operator-authored external link (a privacy-policy URL, a Markdown link, a link inside an operator page body such as `branding.content`) is rendered as plain text without a link, so a Tor visitor's browser never contacts a clearnet host. `/api/autodiscover` answers a Tor request with an empty `urls` (never a clearnet origin) and the onion address only in its dedicated `onion` field, and only when `tor.expose` is `true`: overlay addresses are never in `urls`. |
+| **Third-party and user-authored links** | An operator-authored external CLEARNET link (a privacy-policy URL, a Markdown link, a link inside an operator page body such as `branding.content`) is rendered as plain text without a link, so a Tor visitor's browser never contacts a clearnet host; a relative link and a link to the same overlay address stay links. `/api/autodiscover` answers a Tor request with an empty `urls` (never a clearnet origin) and the onion address only in its dedicated `onion` field, and only when `tor.expose` is `true`: overlay addresses are never in `urls`. |
 | **CORS** | The onion address is added to the CORS allow-list automatically when `tor.onion_address` is set. The clearnet origin must NOT appear in Tor response CORS headers. |
 | **OAuth / external auth** | Redirect URIs must use the onion address. If the OAuth provider does not support `.onion` redirect URIs, that provider is disabled for Tor requests with a `503` error. |
 | **Operator override file** | An operator file that replaces the `security.txt` (or `llms.txt`) body applies to clearnet requests only. Over Tor it is bypassed and the generated Tor variant answers (onion URLs, `tor.contact_email`, no clearnet identifier), because a hand-written body cannot be checked for a clearnet host name |
@@ -18527,6 +18535,7 @@ Expires: {expiry_date}
 ```
 
 - `{tor_contact_line}` = `Contact: mailto:{tor.contact_email}` — **omitted entirely if `tor.contact_email` is unset**; never falls back to the clearnet contact email
+- The first `Contact` line is the onion contact form, which exists only while `page.contact.enabled` is `true`. When the form is disabled the line is omitted, and `{tor_contact_line}` is then the only `Contact` line; when `tor.contact_email` is unset too, the file would have no `Contact` (RFC 9116 requires one), so the server answers `404` for the Tor `/.well-known/security.txt` instead of serving an invalid file, and never falls back to a clearnet contact
 - All URLs use `http://` and `tor.onion_address` — no clearnet FQDN appears anywhere in this file
 - `Preferred-Languages:` line is **omitted** (locale fingerprinting risk on Tor), whatever `i18n.available_languages` holds; the Tor variant has no other language-dependent content, so it is byte-identical for every request language
 - Served per-request via `BuildURL(r, path)`; never cached or frozen at startup
@@ -32588,7 +32597,7 @@ page:
 | `/api/{api_version}/server/about` | GET | About page (JSON, no auth): `title`, `content` (the source of `branding.content.about` for the request's language after placeholder substitution, never rendered HTML; the built-in About text derived from IDEA.md (name, description, features, and the `branding.tagline` when set, links) as Markdown when there is no entry) and `format` (`markdown`, `html` or `text`, from its `format`; `markdown` when there is no entry) |
 | `/api/{api_version}/server/privacy` | GET | Privacy policy (JSON) |
 | `/api/{api_version}/server/contact` | GET | Contact form description (JSON, no auth): `fields` (list of `{name, type, required, max_length, required_when, max_length_when}`, see "Length limits"), `captcha` (`{provider: "simple", captcha_id, question}` for `simple`; `{provider, site_key, fallback}` for `recaptcha` and `hcaptcha`, where `fallback` is the same `{provider: "simple", captcha_id, question}` object; a new challenge on every call), `security_url`, `abuse_email`. Nothing else about recipients |
-| `/api/{api_version}/server/contact` | POST | Submit the report form in two calls (the first returns the `review` and a `review_token` and delivers nothing; the second repeats every field with `review_token` and `confirmed: true` and delivers): the fields above (including `type` and the fields that type requires), the `form_token` from the `GET`, no `website`, plus ONE captcha proof (`captcha_response`, or `captcha_id` + `captcha_answer`; see "No-JavaScript fallback and the simple challenge") |
+| `/api/{api_version}/server/contact` | POST | Submit the report form in two calls (the first returns the `review` and a `review_token` and delivers nothing; the second repeats every field with `review_token` and `confirmed: true` and delivers): the fields above (including `type` and the fields that type requires), the `form_token` from the `GET`, no `website`, plus, on the FIRST call only, ONE captcha proof (`captcha_response`, or `captcha_id` + `captcha_answer`; see "No-JavaScript fallback and the simple challenge"); the second call sends no captcha proof, because its `review_token` proves the first call passed it |
 | `/api/{api_version}/server/auth/check` | GET | Token check (machine-only, no page; `Authorization: Bearer` required): `200` with `{kind}` when the token is valid (`kind` is `operator`, `owner` or, where the project has accounts, `user`), `401` otherwise. Side-effect free, rate-limited like other auth endpoints, never echoes the token |
 | `/api/{api_version}/server/reports/{name}` | POST | Browser report intake (machine-only, no page, no auth): `{name}` is `csp`, `nel`, `default`, `deprecation`, `intervention`, `crash`, or `error`; `csp` accepts `application/csp-report` or `application/reports+json`, `error` accepts `application/json`, and the other names accept `application/reports+json`; returns `204 No Content` with an empty body for valid or malformed payloads using the route’s supported media type; returns `429 Too Many Requests` with `Retry-After` and an empty body when per-IP limited; unsupported media types return `415`, and unknown names or methods return `404`/`405`, all with the canonical JSON error envelope (PART 11, "Reporting API"). OpenAPI exposes one POST operation at this parameterized path with required path parameter `name` enumerated as `csp`, `nel`, `default`, `deprecation`, `intervention`, `crash`, `error` |
 | `/api/{api_version}/server/help` | GET | Help page (JSON, no auth): `title`, `content` (Markdown source of `page.help.content` in the resolved request language, falling back as above), `format` (always `markdown`) and `pages` (the registered help pages, each `{title, path}`, in hub order) |
@@ -32698,7 +32707,7 @@ Email templates allow operators to customize ALL notification messages (system a
 4. If fail → email disabled, log warning, continue running
 5. Retry on next startup
 
-**Canonical availability:** There is no global `notify.email.enabled` configuration key. The email subsystem exposes a runtime transport-availability check: it is true only after the configured SMTP endpoint or an auto-detected endpoint passes the SMTP handshake. A successful auto-detection makes email available even while `smtp.host` remains empty in configuration; a missing relay or failed handshake makes it unavailable. All email send paths use this runtime state and do not test a nonexistent enabled flag or require a nonempty configured host. Each send can still fail after the probe; report that delivery failure to the caller and do not queue it.
+**Canonical availability:** There is no global `notify.email.enabled` configuration key. The email subsystem exposes a runtime transport-availability check: it is true only after the configured SMTP endpoint or an auto-detected endpoint passes the SMTP handshake. A successful auto-detection makes email available even while `notify.email.smtp_host` remains empty in configuration; a missing relay or failed handshake makes it unavailable. All email send paths use this runtime state and do not test a nonexistent enabled flag or require a nonempty configured host. Each send can still fail after the probe; report that delivery failure to the caller and do not queue it.
 #### SMTP TLS Mode `auto`
 
 **`tls: auto` (the default) is decided per connection by the port; implicit TLS is never tried on a plain-SMTP port.** Port 25 is plain SMTP, so a `tls: first record does not look like a TLS handshake` error means the client sent a TLS hello to a plain port: a bug.
@@ -32779,7 +32788,7 @@ notify:
 | `Message-ID` | Unique, `<{random}@{fqdn}>`, generated per message |
 | `MIME-Version` | `1.0` |
 | Body | `multipart/alternative` with a non-empty `text/plain; charset=UTF-8` part first and the `text/html; charset=UTF-8` part second; transfer encoding `quoted-printable` or `base64` |
-| `Auto-Submitted` | `auto-generated` on every notification and system email (RFC 3834: the server generated it and it answers no received message; a web form or an API call is not a message). A message sent in direct response to a received email uses `auto-replied`; a DSN or MDN follows RFC 3464 or RFC 3798 and never carries `auto-generated`; a Sieve notification (RFC 5436) exists only in a project that implements Sieve, which then uses `auto-notified` with its `owner-email` or `owner-token` parameter |
+| `Auto-Submitted` | `auto-generated` on every notification and system email except a Sieve notification (RFC 3834: the server generated it and it answers no received message; a web form or an API call is not a message). A message sent in direct response to a received email uses `auto-replied`; a DSN or MDN follows RFC 3464 or RFC 3798 and never carries `auto-generated`; a Sieve notification (RFC 5436) exists only in a project that implements Sieve and carries `auto-notified` with its `owner-email` or `owner-token` parameter INSTEAD of `auto-generated`, so every message has exactly one value |
 | Line format | CRLF line endings, no line over 998 octets (wrap at 78 where the encoding allows) |
 | Header safety | Any value taken from user input is rejected if it contains CR or LF — header injection is never possible |
 
@@ -37980,7 +37989,7 @@ func (ws *windowsService) Execute(args []string, r <-chan svc.ChangeRequest, s c
 
 # PART 25: MAKEFILE
 
-**Six targets (`build`, `test`, `release`, `docker`, `clean`, `help`). DO NOT ADD MORE.** `clean` is a housekeeping target that removes only `$PROJECT_TMP_DIR/go/bin/` and `$PROJECT_TMP_DIR/go/release/` and builds nothing; `help` lists the targets, builds nothing and is the default goal. There is no `all` target and none is required. A CI job named `lint` (or `secret-scan`, `vuln-scan`) is a job of the CI file and runs its tools directly in the toolchain container: it is not a Makefile target and adds none.
+**Six targets (`build`, `test`, `release`, `docker`, `clean`, `help`). DO NOT ADD MORE.** `clean` is a housekeeping target that removes only `$PROJECT_TMP_DIR/go/bin/` and `$PROJECT_TMP_DIR/go/release/` and builds nothing; `help` lists the targets, builds nothing and is the default goal. There is no `all` target and none is required. A CI job named `lint` (or `secret-scan`, `vuln-scan`) is a job of the CI file and runs its tools directly in the toolchain container: it is not a Makefile target and adds none. A restricted build helper or scanner data that a project's `SPEC.md` requires is built by `make build` (a step of its recipe, output under `$PROJECT_TMP_DIR`), never by a seventh target such as `build-helper`.
 
 ## Targets
 
@@ -55083,7 +55092,7 @@ make docker
 ### Phase 6: Email & Notifications (PART 17)
 
 **PART 17: Email & Notifications**
-- [ ] `Auto-Submitted` is `auto-generated` on every notification and system email, `auto-replied` on a direct answer to a received email, and never `auto-generated` on a DSN or MDN
+- [ ] `Auto-Submitted` is `auto-generated` on every notification and system email, `auto-replied` on a direct answer to a received email, `auto-notified` (never `auto-generated`) on a Sieve notification of a project that implements Sieve, and never `auto-generated` on a DSN or MDN
 - [ ] SMTP configuration in `server.yml`, with its password in `secrets.yml` (file-only; no runtime config API)
 - [ ] Email disabled gracefully if no SMTP
 - [ ] Customizable email templates
