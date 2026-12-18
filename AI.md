@@ -246,7 +246,7 @@ permission rules, business invariants. The HOW lives in AI.md PARTS 0-32; PART 3
 - `### Page routes` is REQUIRED for every project that serves server-rendered pages or HTML form actions of its own beyond the template's (pages and token or form actions of an IDEA.md feature): each row gives method, path, page or action, auth requirement, purpose and, for an action, its form fields and paired API route (or `N/A`). A project with none writes `No project-defined pages.` API routes and server-rendered page routes have SEPARATE inventories (`### API routes` and `### Page routes`): a route is listed in exactly one, and the route drift test (PART 14) reads both.
 - `### Homepage` is REQUIRED for every project that serves a web page at `/`: the content "Homepage Rendering" draws. Fields: `title` (the page title that names what the page does; default the branding `tagline`, or the translated "Home" when there is none; never the app name, which is the brand, so the `<h1>` never repeats the brand text), `description` (default the branding `tagline`), optional `badge` (a label and a status of `ok`, `info`, `warning` or `neutral`, showing a real state), optional `lead_component` (the main functional block shown in the lead, such as a search box, named as it appears in `### UI components`), optional `actions` (at most two links, each a stable `id`, `label` and `url`, the first one primary), optional `stats` (each a stable `id`, `label` and a real `value`), and `sections` in order, each with a stable `id`, a `title` (required for `items` and `commands`; a `component` section without a title is drawn directly on the page with no heading and no card, the "Tool homepage" form), an optional `description`, and ONE of: `items` (feature or link cards: each a stable `id`, `label`, `description` and an optional `url`), `commands` (a Quick Start: each a stable `id`, a `lang` label such as `bash` and the `command` text) or one functional `component` (named as in `### UI components`)
 - `### UI components` is REQUIRED for every project that adds a feature component beyond the "Component catalog": a table of name, block and elements, variants and states ("Feature components and exempt CSS"); a project with none writes `No project-defined components.`
-- `### JavaScript features` is REQUIRED for every project whose `app.js` holds code beyond the closed list of "JavaScript budget and the closed list": one row per feature with the user action and why HTML and CSS cannot do it; a project with none writes `No project-defined JavaScript.`
+- `### JavaScript features` is REQUIRED for every project that has a scoped JavaScript file ("Scoped JavaScript files") or whose `app.js` holds code beyond the closed list of "JavaScript budget and the closed list": one row per feature with its file (`static/js/pages/{page}.js`, `static/js/components/{component}.js`, or `app.js`), the page or component it serves, the user action and why HTML and CSS cannot do it; a project with none writes `No project-defined JavaScript.`
 - `### Threat model & abuse cases` MUST name:
   - the primary assets being protected
   - which inputs and integrations are trusted vs untrusted
@@ -16488,7 +16488,7 @@ report-uri /api/{api_version}/server/reports/csp
 | Directive | Default | Reason |
 |-----------|---------|--------|
 | `default-src` | `'self'` | Strict baseline; all unset directives fall back here. |
-| `script-src` | `'self'` | All JS lives in `static/js/app.js` — no inline scripts (the `application/ld+json` block is data that is never executed) and no inline handlers — so `'self'` costs nothing and blocks every injected `<script>`, inline or cross-origin. |
+| `script-src` | `'self'` | All JS lives in external files under `static/js/` (`app.js` and the declared scoped files) — no inline scripts (the `application/ld+json` block is data that is never executed) and no inline handlers — so `'self'` costs nothing and blocks every injected `<script>`, inline or cross-origin. |
 | `style-src` | `'self' 'unsafe-inline'` | Application code NEVER emits inline `style=""` attributes or `<style>` blocks (all CSS lives in static files, PART 16); the one runtime exception is a CSSOM custom-property write, `--btn-hold-width` ("Submit Button Behavior"), which adds no `style` attribute to server-rendered markup. `'unsafe-inline'` stays in `style-src` only as a tolerance for styles injected by third parties (browser extensions, embedded widgets); it is not permission for application code, and the frontend tests assert that rendered pages contain no inline styles. |
 | `img-src` | `'self' data: blob: https:` | `data:` for inline icons/SVG, `blob:` for client-side generated previews, `https:` so user avatars / CDN images / OG embeds work without per-host config. (HTTP images explicitly excluded — TLS only.) |
 | `font-src` | `'self' data: https:` | Web fonts (Google Fonts, FontAwesome CDN, custom CDNs) work without per-host config. HTTPS only, plus `data:` because the vendored GraphiQL/Monaco stylesheet embeds its editor and icon fonts as `data:` URLs. |
@@ -25013,7 +25013,7 @@ document.addEventListener('click', function(e) {
 | 6 | **Literal colors, sizes and durations** appear only in the `tokens` layer (`common.css`, and the generated `runtime.css`); every other file uses `var(--token)` | `color: #44475a`, `padding: 8px 16px`, `border-radius: 4px`, `font-size: 14px` outside the tokens layer | `var(--color-text)`, `var(--space-2)`, `var(--radius-sm)`, `var(--font-size-sm)` |
 | 7 | **Class names** come from the catalog, the primitives, the utilities, the feature components, the project components of IDEA.md `### UI components`, a page hook or a `data-js-*` hook | See "Class name map" | The cataloged class |
 | 8 | **HTML has no styling or scripting of its own**: no `style="…"`, no `<style>`, no `<script>` with code (a `<script type="application/json">` data block is allowed), no `on*=` attribute | `<div style="text-align:center">`, `onclick="window.location.reload()"`, a `<script>` that builds the page | A class, a `data-js-*` hook and `app.js` |
-| 9 | **JavaScript** is the closed list and the budget of "JavaScript budget and the closed list" | Consent logic, i18n loading, theme cycling and HTML building in a 2,000 line `app.js` | HTML, CSS and the server |
+| 9 | **JavaScript** is the closed list and the budget of "JavaScript budget and the closed list", in `app.js` and in the declared scoped files of "Scoped JavaScript files" | Consent logic, i18n loading, theme cycling and HTML building in a 2,000 line `app.js` | HTML, CSS and the server |
 | 10 | **Third-party code** (a library, a bundle, a word-segmenter, a map or chart kit) lives in `static/vendor/{name}/` with a row in `static/vendor/VENDOR.md` (name, version, license, the one page that loads it), and is linked only on the pages that need it | `static/js/wordcut.js` (6,700 lines) loaded on every page, `static/js/swagger-ui-bundle.js` | `static/vendor/wordcut/` loaded by the one page that segments text |
 
 ### Token name map
@@ -25101,7 +25101,7 @@ The `.btn-sm`, `.btn-lg`, `.btn-xl` sizes, the busy state and the print and forc
 
 ### JavaScript budget and the closed list
 
-**JavaScript is not required for any page to work and is used as little as possible. The list below is closed: a feature not on it is implemented in HTML, CSS or on the server, or it is declared in IDEA.md `### JavaScript features` (name, the user action, why HTML and CSS cannot do it) and then added to the list of that project only.**
+**JavaScript is not required for any page to work and is used as little as possible. The list below is closed: a feature not on it is implemented in HTML, CSS or on the server, or it is declared in IDEA.md `### JavaScript features` (name, the user action, why HTML and CSS cannot do it) and then lives in a scoped file of that project ("Scoped JavaScript files") or, when every page needs it, in its `app.js`.**
 
 | Allowed in `static/js/app.js` | Notes |
 |-------------------------------|-------|
@@ -25115,7 +25115,7 @@ The `.btn-sm`, `.btn-lg`, `.btn-xl` sizes, the busy state and the print and forc
 | Consent banner enhancement | Optional: submits the banner and preferences forms in the background (the same POST, CSRF field included) and opens the preferences `<dialog>`; every form works without it, and the server alone sets `cookie_consent` ("Cookie Consent") |
 | Theme switch without a reload | An optional enhancement of the theme form: it sends the SAME form POST in the background and sets the class from the server's answer ("Theme Toggle"); the no-JS path is the form itself |
 | Banner dismissal without a reload | An optional enhancement of the dismiss form: it sends the SAME form POST in the background (CSRF field included) and removes the banner when the server answers; the server alone sets and reads the `dismissed_announcements` cookie, JavaScript never reads or writes it, and the no-JS path is the form itself ("Site Banner") |
-| Project features declared in IDEA.md | Each with its own section in `app.js` and its own line count |
+| Project features declared in IDEA.md | Each in its own scoped file with its own line budget ("Scoped JavaScript files"), or, when every page needs it, in its own section of `app.js` with its own line count |
 
 **Never in JavaScript** (each was found in shipped projects; the server or CSS owns it):
 - Consent decisions, the cookie banner state, tracking gates: the server renders the banner, reads and sets the `cookie_consent` cookie and decides tracking. JavaScript never decides, stores, reads or writes consent; its only part is the optional enhancement of the same form POSTs (the "Consent banner enhancement" row).
@@ -25125,7 +25125,7 @@ The `.btn-sm`, `.btn-lg`, `.btn-xl` sizes, the busy state and the print and forc
 - Client-side routing, polling a page that the server can render, and `localStorage` as the source of truth for anything the server already knows. A declared feature that updates live (a chat, a job log) is no exception: it receives server pushes over an EventSource and its no-JavaScript path is the page itself, reloaded by `<meta http-equiv="refresh">`; a row of IDEA.md `### JavaScript features` never makes a loop that refetches rendered content acceptable.
 - Form validation that HTML does (`required`, `pattern`, `min`, `max`, `type`, `:user-invalid`), accordions (`<details name>`), tabs (`:target`), tooltips and menus (`popover`, `:focus-within`), sticky and scroll effects (`position: sticky`, `scroll-snap`), counters (`counter-reset`), smooth scrolling, dark mode (`prefers-color-scheme`, `light-dark()`), parent styling from a child state (`:has()`).
 
-**Budget.** The shared features above total at most 600 lines; the whole `app.js` is at most 1,500 non-blank, non-comment lines. The lint counts them and fails above that. Over the budget means a feature on the "Never" list is in the file: move it, do not raise the number.
+**Budget.** The shared features above total at most 600 lines; the whole `app.js` is at most 1,500 non-blank, non-comment lines. The lint counts them and fails above that. Each scoped file has its own budget of at most 300 non-blank, non-comment lines ("Scoped JavaScript files"). Over a budget means a feature on the "Never" list is in the file: move it, do not raise the number. The "Never in JavaScript" list applies to every JavaScript file of the project, scoped files included.
 
 **Replacing JavaScript with newer HTML and CSS.** Use a feature only when MDN shows it as Baseline widely available; a feature that is only newly available or limited is an enhancement with a working fallback and never the only path.
 
@@ -25141,7 +25141,7 @@ The `.btn-sm`, `.btn-lg`, `.btn-xl` sizes, the busy state and the print and forc
 
 ### Lint additions
 
-**The "Lint gate" row of "CSS Architecture (Cascade Layers)" also fails on every row of the Hard rules above:** a stylesheet that is not one of the allowed files or has template actions; a framework or compiled-component class (the patterns of rule 2); a custom property definition or `var()` whose name is outside the reference, the component-property forms and the project tokens; a color pair below its ratio (computed from the hex values of both themes, resolving `var()` aliases); `linear-gradient`, `radial-gradient`, `conic-gradient`, `transition: all`, or a `transform` inside a `:hover` or `:focus` rule; a literal color, size or duration outside the `tokens` layer; a class of the "Class name map"; `style=`, `<style>`, `<script>` with code or `on*=` in a template; a JavaScript file other than `app.js`, `sw.js` and the files of "Interactive API documentation pages"; `app.js` above the budget; `innerHTML`, `insertAdjacentHTML`, `document.write`, `eval` or `new Function` in `app.js`; a vendored file outside `static/vendor/` or without a `VENDOR.md` row. A class that colors a button outside the five variants (`btn-success`, `btn-warning`, `btn-info`, `btn-green`) or a feature class on a `.btn`; a visible text node or an `aria-label` or `title` of key shape; an icon-only control without an accessible name; a translation key used by a template or handler that is missing from the default locale file. The test runs in `make test` like the rest of the gate and its output names the file, line and rule.
+**The "Lint gate" row of "CSS Architecture (Cascade Layers)" also fails on every row of the Hard rules above:** a stylesheet that is not one of the allowed files or has template actions; a framework or compiled-component class (the patterns of rule 2); a custom property definition or `var()` whose name is outside the reference, the component-property forms and the project tokens; a color pair below its ratio (computed from the hex values of both themes, resolving `var()` aliases); `linear-gradient`, `radial-gradient`, `conic-gradient`, `transition: all`, or a `transform` inside a `:hover` or `:focus` rule; a literal color, size or duration outside the `tokens` layer; a class of the "Class name map"; `style=`, `<style>`, `<script>` with code or `on*=` in a template; a JavaScript file other than `app.js`, `sw.js`, the files of "Interactive API documentation pages" and the scoped files of "Scoped JavaScript files" (one level under `static/js/pages/` or `static/js/components/`, each with a row in IDEA.md `### JavaScript features`, loaded by a template and named after an existing page or component); a JavaScript file above its budget; `innerHTML`, `insertAdjacentHTML`, `document.write`, `eval` or `new Function` in any project JavaScript file; a vendored file outside `static/vendor/` or without a `VENDOR.md` row. A class that colors a button outside the five variants (`btn-success`, `btn-warning`, `btn-info`, `btn-green`) or a feature class on a `.btn`; a visible text node or an `aria-label` or `title` of key shape; an icon-only control without an accessible name; a translation key used by a template or handler that is missing from the default locale file. The test runs in `make test` like the rest of the gate and its output names the file, line and rule.
 
 ## Page Layouts by Size, Forms and Filters
 
@@ -29007,7 +29007,9 @@ src/server/static/
 │   ├── public.css      # Public layout styles
 │   └── components.css  # Shared components (modals, buttons, toasts)
 ├── js/
-│   └── app.js          # ALL of the project's own JavaScript in ONE file (minimal)
+│   ├── app.js          # The global JavaScript: the closed list only (minimal)
+│   ├── pages/          # {page}.js: one scoped file per page that needs one (declared)
+│   └── components/     # {component}.js: one scoped file per component that needs one (declared)
 ├── images/
 │   ├── logo.svg        # App logo (SVG preferred)
 │   ├── favicon.ico     # Favicon
@@ -29050,7 +29052,7 @@ A Copy control may, only after a direct user gesture, read the value already ren
 
 | Rule | Description |
 |------|-------------|
-| **ONE file only** | All of the project's own JS in `static/js/app.js`, within the closed list and budget of "Frontend Conformance Contract" - no multiple files. The exceptions are the vendor documentation tools of "Interactive API documentation pages" and the service worker `static/js/sw.js`, served at `/sw.js` because its scope is the site root |
+| **Global file plus scoped files** | `static/js/app.js` is the global file: the closed list and budget of "Frontend Conformance Contract", loaded on every page. Behavior that only one page or one component needs lives in a scoped file ("Scoped JavaScript files"): `static/js/pages/{page}.js` or `static/js/components/{component}.js`, one file each, never a shared grab-bag. The other exceptions are the vendor documentation tools of "Interactive API documentation pages" and the service worker `static/js/sw.js`, served at `/sw.js` because its scope is the site root |
 | **Minimal JS** | CSS-first, JS only when absolutely necessary |
 | **No frameworks** | No React, Vue, Alpine, jQuery, etc. in the project's own JS (the vendored documentation tools, which bundle their own, are the exception) |
 | **No bundlers** | No webpack, vite, rollup - plain JS only |
@@ -29169,7 +29171,19 @@ document.querySelectorAll('[data-confirm-dialog]').forEach((btn) => {
 </dialog>
 ```
 
-**What goes in app.js:** exactly the closed list of "JavaScript budget and the closed list" and nothing else: clipboard with feedback, toast notifications, modal helpers and the small behaviors below. A feature outside that list (dynamic content loading, a WebSocket connection, validation HTML cannot do) is declared in IDEA.md `### JavaScript features` first and then belongs to that project only.
+**What goes in app.js:** exactly the closed list of "JavaScript budget and the closed list" and nothing else: clipboard with feedback, toast notifications, modal helpers and the small behaviors below. A feature outside that list (dynamic content loading, a WebSocket connection, validation HTML cannot do) is declared in IDEA.md `### JavaScript features` first and then belongs to that project only, in the scoped file of its page or component unless every page needs it.
+
+**Scoped JavaScript files.** `app.js` is the global file; a function that only one page or one component needs is not added to it but to a scoped file, so a page that does not use it never loads it.
+
+| Rule | Detail |
+|------|--------|
+| **Names** | `static/js/pages/{page}.js` for a page (`{page}` is its page hook, `page-{page}`) and `static/js/components/{component}.js` for a component (`{component}` is the `component/` partial or the IDEA.md `### UI components` row). One file per page or component, one directory level, no sub-folders, no shared file between scoped files: a function two pages need moves to `app.js` |
+| **Declared** | Every scoped file has one row in IDEA.md `### JavaScript features`: the file, the page or component, the user action, and why HTML, CSS and the server cannot do it. A scoped file without a row, or a row without a file, fails the lint |
+| **Loading** | The page template (or the component's `component/` partial) requests its file and `partial/scripts` emits one external `<script src="{{ asset "js/pages/{page}.js" }}" defer>` per requested file, once per page however many instances of a component appear, after the `app.js` tag. No inline script, no `import()` hook in markup, no bundler, no module graph: a scoped file never imports another file and never loads one, so `script-src 'self'` is unchanged |
+| **Progressive enhancement** | The page and the component work without the file, like without `app.js`; the file starts only when its own marker exists (the page hook or the component's `data-js-*` hook) and does nothing otherwise |
+| **Rules** | Every rule of "JavaScript budget and the closed list" holds for a scoped file: the "Never in JavaScript" list, no inline handlers, no `localStorage` as truth, no polling, no markup building. A scoped file may use the functions `app.js` defines; it defines none for the other files |
+| **Budget** | At most 300 non-blank, non-comment lines per scoped file; the lint counts each file and fails above it |
+| **Service worker** | Scoped files are not precached: only `app.js` is ("Service Worker Lifecycle"). They are fetched when the page needs them, and every page works without them offline |
 
 **Small behaviors also live in app.js (never inline — the CSP blocks inline event handlers).** One-liners are bound via `addEventListener` on IDs or data-attributes:
 - `document.querySelectorAll('[data-js-action="back"]').forEach((b) => b.addEventListener('click', () => history.back()));`
@@ -29205,7 +29219,7 @@ layout/base.tmpl
 | **Context partials** | `partial/public/*` (public and account layouts), `partial/account/*`, `partial/admin/*` |
 | **Component partials** | Reusable page components in `component/` (pagination, search, project components) |
 | **No page-specific partials** | If used once, it's not a partial |
-| **Self-contained** | Partials include their own styles/scripts if needed |
+| **Self-contained** | A partial's own styles are in `components.css` and its own script is the scoped file `static/js/components/{component}.js` ("Scoped JavaScript files"); a partial never carries an inline `<style>` or `<script>` |
 
 **Mandatory Partials** (every project; the account and admin ones exactly when the project has that feature):
 ```
@@ -31220,10 +31234,10 @@ message := cfg.Privacy.GetConsentMessage()
 | **Later requests** | Server reads `cookie_consent` to skip the banner and to decide tracking injection (`CheckTrackingAllowed`) |
 | **CCPA** | POST `/server/ccpa` (the privacy page's own opt-out form; `/server/preferences` saves the same cookie through `POST /server/preferences`, rule 17) sets/clears the `ccpa_opt_out` cookie with the rule 8 attributes and redirects back (`303`). Web-only: no API mirror, never exported |
 
-**Progressive enhancement (consent module in `static/js/app.js` — ONE JS file, referenced via `<script src>`, never inline):**
+**Progressive enhancement (consent module in `static/js/app.js`, referenced via `<script src>`, never inline):**
 
 ```javascript
-// static/js/app.js - consent module (all JS lives in app.js per the ONE-file rule)
+// static/js/app.js - consent module (global, so it lives in app.js; a function only one page or component needs goes to its scoped file)
 // Enhancement only - the banner forms POST to /server/consent and work without JS.
 // JavaScript may fetch the same form POST with its CSRF field to avoid a reload;
 // only the server sets cookie_consent and the normal POST remains the fallback.
@@ -31689,7 +31703,7 @@ These rules tighten the document skeleton of the public pages. The admin tree ke
 | No. | Rule |
 |-----|------|
 | 1 | **`<body>` children, in this order, and nothing else:** (1) the two skip links; (2) the site-wide announcement banner, when rendered, then `.banner-dock` (always rendered; the consent banner and the update banner live in it, "Banner dock"); (3) the `nav-checkbox`, when a drawer exists; (4) `<header class="site-header">`; (5) ONE `<main id="main-content" class="site-main">`; (6) ONE `<footer class="site-footer">`; (7) `.nav-panel` and `.nav-overlay`, when a drawer exists, as later siblings of `<main>`, AFTER the footer and never between `<main>` and the footer (the general-sibling combinator `~` from the `nav-checkbox` reaches them; "Drawer containment"); (8) the toast region, every `<dialog>` and, when the tracking provider has one, its `<noscript>` pixel; (9) ONE `<script>` element, the last. No wrapper `<div>` around header, main and footer: the sibling selectors of the drawer and the flex column of rule 3 need them to be direct children of `<body>` |
-| 2 | **`<body>` attributes:** `class` only, holding at most one page hook (`page-{name}`, no rule of its own). Page data never sits in a `body` attribute (no `data-json`, no `data-widget`, no toast durations): configuration that `app.js` needs sits on the element it configures (the toast region), and data the visitor sees is rendered as content |
+| 2 | **`<body>` attributes:** `class` only, holding at most one page hook (`page-{name}`, no rule of its own). Page data never sits in a `body` attribute (no `data-json`, no `data-widget`, no toast durations): configuration that `app.js` or a scoped file needs sits on the element it configures (the toast region), and data the visitor sees is rendered as content |
 | 3 | **`<body>` layout:** `body { margin: 0; min-height: 100dvh; display: flex; flex-direction: column; }`, `.site-main { flex: 1 0 auto; }` (the class every `<main id="main-content">` carries: never by element name, rule 14 of the header table, and never by ID, which the CSS lint forbids; the `id` exists only as the skip-link target) and the footer follows the content without a spacer element. At a 320 px viewport, with the drawer closed, the document is never wider than the viewport on any page (`scrollWidth <= clientWidth`): a wider page is a defect found by the test, not tuned away with `overflow-x: hidden` on `body` |
 | 4 | **Headings and brand:** the brand is a link, never a heading. The first heading is the one `<h1 class="page-title">`; the `<h1>`, the brand text and the first card `<h2>` never repeat the same word or phrase (a home page whose brand, `<h1>` and first card are all "Search" is a defect): the `<h1>` names the page and each `<h2>` names what its card does |
 | 5 | **Skip-link targets** `#main-content` and `#navigation` each exist exactly once on the page they are on; a skip link whose target is missing is a defect |
@@ -55041,6 +55055,7 @@ make docker
 - [ ] Color contrast meets AA standards (both themes)
 - [ ] Server-side rendering (Go templates) - NO client-side rendering (React/Vue)
 - [ ] Core functionality works WITHOUT JavaScript (progressive enhancement)
+- [ ] Project JavaScript is `static/js/app.js` plus declared scoped files (`static/js/pages/{page}.js`, `static/js/components/{component}.js`), each with its IDEA.md row and within its budget
 - [ ] No gratuitous JS - grep the diff for `<script>`; each must cite a capability impossible in HTML5+CSS (forms/validation/disclosure/dialogs/tabs use native mechanisms - PART 16)
 - [ ] Long strings have `word-break: break-all` CSS (IPv6, .onion, tokens, hashes)
 - [ ] Touch targets minimum 44x44px on mobile
