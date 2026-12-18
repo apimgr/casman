@@ -1403,7 +1403,7 @@ Claude Code creates `.claude/rules/` on first session (see PART 0: Session Initi
 
 | File | PARTs | Topics (from PART titles) |
 |------|-------|---------------------------|
-| `ai-rules.md` | 0, 1 | AI Assistant Rules, Critical Rules |
+| `ai-rules.md` | 0, 1, 33 | AI Assistant Rules, Critical Rules, IDEA.md Reference |
 | `project-rules.md` | 2, 3, 4 | License & Attribution, Project Structure, OS-Specific Paths |
 | `config-rules.md` | 5, 6, 12 | Configuration, Application Modes, Server Configuration |
 | `binary-rules.md` | 7, 8, 32 | Binary Requirements, Server Binary CLI, Client |
@@ -1448,7 +1448,7 @@ paths:
 **Example Rules File Content (ai-rules.md):**
 
 ```markdown
-# AI Rules (PART 0, 1)
+# AI Rules (PART 0, 1, 33)
 
 ⚠️ **These rules are NON-NEGOTIABLE. Violations are bugs.** ⚠️
 
@@ -1505,7 +1505,7 @@ Before completing ANY task:
 - [ ] Docs updated if code changed
 
 ---
-For complete details, see AI.md PART 0, 1
+For complete details, see AI.md PART 0, 1, 33
 ```
 
 **Example Rules File Content (frontend-rules.md):**
@@ -1533,10 +1533,11 @@ For complete details, see AI.md PART 0, 1
 - ✅ Server-side rendering (Go templates)
 - ✅ Progressive enhancement (works without JS)
 - ✅ Mobile-first responsive CSS
-- ✅ CSS `word-break: break-all` for long strings (IPv6, .onion, tokens)
+- ✅ CSS `word-break: break-all` for long strings (IPv6, tokens, hashes; `.onion` and `.i2p` addresses use the scroll-box, never the wrap rule)
 - ✅ All settings configurable via the config files (`server.yml`, the `server.d/` drop-ins and `secrets.yml`; file-only: no runtime config API, no admin UI)
 - ✅ WCAG 2.1 AA accessibility
 - ✅ Touch targets minimum 44x44px
+- ✅ JavaScript only in `static/js/app.js` (the closed list) or a declared scoped file under `static/js/pages/` or `static/js/components/`; every `<script>` is an external file
 - ✅ /server/about content from IDEA.md (description, features, links; the name is `branding.title`, whose default is the IDEA.md project variable `app_name` (the display name); the tagline is the optional `branding.tagline`)
 - ✅ /server/help content from IDEA.md (real endpoints, real examples)
 - ✅ All pages fully functional - no "coming soon" or placeholder pages
@@ -1560,7 +1561,7 @@ For complete details, see AI.md PART 0, 1
 | HTML rendering | SERVER | Works without JS |
 | Business logic | SERVER | Security, consistency |
 | Formatting | SERVER | Consistent output |
-| Theme toggle | Client JS | Instant UX feedback |
+| Theme switch | SERVER | A form POST sets the cookie and the server renders the class; JS only upgrades that same POST to skip the reload |
 | Copy to clipboard | Client JS | Browser API required |
 | Form feedback | Client JS | UX enhancement only |
 
@@ -1610,7 +1611,7 @@ Cursor uses `.mdc` files. Create the same logical groupings:
 
 | File | PARTs | Topics (from PART titles) |
 |------|-------|---------------------------|
-| `ai-rules.mdc` | 0, 1 | AI Assistant Rules, Critical Rules |
+| `ai-rules.mdc` | 0, 1, 33 | AI Assistant Rules, Critical Rules, IDEA.md Reference |
 | `project-rules.mdc` | 2, 3, 4 | License & Attribution, Project Structure, OS-Specific Paths |
 | `config-rules.mdc` | 5, 6, 12 | Configuration, Application Modes, Server Configuration |
 | `binary-rules.mdc` | 7, 8, 32 | Binary Requirements, Server Binary CLI, Client |
@@ -1631,7 +1632,7 @@ Aider uses a conventions file. Create `.aider/CONVENTIONS.md` with sections refe
 ```markdown
 # Project Conventions (Auto-generated from AI.md)
 
-## AI Behavior (PART 0, 1)
+## AI Behavior (PART 0, 1, 33)
 [Key rules from PART 0 and 1]
 
 ## Project Structure (PART 2, 3, 4)
@@ -1757,7 +1758,7 @@ Purpose:
 13. Let long strings break mobile → Use word-break CSS
 14. Skip validation → Server validates EVERYTHING
 15. Implement without reading spec → Read relevant PART first
-16. Modify TEMPLATE.md or AI.md content → READ-ONLY SPEC. Project changes go in IDEA.md.
+16. Modify AI.md content → READ-ONLY SPEC. Project changes go in IDEA.md.
 17. Edit `## Project variables` in IDEA.md without confirming with the user → Variables drive placeholder resolution used by AI.md; wrong values silently corrupt every reference
 18. Read an image larger than 1000×1000 directly into context → Resize to ≤1000×1000 first via the fallback chain (`magick` → `convert` → `gm convert` → `vipsthumbnail` → `sips` → `ffmpeg`). If none are available, do NOT read the image — tell the user which tool to install. See "Large Image Handling" below.
 19. Use a non-conforming IDEA.md without migration → If IDEA.md exists but lacks the three required sections (`## Project description`, `## Project variables`, `## Business logic`), STOP and migrate it before doing anything else. See "IDEA.md Migration" below.
@@ -1781,7 +1782,7 @@ Purpose:
 - Docker: `docker/`
 
 ## Where to Find Details
-- AI behavior: `.claude/rules/ai-rules.md` (PART 0, 1)
+- AI behavior: `.claude/rules/ai-rules.md` (PART 0, 1, 33)
 - Project structure: `.claude/rules/project-rules.md` (PART 2, 3, 4)
 - Frontend/WebUI: `.claude/rules/frontend-rules.md` (PART 16)
 - Full spec: `AI.md` (a long file: search it by heading, never read it whole) ← **SOURCE OF TRUTH**
@@ -2817,7 +2818,7 @@ Before I proceed, can you confirm [specific question]?
 - Create report/analysis files (fix directly instead)
 - Rely on memory — read the spec sections relevant to the current task instead of guessing
 - Add unrequested features
-- Edit TEMPLATE.md or AI.md content (READ-ONLY). Project changes belong in IDEA.md.
+- Edit AI.md content (READ-ONLY). Project changes belong in IDEA.md.
 - Read an image larger than 1000×1000 directly. Always check dimensions and resize to ≤1000×1000 first (see "Large Image Handling").
 - Treat a non-conforming IDEA.md as authoritative without migration (see "IDEA.md Migration").
 
@@ -6244,7 +6245,7 @@ PROJECT_ORG=$(git remote get-url origin 2>/dev/null | sed -E 's|.*/([^/]+)/[^/]+
 │   ├── agents/             # Project-level subagents (optional)
 │   │   └── *.md            # Agent definition files
 │   └── rules/              # Auto-loaded cheatsheet files (REQUIRED)
-│       ├── ai-rules.md         # PART 0, 1: AI Assistant Rules, Critical Rules
+│       ├── ai-rules.md         # PART 0, 1, 33: AI Assistant Rules, Critical Rules, IDEA.md Reference
 │       ├── project-rules.md    # PART 2, 3, 4: License & Attribution, Project Structure, OS-Specific Paths
 │       ├── config-rules.md     # PART 5, 6, 12: Configuration, Application Modes, Server Configuration
 │       ├── binary-rules.md     # PART 7, 8, 32: Binary Requirements, Server Binary CLI, Client
@@ -54909,6 +54910,7 @@ make docker
 - [ ] All path functions use `{internal_org}/{internal_name}` structure
 
 **PART 5: Configuration**
+- [ ] Webhook transports beyond Telegram, Discord, Slack and generic exist only when IDEA.md `## Business logic` declares them; an undeclared `webhooks_*` key is ignored with the one unknown-key warning
 - [ ] Config file: `server.yml` (not .yaml, not .json)
 - [ ] Hierarchy: CLI flags > env vars > file > defaults
 - [ ] Server environment variables use only the exact documented names in PART 5; there is no generic `{PROJECT_NAME}_*` server prefix
@@ -54972,6 +54974,7 @@ make docker
 ### Phase 3: Data Layer (PARTS 10-11)
 
 **PART 10: Database**
+- [ ] The one-time adoption follows the per-driver steps (create, copy, count, foreign-key check, swap) on SQLite, libSQL, PostgreSQL, MySQL/MariaDB and MSSQL
 - [ ] SQLite default for local
 - [ ] libsql/Turso for remote
 - [ ] CREATE TABLE IF NOT EXISTS pattern
@@ -54981,6 +54984,10 @@ make docker
 - [ ] Prepared statements used (no SQL injection)
 
 **PART 11: Security & Logging**
+- [ ] Log files carry no decoration (no emoji, ANSI, icons or ASCII art); a configured format keeps its own punctuation (JSON Lines, CEF, syslog)
+- [ ] `Server-Timing` is sent in debug mode only; `web.headers.server_timing_in_debug_only: false` never sends it, and it is never sent in production
+- [ ] `cli.token_rejected` records no cause: a revoked, an expired and an unknown token get the same answer and the same event
+- [ ] Loki: `metrics.loki.url` is the full push URL ending in `/loki/api/v1/push`; `log.syslog.forward_debug` and `metrics.loki.debug` switch the debug stream per sink
 - [ ] All security headers set (CSP, X-Frame-Options, etc.)
 - [ ] Untrusted file/HTML/markdown content isolated (escaped text or sanitized markdown only)
 - [ ] User-controlled active content (HTML/SVG/XML) not served executable on the app origin
@@ -55000,6 +55007,7 @@ make docker
 ### Phase 4: Server Core (PARTS 12-14)
 
 **PART 12: Server Configuration**
+- [ ] A protocol with several standard ports has one listener profile each (SMTP: `mx` 25, `submission` 587, `smtps` 465; others: `plain` and `tls`), each with its own `enabled`, `address` and `port` keys read by the early config peek
 - [ ] Every setting is read from the merged `server.yml` and `server.d/` drop-ins (credentials from `secrets.yml`), and every change is written back to the file that supplies the key (PART 5 → "Configuration Files")
 - [ ] Runtime reload of safe settings
 - [ ] Restart required clearly documented
@@ -55046,6 +55054,9 @@ make docker
 - [ ] Redirect HTTP to HTTPS option
 
 **PART 16: Web Frontend**
+- [ ] JavaScript is `static/js/app.js` plus declared scoped files only; a live-updating feature uses an EventSource (or the notification WebSocket), never a polling loop
+- [ ] Labels and tile captions are at least `min(8rem, 100%)` wide and never break inside a word
+- [ ] On Tor and I2P hosts an external clearnet link in an operator body renders as plain text; relative and same-overlay links stay links
 - [ ] Homepage at `/`
 - [ ] Theme system: light, dark, auto
 - [ ] Dark theme is DEFAULT
@@ -55063,12 +55074,13 @@ make docker
 - [ ] Core functionality works WITHOUT JavaScript (progressive enhancement)
 - [ ] Project JavaScript is `static/js/app.js` plus declared scoped files (`static/js/pages/{page}.js`, `static/js/components/{component}.js`), each with its IDEA.md row and within its budget
 - [ ] No gratuitous JS - grep the diff for `<script>`; each must cite a capability impossible in HTML5+CSS (forms/validation/disclosure/dialogs/tabs use native mechanisms - PART 16)
-- [ ] Long strings have `word-break: break-all` CSS (IPv6, .onion, tokens, hashes)
+- [ ] Long strings have `word-break: break-all` CSS (IPv6, tokens, hashes); `.onion` and `.i2p` addresses use the scroll-box
 - [ ] Touch targets minimum 44x44px on mobile
 
 ### Phase 6: Email & Notifications (PART 17)
 
 **PART 17: Email & Notifications**
+- [ ] `Auto-Submitted` is `auto-generated` on every notification and system email, `auto-replied` on a direct answer to a received email, and never `auto-generated` on a DSN or MDN
 - [ ] SMTP configuration in `server.yml`, with its password in `secrets.yml` (file-only; no runtime config API)
 - [ ] Email disabled gracefully if no SMTP
 - [ ] Customizable email templates
@@ -55111,7 +55123,7 @@ make docker
 - [ ] `--maintenance backup` works
 - [ ] `--maintenance restore [file]` works (no file restores the newest full backup; prompts for password if encrypted)
 - [ ] Backup includes: database, config, uploads
-- [ ] Restore is atomic (all or nothing)
+- [ ] A restore verifies the archive (checksum, decrypt, manifest, version) before any live file changes
 - [ ] **Backup verification after creation** (checksum, decrypt, extract, DB integrity)
 - [ ] **Daily incremental** `{project_name}-daily.tar.gz[.enc]` always valid
 - [ ] **Hourly incremental** `{project_name}-hourly.tar.gz[.enc]` (if enabled)
@@ -55119,6 +55131,7 @@ make docker
 ### Phase 8: Maintenance (PARTS 22-25)
 
 **PART 22: Update Command**
+- [ ] A staged update carries the version selector `{project_name}.new.version`; it only selects the official digest and is deleted at the swap, on any failure and before a new staging, so a rollback finds none
 - [ ] `--update check` - Check for updates
 - [ ] `--update yes` - Perform update
 - [ ] `--update branch {name}` - Switch branch
@@ -55164,6 +55177,8 @@ make docker
 - [ ] Volume mounts for config/data
 
 **PART 27: CI/CD Workflows**
+- [ ] The previous stable tag is found for every stable form (`1.2.3`, `v1.2.3`, `V1.2.3`) with beta tags excluded
+- [ ] GitLab schedules carry `SCHEDULE_TARGET` (`binary` for the devel binary run, `image` for the devel image run) and each job's schedule rule checks it
 - [ ] release.yml - Stable releases
 - [ ] beta.yml - Beta releases
 - [ ] devel.yml - Nightly rolling platform-binary release (not the :devel container image)
@@ -55249,6 +55264,7 @@ make docker
   - [ ] `features.i2p.provider` (i2pd/sam/none)
 
 **PART 32: Client**
+- [ ] A client built without GUI support maps a detected GUI to the TUI (terminal present) and answers `gui_unavailable` for `display.mode: gui`
 
 *Client (REQUIRED for all projects):*
 - [ ] Binary: `{project_name}-cli`
