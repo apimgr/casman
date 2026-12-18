@@ -8773,7 +8773,7 @@ metrics:
 |-----|---------|-------------|
 | `geoip.deny_countries` | `[]` | Block these ISO country codes |
 | `geoip.allow_countries` | `[]` | Allow only these ISO country codes (wins over deny) |
-| `geoip.unknown_behavior` | `allow` | Keep these unrestricted even when an allowlist is set unless overridden |
+| `geoip.unknown_behavior` | `allow` | `allow` or `block` for a request whose successful lookup finds no country (`UNKNOWN`); independent of the country allowlist, so `allow` keeps those requests unrestricted even when an allowlist is set |
 | `geoip.tor_behavior` | `allow` | `allow` or `block` for Tor requests: the requests classified by "Tor Request Detection" (the `Host` matches `tor.onion_address`); no exit-node list is used |
 | `geoip.content_restrictions` | `{}` | Map of ISO country code to restricted content IDs |
 | `geoip.presets` | `{}` | Named country lists reused in allow and deny |
@@ -34022,8 +34022,8 @@ geoip:
 |------------|-------------|
 | `geoip.deny_countries` | Request country-blocking: ISO 3166-1 alpha-2 codes to block |
 | `geoip.allow_countries` | Request country-blocking: ISO 3166-1 alpha-2 codes to allow exclusively among known countries; wins over `deny_countries` when both are set |
-| `geoip.unknown_behavior` | `allow` (default) or `deny` for requests whose successful lookup has no country; independent of the country allowlist |
-| `geoip.tor_behavior` | `allow` (default) or `deny` for requests classified by Tor Request Detection; independent of the country allowlist and never inferred from an exit-node IP |
+| `geoip.unknown_behavior` | `allow` (default) or `block` for requests whose successful lookup has no country; independent of the country allowlist |
+| `geoip.tor_behavior` | `allow` (default) or `block` for Tor requests, classified only by "Tor Request Detection" (the `Host` matches `tor.onion_address`); independent of the country allowlist, and a clearnet request from a Tor exit node is a clearnet request that this key never applies to |
 | `geoip.presets` | Empty-by-default operator-authored request country lists (`name -> []code`) for reuse |
 | `geoip.content_restrictions` | Empty-by-default map from ISO 3166-1 alpha-2 country codes or reserved `UNKNOWN`/`TOR` selectors to lists of stable content IDs denied to matching requests |
 
@@ -34038,7 +34038,7 @@ Default request policy is allow all: `allow_countries: []` means no exclusive al
 | Both lists empty (default) | No country blocking — every country allowed |
 | `deny_countries: [CN, RU]` | Block CN and RU, allow all others |
 | `allow_countries: [US, CA, GB]` | Allow US, CA, GB; block other known countries |
-| Unknown/Tor with any country-list mode | Allowed by default; block only when the corresponding behavior is explicitly `deny` |
+| Unknown/Tor with any country-list mode | Allowed by default; block only when the corresponding behavior is explicitly `block` |
 | Both lists set | `allow_countries` wins for known countries; explicit unknown/Tor behavior still applies |
 
 **Notes:**
@@ -34052,7 +34052,7 @@ Default request policy is allow all: `allow_countries: []` means no exclusive al
 
 `geoip.content_restrictions` is an operator-authored map from an ISO 3166-1 alpha-2 country code or the reserved selectors `UNKNOWN` and `TOR` to a list of stable content IDs denied to matching requests. Each ID has the form `resource_type:canonical_id`: `resource_type` is a lowercase project-defined type declared in IDEA.md, and `canonical_id` is the immutable primary key for that eligible public content record encoded with RFC 3986 unreserved characters only. IDs are case-sensitive. Slugs, usernames, server-page routes, transient search results, private or personal records, and IDs from an undeclared resource type are invalid; the map restricts only durable, project-declared user-addressable public content entities with their own canonical public route. A project with no eligible content entities keeps this map empty and adds no synthetic records or routes. If multiple selectors match, their denied content IDs are combined. `TOR` uses the same detection rule as "Tor Request Detection": after trusted proxy resolution, the request Host must match the runtime `tor.onion_address` read from the active hidden service. If that address is unset, the request is not classified as Tor. Never infer Tor from an exit-node IP or untrusted forwarded header. Clearnet requests use the trusted client-IP GeoIP result or `UNKNOWN`. These restrictions are evaluated before visitor preferences, cookies, filters or other client-controlled choices; visitor choices can never restore content denied by operator policy.
 
-Unknown-location and Tor requests are unrestricted by default. The separate request-country settings `unknown_behavior` and `tor_behavior` default to `allow`, even when `allow_countries` is non-empty; operators must explicitly set either to `deny` to block that request class. A database outage, failed lookup or missing data follows GeoIP's fail-open rule and does not apply country or content restrictions. No country list is bundled, recommended as a regulatory list, or auto-applied; operators supply and review every restriction.
+Unknown-location and Tor requests are unrestricted by default. The separate request-country settings `unknown_behavior` and `tor_behavior` default to `allow`, even when `allow_countries` is non-empty; operators must explicitly set either to `block` to block that request class. A database outage, failed lookup or missing data follows GeoIP's fail-open rule and does not apply country or content restrictions. No country list is bundled, recommended as a regulatory list, or auto-applied; operators supply and review every restriction.
 
 ## Country Blocking Presets (Operator-Defined, Never Auto-Applied)
 
