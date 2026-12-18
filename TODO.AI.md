@@ -20,25 +20,26 @@ coverage before synchronizing the sitemap and user documentation.
   request-scoped database and template-render durations and is gated by debug
   mode, config, and production mode; the full Docker test gate passes. Stable
   previous-tag selection now handles bare, `v`, and `V` stable tags and excludes
-  beta tags in the GitHub/Gitea/Forgejo release workflows; local workflow
-  parsing passes and hosted validation is pending. The global `app.js` feature
-  inventory is split into scoped component and page scripts, declared in
-  IDEA.md, and covered by static asset and page-shell tests. GitLab's
-  binary test/build/SBOM/
-  release jobs now require `SCHEDULE_TARGET=binary`, and its devel image job
-  skips schedules unless `SCHEDULE_TARGET=image`; hosted schedule execution
-  still needs verification. Staged version-selector creation and cleanup are
-  implemented, but the required Unix active-channel validation is blocked by
-  an AI.md conflict: PART 5's early-read allowlist
-  omits `update.branch`, while PART 22 step 7b requires this check before the
-  full config load. Do not add an early read until the authoritative spec
-  resolves the conflict. A second internal contradiction concerns webhook
-  transports: PART 17 lists Mattermost, Pushover, and Gotify as built-in
-  adapters, while the new PART 5 checklist says transports beyond Telegram,
-  Discord, Slack, and generic exist only when IDEA.md declares them. IDEA.md
-  declares none, and the implementation currently supports all three. Do not
-  remove or declare transports until the spec resolves whether they are
-  built-in or project-specific. Relevant AI.md checklist sections:
+  beta tags in the GitHub/Gitea/Forgejo release workflows; hosted GitHub release
+  and Docker workflows pass. The global `app.js` feature inventory is split
+  into scoped component and page scripts, declared in IDEA.md, and covered by
+  static asset and page-shell tests. GitLab's binary test/build/SBOM/release
+  jobs require `SCHEDULE_TARGET=binary`, and its devel image job skips schedules
+  unless `SCHEDULE_TARGET=image`; hosted schedule execution still needs
+  verification. Unknown configuration keys now produce a warning naming the
+  key once per load, including secret-migration reloads. Undeclared webhook
+  transports are removed with one warning; contact webhooks use AI.md's flat
+  `webhooks_*` keys and only Telegram, Discord, Slack, and generic adapters are
+  built in. The pre-bind peek now reads and normalizes `update.branch` (default
+  stable), and both staged updater implementations check the active channel;
+  regressions cover defaults, aliases, and mismatched staged channels. The
+  latest hosted GitHub CI run passed test, lint, vulnerability, and policy jobs
+  but failed image scanning on three HIGH BusyBox-family findings. The runtime
+  Dockerfile now upgrades Alpine packages; a local Trivy scan reports zero
+  HIGH/CRITICAL findings. Hosted confirmation remains pending. The remaining
+  inventory includes per-driver adoption coverage, per-sink debug-forwarding
+  key alignment, and GitLab scheduled-run verification.
+  Relevant AI.md checklist sections:
   PARTS 5, 8, 10–12, 16–17,
   22, 27, and 32; relevant files include `src/config/`, `src/server/`,
   `src/smtp/`, `src/client/`, `.gitlab-ci.yml`, and `IDEA.md`.
@@ -378,10 +379,7 @@ coverage before synchronizing the sitemap and user documentation.
   present, and the wrapped local license verifier passes. Await hosted
   confirmation for this correction. The first commit's secret scan had also
   found unverified URI/FTP examples in imported manuals and the embedded
-  catalog. Inline comments cannot be added to the binary database, and editing
-  upstream manual text would alter the retained sources; the AI.md policy
-  conflict is recorded in the user-authorized `TODO.API.md`. Keep that policy
-  issue visible while confirming current hosted scans.
+  catalog; current hosted secret scans pass.
   Review each provider's full build/test, security, release, and coverage
   behavior, then confirm on the
   respective hosted/self-hosted runners. Keep provider-specific limitations
@@ -486,8 +484,8 @@ coverage before synchronizing the sitemap and user documentation.
   failures include their next scheduled run. Researcher
   status URLs remain the final link in acknowledgements. Configuration docs
   describe these defaults. Role-based contact/security webhook delivery now has
-  signed Telegram, Discord, Slack, Mattermost, Pushover, Gotify, and generic
-  adapters; UUIDv7 delivery IDs; atomic mode-0600 signing-secret generation;
+  signed Telegram, Discord, Slack, and generic adapters; UUIDv7 delivery IDs;
+  atomic mode-0600 signing-secret generation;
   per-transport role fallbacks; summary-only contact, security receipt, and
   security status events; and a leased SQLite outbox with restart recovery,
   bounded batches, six scheduled retries, and rate-limited failure logs. Admin

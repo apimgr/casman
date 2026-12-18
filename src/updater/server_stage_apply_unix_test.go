@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 	"time"
 )
@@ -36,6 +37,31 @@ func TestWriteStartupUpdateNotice(t *testing.T) {
 	}
 	if notice["previous_version"] != "1.2.3" || notice["installed_version"] != "1.2.4" {
 		t.Fatalf("notice = %v, want previous and installed release versions", notice)
+	}
+}
+
+func TestVerifyStagedServerUpdateRejectsInactiveChannel(t *testing.T) {
+	dataDir := t.TempDir()
+	updateDir := filepath.Join(dataDir, "update")
+	if err := os.Mkdir(updateDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	metadata, err := json.Marshal(stagedServerUpdate{
+		Version: "1.2.3", Tag: "v1.2.3", Channel: BranchStable,
+		GOOS: runtime.GOOS, GOARCH: runtime.GOARCH,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(updateDir, "casman.new.json"), metadata, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(updateDir, stagedServerVersionSelector), []byte("1.2.3\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, _, _, err = verifyStagedServerUpdate(dataDir, "1.2.2", "", BranchBeta)
+	if err == nil || !strings.Contains(err.Error(), "active update channel") {
+		t.Fatalf("verifyStagedServerUpdate() error = %v, want inactive-channel rejection", err)
 	}
 }
 

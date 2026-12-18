@@ -32,7 +32,7 @@ type windowsRollbackMetadata struct {
 }
 
 // Windows services never apply staged updates automatically.
-func ApplyStagedServerUpdate(string, string, string, string) (string, error) { return "", nil }
+func ApplyStagedServerUpdate(string, string, string, string, string) (string, error) { return "", nil }
 
 // InstallManualServerRelease installs a verified release only when the current
 // Windows user owns the executable and can write to its installation directory.

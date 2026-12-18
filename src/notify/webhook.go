@@ -13,7 +13,6 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"path"
 	"sort"
 	"strings"
 	"time"
@@ -85,7 +84,7 @@ func ResolveWebhookTargets(contacts config.ContactConfig, role string) []Webhook
 	resolved := make(map[string]WebhookTarget)
 	for _, roleConfig := range chain {
 		for transport, targetURL := range roleConfig.Webhooks {
-			if strings.HasSuffix(transport, "_secret") || strings.TrimSpace(targetURL) == "" {
+			if !config.IsBuiltInWebhookTransport(transport) || strings.TrimSpace(targetURL) == "" {
 				continue
 			}
 			if _, exists := resolved[transport]; exists {
@@ -262,42 +261,8 @@ func webhookWireRequest(event WebhookEvent, target WebhookTarget) (string, []byt
 	case "discord":
 		body, err := json.Marshal(map[string]string{"content": message, "username": event.ProjectName})
 		return parsed.String(), body, "application/json", err
-	case "slack", "mattermost":
+	case "slack":
 		body, err := json.Marshal(map[string]string{"text": message})
-		return parsed.String(), body, "application/json", err
-	case "pushover":
-		query := parsed.Query()
-		user, token := query.Get("user"), query.Get("token")
-		if user == "" || token == "" {
-			return "", nil, "", errors.New("pushover webhook requires user and token")
-		}
-		query.Del("user")
-		query.Del("token")
-		parsed.RawQuery = query.Encode()
-		priority := 0
-		if event.Severity == "critical" {
-			priority = 1
-		}
-		form := url.Values{"user": {user}, "token": {token}, "title": {event.Subject}, "message": {event.Body}, "priority": {fmt.Sprint(priority)}}
-		return parsed.String(), []byte(form.Encode()), "application/x-www-form-urlencoded", nil
-	case "gotify":
-		query := parsed.Query()
-		token := query.Get("token")
-		if token == "" {
-			return "", nil, "", errors.New("gotify webhook requires token")
-		}
-		query.Del("token")
-		parsed.Path = path.Join(parsed.Path, "message")
-		query.Set("token", token)
-		parsed.RawQuery = query.Encode()
-		priority := 2
-		switch event.Severity {
-		case "warning":
-			priority = 5
-		case "critical":
-			priority = 8
-		}
-		body, err := json.Marshal(map[string]any{"title": event.Subject, "message": event.Body, "priority": priority})
 		return parsed.String(), body, "application/json", err
 	case "generic":
 		payload := map[string]any{

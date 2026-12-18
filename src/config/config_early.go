@@ -16,6 +16,7 @@ type StartupSettings struct {
 	Address       string
 	Daemonize     bool
 	PIDFile       bool
+	UpdateBranch  string
 	AuditGroup    string
 	AuditFilename string
 }
@@ -23,6 +24,7 @@ type StartupSettings struct {
 // PeekStartupSettings reads only server.yml and ordered server.d drop-ins. It
 // may rename the legacy yaml.d directory before reading and never reads secrets.yml.
 func PeekStartupSettings(overrides PathConfig) StartupSettings {
+	settings := StartupSettings{UpdateBranch: "stable"}
 	paths := resolvePaths(overrides)
 	areaDir, err := prepareConfigAreaDir(paths.ConfigDir)
 	if err != nil {
@@ -32,7 +34,7 @@ func PeekStartupSettings(overrides PathConfig) StartupSettings {
 	defaults := defaultConfig(paths)
 	defaultMap, err := configMap(defaults)
 	if err != nil {
-		return StartupSettings{}
+		return settings
 	}
 	merged := cloneConfigValue(defaultMap).(map[string]interface{})
 	files := []string{filepath.Join(paths.ConfigDir, "server.yml")}
@@ -48,6 +50,7 @@ func PeekStartupSettings(overrides PathConfig) StartupSettings {
 		}
 		for _, key := range []string{
 			"server.port", "server.address", "server.daemonize", "server.pidfile",
+			"server.update.branch",
 			"server.logs.audit.group", "server.logs.audit.filename",
 		} {
 			value, exists := getConfigPath(values, key)
@@ -66,6 +69,7 @@ func PeekStartupSettings(overrides PathConfig) StartupSettings {
 		for _, item := range invalid {
 			switch item.key {
 			case "server.port", "server.address", "server.daemonize", "server.pidfile",
+				"server.update.branch",
 				"server.logs.audit.group", "server.logs.audit.filename":
 				resetConfigPath(merged, defaultMap, item.key)
 			}
@@ -77,7 +81,6 @@ func PeekStartupSettings(overrides PathConfig) StartupSettings {
 	pidfile, _ := getConfigPath(merged, "server.pidfile")
 	auditGroup, _ := getConfigPath(merged, "server.logs.audit.group")
 	auditFilename, _ := getConfigPath(merged, "server.logs.audit.filename")
-	settings := StartupSettings{}
 	if value, ok := port.(string); ok {
 		settings.Port = value
 	} else if isIntegerConfigValue(port) {
@@ -88,6 +91,13 @@ func PeekStartupSettings(overrides PathConfig) StartupSettings {
 	}
 	settings.Daemonize, _ = daemonize.(bool)
 	settings.PIDFile, _ = pidfile.(bool)
+	if branch, ok := getConfigPath(merged, "server.update.branch"); ok {
+		if value, isString := branch.(string); isString {
+			if normalized, valid := normalizeUpdateBranch(value); valid {
+				settings.UpdateBranch = normalized
+			}
+		}
+	}
 	settings.AuditGroup, _ = auditGroup.(string)
 	settings.AuditFilename, _ = auditFilename.(string)
 	settings.AuditFilename = strings.TrimSpace(settings.AuditFilename)

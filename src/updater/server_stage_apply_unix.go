@@ -34,11 +34,11 @@ type serverRollbackMetadata struct {
 // ApplyStagedServerUpdate verifies a staged release against GitHub and applies
 // it before the root startup phase does any other work. A returned version and
 // error identify a failed staged update while leaving the old binary running.
-func ApplyStagedServerUpdate(dataDir, configDir, currentVersion, buildEpoch string) (string, error) {
+func ApplyStagedServerUpdate(dataDir, configDir, currentVersion, buildEpoch, channel string) (string, error) {
 	if os.Geteuid() != 0 {
 		return "", errors.New("staged server update requires root startup")
 	}
-	updateDir, binaryPath, staged, err := verifyStagedServerUpdate(dataDir, currentVersion, buildEpoch)
+	updateDir, binaryPath, staged, err := verifyStagedServerUpdate(dataDir, currentVersion, buildEpoch, channel)
 	if err != nil {
 		if updateDir != "" {
 			removeStagedServerFiles(updateDir)
@@ -82,11 +82,11 @@ func writeStartupUpdateNotice(updateDir, previousVersion, installedVersion strin
 
 // InstallManualServerRelease downloads, verifies, installs, and restarts into
 // the newest release selected by an explicit operator request.
-func InstallManualServerRelease(ctx context.Context, release ServerRelease, dataDir, configDir, currentVersion, buildEpoch, _ string) error {
+func InstallManualServerRelease(ctx context.Context, release ServerRelease, dataDir, configDir, currentVersion, buildEpoch, channel string) error {
 	if err := StageServerRelease(ctx, release, dataDir, nil); err != nil {
 		return err
 	}
-	updateDir, binaryPath, staged, err := verifyStagedServerUpdate(dataDir, currentVersion, buildEpoch)
+	updateDir, binaryPath, staged, err := verifyStagedServerUpdate(dataDir, currentVersion, buildEpoch, channel)
 	if err != nil {
 		if updateDir != "" {
 			removeStagedServerFiles(updateDir)
@@ -100,7 +100,7 @@ func InstallManualServerRelease(ctx context.Context, release ServerRelease, data
 	return installManualServerBinary(updateDir, configDir, binaryPath, staged.Version, staged.SHA256)
 }
 
-func verifyStagedServerUpdate(dataDir, currentVersion, buildEpoch string) (string, string, stagedServerUpdate, error) {
+func verifyStagedServerUpdate(dataDir, currentVersion, buildEpoch, channel string) (string, string, stagedServerUpdate, error) {
 	updateDir, err := existingUpdateDirectory(dataDir)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
@@ -136,8 +136,8 @@ func verifyStagedServerUpdate(dataDir, currentVersion, buildEpoch string) (strin
 	if staged.GOOS != runtime.GOOS || staged.GOARCH != runtime.GOARCH || staged.Tag == "" || staged.Version == "" {
 		return updateDir, "", staged, errors.New("staged update platform or version metadata is invalid")
 	}
-	if version != staged.Version || !validStagedServerVersion(version, staged.Channel) {
-		return updateDir, "", staged, errors.New("staged version selector does not match the staged release metadata")
+	if version != staged.Version || channel != staged.Channel || !validStagedServerVersion(version, channel) {
+		return updateDir, "", staged, errors.New("staged version selector does not match the active update channel")
 	}
 	binaryPath := filepath.Join(updateDir, "casman.new")
 	binaryInfo, err := os.Lstat(binaryPath)
@@ -149,11 +149,11 @@ func verifyStagedServerUpdate(dataDir, currentVersion, buildEpoch string) (strin
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	release, releases, err := fetchServerReleaseByVersion(ctx, version, staged.Channel)
+	release, releases, err := fetchServerReleaseByVersion(ctx, version, channel)
 	if err != nil {
 		return updateDir, "", staged, fmt.Errorf("verify staged server release version: %w", err)
 	}
-	if release.Version != version || release.Channel != staged.Channel {
+	if release.Version != version || release.Channel != channel {
 		return updateDir, "", staged, errors.New("staged version does not match the official release metadata")
 	}
 	buildTime := parseBuildEpoch(buildEpoch)

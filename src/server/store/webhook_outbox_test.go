@@ -60,7 +60,7 @@ func TestWebhookOutboxExpiredLeaseCanBeRecovered(t *testing.T) {
 func TestWebhookOutboxDropsAfterSixScheduledRetries(t *testing.T) {
 	db := newTestDB(t)
 	now := time.Now().UTC().Truncate(time.Second)
-	if err := db.QueueWebhookOutbox(context.Background(), WebhookOutboxEntry{ID: "delivery-3", Role: "admin", Transport: "gotify", Event: "backup.failed", Payload: []byte(`{}`)}); err != nil {
+	if err := db.QueueWebhookOutbox(context.Background(), WebhookOutboxEntry{ID: "delivery-3", Role: "admin", Transport: "generic", Event: "backup.failed", Payload: []byte(`{}`)}); err != nil {
 		t.Fatal(err)
 	}
 	for attempt := 0; attempt <= len(webhookRetryDelays); attempt++ {

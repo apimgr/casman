@@ -948,7 +948,7 @@ func isConfigSecret(path string, value interface{}) bool {
 	if strings.HasPrefix(path, "server.ssl.letsencrypt.dns_credentials.") {
 		return true
 	}
-	if strings.Contains(path, ".webhooks.") {
+	if strings.Contains(path, ".webhooks.") || strings.Contains(path, ".webhooks_") {
 		return true
 	}
 	if path == "server.database.url" || path == "server.cache.url" {
@@ -1625,7 +1625,7 @@ func expandConfigEnvironment(values map[string]interface{}) {
 	}
 }
 
-func applyConfigFile(path string, current, defaults map[string]interface{}, secret bool, sources map[string]string, previous, snapshots *FileSnapshots) map[string]interface{} {
+func applyConfigFile(path string, current, defaults map[string]interface{}, secret bool, sources map[string]string, previous, snapshots *FileSnapshots, unknownWarnings map[string]struct{}) map[string]interface{} {
 	info, err := os.Stat(path)
 	if os.IsNotExist(err) {
 		return current
@@ -1662,8 +1662,14 @@ func applyConfigFile(path string, current, defaults map[string]interface{}, secr
 			return current
 		}
 	}
-	snapshots.files[path] = append([]byte(nil), data...)
 	normalizeLegacyDatabase(values)
+	for _, key := range removeUnsupportedWebhookTransports(values) {
+		warnUnknownConfigKeyOnce(unknownWarnings, key, path)
+	}
+	for _, key := range unknownConfigKeys(values, defaults, "") {
+		warnUnknownConfigKeyOnce(unknownWarnings, key, path)
+	}
+	snapshots.files[path] = append([]byte(nil), data...)
 	if migrateSchedulerTasks(values) {
 		if err := copyPrivateFile(path, path+".bak"); err != nil {
 			log.Printf("WARNING: scheduler task migration skipped for %s: %v", path, err)
@@ -1704,6 +1710,72 @@ func applyConfigFile(path string, current, defaults map[string]interface{}, secr
 		log.Printf("INFO: loaded config file %s", path)
 	}
 	return current
+}
+
+func warnUnknownConfigKeyOnce(warnings map[string]struct{}, key, path string) {
+	if _, exists := warnings[key]; exists {
+		return
+	}
+	warnings[key] = struct{}{}
+	log.Printf("WARNING: unknown config key %q in %s; ignoring", key, path)
+}
+
+func unknownConfigKeys(values, defaults map[string]interface{}, parent string) []string {
+	var unknown []string
+	for key, value := range values {
+		path := key
+		if parent != "" {
+			path = parent + "." + key
+		}
+		defaultValue, exists := defaults[key]
+		if !exists {
+			if !isConfigSecret(path, value) {
+				unknown = append(unknown, path)
+			}
+			continue
+		}
+		valueMap, valueIsMap := value.(map[string]interface{})
+		defaultMap, defaultIsMap := defaultValue.(map[string]interface{})
+		if valueIsMap && defaultIsMap && len(defaultMap) > 0 {
+			unknown = append(unknown, unknownConfigKeys(valueMap, defaultMap, path)...)
+		}
+	}
+	sort.Strings(unknown)
+	return unknown
+}
+
+func removeUnsupportedWebhookTransports(values map[string]interface{}) []string {
+	server, _ := values["server"].(map[string]interface{})
+	contact, _ := server["contact"].(map[string]interface{})
+	var unknown []string
+	for _, role := range []string{"admin", "security", "abuse", "general"} {
+		roleValues, _ := contact[role].(map[string]interface{})
+		if len(roleValues) == 0 {
+			continue
+		}
+		if _, exists := roleValues["webhooks"]; exists {
+			delete(roleValues, "webhooks")
+			unknown = append(unknown, "server.contact."+role+".webhooks")
+		}
+		unsupported := make(map[string]struct{})
+		for name := range roleValues {
+			if !strings.HasPrefix(name, "webhooks_") {
+				continue
+			}
+			transport := strings.TrimPrefix(name, "webhooks_")
+			transport = strings.TrimSuffix(transport, "_secret")
+			if IsBuiltInWebhookTransport(transport) {
+				continue
+			}
+			unsupported[transport] = struct{}{}
+			delete(roleValues, name)
+		}
+		for transport := range unsupported {
+			unknown = append(unknown, "server.contact."+role+".webhooks_"+transport)
+		}
+	}
+	sort.Strings(unknown)
+	return unknown
 }
 
 func recordConfigRejection(snapshots *FileSnapshots, path string, keys []string) {
@@ -1950,7 +2022,7 @@ func normalizeLegacyDatabase(values map[string]interface{}) bool {
 	return true
 }
 
-func loadAreaFiles(configDir string, current, defaults map[string]interface{}, sources map[string]string, previous, snapshots *FileSnapshots) (map[string]interface{}, error) {
+func loadAreaFiles(configDir string, current, defaults map[string]interface{}, sources map[string]string, previous, snapshots *FileSnapshots, unknownWarnings map[string]struct{}) (map[string]interface{}, error) {
 	areaDir := ConfigAreaDir(configDir)
 	if err := os.MkdirAll(areaDir, 0o700); err != nil {
 		log.Printf("WARNING: config area directory unavailable at %s: %v", areaDir, err)
@@ -2002,7 +2074,7 @@ func loadAreaFiles(configDir string, current, defaults map[string]interface{}, s
 				log.Printf("WARNING: using read-only config area file %s: %v", path, err)
 			}
 		}
-		current = applyConfigFile(path, current, defaults, false, sources, previous, snapshots)
+		current = applyConfigFile(path, current, defaults, false, sources, previous, snapshots, unknownWarnings)
 	}
 	return current, nil
 }

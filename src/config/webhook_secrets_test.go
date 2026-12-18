@@ -22,15 +22,18 @@ func TestEnsureWebhookSecretsPersistsPrivateStableSiblingSecrets(t *testing.T) {
 	if len(secret) != 43 {
 		t.Fatalf("generated signing secret length = %d, want 43 base64url characters", len(secret))
 	}
-	if !isConfigSecret("server.contact.admin.webhooks.generic_secret", secret) {
+	if !isConfigSecret("server.contact.admin.webhooks_generic_secret", secret) {
 		t.Fatal("webhook signing secret is not classified as a configuration secret")
 	}
 	content, err := os.ReadFile(secretsPath)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !containsAll(string(content), "keep-this-value", secret) {
+	if !containsAll(string(content), "keep-this-value", "webhooks_generic_secret", secret) {
 		t.Fatalf("secrets file did not preserve existing secrets and add the webhook secret: %s", content)
+	}
+	if strings.Contains(string(content), "webhooks:\n") {
+		t.Fatalf("secrets file used a nested webhook map instead of flat keys: %s", content)
 	}
 	info, err := os.Stat(secretsPath)
 	if err != nil || info.Mode().Perm() != 0o600 {
@@ -62,8 +65,8 @@ func TestEnsureWebhookSecretsPreservesOperatorProvidedSecret(t *testing.T) {
 func TestContactRecipientAndWebhookSettingsAreHotReloadable(t *testing.T) {
 	for _, key := range []string{
 		"server.contact.admin.email",
-		"server.contact.security.webhooks.generic",
-		"server.contact.security.webhooks.generic_secret",
+		"server.contact.security.webhooks_generic",
+		"server.contact.security.webhooks_generic_secret",
 	} {
 		if got := configChangeClass(key); got != "hot" {
 			t.Errorf("configChangeClass(%q) = %q, want hot", key, got)

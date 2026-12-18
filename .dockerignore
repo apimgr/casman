@@ -17,6 +17,8 @@ volumes/
 binaries/
 releases/
 .codex-validation/
+.tmp/
+.cache/
 
 # Tests (not needed in production image)
 tests/

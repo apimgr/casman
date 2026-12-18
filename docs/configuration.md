@@ -490,9 +490,11 @@ SMTP relay means no notification email is sent.
 Contact notification roles may each have multiple signed webhook transports.
 Webhook URLs and sibling signing secrets belong only in `secrets.yml`; the
 server generates a missing 32-byte signing secret at startup and writes it
-atomically with mode `0600`. A supplied secret is preserved. Supported
-transports are `telegram`, `discord`, `slack`, `mattermost`, `pushover`,
-`gotify`, and `generic` (raw JSON POST to an HTTPS URL).
+atomically with mode `0600`. A supplied secret is preserved. Built-in
+transports are `telegram`, `discord`, `slack`, and `generic` (raw JSON POST to
+an HTTPS URL). An additional transport exists only when `IDEA.md` declares it
+by name and its adapter is implemented; undeclared `webhooks_*` keys are
+ignored with one warning naming the key.
 
 For example, configure a security webhook in `secrets.yml`:
 
@@ -500,9 +502,8 @@ For example, configure a security webhook in `secrets.yml`:
 server:
   contact:
     security:
-      webhooks:
-        generic: https://hooks.example.invalid/security
-        generic_secret: ""
+      webhooks_generic: https://hooks.example.invalid/security
+      webhooks_generic_secret: ""
 ```
 
 The empty secret is generated before the server serves requests. Copy its

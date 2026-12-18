@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-func TestPeekStartupSettingsIgnoresUpdatePolicy(t *testing.T) {
+func TestPeekStartupSettingsReadsOnlyTheUpdateBranch(t *testing.T) {
 	directory := t.TempDir()
 	if err := os.Mkdir(filepath.Join(directory, "server.d"), 0o700); err != nil {
 		t.Fatal(err)
@@ -18,7 +18,45 @@ func TestPeekStartupSettingsIgnoresUpdatePolicy(t *testing.T) {
 		t.Fatal(err)
 	}
 	settings := PeekStartupSettings(PathConfig{ConfigDir: directory, DataDir: directory})
-	if settings.Port != "8080" {
-		t.Fatalf("early port = %q, want 8080", settings.Port)
+	if settings.Port != "8080" || settings.UpdateBranch != "devel" {
+		t.Fatalf("startup settings = %+v, want port 8080 and devel update branch", settings)
+	}
+}
+
+func TestPeekStartupSettingsDefaultsInvalidUpdateBranchToStable(t *testing.T) {
+	cases := []struct {
+		name   string
+		branch string
+	}{
+		{name: "absent"},
+		{name: "invalid value", branch: "not-a-channel"},
+		{name: "invalid type", branch: "true"},
+	}
+	for _, test := range cases {
+		t.Run(test.name, func(t *testing.T) {
+			directory := t.TempDir()
+			content := "server:\n  port: 8080\n"
+			if test.branch != "" {
+				content += "  update:\n    branch: " + test.branch + "\n"
+			}
+			if err := os.WriteFile(filepath.Join(directory, "server.yml"), []byte(content), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			settings := PeekStartupSettings(PathConfig{ConfigDir: directory, DataDir: directory})
+			if settings.UpdateBranch != "stable" {
+				t.Fatalf("update branch = %q, want stable", settings.UpdateBranch)
+			}
+		})
+	}
+}
+
+func TestPeekStartupSettingsNormalizesUpdateBranchAliases(t *testing.T) {
+	directory := t.TempDir()
+	if err := os.WriteFile(filepath.Join(directory, "server.yml"), []byte("server:\n  update:\n    branch: daily\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	settings := PeekStartupSettings(PathConfig{ConfigDir: directory, DataDir: directory})
+	if settings.UpdateBranch != "devel" {
+		t.Fatalf("daily update branch = %q, want devel", settings.UpdateBranch)
 	}
 }

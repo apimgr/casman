@@ -7,7 +7,6 @@ import (
 	"encoding/hex"
 	"io"
 	"net/http"
-	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -34,8 +33,11 @@ func TestNewWebhookIDIsUUIDv7(t *testing.T) {
 func TestResolveWebhookTargetsUsesPerTransportRoleFallback(t *testing.T) {
 	contacts := config.ContactConfig{
 		Security: config.ContactRoleConfig{Webhooks: map[string]string{"telegram": "https://security.example/hook", "telegram_secret": "security-secret"}},
-		General:  config.ContactRoleConfig{Webhooks: map[string]string{"gotify": "https://general.example", "gotify_secret": "general-secret"}},
-		Admin:    config.ContactRoleConfig{Webhooks: map[string]string{"telegram": "https://admin.example/tg", "telegram_secret": "admin-secret", "slack": "https://admin.example/slack", "slack_secret": "admin-slack-secret"}},
+		General: config.ContactRoleConfig{Webhooks: map[string]string{
+			"generic": "https://general.example", "generic_secret": "general-secret",
+			"gotify": "https://gotify.example", "gotify_secret": "gotify-secret",
+		}},
+		Admin: config.ContactRoleConfig{Webhooks: map[string]string{"telegram": "https://admin.example/tg", "telegram_secret": "admin-secret", "slack": "https://admin.example/slack", "slack_secret": "admin-slack-secret"}},
 	}
 	targets := ResolveWebhookTargets(contacts, "security")
 	if len(targets) != 2 || targets[0].Transport != "slack" || targets[1].Transport != "telegram" {
@@ -48,7 +50,7 @@ func TestResolveWebhookTargetsUsesPerTransportRoleFallback(t *testing.T) {
 		t.Fatalf("security target did not override admin fallback: %+v", targets[1])
 	}
 	privacyTargets := ResolveWebhookTargets(contacts, "privacy")
-	if len(privacyTargets) != 3 || privacyTargets[0].Transport != "gotify" || privacyTargets[0].URL != "https://general.example" {
+	if len(privacyTargets) != 3 || privacyTargets[0].Transport != "generic" || privacyTargets[0].URL != "https://general.example" {
 		t.Fatalf("privacy did not use the general webhook role: %+v", privacyTargets)
 	}
 }
@@ -96,9 +98,6 @@ func TestWebhookProviderWireFormats(t *testing.T) {
 	}{
 		{"telegram", "https://telegram.example/bot/sendMessage?chat_id=1", "", "text=Report+received"},
 		{"slack", "https://slack.example/hook", "application/json", `"text":"Report received`},
-		{"mattermost", "https://mattermost.example/hook", "application/json", `"text":"Report received`},
-		{"pushover", "https://api.pushover.net/1/messages.json?user=user1&token=token1", "application/x-www-form-urlencoded", "priority=0"},
-		{"gotify", "https://gotify.example/base?token=token1", "application/json", `"priority":5`},
 		{"generic", "https://hooks.example/notify", "application/json", `"timestamp":"2026-01-15T10:30:00Z"`},
 	}
 	for _, test := range cases {
@@ -123,18 +122,6 @@ func TestWebhookProviderWireFormats(t *testing.T) {
 			}
 			if !strings.Contains(string(body), test.want) {
 				t.Fatalf("%s body %q missing %q", test.name, body, test.want)
-			}
-			if test.name == "gotify" && request.URL.Path != "/base/message" {
-				t.Errorf("gotify path = %q", request.URL.Path)
-			}
-			if test.name == "pushover" {
-				form, err := url.ParseQuery(string(body))
-				if err != nil || form.Get("token") != "token1" || form.Get("user") != "user1" {
-					t.Errorf("pushover credentials missing from form body: %v, %v", form, err)
-				}
-				if request.URL.Query().Has("token") || request.URL.Query().Has("user") {
-					t.Errorf("pushover credentials remain in URL: %s", request.URL.Redacted())
-				}
 			}
 		})
 	}

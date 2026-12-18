@@ -36,7 +36,7 @@ ARG LICENSE=MIT
 
 # Install required packages
 # NOTE: Tor binary installed but NOT configured here - binary handles all Tor setup
-RUN apk add --no-cache \
+RUN apk upgrade --no-cache && apk add --no-cache \
     git \
     curl \
     bash \

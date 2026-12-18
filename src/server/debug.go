@@ -345,7 +345,7 @@ func redactDebugJSON(value any) any {
 	case map[string]any:
 		for key, child := range current {
 			lower := strings.ToLower(key)
-			if lower == "webhooks" {
+			if lower == "webhooks" || strings.HasPrefix(lower, "webhooks_") {
 				if webhooks, ok := child.(map[string]any); ok {
 					for transport := range webhooks {
 						webhooks[transport] = "[redacted]"

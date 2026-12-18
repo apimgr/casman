@@ -107,6 +107,7 @@ func run(binaryName string, args []string, metadata BuildMetadata, serviceContex
 		startedElevated := service.IsElevated()
 		cfg.ResolvedPaths = config.ResolvePaths(pathOverrides(cfg))
 		cfg.PathsResolved = true
+		startup := config.PeekStartupSettings(pathOverrides(cfg))
 		windowsUpdateAttempt := false
 		if runtime.GOOS == "windows" {
 			executable, executableErr := os.Executable()
@@ -125,7 +126,7 @@ func run(binaryName string, args []string, metadata BuildMetadata, serviceContex
 		}
 		var startupUpdateFailure map[string]string
 		if startedElevated && runtime.GOOS != "windows" {
-			failedVersion, updateErr := updater.ApplyStagedServerUpdate(cfg.ResolvedPaths.DataDir, cfg.ResolvedPaths.ConfigDir, metadata.Version, metadata.BuildEpoch)
+			failedVersion, updateErr := updater.ApplyStagedServerUpdate(cfg.ResolvedPaths.DataDir, cfg.ResolvedPaths.ConfigDir, metadata.Version, metadata.BuildEpoch, startup.UpdateBranch)
 			if updateErr != nil {
 				if failedVersion == "" {
 					failedVersion = "unknown"
@@ -142,7 +143,6 @@ func run(binaryName string, args []string, metadata BuildMetadata, serviceContex
 			fmt.Fprintln(os.Stderr, startupText(startupLanguage, "paths_failed", map[string]string{"error": err.Error()}))
 			return 1
 		}
-		startup := config.PeekStartupSettings(pathOverrides(cfg))
 		parentExited, err := app.DaemonizeIfRequested(cfg.DaemonSet, cfg.Daemon, startup.Daemonize)
 		if err != nil {
 			startupPlan.Close()

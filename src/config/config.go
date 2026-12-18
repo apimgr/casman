@@ -668,7 +668,53 @@ type ContactConfig struct {
 // ContactRoleConfig defines an email and optional webhook URLs for a role.
 type ContactRoleConfig struct {
 	Email    string            `yaml:"email"`
-	Webhooks map[string]string `yaml:"webhooks"`
+	Webhooks map[string]string `yaml:"-"`
+}
+
+// IsBuiltInWebhookTransport reports whether this project provides a webhook adapter.
+func IsBuiltInWebhookTransport(name string) bool {
+	switch name {
+	case "telegram", "discord", "slack", "generic":
+		return true
+	default:
+		return false
+	}
+}
+
+func (c ContactRoleConfig) MarshalYAML() (interface{}, error) {
+	values := map[string]string{"email": c.Email}
+	for _, transport := range []string{"telegram", "discord", "slack", "generic"} {
+		values["webhooks_"+transport] = c.Webhooks[transport]
+		values["webhooks_"+transport+"_secret"] = c.Webhooks[transport+"_secret"]
+	}
+	for key, value := range c.Webhooks {
+		values["webhooks_"+key] = value
+	}
+	return values, nil
+}
+
+func (c *ContactRoleConfig) UnmarshalYAML(node *yaml.Node) error {
+	if node.Kind != yaml.MappingNode {
+		return fmt.Errorf("contact role config must be a mapping")
+	}
+	decoded := ContactRoleConfig{Webhooks: make(map[string]string)}
+	for index := 0; index+1 < len(node.Content); index += 2 {
+		key, value := node.Content[index].Value, node.Content[index+1]
+		switch {
+		case key == "email":
+			if err := value.Decode(&decoded.Email); err != nil {
+				return err
+			}
+		case strings.HasPrefix(key, "webhooks_"):
+			var target string
+			if err := value.Decode(&target); err != nil {
+				return err
+			}
+			decoded.Webhooks[strings.TrimPrefix(key, "webhooks_")] = target
+		}
+	}
+	*c = decoded
+	return nil
 }
 
 // ContactDPOConfig defines the public data-protection contact.
@@ -1160,10 +1206,10 @@ type ConfigRejection struct {
 // LoadWithSnapshots loads configuration and returns fresh source snapshots.
 // Malformed existing files reuse their prior snapshot when one is available.
 func LoadWithSnapshots(overrides PathConfig, previous *FileSnapshots) (*Config, *FileSnapshots, error) {
-	return loadWithSnapshots(overrides, previous, true)
+	return loadWithSnapshots(overrides, previous, true, make(map[string]struct{}))
 }
 
-func loadWithSnapshots(overrides PathConfig, previous *FileSnapshots, migrate bool) (*Config, *FileSnapshots, error) {
+func loadWithSnapshots(overrides PathConfig, previous *FileSnapshots, migrate bool, unknownWarnings map[string]struct{}) (*Config, *FileSnapshots, error) {
 	// Resolve paths
 	paths := resolvePaths(overrides)
 	snapshots := &FileSnapshots{files: make(map[string][]byte)}
@@ -1194,12 +1240,12 @@ func loadWithSnapshots(overrides PathConfig, previous *FileSnapshots, migrate bo
 	}
 	sources := make(map[string]string)
 	configFile := configFileForLoad(paths.ConfigDir)
-	merged = applyConfigFile(configFile, merged, defaultValues, false, sources, previous, snapshots)
-	merged, err = loadAreaFiles(paths.ConfigDir, merged, defaultValues, sources, previous, snapshots)
+	merged = applyConfigFile(configFile, merged, defaultValues, false, sources, previous, snapshots, unknownWarnings)
+	merged, err = loadAreaFiles(paths.ConfigDir, merged, defaultValues, sources, previous, snapshots, unknownWarnings)
 	if err != nil {
 		return nil, nil, err
 	}
-	merged = applyConfigFile(filepath.Join(paths.ConfigDir, "secrets.yml"), merged, defaultValues, true, sources, previous, snapshots)
+	merged = applyConfigFile(filepath.Join(paths.ConfigDir, "secrets.yml"), merged, defaultValues, true, sources, previous, snapshots, unknownWarnings)
 	expandConfigEnvironment(merged)
 	sanitizeIPNetworkEntries(merged)
 	cfg := defaultConfig(paths)
@@ -1303,7 +1349,7 @@ func loadWithSnapshots(overrides PathConfig, previous *FileSnapshots, migrate bo
 			cfg.MigrationDegraded = true
 		}
 		if !sameMigrationConfigState(before, migrationConfigState(paths.ConfigDir)) {
-			updated, updatedSnapshots, loadErr := loadWithSnapshots(paths, snapshots, false)
+			updated, updatedSnapshots, loadErr := loadWithSnapshots(paths, snapshots, false, unknownWarnings)
 			if updated != nil && cfg.MigrationDegraded {
 				updated.MigrationDegraded = true
 			}

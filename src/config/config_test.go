@@ -508,6 +508,37 @@ func TestGeoIPInvalidCountryListsResetIndependently(t *testing.T) {
 	}
 }
 
+func TestLoad_UnsupportedWebhookTransportIsIgnoredWithOneWarning(t *testing.T) {
+	var warnings bytes.Buffer
+	previousOutput := log.Writer()
+	log.SetOutput(&warnings)
+	defer log.SetOutput(previousOutput)
+	dir := t.TempDir()
+	content := []byte("server:\n  contact:\n    admin:\n      webhooks_generic: https://hooks.example.invalid/generic\n      webhooks_generic_secret: generic-secret\n      webhooks_gotify: https://hooks.example.invalid/gotify\n      webhooks_gotify_secret: gotify-secret\n")
+	if err := os.WriteFile(filepath.Join(dir, "server.yml"), content, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := Load(dir, dir)
+	if err != nil {
+		t.Fatalf("Load should ignore an unsupported webhook transport: %v", err)
+	}
+	got := cfg.Server.Contact.Admin.Webhooks
+	if got["generic"] != "https://hooks.example.invalid/generic" || got["generic_secret"] != "generic-secret" {
+		t.Fatalf("admin generic webhook = %#v, want configured URL and secret", got)
+	}
+	for _, key := range []string{"gotify", "gotify_secret"} {
+		if _, exists := got[key]; exists {
+			t.Errorf("unsupported webhook key %q was retained: %#v", key, got)
+		}
+	}
+	if got := strings.Count(warnings.String(), "WARNING: unknown config key"); got != 1 {
+		t.Fatalf("unknown webhook warning count = %d, want 1; output: %s", got, warnings.String())
+	}
+	if !strings.Contains(warnings.String(), `server.contact.admin.webhooks_gotify`) {
+		t.Fatalf("unknown webhook warning does not name the key: %s", warnings.String())
+	}
+}
+
 func TestGeoIPBehaviorAndContentRestrictionValidation(t *testing.T) {
 	dir := t.TempDir()
 	content := []byte("server:\n  geoip:\n    unknown_behavior: block\n    tor_behavior: deny\n    content_restrictions:\n      us: [manpage:bHMAMQBsaW51eABlbg, manpage:not-base64, invalid:id:extra]\n      ZZ: [manpage:bHMAMQBsaW51eABlbg]\n      BAD: [manpage:bHMAMQBsaW51eABlbg]\n")
@@ -583,9 +614,17 @@ func TestLoadPrivacyCookieDefaultsWithPartialDropIn(t *testing.T) {
 }
 
 func TestLoad_UnknownConfigKeyIsIgnored(t *testing.T) {
+	var warnings bytes.Buffer
+	previousOutput := log.Writer()
+	log.SetOutput(&warnings)
+	defer log.SetOutput(previousOutput)
 	dir := t.TempDir()
 	content := []byte("server:\n  mode: development\n  unknown_option: true\n")
 	if err := os.WriteFile(filepath.Join(dir, "server.yml"), content, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	secrets := []byte("server:\n  token: operator-token\n  security:\n    encryption_key: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\n    encryption_key_version: v1\n")
+	if err := os.WriteFile(filepath.Join(dir, "secrets.yml"), secrets, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	cfg, err := Load(dir, dir)
@@ -594,6 +633,12 @@ func TestLoad_UnknownConfigKeyIsIgnored(t *testing.T) {
 	}
 	if cfg.Server.Mode != "development" {
 		t.Fatalf("known values should load while the unknown key is ignored; mode = %q", cfg.Server.Mode)
+	}
+	if got := strings.Count(warnings.String(), "WARNING: unknown config key"); got != 1 {
+		t.Fatalf("unknown-key warning count = %d, want 1; output: %s", got, warnings.String())
+	}
+	if !strings.Contains(warnings.String(), "server.unknown_option") {
+		t.Fatalf("unknown-key warning does not name the key: %s", warnings.String())
 	}
 }
 
@@ -696,6 +741,10 @@ func TestLoadWithSnapshotsRetainsMalformedAreaDropIn(t *testing.T) {
 }
 
 func TestLoadMapsLegacyDatabaseKeys(t *testing.T) {
+	var warnings bytes.Buffer
+	previousOutput := log.Writer()
+	log.SetOutput(&warnings)
+	defer log.SetOutput(previousOutput)
 	dir := t.TempDir()
 	content := []byte("database:\n  type: sqlite3\n  primary:\n    path: '{data_dir}/legacy.db'\n")
 	if err := os.WriteFile(filepath.Join(dir, "server.yml"), content, 0o600); err != nil {
@@ -710,6 +759,9 @@ func TestLoadMapsLegacyDatabaseKeys(t *testing.T) {
 	}
 	if cfg.Server.Database.URL != filepath.Join(dir, "legacy.db") || cfg.Server.Database.Path != filepath.Join(dir, "legacy.db") {
 		t.Errorf("legacy database URL/path = %q/%q", cfg.Server.Database.URL, cfg.Server.Database.Path)
+	}
+	if strings.Contains(warnings.String(), "unknown config key") {
+		t.Errorf("accepted legacy database keys produced an unknown-key warning: %s", warnings.String())
 	}
 }
 
