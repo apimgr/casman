@@ -61,7 +61,7 @@ container start does not print the token; it remains in the private
 
 ### Application logs
 
-`server.logs.level` defaults to `info` in production and `debug` in development
+`log.level` defaults to `info` in production and `debug` in development
 or debug mode; an explicit value overrides that mode default. Application and
 error records use text or JSON in `server.log` and `error.log`. HTTP requests
 use Apache combined, Nginx common, JSON, or the configured custom template in

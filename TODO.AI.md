@@ -40,8 +40,22 @@ coverage before synchronizing the sitemap and user documentation.
   inventory includes per-driver adoption coverage and GitLab scheduled-run
   verification. Canonical `log.syslog.forward_debug` and `metrics.loki.debug`
   now load into independent sink switches, and debug events are no longer
-  gated by a global setting. The remaining observability alignment includes
-  the full canonical Loki/syslog configuration shape and its documentation.
+  gated by a global setting. Canonical Loki and syslog settings, including
+  credential paths, are mapped to their runtime configuration and documented;
+  tests cover bearer and Basic authentication from `secrets.yml`. Loki plain
+  HTTP now accepts only loopback/private IPs or hostnames whose complete DNS
+  answer set is loopback/private; lookup failures fail closed. Focused Docker
+  tests cover mixed public/private DNS answers and URL validation. Canonical
+  syslog/Loki keys are now the only accepted config shape; legacy
+  `server.logs.remote` paths are ignored with the key-specific unknown-config
+  warning. The full Docker test gate passes remote recovery integration;
+  recovery observers now write to the recovered primary before maintenance can
+  clear. Other remaining items include per-driver database adoption coverage
+  and GitLab scheduled-run verification. Canonical logging keys now map to
+  runtime paths for levels, formats, file names, rotation, retention, audit
+  enablement, and audit group/file settings. Remaining PART 11 logging work
+  includes global and per-audit compression semantics, `log.audit.include_user_agent`,
+  and rejecting undocumented legacy `server.logs.*` configuration paths.
   Relevant AI.md checklist sections:
   PARTS 5, 8, 10–12, 16–17,
   22, 27, and 32; relevant files include `src/config/`, `src/server/`,
@@ -58,12 +72,12 @@ coverage before synchronizing the sitemap and user documentation.
   removed. PID detection matches the exact project executable name on Unix and
   Windows; tests start a project-named child process and the Windows package
   cross-compiles. The full Docker test gate and compiled server/client binary
-  checks pass. After full config load, `server.logs.level` now follows the
+  checks pass. After full config load, `log.level` now follows the
   selected mode unless explicitly configured, and typed per-kind settings
   apply to application, error, access, security, and optional debug files.
   Application records use text or JSON formats; recognized warning/error/debug
   records are routed by severity, writes enforce size/time rotation with
-  count and age retention, optional compression, and `server.logs.*` changes
+  count and age retention, optional compression, and `log.*` changes
   apply on reload. Unix runtime signals now ignore SIGHUP, reopen logs on
   SIGUSR1, dump safe status on SIGUSR2, and gracefully stop on SIGQUIT and the
   Linux container stop signal. The former seven-day deletion task
@@ -144,7 +158,14 @@ coverage before synchronizing the sitemap and user documentation.
   tagged as generated so first-run configuration persistence is retained.
   BSD backup-probe failures now capture path, owner, mode, and cause for the
   startup diagnostic. Focused Docker CLI/server tests pass; BSD runtime
-  behavior still requires native platform execution. The server also now
+  behavior still requires native platform execution. The pre-bind path
+  resolver now honors merged `data.dir`, `log.dir`, `cache.dir`, and
+  `backup.dir` values after flags and environment variables. Existing systemd,
+  OpenRC, and launchd service definitions now refresh during root startup;
+  unchanged definitions are left in place, systemd reloads only after a change,
+  and missing definitions are not installed. The early audit group/file read
+  now runs only in system mode. Focused tests are pending.
+  The server also now
   implements PART 8's `--baseurl` through config validation and hot reload,
   prefix-aware route dispatch, redirects, generated links, HTML templates,
   browser requests, the web manifest, and the service worker. The CLI/config/
@@ -533,7 +554,7 @@ coverage before synchronizing the sitemap and user documentation.
   table remains a queryable mirror. The authoritative JSONL writer now appends
   ULID entries with a SHA-256 chain, verifies current-file and anchor integrity,
   rotates with a filename-stem `.anchor`, and supports count/age retention and
-  compression. `server.logs.audit` enabled, time/size policy, keep, and
+  compression. `log.audit` enabled, time/size policy, keep, and
   compress settings are wired; startup cleanup skips the active audit file.
   Rotation uses UTC calendar boundaries and count retention filters archive
   names so it cannot delete the lock file. Security log formatting now supports
@@ -646,7 +667,7 @@ coverage before synchronizing the sitemap and user documentation.
   backup tasks, whose backup manager already records `backup.failed`; tests
   cover both task names.
   Audit access remains local-file-only as AI.md specifies. The configured
-  `server.logs.audit.filename` defaults to `audit.log`, rejects path separators
+  `log.audit.file` defaults to `audit.log`, rejects path separators
   and traversal names, and is used by runtime and CLI audit writers. The JSONL
   writer now derives its integrity-anchor filename from the configured audit
   filename; its rotation/reopen regression passes in the full Docker
@@ -936,7 +957,12 @@ coverage before synchronizing the sitemap and user documentation.
   insertion. Remote key material is compared with live `app_secrets` before file
   extraction; mismatches are logged as `restore.key_material_kept` and archived
   `pgp.*` files are skipped. The real sqld integration test now also verifies
-  cache sync and database recovery.
+  cache sync and database recovery. Recovery initialization temporarily routes
+  observer writes to the recovered primary after journal replay and full sync;
+  a regression verifies that write reaches the primary before degraded state
+  clears. Loki HTTP URL validation rejects public IPs, mixed public/private DNS
+  answers, empty answers, and lookup failures while allowing loopback/private
+  destinations.
   Latest AI.md alignment moves libSQL auth tokens out of legacy URL queries,
   supplies them through connector options, rejects URL token/TLS parameters,
   limits plain HTTP to private addresses, and prevents invalid database URLs
@@ -1342,6 +1368,10 @@ coverage before synchronizing the sitemap and user documentation.
   the mobile viewport matrix. Contact-form validation now marks only affected
   fields with `aria-invalid`, links them to the localized error text with
   `aria-describedby`, and has field-identification and template regressions.
+  Automated browser checks now also assert a skip link and target, main and
+  navigation landmarks, image alt attributes, one visible `h1`, and no skipped
+  heading levels on registered HTML routes; the updated browser matrix remains
+  to be rerun.
   Manual screen-reader acceptance and full WCAG conformance are not claimed
   complete.
   Relevant files: `src/common/i18n/`, `src/server/`, `src/client/`,

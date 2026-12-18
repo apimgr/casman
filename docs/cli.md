@@ -57,7 +57,7 @@ casman-cli stats
 | `--update COMMAND` | Check for CLI updates (`check`) or install one (`yes`) |
 | `--debug` | Enable debug logging |
 | `--lang CODE` | Select a supported output language or `auto` |
-| `--output FORMAT` | `table`, `json`, or `plain` output |
+| `--format FORMAT` | `table`, `json`, or `plain` output |
 | `--limit NUMBER` | Maximum search results (default: `20`) |
 | `--color auto\|yes\|no` | Color table headings; automatic mode respects `NO_COLOR`, `TERM=dumb`, and terminal detection |
 | `-h, --help` | Show help |
@@ -197,9 +197,9 @@ required; every GUI command is also available through the TUI and CLI. The
 native GUI toolkit does not yet provide a platform screen-reader bridge.
 The standard Makefile targets build the server and static client; optional GUI
 artifacts use the `gui` build tag in a platform-appropriate Docker build.
-Custom config files are secured as files, while their parent directories are
-left under the caller's control. The CLI preserves other YAML sections when it
-updates a server or token value.
+Named profiles inside the default config directory are secured as files, while
+their parent directories are left under the caller's control. The CLI preserves
+other YAML sections when it updates a server or token value.
 
 Server candidates are checked in this order: `--server`,
 `CASMAN_SERVER_PRIMARY`, `DOMAIN` with `PORT`, `server.primary` in the config
@@ -224,9 +224,13 @@ for that invocation only after `/api/autodiscover` confirms the project.
 config directory. `~` and `~/...` expand under the current user's home. A
 profile with no extension resolves to `.yml` unless an existing `.yml` or
 `.yaml` file is found, in that order. A supplied extension selects that exact
-path. A missing selected file is created as `.yml` when a valid server or
-token flag is saved; other missing config files produce a read error when
-loaded.
+path. A missing profile inside the default config directory is created as
+`.yml` when a valid server or token flag is saved. An absolute path outside
+that directory must already exist, is read-only, and is never created by the
+CLI. The CLI never changes its
+mode or writes server, token, or setup choices to it. On Unix, an external
+config cannot be writable by group or others. A credential-bearing external
+config readable by group or others produces one warning.
 
 The CLI checks its configured server's autodiscovery data at each invocation.
 Interactive runs prompt when an update is available. Non-interactive runs
@@ -244,7 +248,6 @@ installing a binary update always requires HTTPS.
 ```yaml
 update:
   auto: false
-  check_interval: per_invocation
 ```
 
 The CLI's `server` section supports `primary`, `api_version` (default `v1`;
@@ -267,7 +270,7 @@ and an explicit color preference may override `NO_COLOR`. Emoji uses
 `CASMAN_OUTPUT_EMOJI` > config > automatic detection; an explicit value may
 override `NO_COLOR`, but emojis are always disabled for `TERM=dumb` and for
 non-terminal output. JSON and plain output remain free of ANSI escapes.
-`--output` is the only output-format flag. Quiet and verbose are configured
+`--format` is the only output-format flag. Quiet and verbose are configured
 through `output.quiet` and `output.verbose`.
 
 Search results use `defaults.limit` (default `20`). `--limit NUMBER` overrides
@@ -292,7 +295,7 @@ evicted oldest-first when the configured size cap is exceeded. Cache files
 use mode `0600` and the directory uses mode `0700` on Unix. Health and token
 checks bypass the response cache.
 
-The `logging` section supports `level` (default `warn`), `file` (default
+The `log` section supports `level` (default `warn`), `file` (default
 `~/.local/log/casapps/casman/cli.log` on Unix-like systems), `rotate` (default
 `weekly,50MB`), and `keep` (default `none`). Rotation happens when either the
 schedule or size limit is reached. The default removes the rotated log

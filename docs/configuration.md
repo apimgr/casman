@@ -102,39 +102,40 @@ metrics:
 ```
 
 ```yaml
-server:
-  logs:
-    remote:
-      loki:
-        enabled: true
-        push_url: https://logs.example.com/loki/api/v1/push
-        tenant_id: production
-        labels:
-          service: casman
-          environment: production
-        batch_size: 1000
-        flush_interval: 1s
-        queue_capacity: 10000
-      syslog:
-        enabled: true
-        address: logs.example.com
-        transport: tls
-        app_name: casman
-        facility: user
-        tls:
-          verify_peer: true
-          ca_file: collector-ca.pem
+log:
+  syslog:
+    enabled: true
+    forward_debug: false
+    address: logs.example.com
+    transport: tls
+    tls_verify_peer: true
+    tls_ca_file: collector-ca.pem
+metrics:
+  loki:
+    enabled: true
+    debug: false
+    url: https://logs.example.com/loki/api/v1/push
+    tenant: production
+    environment: production
 ```
 
-Store Loki bearer or Basic credentials only in `secrets.yml`; never put them
-in `push_url`. Loki push URLs must end in `/loki/api/v1/push`; labels are
-restricted to low-cardinality service and environment values. Syslog supports
+Store Loki bearer or Basic credentials in `secrets.yml` using
+`metrics.loki.token.push`, or `metrics.loki.username` and
+`metrics.loki.password`. Never put credentials in `metrics.loki.url`. Loki push
+URLs must end in `/loki/api/v1/push`; labels are restricted to low-cardinality
+service and environment values. HTTPS is recommended for Loki; plain HTTP is
+accepted only for loopback or private-network addresses. A hostname is accepted
+only when every resolved address is loopback or private, and lookup failures
+disable Loki delivery. Syslog supports
 UDP (port 514), octet-counted TCP (port 514), and TLS (port 6514). TLS verifies
 the peer by default, requires TLS 1.2 or newer, and can use an optional CA and
 mutual TLS client certificate. TLS files are resolved under
 `{config_dir}/ssl/`, the private key is mode `0600`, and backups preserve
 referenced files at their configured paths. Plain UDP/TCP do not authenticate
 or encrypt the collector connection.
+
+The server generates `metrics.loki.token.pull` in `secrets.yml` for the
+read-only Loki delivery-status endpoint. It is separate from the push token.
 
 Audit logging is enabled by default. Its categories can be disabled
 independently; unspecified categories remain enabled. Token-use events are

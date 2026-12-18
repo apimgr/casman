@@ -46415,6 +46415,7 @@ Documentation uses MkDocs Material theme with dark/light/auto switching.
 3. Standalone projects may use just `{project_name}`
 4. Custom domains require RTD paid plan or manual DNS setup
 5. **Before the RTD project exists:** set `site_url` to the predictable default `https://{project_org}-{project_name}.readthedocs.io` and create the RTD project under the name `{project_org}-{project_name}` so the two match. When the dashboard later shows a different URL (name taken, custom domain), correct `site_url`, the README badge and the links in ONE commit. Never commit an empty `site_url` or a placeholder such as `{RTD_URL}`
+6. **RTD not configured (no RTD project, or the owner has not set up the RTD account, repository import, webhook or API token):** creating the RTD project and its webhook or token is an owner action in the RTD dashboard; never create, invent or require it, and no workflow, build or test needs an RTD token or a live RTD site. In that state: `docs/`, `mkdocs.yml`, `.readthedocs.yaml` and `docs/requirements.txt` are still written in full; the local MkDocs build (`mkdocs build`) is the documentation gate; `site_url` keeps the predictable default of item 5; the README docs badge, the admin footer Docs link and every other link to the RTD URL are omitted (never a placeholder, never `docs-unknown`, never an unanswered URL); report it once as an owner follow-up (`RTD not configured`), never as a failed gate. When the RTD project exists and its URL answers, add the badge and the links in ONE commit.
 
 ## Required Files
 
@@ -55232,7 +55233,7 @@ make docker
   - [ ] docs/integrations.md
   - [ ] docs/development.md
   - [ ] docs/translating.md
-- [ ] ReadTheDocs builds successfully
+- [ ] ReadTheDocs builds successfully (when the RTD project exists; otherwise the local MkDocs build passes and `RTD not configured` is reported as an owner follow-up)
 - [ ] Documentation badge in README.md (only when a documentation deployment exists and answers; otherwise omitted, PART 29)
 
 **PART 30: I18N & A11Y**
@@ -56360,7 +56361,7 @@ Implement the required client, then any project-specific optional features:
 5. **Create theme CSS files**
 6. **Test local MkDocs build:** `mkdocs serve`
 
-**Test:** Documentation builds and deploys to ReadTheDocs
+**Test:** the local MkDocs build succeeds; it also deploys to ReadTheDocs when the RTD project exists (otherwise `RTD not configured` is reported as an owner follow-up)
 
 #### Step 10: Project-Specific (IDEA.md)
 
@@ -56433,7 +56434,7 @@ Implement the required client, then any project-specific optional features:
 - [ ] docs/ directory structure created
 - [ ] All required .md files in docs/
 - [ ] mkdocs.yml configured
-- [ ] ReadTheDocs configured
+- [ ] ReadTheDocs configured (or reported as `RTD not configured`; PART 30)
 - [ ] Documentation builds successfully
 
 ### Final Validation
