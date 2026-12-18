@@ -13,6 +13,7 @@
 - Keep restart-only settings and runtime reload behavior aligned with PART 12.
 - Keep libSQL credentials in the separate secret token field; normalize legacy URL tokens without exposing them, and use the system trust store for private CAs.
 - A rejected database URL never falls back to SQLite or blocks startup: maintenance mode serves health and retries the saved URL.
+- Webhook transports are closed: built-ins are Telegram, Discord, Slack, and generic; any additional adapter and `webhooks_*` key must be declared by name in IDEA.md `## Business logic`, while undeclared keys are ignored with the single unknown-key warning.
 
 ## CURRENT SPEC DETAILS
 

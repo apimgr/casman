@@ -12,6 +12,7 @@
 - Use the specified database schema, migrations, encryption, audit, and logging behavior.
 - Pass libSQL auth through its connector option; never append credentials or TLS settings to its URL.
 - Run Tor/I2P as optional managed features according to their distinct enablement rules.
+- Emit `Server-Timing` only in debug mode when `web.headers.server_timing_in_debug_only` is true; false disables it even in debug mode, and production always strips it.
 
 ## KEY DECISIONS (pre-answered)
 

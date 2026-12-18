@@ -9,6 +9,7 @@
 
 ## CRITICAL - ALWAYS DO
 - Read the exact relevant AI.md sections before each implementation area and follow their cross-references.
+- Before editing a topic, inventory its names, synonyms, paths, limits, and rule wording across code, tests, docs, config, templates, examples, CI, Makefiles, checklists, IDEA.md, TODO.AI.md, and `.claude/rules/*.md`; read and classify every hit, update every place that states the rule, then search again and account for remaining hits.
 - Recheck current spec fingerprints at every required checkpoint; after compaction, re-read only changed sections.
 - Keep IDEA.md, code, tests, docs, and generated references aligned; update IDEA.md when product behavior changes.
 - Finish each resolved unit of work, verify it, and record project work using TODO.AI.md rules.

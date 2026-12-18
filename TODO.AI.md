@@ -6,6 +6,42 @@ coverage before synchronizing the sitemap and user documentation.
 
 ## High (P1)
 
+- [ ] Reconcile the December 16–18 AI.md acceptance additions against code,
+  tests, configuration, docs, and CI. The recent checklist adds explicit
+  criteria for declared webhook transports and unknown-key handling; per-driver
+  database adoption; undecorated log records, debug-only `Server-Timing`,
+  cause-free `cli.token_rejected` events, and Loki/syslog debug routing;
+  listener profiles; scoped JavaScript and EventSource updates; label and tile
+  sizing; Tor/I2P external-link rendering; `Auto-Submitted` behavior; staged
+  update version-selector lifecycle; stable tag-prefix detection; GitLab
+  `SCHEDULE_TARGET`; and GUI-unavailable mode resolution. Record each criterion
+  as complete only after checking its full AI.md contract and the relevant
+  implementation and acceptance coverage. `Server-Timing` now collects
+  request-scoped database and template-render durations and is gated by debug
+  mode, config, and production mode; primary validation is pending. Stable
+  previous-tag selection now handles bare, `v`, and `V` stable tags and excludes
+  beta tags in the GitHub/Gitea/Forgejo release workflows; hosted validation is
+  pending. No scoped JavaScript files are declared or present; inspect the
+  global `app.js` feature inventory against the scoped-file rules. GitLab's
+  binary test/build/SBOM/
+  release jobs now require `SCHEDULE_TARGET=binary`, and its devel image job
+  skips schedules unless `SCHEDULE_TARGET=image`; hosted schedule execution
+  still needs verification. Staged version-selector creation and cleanup are
+  implemented, but the required Unix active-channel validation is blocked by
+  an AI.md conflict: PART 5's early-read allowlist
+  omits `update.branch`, while PART 22 step 7b requires this check before the
+  full config load. Do not add an early read until the authoritative spec
+  resolves the conflict. A second internal contradiction concerns webhook
+  transports: PART 17 lists Mattermost, Pushover, and Gotify as built-in
+  adapters, while the new PART 5 checklist says transports beyond Telegram,
+  Discord, Slack, and generic exist only when IDEA.md declares them. IDEA.md
+  declares none, and the implementation currently supports all three. Do not
+  remove or declare transports until the spec resolves whether they are
+  built-in or project-specific. Relevant AI.md checklist sections:
+  PARTS 5, 8, 10–12, 16–17,
+  22, 27, and 32; relevant files include `src/config/`, `src/server/`,
+  `src/smtp/`, `src/client/`, `.gitlab-ci.yml`, and `IDEA.md`.
+
 - [ ] Finish PART 8 startup sequencing across every entry path. The CLI now
   freezes paths, prepares root-owned directories and private modes before the
   early config peek, daemonizes before binding, binds privileged HTTP sockets,

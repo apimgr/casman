@@ -324,6 +324,11 @@ reported network failures; zero disables NEL reporting by sample, while
 `web.csp.reports_sample_rate` samples logged CSP violations; supported browser
 report requests still receive the same empty `204` response.
 
+`web.headers.server_timing_in_debug_only` defaults to `true`. The server emits
+`Server-Timing` with database, template-render, and total request durations only
+when debug behavior is enabled outside production. Set it to `false` to omit
+the header even in debug mode; production responses always remove it.
+
 `web.ui.theme` sets the default visitor theme (`dark`, `light`, or `auto`) when
 no preference cookie is present. `web.ui.accent` accepts `#RRGGBB`; invalid
 values are ignored with a warning. The server derives dark and light accent

@@ -12,6 +12,8 @@
 - Keep lint, tests, security scans, build dependencies, image scanning, and coverage enforcement aligned across providers.
 - Validate workflow YAML and required permissions before completion.
 - On Windows, updater attempt state is handed to the restarted service through the protected pending record; validate this recovery path with the release workflow.
+- Stable release selection must match bare, `v`-prefixed, and `V`-prefixed semantic version tags while excluding beta tags.
+- GitLab schedules use `SCHEDULE_TARGET=binary` for the devel binary pipeline and `SCHEDULE_TARGET=image` for the devel image pipeline; every schedule job rule checks the target so an unset target starts neither pipeline.
 
 ## KEY DECISIONS (pre-answered)
 
