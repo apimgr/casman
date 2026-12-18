@@ -18403,7 +18403,7 @@ proxy:
   ip_header: auto
 ```
 
-**Terms.** In this specification `trusted_proxies` names the effective trusted set (the always-trusted ranges plus the `proxy.trusted` list), `additional` is the `proxy.trusted` list and `client_ip_header` is the `proxy.ip_header` key; they are concepts, never configuration keys, and only `proxy.trusted` and `proxy.ip_header` appear in `server.yml`.
+**Terms.** In this specification `trusted_proxies` names the effective trusted set (the always-trusted ranges plus the `proxy.trusted` list), `additional` is the `proxy.trusted` list and `client_ip_header` is the `proxy.ip_header` key; they are concepts, never configuration keys, and only `proxy.trusted` and `proxy.ip_header` appear in `server.yml`. `proxy.trusted` takes only single IP addresses and CIDRs; a DNS name is an invalid entry (the invalid-value rule of the layer), because trust that follows a name resolved at request time could be moved by whoever controls that DNS record.
 
 **Used by `X-Forwarded-*` trust gate.** Every header-based detection chain in the spec — `BuildURL(r, ...)` (PART 8 → "Resolution Order"), CORS allow-list resolution (PART 16), CSP `connect-src` learning, domain-learning algorithm — only honors the following proxy headers when the **immediate peer's IP** is in `trusted_proxies` (the always-trusted ranges in the table below, which include the configured listen address's `/24`, plus the `additional` allow-list):
 
