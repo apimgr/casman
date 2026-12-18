@@ -390,7 +390,6 @@ type LogsConfig struct {
 }
 
 type RemoteLogsConfig struct {
-	IncludeDebug bool               `yaml:"include_debug"`
 	Loki         RemoteLokiConfig   `yaml:"loki"`
 	Syslog       RemoteSyslogConfig `yaml:"syslog"`
 }

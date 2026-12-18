@@ -37,8 +37,11 @@ coverage before synchronizing the sitemap and user documentation.
   but failed image scanning on three HIGH BusyBox-family findings. The runtime
   Dockerfile now upgrades Alpine packages; a local Trivy scan reports zero
   HIGH/CRITICAL findings. Hosted confirmation remains pending. The remaining
-  inventory includes per-driver adoption coverage, per-sink debug-forwarding
-  key alignment, and GitLab scheduled-run verification.
+  inventory includes per-driver adoption coverage and GitLab scheduled-run
+  verification. Canonical `log.syslog.forward_debug` and `metrics.loki.debug`
+  now load into independent sink switches, and debug events are no longer
+  gated by a global setting. The remaining observability alignment includes
+  the full canonical Loki/syslog configuration shape and its documentation.
   Relevant AI.md checklist sections:
   PARTS 5, 8, 10–12, 16–17,
   22, 27, and 32; relevant files include `src/config/`, `src/server/`,

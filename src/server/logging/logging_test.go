@@ -108,6 +108,35 @@ func TestRemoteSyslogFormatsRFC5424AndRedactsBeforeQueueing(t *testing.T) {
 	}
 }
 
+func TestDebugForwardingIsIndependentPerRemoteSink(t *testing.T) {
+	cfg := loggingTestConfig(t.TempDir())
+	manager, err := New(cfg)
+	if err != nil {
+		t.Fatalf("create manager: %v", err)
+	}
+	t.Cleanup(func() {
+		if err := manager.Close(); err != nil {
+			t.Errorf("close manager: %v", err)
+		}
+	})
+
+	syslogQueue := make(chan remoteSyslogMessage, 1)
+	lokiQueue := make(chan remoteSyslogMessage, 1)
+	manager.remoteSyslog = &remoteSyslogSink{config: config.RemoteSyslogConfig{ForwardDebug: true}, queue: syslogQueue}
+	manager.remoteLoki = &remoteLokiSink{config: config.RemoteLokiConfig{ForwardDebug: false}, queue: lokiQueue}
+	if _, err := manager.Write([]byte("[DEBUG] diagnostic\n")); err != nil {
+		t.Fatalf("write debug event: %v", err)
+	}
+	if got := len(syslogQueue); got != 1 {
+		t.Fatalf("syslog debug events = %d, want 1", got)
+	}
+	if got := len(lokiQueue); got != 0 {
+		t.Fatalf("Loki debug events = %d, want 0", got)
+	}
+	manager.remoteSyslog = nil
+	manager.remoteLoki = nil
+}
+
 func TestRemoteLokiPushBatchUsesBoundedLabelsAndRedacts(t *testing.T) {
 	var requestBody map[string][]struct {
 		Stream map[string]string `json:"stream"`

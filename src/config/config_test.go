@@ -2768,6 +2768,21 @@ func TestValidateRemoteSyslogDefaultsAndNormalizesTLS(t *testing.T) {
 	}
 }
 
+func TestLoadCanonicalRemoteDebugSwitches(t *testing.T) {
+	dir := t.TempDir()
+	content := "log:\n  syslog:\n    forward_debug: true\nmetrics:\n  loki:\n    debug: true\n"
+	if err := os.WriteFile(filepath.Join(dir, "server.yml"), []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := LoadWithPathOverrides(PathConfig{ConfigDir: dir, DataDir: dir})
+	if err != nil {
+		t.Fatalf("load config: %v", err)
+	}
+	if !cfg.Server.Logs.Remote.Syslog.ForwardDebug || !cfg.Server.Logs.Remote.Loki.ForwardDebug {
+		t.Fatalf("remote debug switches = syslog:%t loki:%t", cfg.Server.Logs.Remote.Syslog.ForwardDebug, cfg.Server.Logs.Remote.Loki.ForwardDebug)
+	}
+}
+
 func TestValidateRemoteSyslogRequiresAddressAndValidTransport(t *testing.T) {
 	logs := LogsConfig{Remote: RemoteLogsConfig{Syslog: RemoteSyslogConfig{Enabled: true, Transport: "icmp"}}}
 	validateLogsConfig(&logs, "production", "server.yml")

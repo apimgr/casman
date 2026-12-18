@@ -88,7 +88,18 @@ Remote delivery is optional and disabled by default. Local files remain the
 canonical record. Loki and syslog use independent bounded queues, retry
 transient failures, and redact configured credentials before forwarding.
 Queue overflow drops the newest event and increments a drop counter. Debug
-events are excluded unless the individual sink sets `forward_debug: true`.
+events are excluded unless the individual sink enables its switch:
+`log.syslog.forward_debug` for syslog and `metrics.loki.debug` for Loki. These
+switches are independent and default to `false`.
+
+```yaml
+log:
+  syslog:
+    forward_debug: false
+metrics:
+  loki:
+    debug: false
+```
 
 ```yaml
 server:

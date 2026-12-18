@@ -44,7 +44,6 @@ type Manager struct {
 	closed         bool
 	remoteSyslog   *remoteSyslogSink
 	remoteLoki     *remoteLokiSink
-	includeDebug   bool
 }
 
 type filePolicy struct {
@@ -164,7 +163,6 @@ func (m *Manager) Apply(cfg *config.Config) error {
 	m.dir, m.level, m.configs, m.files, m.opened = dir, cfg.Server.Logs.Level, policies, opened, started
 	m.remoteSyslog = remoteSyslog
 	m.remoteLoki = remoteLoki
-	m.includeDebug = cfg.Server.Logs.Remote.IncludeDebug
 	m.pruned = make(map[string]time.Time, len(policies))
 	m.mu.Unlock()
 	previousRemote.Close()
@@ -478,7 +476,7 @@ func (m *Manager) writeRawLocked(kind, data string) error {
 		}
 		forwardedKind := kind == "access" || kind == "server" || kind == "error" || kind == "security" || kind == "audit"
 		if kind == "debug" || level == "debug" {
-			forwardedKind = kind == "debug" && m.includeDebug
+			forwardedKind = kind == "debug"
 		}
 		if forwardedKind {
 			message := remoteSyslogMessage{kind: kind, line: data, level: level, time: time.Now().UTC()}

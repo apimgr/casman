@@ -1663,6 +1663,8 @@ func applyConfigFile(path string, current, defaults map[string]interface{}, secr
 		}
 	}
 	normalizeLegacyDatabase(values)
+	moveConfigPath(values, "log.syslog.forward_debug", "server.logs.remote.syslog.forward_debug", nil)
+	moveConfigPath(values, "metrics.loki.debug", "server.logs.remote.loki.forward_debug", nil)
 	for _, key := range removeUnsupportedWebhookTransports(values) {
 		warnUnknownConfigKeyOnce(unknownWarnings, key, path)
 	}
