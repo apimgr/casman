@@ -312,7 +312,7 @@ permission rules, business invariants. The HOW lives in AI.md PARTS 0-32; PART 3
 - A prohibition or a closed list in this spec ("never", "only", "the complete list") governs how something is done; on its own it is never a reason to remove a feature. Removing one needs an explicit instruction from the user, or `IDEA.md` / `SPEC.md` naming it as a non-goal
 - When the form cannot change without losing the function, stop and record the conflict in `TODO.AI.md` and report it as a spec defect instead of choosing
 - An existing test is never deleted, skipped or weakened to make a change pass; a removed or weakened test is a regression
-- **Search and read before every change:** find the code, the tests and the spec rule the change touches (search the codebase and this file), read them, then change them; never write from memory or assumption
+- **Search and read before every change:** find the code, the tests and the spec rule the change touches (search the codebase and this file), read them, then change them; never write from memory or assumption; then inventory the WHOLE topic before the first edit: list its terms (the name, synonyms, file names and paths, numbers and limits, and the wording that states it such as "only", "all", "one", "never more than"), grep each across the project (code, tests, docs, config, i18n catalogs, templates, examples, directory trees, checklists, CI and Makefile steps, `.claude/rules/*.md`, `IDEA.md`, `TODO.AI.md`) and this file, read every hit in its section and classify it as change, keep (with the reason) or reference, change every place that states the rule, then grep again so that each remaining hit is a deliberate keep; state the inventory (terms, counts, places kept and why) in the report. A change that edits only the place the task names while other places of the same topic remain is not finished
 
 ## ⚠️ CRITICAL: Spec-Driven and Test-Driven ⚠️
 
@@ -1469,6 +1469,7 @@ paths:
 ## CRITICAL - ALWAYS DO
 - ✅ Read relevant PART before implementing ANY feature
 - ✅ Search AI.md before asking questions (answer is likely there)
+- ✅ Inventory the whole topic before the first edit (every term, file name, number and limit, in code, tests, docs, config, examples, checklists and rule files), change every place of it and grep again - never only the place the task names
 - ✅ Follow spec EXACTLY - no "improvements" without approval
 - ✅ Update IDEA.md when features change
 - ✅ Keep all docs in sync with code
@@ -1729,6 +1730,7 @@ Purpose:
 2. Does this follow the spec EXACTLY? (If unsure → check spec)
 3. Am I guessing or do I KNOW from the spec? (If guessing → read spec)
 4. Would this pass the compliance checklist? (AI.md FINAL section)
+5. Have I inventoried the WHOLE topic? Grep every term, synonym, file name, number and limit of the rule across code, tests, docs, config, i18n, examples, checklists and `.claude/rules/*.md`, read every hit, change every place that states it, then grep again (AI.md PART 0, "Search and read before every change")
 
 **WHEN IN DOUBT: READ THE SPEC. DO NOT GUESS.** (A UI detail the spec does not define is decided by "UI/UX When a Detail Is Not Defined", not asked.)
 
@@ -1862,6 +1864,7 @@ Ask yourself:
 2. Does this follow the spec EXACTLY?
 3. Am I guessing or do I KNOW from the spec?
 4. Would this pass the compliance checklist?
+5. Have I inventoried the WHOLE topic (every term, file name, number and limit, in code, tests, docs, config and rule files) and changed every place that states it, not only the place the task names?
 
 If unsure: READ THE SPEC. Do not guess.
 ```
@@ -2784,6 +2787,7 @@ Before I proceed, can you confirm [specific question]?
 4. CRITICAL - ALWAYS DO section (from relevant PARTs)
 5. Key rules summary (extracted from PART content)
 6. Reference: `For complete details, see AI.md PART X, Y, Z`
+7. `ai-rules.md` additionally carries the topic-inventory rule of PART 0 ("Search and read before every change") under CRITICAL - ALWAYS DO
 
 **Trigger Conditions:**
 - `.claude/rules/` directory does not exist → Create all files
@@ -3390,6 +3394,7 @@ Logout cleared the cookie in the browser but kept the session row valid, so a co
 4. Section: `## CRITICAL - ALWAYS DO`
 5. Key rules summary (tables, lists)
 6. Reference: `For complete details, see AI.md PART X, Y, Z`
+7. `ai-rules.md` additionally carries the topic-inventory rule of PART 0 ("Search and read before every change") under CRITICAL - ALWAYS DO
 
 **If rule files missing or incorrect:** Regenerate from AI.md using the templates in PART 0.
 
@@ -54708,6 +54713,7 @@ maintainer_email: jane@example.com
 - [ ] **CRITICAL - NEVER DO section** - lists prohibited actions from relevant PARTs
 - [ ] **CRITICAL - ALWAYS DO section** - lists mandatory requirements from relevant PARTs
 - [ ] **Reference line** - `For complete details, see AI.md PART X, Y, Z`
+- [ ] **`ai-rules.md` carries the topic-inventory rule** - under CRITICAL - ALWAYS DO, and the loader carries it in "Before ANY Code Change"
 - [ ] **Not outdated** - rule files regenerated when AI.md modified
 
 ### Project Memory (.claude/memory/)
