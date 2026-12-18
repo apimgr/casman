@@ -4723,7 +4723,7 @@ Content-Type: application/json
 |----------|---------------|-------------------|
 | Token rotation | Prevent stale credentials | Warn before expiry, provide renewal flow |
 | Rate limiting | Prevent abuse | Clear error message with retry time |
-| CAPTCHA | Prevent bots | Login and other authenticated forms: only after failed attempts, not first try. Anonymous public submit forms (`/server/contact`, security report): on every submission - there is no failed attempt to wait for and the form is the spam target |
+| CAPTCHA | Prevent bots | Login and other authenticated forms: only after failed attempts, not first try. Anonymous public submit forms (`/server/contact`, security report): on every first-step submission (`submit`) - there is no failed attempt to wait for and the form is the spam target; the second call of the two-step contact flow (`confirm`) does not repeat it, because its signed `review_token` proves the captcha passed at `submit` |
 
 **Rule:** solve usability problems by improving workflow, defaults, messaging, and automation - not by weakening protections that guard an internet-facing server.
 
