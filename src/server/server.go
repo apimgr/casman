@@ -260,6 +260,9 @@ func (s *Server) initializeSecurityReports(cfg *config.Config) error {
 		s.rateLimiter.SetIdentityKey(installationSecret)
 	}
 	s.securityDB = reports
+	s.handlers.SetOwnerTokenViewKeys(func() ([]byte, []byte, error) {
+		return reports.CookieSigningKeys(time.Now().UTC())
+	})
 	csrfSecret, err := reports.AppSecretBytes("csrf_token_secret")
 	if err != nil {
 		return fmt.Errorf("load CSRF signing secret: %w", err)
@@ -758,6 +761,9 @@ func NewWithStartup(cfg *config.Config, version, commitID, buildDate string, sta
 				s.rateLimiter.SetIdentityKey(installationSecret)
 			}
 			s.securityDB = reports
+			s.handlers.SetOwnerTokenViewKeys(func() ([]byte, []byte, error) {
+				return reports.CookieSigningKeys(time.Now().UTC())
+			})
 			csrfSecret, secretErr := reports.AppSecretBytes("csrf_token_secret")
 			if secretErr != nil {
 				_ = s.Close()
@@ -2202,11 +2208,18 @@ func (s *Server) registerScheduledTasks() {
 	})
 	// Remove unused CAPTCHA challenges on the same cadence as token cleanup.
 	s.scheduler.AddTask("token_cleanup", "@every 15m", true, func(ctx context.Context) error {
-		if s.securityDB == nil {
-			return nil
+		if s.handlers != nil && s.handlers.Database() != nil {
+			if err := s.handlers.Database().CleanupTokenViewNonces(ctx, time.Now().UTC()); err != nil {
+				return err
+			}
 		}
-		now := time.Now().UTC()
-		return s.securityDB.CleanupCaptchas(now)
+		if s.securityDB != nil {
+			return s.securityDB.CleanupCaptchas(time.Now().UTC())
+		}
+		return nil
+	})
+	s.scheduler.AddTask("cookie_key_rotation", "30 3 * * *", true, func(ctx context.Context) error {
+		return s.rotateCookieSigningKey(ctx)
 	})
 	s.scheduler.AddTask("ip_block_cleanup", "@every 1m", true, func(ctx context.Context) error {
 		if s.ipBlocks == nil {
@@ -2469,6 +2482,24 @@ func (s *Server) registerScheduledTasks() {
 		}
 		return s.blocklists.Update(ctx, scheduler.IsManualRun(ctx))
 	})
+}
+
+func (s *Server) rotateCookieSigningKey(_ context.Context) error {
+	if s == nil || s.securityDB == nil || s.handlers == nil || s.handlers.Database() == nil || s.handlers.Database().RemoteOffline() {
+		return nil
+	}
+	rotated, err := s.securityDB.RotateCookieSigningKeyIfDue(time.Now().UTC())
+	if err != nil {
+		log.Printf("WARN: cookie signing key rotation failed: %v", err)
+		return nil
+	}
+	if rotated {
+		s.logAudit(store.AuditEvent{
+			Level: "info", Category: "security", Action: "security.cookie_signing_key_rotated",
+			ActorType: "scheduler", Details: `{"reason":"scheduled 90-day rotation","recovered":false}`, Success: true,
+		})
+	}
+	return nil
 }
 
 func sameTrustedPrefixes(left, right []netip.Prefix) bool {

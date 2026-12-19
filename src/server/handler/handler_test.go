@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -45,6 +46,9 @@ func newTestHandlers(t *testing.T) *Handlers {
 		buildDate: "2024-01-01",
 		startTime: time.Now().Add(-90 * time.Minute),
 		tmpl:      tmpl,
+		ownerTokenViewKeys: func() ([]byte, []byte, error) {
+			return bytes.Repeat([]byte{0x5a}, 32), nil, nil
+		},
 	}
 }
 

@@ -134,20 +134,24 @@ func (h *Handlers) OwnerTokens(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 			if view, viewErr := r.Cookie(ownerTokenViewCookieName); viewErr == nil {
-				http.SetCookie(w, &http.Cookie{Name: ownerTokenViewCookieName, Value: "", Path: prefixRequestPath(r, h.ConfigSnapshot(), "/server/preferences/tokens"), MaxAge: -1, HttpOnly: true, Secure: !i2p.IsI2PRequest(r), SameSite: http.SameSiteStrictMode})
-				if view.Value == "primary" {
+				http.SetCookie(w, &http.Cookie{Name: ownerTokenViewCookieName, Value: "", Path: prefixRequestPath(r, h.ConfigSnapshot(), "/server/preferences/tokens"), MaxAge: 0, Expires: time.Unix(1, 0), HttpOnly: true, Secure: !i2p.IsI2PRequest(r), SameSite: http.SameSiteStrictMode})
+				card, nonce, expiry, valid := h.parseOwnerTokenViewCookie(view.Value, time.Now().UTC())
+				consumed := valid && h.Database().ConsumeTokenViewNonce(r.Context(), nonce, expiry) == nil
+				if consumed && card == "primary" {
 					if raw, openErr := h.openOwnerToken(*primary); openErr == nil {
 						data.RevealValue = raw
 						w.Header().Set("Cache-Control", "no-store")
 					}
-				} else if linked, found := h.ownerTokenByID(primary.OwnerID, view.Value); found && linked.Kind == "linked" {
-					if raw, openErr := h.openOwnerToken(linked); openErr == nil {
-						for index := range data.Linked {
-							if data.Linked[index].ID == linked.ID {
-								data.Linked[index].Revealed = raw
+				} else if consumed {
+					if linked, found := h.ownerTokenByID(primary.OwnerID, card); found && linked.Kind == "linked" {
+						if raw, openErr := h.openOwnerToken(linked); openErr == nil {
+							for index := range data.Linked {
+								if data.Linked[index].ID == linked.ID {
+									data.Linked[index].Revealed = raw
+								}
 							}
+							w.Header().Set("Cache-Control", "no-store")
 						}
-						w.Header().Set("Cache-Control", "no-store")
 					}
 				}
 			}
@@ -535,7 +539,7 @@ func (h *Handlers) issueOwnerToken(w http.ResponseWriter, r *http.Request, api b
 		return
 	}
 	h.setOwnerTokenCookie(w, value, now, r)
-	http.SetCookie(w, &http.Cookie{Name: ownerTokenViewCookieName, Value: "primary", Path: prefixRequestPath(r, h.ConfigSnapshot(), "/server/preferences/tokens"), MaxAge: 60, HttpOnly: true, Secure: !i2p.IsI2PRequest(r), SameSite: http.SameSiteStrictMode})
+	h.setOwnerTokenViewCookie(w, r, "primary")
 	redirectTokenNotice(w, r, h.ConfigSnapshot(), "primary", "created")
 }
 
@@ -549,7 +553,12 @@ func (h *Handlers) setOwnerTokenCookie(w http.ResponseWriter, token string, now 
 }
 
 func (h *Handlers) setOwnerTokenViewCookie(w http.ResponseWriter, r *http.Request, value string) {
-	http.SetCookie(w, &http.Cookie{Name: ownerTokenViewCookieName, Value: value, Path: prefixRequestPath(r, h.ConfigSnapshot(), "/server/preferences/tokens"), MaxAge: 60, HttpOnly: true, Secure: !i2p.IsI2PRequest(r), SameSite: http.SameSiteStrictMode})
+	signed, err := h.signOwnerTokenViewCookie(value, time.Now().UTC())
+	if err != nil {
+		log.Printf("WARN: could not prepare one-time token reveal")
+		return
+	}
+	http.SetCookie(w, &http.Cookie{Name: ownerTokenViewCookieName, Value: signed, Path: prefixRequestPath(r, h.ConfigSnapshot(), "/server/preferences/tokens"), MaxAge: 60, Expires: time.Now().UTC().Add(time.Minute), HttpOnly: true, Secure: !i2p.IsI2PRequest(r), SameSite: http.SameSiteStrictMode})
 }
 
 func bearerToken(value string) string {

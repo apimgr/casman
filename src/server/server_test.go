@@ -22,6 +22,7 @@ import (
 	"github.com/casapps/casman/src/server/handler"
 	serverlogging "github.com/casapps/casman/src/server/logging"
 	"github.com/casapps/casman/src/server/requestinfo"
+	"github.com/casapps/casman/src/server/securityreport"
 	"github.com/casapps/casman/src/server/store"
 	"github.com/casapps/casman/src/ssl"
 )
@@ -541,12 +542,13 @@ func TestSecurityMaintenanceTasksAreRegistered(t *testing.T) {
 	s := &Server{cfg: &config.Config{}, scheduler: scheduler.New("UTC")}
 	s.registerScheduledTasks()
 	for name, schedule := range map[string]string{
-		"webhook_delivery":   "@every 1m",
-		"security_cleanup":   "30 3 * * *",
-		"keyserver_retry":    "@every 15m",
-		"audit_log_rotation": "@every 1m",
-		"backup_daily":       "0 2 * * *",
-		"backup_hourly":      "@hourly",
+		"webhook_delivery":    "@every 1m",
+		"cookie_key_rotation": "30 3 * * *",
+		"security_cleanup":    "30 3 * * *",
+		"keyserver_retry":     "@every 15m",
+		"audit_log_rotation":  "@every 1m",
+		"backup_daily":        "0 2 * * *",
+		"backup_hourly":       "@hourly",
 	} {
 		task, ok := s.scheduler.GetTask(name)
 		if !ok {
@@ -556,6 +558,42 @@ func TestSecurityMaintenanceTasksAreRegistered(t *testing.T) {
 		if task.Schedule != schedule || task.Enabled != wantEnabled {
 			t.Errorf("task %q = schedule %q enabled %t, want %q enabled=%t", name, task.Schedule, task.Enabled, schedule, wantEnabled)
 		}
+	}
+}
+
+func TestScheduledCookieSigningKeyRotationWritesAuditEvent(t *testing.T) {
+	directory := t.TempDir()
+	handlers := handler.New(&config.Config{}, "1.0.0", "commit", "date")
+	if err := handlers.Init(filepath.Join(directory, "server.db")); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = handlers.Close() })
+	database := handlers.Database()
+	reports, _, err := securityreport.OpenOnDatabase(database, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = reports.Close() }()
+	if err := database.SetAuditLog(filepath.Join(directory, "logs", "audit.log")); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC()
+	if err := database.Write(context.Background(), func(tx *sql.Tx) error {
+		_, err := tx.Exec(`UPDATE app_secrets SET updated_at=? WHERE name='cookie_signing_key'`, now.Add(-91*24*time.Hour).Format(time.RFC3339Nano))
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	server := &Server{handlers: handlers, securityDB: reports}
+	if err := server.rotateCookieSigningKey(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	content, err := os.ReadFile(filepath.Join(directory, "logs", "audit.log"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(content), `"event":"security.cookie_signing_key_rotated"`) || !strings.Contains(string(content), `"type":"scheduler"`) || !strings.Contains(string(content), `"reason":"scheduled 90-day rotation"`) {
+		t.Fatalf("scheduled rotation audit event is incomplete: %s", content)
 	}
 }
 

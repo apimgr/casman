@@ -407,6 +407,45 @@ func TestRotateInstallationSecretPreservesGraceAndRefusesOverlap(t *testing.T) {
 	}
 }
 
+func TestCookieSigningKeyAutomaticRotationUsesSevenDayGrace(t *testing.T) {
+	store, _, err := Open(filepath.Join(t.TempDir(), "server.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = store.Close() }()
+	initial, err := store.AppSecretBytes("cookie_signing_key")
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC()
+	if err := store.db.Write(context.Background(), func(tx *sql.Tx) error {
+		_, err := tx.Exec(`UPDATE app_secrets SET updated_at=? WHERE name='cookie_signing_key'`, now.Add(-91*24*time.Hour).Format(time.RFC3339Nano))
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	rotated, err := store.RotateCookieSigningKeyIfDue(now)
+	if err != nil || !rotated {
+		t.Fatalf("due key rotation = %t, %v; want rotated", rotated, err)
+	}
+	current, previous, err := store.CookieSigningKeys(now.Add(time.Second))
+	if err != nil || len(current) != 32 || !bytes.Equal(previous, initial) {
+		t.Fatalf("active/grace cookie keys = %d/%d bytes, %v", len(current), len(previous), err)
+	}
+	if bytes.Equal(current, initial) {
+		t.Fatal("cookie signing key did not change")
+	}
+	if rotated, err := store.RotateCookieSigningKeyIfDue(now.Add(time.Hour)); err != nil || rotated {
+		t.Fatalf("overlapping rotation = %t, %v; want no rotation", rotated, err)
+	}
+	if err := store.CleanupExpiredSecrets(now.Add(8 * 24 * time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if _, previous, err := store.CookieSigningKeys(now.Add(8 * 24 * time.Hour)); err != nil || len(previous) != 0 {
+		t.Fatalf("expired previous cookie key = %d bytes, %v; want absent", len(previous), err)
+	}
+}
+
 func TestOpenMigratesLegacyAppSecretTimestampSchema(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "server.db")
 	db, err := sql.Open("sqlite", path)

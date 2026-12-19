@@ -60,6 +60,26 @@ func TestNewCreatesSchema(t *testing.T) {
 	}
 }
 
+func TestTokenViewNonceIsOneUseAndExpires(t *testing.T) {
+	db := newTestDB(t)
+	now := time.Now().UTC()
+	if err := db.ConsumeTokenViewNonce(context.Background(), "nonce-1", now.Add(time.Minute).Unix()); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.ConsumeTokenViewNonce(context.Background(), "nonce-1", now.Add(time.Minute).Unix()); err == nil {
+		t.Fatal("reused token view nonce was accepted")
+	}
+	if err := db.CleanupTokenViewNonces(context.Background(), now.Add(2*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.ConsumeTokenViewNonce(context.Background(), "nonce-1", now.Add(3*time.Minute).Unix()); err != nil {
+		t.Fatalf("expired token view nonce was not removed: %v", err)
+	}
+	if err := db.ConsumeTokenViewNonce(context.Background(), "expired", now.Add(-time.Second).Unix()); err == nil {
+		t.Fatal("expired token view nonce was accepted")
+	}
+}
+
 func TestInitSchemaPreservesLegacyConfigTablesWithoutUsingThem(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "legacy-config.db")
 	legacy, err := sql.Open("sqlite", path)

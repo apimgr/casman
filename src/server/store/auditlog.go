@@ -761,6 +761,8 @@ func auditActorType(actorType string) string {
 		return "operator"
 	case "anonymous":
 		return "anonymous"
+	case "scheduler":
+		return "scheduler"
 	default:
 		return "system"
 	}

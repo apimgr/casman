@@ -390,8 +390,11 @@ func TestOwnerTokenRestoreAndOnePageReveal(t *testing.T) {
 			viewCookie = cookie
 		}
 	}
-	if viewCookie == nil || viewCookie.Value != "primary" {
+	if viewCookie == nil {
 		t.Fatalf("reveal view cookie = %#v", viewCookie)
+	}
+	if card, nonce, expiry, valid := h.parseOwnerTokenViewCookie(viewCookie.Value, time.Now().UTC()); !valid || card != "primary" || nonce == "" || expiry <= time.Now().Unix() {
+		t.Fatalf("signed primary view cookie claims = %q, %q, %d, valid=%t", card, nonce, expiry, valid)
 	}
 
 	shown := httptest.NewRecorder()
@@ -401,6 +404,14 @@ func TestOwnerTokenRestoreAndOnePageReveal(t *testing.T) {
 	h.OwnerTokens(shown, shownRequest)
 	if !strings.Contains(shown.Body.String(), issue.Data.Value) || !strings.Contains(shown.Body.String(), "Shown once, on this page load") {
 		t.Fatal("explicit reveal did not render the token for one page load")
+	}
+	replayed := httptest.NewRecorder()
+	replayedRequest := httptest.NewRequest(http.MethodGet, "/server/preferences/tokens", nil)
+	replayedRequest.AddCookie(ownerCookie)
+	replayedRequest.AddCookie(viewCookie)
+	h.OwnerTokens(replayed, replayedRequest)
+	if strings.Contains(replayed.Body.String(), issue.Data.Value) {
+		t.Fatal("replayed signed view cookie revealed the token twice")
 	}
 
 	again := httptest.NewRecorder()
@@ -701,11 +712,15 @@ func TestWebLinkedTokenCreationRevealAndRotate(t *testing.T) {
 	if viewCookie == nil {
 		t.Fatal("web linked create did not arm a one-time reveal")
 	}
+	viewCard, _, _, validView := h.parseOwnerTokenViewCookie(viewCookie.Value, time.Now().UTC())
+	if !validView || viewCard == "primary" {
+		t.Fatalf("linked view cookie card = %q, valid=%t", viewCard, validView)
+	}
 	routeRequest := func(path string) *http.Request {
 		r := httptest.NewRequest(http.MethodPost, path, nil)
 		r.AddCookie(ownerCookie)
 		ctx := chi.NewRouteContext()
-		ctx.URLParams.Add("id", viewCookie.Value)
+		ctx.URLParams.Add("id", viewCard)
 		return r.WithContext(context.WithValue(r.Context(), chi.RouteCtxKey, ctx))
 	}
 	shown := httptest.NewRecorder()

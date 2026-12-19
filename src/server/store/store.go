@@ -1538,6 +1538,12 @@ func (db *DB) initSchema() error {
 	CREATE INDEX IF NOT EXISTS idx_api_tokens_owner ON api_tokens(owner_id);
 	CREATE INDEX IF NOT EXISTS idx_api_tokens_active ON api_tokens(revoked_at) WHERE revoked_at IS NULL;
 
+	CREATE TABLE IF NOT EXISTS token_view_nonces (
+		nonce TEXT PRIMARY KEY,
+		expires_at INTEGER NOT NULL
+	);
+	CREATE INDEX IF NOT EXISTS idx_token_view_nonces_expiry ON token_view_nonces(expires_at);
+
 	-- Backups per AI.md PART 22
 	CREATE TABLE IF NOT EXISTS backups (
 		id          INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -1570,6 +1576,25 @@ func (db *DB) initSchema() error {
 	}
 	db.applySchemaMigrations(migrations)
 	return nil
+}
+
+// ConsumeTokenViewNonce atomically claims a signed one-use token reveal nonce.
+func (db *DB) ConsumeTokenViewNonce(ctx context.Context, nonce string, expiresAt int64) error {
+	if strings.TrimSpace(nonce) == "" || expiresAt <= time.Now().Unix() {
+		return fmt.Errorf("token view nonce is invalid or expired")
+	}
+	return db.Write(ctx, func(tx *sql.Tx) error {
+		_, err := tx.Exec(`INSERT INTO token_view_nonces(nonce,expires_at) VALUES(?,?)`, nonce, expiresAt)
+		return err
+	})
+}
+
+// CleanupTokenViewNonces removes expired one-use reveal claims.
+func (db *DB) CleanupTokenViewNonces(ctx context.Context, now time.Time) error {
+	return db.Write(ctx, func(tx *sql.Tx) error {
+		_, err := tx.Exec(`DELETE FROM token_view_nonces WHERE expires_at<=?`, now.UTC().Unix())
+		return err
+	})
 }
 
 func (db *DB) applySchemaMigrations(migrations []schemaMigration) {

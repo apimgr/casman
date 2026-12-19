@@ -69,6 +69,7 @@ type Handlers struct {
 	ownerTokenVault        *secret.Vault
 	ownerTokenCookie       string
 	ownerTokenCookieAge    int
+	ownerTokenViewKeys     func() (current, previous []byte, err error)
 	operatorTokenHash      [32]byte
 	hasOperatorToken       bool
 	cacheStatus            func() string
@@ -265,6 +266,13 @@ func (h *Handlers) ConfigureOwnerTokens(vault *secret.Vault, cookieName string, 
 	h.ownerTokenVault = vault
 	h.ownerTokenCookie = cookieName
 	h.ownerTokenCookieAge = cookieAge
+}
+
+// SetOwnerTokenViewKeys supplies the current and grace-period cookie signing keys.
+func (h *Handlers) SetOwnerTokenViewKeys(provider func() (current, previous []byte, err error)) {
+	if h != nil {
+		h.ownerTokenViewKeys = provider
+	}
 }
 
 // ConfigureOperatorToken caches only the operator credential hash.

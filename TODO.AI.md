@@ -896,8 +896,13 @@ coverage before synchronizing the sitemap and user documentation.
 - [ ] Complete guest preferences and the owner-token surface. Theme and
   language cookies, consent controls, reset, and stateless sync flows now
   exist with no-JavaScript forms. Owner-token storage, primary issue/restore,
-  masked listing, one-page reveal, linked-token CRUD, rotation, expiry,
-  revocation, cookie handling, and API mirrors are now implemented. Continue
+  masked listing, linked-token CRUD, rotation, expiry, revocation, and API
+  mirrors are implemented. One-page reveals now use the PART 17 signed
+  `cookie_signing_key` cookie, atomically consumed nonce, and one-minute expiry;
+  the nonce table is cleaned by `token_cleanup`. A daily 90-day key rotation
+  stores a seven-day verifier grace key and emits the PART 11 event. Focused
+  Docker tests cover signature validation, replay rejection, grace verification,
+  nonce expiry, rotation, and its audit entry. Continue
   checking the full AI.md UI/API contract, audit details,
   CSRF, consent banner and `/server/consent` behavior, and preference
   consent/data validation before
@@ -912,9 +917,9 @@ coverage before synchronizing the sitemap and user documentation.
   migrated. Scope cannot be changed after creation, and read-only credentials
   cannot list or call write tools over MCP. The migration, handler, and MCP
   regressions pass; scope labels are translated in all six locales. The latest
-  full `make test` gate passes at 63.5% coverage and includes staticcheck,
-  `go vet`, govulncheck, shell checks, and binary/API/Tor/I2P validation; a
-  separate golangci-lint run reports zero issues.
+  full `make test` gate passes its coverage threshold and includes staticcheck,
+  `go vet`, govulncheck, license/script checks, Docker browser/API/binary,
+  Tor/I2P, and remote libSQL validation; golangci-lint reports zero issues.
   When `server.privacy.data.sold` is true, privacy and preferences pages now
   expose the CCPA opt-out control; `/server/ccpa` shares the same CSRF-protected
   cookie path, and the privacy API returns structured policy and opt-out data.

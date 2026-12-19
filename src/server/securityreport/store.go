@@ -220,6 +220,86 @@ func (s *Store) AppSecretBytes(name string) ([]byte, error) {
 	return value, nil
 }
 
+// CookieSigningKeys returns the active key and its unexpired grace predecessor.
+func (s *Store) CookieSigningKeys(now time.Time) ([]byte, []byte, error) {
+	current, err := s.AppSecretBytes("cookie_signing_key")
+	if err != nil {
+		return nil, nil, err
+	}
+	previous, err := s.AppSecretBytes("cookie_signing_key_previous")
+	if errors.Is(err, sql.ErrNoRows) {
+		return current, nil, nil
+	}
+	if err != nil {
+		return nil, nil, err
+	}
+	var untilText string
+	if err := s.db.QueryRow(`SELECT value FROM app_secrets WHERE name='cookie_signing_key_previous_until'`).Scan(&untilText); err != nil {
+		return nil, nil, err
+	}
+	until, err := time.Parse(time.RFC3339Nano, untilText)
+	if err != nil {
+		until, err = time.Parse(time.RFC3339, untilText)
+	}
+	if err != nil {
+		return nil, nil, fmt.Errorf("cookie signing key grace timestamp is invalid")
+	}
+	if !now.Before(until) {
+		return current, nil, nil
+	}
+	return current, previous, nil
+}
+
+// RotateCookieSigningKeyIfDue rotates the key after 90 days, unless the
+// previous key is still present or the remote database is degraded.
+func (s *Store) RotateCookieSigningKeyIfDue(now time.Time) (bool, error) {
+	if s.db.RemoteOffline() {
+		return false, nil
+	}
+	rotated := false
+	err := s.db.Write(context.Background(), func(tx *sql.Tx) error {
+		var current, updatedAt string
+		if err := tx.QueryRow(`SELECT value,updated_at FROM app_secrets WHERE name='cookie_signing_key'`).Scan(&current, &updatedAt); err != nil {
+			return err
+		}
+		stamp, err := time.Parse(time.RFC3339Nano, updatedAt)
+		if err != nil {
+			stamp, err = time.Parse(time.RFC3339, updatedAt)
+		}
+		if err != nil {
+			return fmt.Errorf("cookie signing key timestamp is invalid")
+		}
+		if now.Sub(stamp) < 90*24*time.Hour {
+			return nil
+		}
+		var previous string
+		err = tx.QueryRow(`SELECT value FROM app_secrets WHERE name='cookie_signing_key_previous'`).Scan(&previous)
+		if err == nil {
+			return nil
+		}
+		if !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
+		next := make([]byte, 32)
+		if _, err := rand.Read(next); err != nil {
+			return fmt.Errorf("generate cookie signing key: %w", err)
+		}
+		nowText := now.UTC().Format(time.RFC3339Nano)
+		if _, err := tx.Exec(`INSERT INTO app_secrets(name,value,updated_at) VALUES('cookie_signing_key_previous',?,?)`, current, nowText); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(`INSERT INTO app_secrets(name,value,updated_at) VALUES('cookie_signing_key_previous_until',?,?)`, now.UTC().Add(7*24*time.Hour).Format(time.RFC3339Nano), nowText); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(`UPDATE app_secrets SET value=?,updated_at=? WHERE name='cookie_signing_key'`, base64.StdEncoding.EncodeToString(next), nowText); err != nil {
+			return err
+		}
+		rotated = true
+		return nil
+	})
+	return rotated, err
+}
+
 func (s *Store) appSecretBytes(name string) ([]byte, error) {
 	return s.AppSecretBytes(name)
 }
@@ -412,7 +492,7 @@ func (s *Store) ReencryptEncryptionData(previous, current *secret.Vault) error {
 // batches after their documented grace windows.
 func (s *Store) CleanupExpiredSecrets(now time.Time) error {
 	return s.db.Write(context.Background(), func(tx *sql.Tx) error {
-		for _, name := range []string{"installation_secret", "encryption_key"} {
+		for _, name := range []string{"installation_secret", "encryption_key", "cookie_signing_key"} {
 			var until string
 			err := tx.QueryRow(`SELECT value FROM app_secrets WHERE name=?`, name+"_previous_until").Scan(&until)
 			if errors.Is(err, sql.ErrNoRows) {
