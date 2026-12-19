@@ -135,6 +135,7 @@ func TestFilesystemMaintenanceTransitionOverHTTP(t *testing.T) {
 	for time.Now().Before(deadline) {
 		status, state, err = readHealth()
 		if err == nil && status == http.StatusOK && state.Status != "maintenance" && state.Maintenance == nil {
+			expectedConfigReloadFailure = "configuration reload failed: lstat " + filepath.Join(dataDir, "assets") + ": not a directory"
 			return
 		}
 		time.Sleep(100 * time.Millisecond)

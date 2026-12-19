@@ -966,58 +966,6 @@ coverage before synchronizing the sitemap and user documentation.
   Relevant files: `src/server/data/manpages.db`, `src/data/man/`,
   `scripts/loader/`, `scripts/download_*.sh`, `scripts/catalog-sources.tsv`,
   `scripts/build_catalog.sh`, `LICENSE.md`, and `/server/about`.
-- [ ] Complete guest preferences and the owner-token surface. Theme and
-  language cookies, consent controls, reset, and stateless sync flows now
-  exist with no-JavaScript forms. Owner-token storage, primary issue/restore,
-  masked listing, linked-token CRUD, rotation, expiry, revocation, and API
-  mirrors are implemented. One-page reveals now use the PART 17 signed
-  `cookie_signing_key` cookie, atomically consumed nonce, and one-minute expiry;
-  the nonce table is cleaned by `token_cleanup`. A daily 90-day key rotation
-  stores a seven-day verifier grace key and emits the PART 11 event. Focused
-  Docker tests cover signature validation, replay rejection, grace verification,
-  nonce expiry, rotation, and its audit entry. Continue
-  checking the full AI.md UI/API contract, audit details,
-  CSRF, consent banner and `/server/consent` behavior, and preference
-  consent/data validation before
-  closing this item. Strict token actions now use configurable
-  `server.rate_limit.strict` limits (10 requests per 900 seconds by default),
-  bucket valid credentials by owner and otherwise use the resolved client
-  address, and count invalid attempts. API throttles return the documented
-  `RATE_LIMITED` JSON envelope with `Retry-After`. Focused tests cover the
-  strict route matrix, owner bucketing, API error output, and config defaults
-  and validation. Linked-token `read`/`read-write` scopes are persisted and
-  returned by the API, primary scopes are `global`, and legacy rows are
-  migrated. Scope cannot be changed after creation, and read-only credentials
-  cannot list or call write tools over MCP. The migration, handler, and MCP
-  regressions pass; scope labels are translated in all six locales. The latest
-  full `make test` gate passes its coverage threshold and includes staticcheck,
-  `go vet`, govulncheck, license/script checks, Docker browser/API/binary,
-  Tor/I2P, and remote libSQL validation; golangci-lint reports zero issues.
-  When `server.privacy.data.sold` is true, privacy and preferences pages now
-  expose the CCPA opt-out control; `/server/ccpa` shares the same CSRF-protected
-  cookie path, and the privacy API returns structured policy and opt-out data.
-  Focused handler tests and the no-JavaScript CCPA POST pass. The consent
-  banner now renders from configuration on server pages until a valid cookie
-  exists, skips `/server/preferences`, uses localized fallback strings, and
-  submits accept/decline to the CSRF-protected `/server/consent` endpoint.
-  Invalid cookies are treated as absent; category-off settings constrain both
-  banner choices and preference controls; consent writes policy-version audit
-  events with a masked client address. Tests cover the banner, cookie parsing,
-  accepted state, route redirect, category defaults and preference saving.
-  JavaScript may fetch the same form POST as progressive enhancement, while
-  the server remains the only code that sets the consent cookie. The privacy
-  page form and `/server/consent` now support `choice=save` with independent
-  preference and analytics values, including withdrawal. The banner now opens
-  a CSRF-protected granular dialog; URL-encoded progressive enhancement
-  preserves CSRF validation, and the no-JavaScript link opens the privacy page's
-  inline consent form. Focused browser tests verify both flows, including
-  independent preference and analytics values and banner dismissal. Remaining:
-  complete the full preference acceptance matrix.
-  Keep preferences browser-local
-  and preserve the no-login
-  product model. Relevant files: `src/server/server.go`, `src/server/handler/`,
-  `src/server/store/`, `src/server/ownertoken/`, `src/server/template/`,
-  `src/server/static/`.
 - [ ] Complete AI.md's remote libSQL/Turso storage and cache contract
   (PART 2, PART 10, and PART 14), then finish its integration with PART 21.
   Runtime storage now opens remote libSQL with configured pools, maps

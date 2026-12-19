@@ -44,12 +44,13 @@ import (
 )
 
 var (
-	baseURL       string
-	browserURL    string
-	browserWS     string
-	artifactDir   string
-	e2eServer     *os.Process
-	operatorToken string
+	baseURL                     string
+	browserURL                  string
+	browserWS                   string
+	artifactDir                 string
+	e2eServer                   *os.Process
+	operatorToken               string
+	expectedConfigReloadFailure string
 )
 
 func captchaAnswerFromHTML(content string) (int, bool) {
@@ -98,6 +99,39 @@ func captchaAnswerFromHTML(content string) (int, bool) {
 		return left - right, true
 	}
 	return left + right, true
+}
+
+func hasUnexpectedConfigReloadFailure(logData, expected string) bool {
+	for _, line := range strings.Split(logData, "\n") {
+		if strings.Contains(line, "configuration reload failed:") &&
+			(expected == "" || !strings.HasSuffix(line, expected)) {
+			return true
+		}
+	}
+	return false
+}
+
+func TestUnexpectedConfigReloadFailureDetection(t *testing.T) {
+	const expected = "configuration reload failed: lstat /test/data/assets: not a directory"
+	tests := []struct {
+		name     string
+		log      string
+		expected string
+		want     bool
+	}{
+		{name: "no failure", log: "server started", expected: expected, want: false},
+		{name: "expected filesystem probe", log: "WARN: " + expected, expected: expected, want: false},
+		{name: "unexpected path", log: "WARN: configuration reload failed: lstat /other/assets: not a directory", expected: expected, want: true},
+		{name: "unexpected failure detail", log: "WARN: " + expected + " after retry", expected: expected, want: true},
+		{name: "no expected failure", log: "WARN: configuration reload failed: unexpected", want: true},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			if got := hasUnexpectedConfigReloadFailure(test.log, test.expected); got != test.want {
+				t.Fatalf("hasUnexpectedConfigReloadFailure() = %t, want %t", got, test.want)
+			}
+		})
+	}
 }
 
 func browserCookie(ctx context.Context, name string) (*network.Cookie, error) {
@@ -236,8 +270,8 @@ func TestMain(m *testing.M) {
 		if err != nil {
 			fmt.Fprintln(os.Stderr, "E2E server log could not be checked")
 			code = 1
-		} else if strings.Contains(string(logData), "configuration reload failed:") {
-			fmt.Fprintln(os.Stderr, "E2E server logged a configuration reload failure")
+		} else if hasUnexpectedConfigReloadFailure(string(logData), expectedConfigReloadFailure) {
+			fmt.Fprintln(os.Stderr, "E2E server logged an unexpected configuration reload failure")
 			code = 1
 		}
 	}
