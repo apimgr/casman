@@ -8,8 +8,9 @@ coverage before synchronizing the sitemap and user documentation.
 
 - [ ] Reconcile the December 16–18 AI.md acceptance additions against code,
   tests, configuration, docs, and CI. The recent checklist adds explicit
-  criteria for declared webhook transports and unknown-key handling; per-driver
-  database adoption; undecorated log records, debug-only `Server-Timing`,
+  criteria for declared webhook transports and unknown-key handling; all
+  required remote database drivers and per-driver adoption; undecorated log
+  records, debug-only `Server-Timing`,
   cause-free `cli.token_rejected` events, and Loki/syslog debug routing;
   listener profiles; scoped JavaScript and EventSource updates; label and tile
   sizing; Tor/I2P external-link rendering; `Auto-Submitted` behavior; staged
@@ -33,17 +34,20 @@ coverage before synchronizing the sitemap and user documentation.
   built in. The pre-bind peek now reads and normalizes `update.branch` (default
   stable), and both staged updater implementations check the active channel;
   regressions cover defaults, aliases, and mismatched staged channels. The
-  latest hosted GitHub CI run passed test, lint, vulnerability, and policy jobs
-  but failed image scanning on three HIGH BusyBox-family findings. The runtime
-  Dockerfile now upgrades Alpine packages; a local Trivy scan reports zero
-  HIGH/CRITICAL findings. Hosted confirmation remains pending. The current
+  latest pushed GitHub CI run passed tests, lint, vulnerability, workflow
+  policy, and image scanning; the Devel Build run passed. The Docker Build's
+  standard image build was still running at last check. The previous image
+  scan findings were resolved by the runtime Dockerfile's Alpine package
+  upgrade. The current
   wrapped Docker `make test` and full browser E2E suite both pass, including
   backup temp-path and nested audit-actor coverage; golangci-lint reports zero
   issues. `act --list --strict` parsed every GitHub workflow, and GitLab YAML
-  plus Jenkinsfile Groovy syntax validation pass. Hosted CI for this change
+  plus Jenkinsfile Groovy syntax validation pass. Hosted CI for this follow-up
   must be checked after push. The remaining
-  inventory includes per-driver adoption coverage and GitLab scheduled-run
-  verification. Canonical `log.syslog.forward_debug` and `metrics.loki.debug`
+  inventory includes PostgreSQL, MySQL/MariaDB, and MSSQL connectivity, schema,
+  backup/restore, and adoption coverage; only SQLite and libSQL currently open
+  in the store. GitLab scheduled-run verification is also pending. Canonical
+  `log.syslog.forward_debug` and `metrics.loki.debug`
   now load into independent sink switches, and debug events are no longer
   gated by a global setting. Canonical Loki and syslog settings, including
   credential paths, are mapped to their runtime configuration and documented;
@@ -55,8 +59,9 @@ coverage before synchronizing the sitemap and user documentation.
   `server.logs.remote` paths are ignored with the key-specific unknown-config
   warning. The full Docker test gate passes remote recovery integration;
   recovery observers now write to the recovered primary before maintenance can
-  clear. Other remaining items include per-driver database adoption coverage
-  and GitLab scheduled-run verification. Canonical logging keys now map to
+  clear. Database support remains limited to SQLite/libSQL, so the other
+  required driver implementations and adoption coverage are unfinished; GitLab
+  scheduled-run verification is also pending. Canonical logging keys now map to
   runtime paths for levels, formats, file names, rotation, retention, audit
   enablement, and audit group/file settings. Global and per-audit compression
   inheritance, the `log.audit.include_user_agent` policy, sanitized User-Agent
@@ -539,9 +544,10 @@ coverage before synchronizing the sitemap and user documentation.
   newly constructed worker.
   A deterministic regression now fails a webhook attempt, closes and reopens
   SQLite, then proves a newly constructed worker delivers the due retry with
-  the stable delivery ID. Remaining: complete provider acceptance and
-  production event-source coverage, and exercise delivery failure and restart
-  recovery through the server scheduler.
+  the stable delivery ID. A server-level integration regression also exercises
+  delivery failure, database restart, and successful retry through the
+  scheduled `webhook_delivery` task. Remaining: complete provider acceptance
+  and production event-source coverage.
   Database and disk-space notification producers now run as configurable
   scheduler checks: read/write database probes use separate two-second
   deadlines, threshold and repeat notices are deduplicated, recovery resets

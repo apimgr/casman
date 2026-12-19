@@ -100,11 +100,19 @@ type WebhookOutboxWorker struct {
 
 // NewWebhookOutboxWorker creates a bounded durable delivery worker.
 func NewWebhookOutboxWorker(db *store.DB, project string, targets WebhookTargets, identity WebhookIdentity) *WebhookOutboxWorker {
-	client := &http.Client{
-		Timeout: webhookTimeout,
-		CheckRedirect: func(*http.Request, []*http.Request) error {
-			return http.ErrUseLastResponse
-		},
+	return NewWebhookOutboxWorkerWithClient(db, project, targets, identity, nil)
+}
+
+// NewWebhookOutboxWorkerWithClient creates a durable delivery worker with an
+// injected HTTP client for controlled transports and integration tests.
+func NewWebhookOutboxWorkerWithClient(db *store.DB, project string, targets WebhookTargets, identity WebhookIdentity, client WebhookHTTPClient) *WebhookOutboxWorker {
+	if client == nil {
+		client = &http.Client{
+			Timeout: webhookTimeout,
+			CheckRedirect: func(*http.Request, []*http.Request) error {
+				return http.ErrUseLastResponse
+			},
+		}
 	}
 	return &WebhookOutboxWorker{db: db, project: project, targets: targets, identity: identity, client: client, clock: time.Now, lastError: make(map[string]time.Time)}
 }

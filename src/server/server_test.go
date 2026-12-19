@@ -535,6 +535,115 @@ func TestSecurityMaintenanceTasksAreRegistered(t *testing.T) {
 	}
 }
 
+func TestScheduledWebhookDeliveryRecoversAfterDatabaseRestart(t *testing.T) {
+	databasePath := filepath.Join(t.TempDir(), "server.db")
+	db, err := store.New(databasePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	initialDB := db
+	defer func() { _ = initialDB.Close() }()
+	target := notify.WebhookTarget{Role: "admin", Transport: "generic", URL: "https://hooks.example/private", Secret: "signing-secret"}
+	event := notify.WebhookEvent{
+		Role: "admin", Event: "backup.failed", Subject: "Backup failed", Body: "Safe summary",
+		Severity: "critical", Timestamp: time.Now().UTC(), ProjectName: config.ProjectName,
+	}
+	entries, err := notify.BuildWebhookOutboxEntries(event, []notify.WebhookTarget{target})
+	if err != nil {
+		_ = db.Close()
+		t.Fatal(err)
+	}
+	if err := db.QueueWebhookOutboxBatch(context.Background(), entries); err != nil {
+		_ = db.Close()
+		t.Fatal(err)
+	}
+	firstAttempts := 0
+	firstClient := serverWebhookHTTPClient(func(*http.Request) (*http.Response, error) {
+		firstAttempts++
+		return nil, errors.New("temporary delivery failure")
+	})
+	runScheduledWebhookDelivery(t, db, target, firstClient)
+	if firstAttempts != 1 {
+		t.Fatalf("initial scheduled delivery attempts = %d, want 1", firstAttempts)
+	}
+	if count, err := db.WebhookOutboxCount(context.Background()); err != nil || count != 1 {
+		t.Fatalf("outbox count after scheduled failure = %d, %v", count, err)
+	}
+	if err := db.Write(context.Background(), func(tx *sql.Tx) error {
+		_, err := tx.Exec(`UPDATE webhook_outbox SET next_attempt=?`, time.Now().Add(-time.Second).Unix())
+		return err
+	}); err != nil {
+		_ = db.Close()
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	db, err = store.New(databasePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	secondAttempts := 0
+	secondClient := serverWebhookHTTPClient(func(request *http.Request) (*http.Response, error) {
+		secondAttempts++
+		if request.Header.Get("X-Webhook-ID") != entries[0].ID {
+			t.Errorf("recovered delivery ID = %q, want %q", request.Header.Get("X-Webhook-ID"), entries[0].ID)
+		}
+		return &http.Response{StatusCode: http.StatusNoContent, Body: io.NopCloser(strings.NewReader("")), Header: make(http.Header)}, nil
+	})
+	runScheduledWebhookDelivery(t, db, target, secondClient)
+	if secondAttempts != 1 {
+		t.Fatalf("recovered scheduled delivery attempts = %d, want 1", secondAttempts)
+	}
+	if count, err := db.WebhookOutboxCount(context.Background()); err != nil || count != 0 {
+		t.Fatalf("outbox count after recovered scheduled delivery = %d, %v", count, err)
+	}
+}
+
+type serverWebhookHTTPClient func(*http.Request) (*http.Response, error)
+
+func (client serverWebhookHTTPClient) Do(request *http.Request) (*http.Response, error) {
+	return client(request)
+}
+
+type scheduledWebhookTaskObserver struct {
+	finished chan error
+}
+
+func (observer scheduledWebhookTaskObserver) TaskStarted(string) {}
+
+func (observer scheduledWebhookTaskObserver) TaskFinished(name string, _ time.Duration, err error) {
+	if name == "webhook_delivery" {
+		observer.finished <- err
+	}
+}
+
+func runScheduledWebhookDelivery(t *testing.T, db *store.DB, target notify.WebhookTarget, client notify.WebhookHTTPClient) {
+	t.Helper()
+	finished := make(chan error, 1)
+	worker := notify.NewWebhookOutboxWorkerWithClient(db, config.ProjectName, func(string) []notify.WebhookTarget {
+		return []notify.WebhookTarget{target}
+	}, nil, client)
+	server := &Server{cfg: &config.Config{}, scheduler: scheduler.New("UTC"), webhookWorker: worker}
+	server.scheduler.SetObserver(scheduledWebhookTaskObserver{finished: finished})
+	server.registerScheduledTasks()
+	server.scheduler.Start()
+	defer server.scheduler.Stop()
+	if err := server.scheduler.RunNow("webhook_delivery"); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case err := <-finished:
+		if err != nil {
+			t.Fatalf("scheduled webhook task failed: %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("scheduled webhook task did not finish")
+	}
+}
+
 func TestParsePort(t *testing.T) {
 	cases := map[string]int{
 		"":      0,
