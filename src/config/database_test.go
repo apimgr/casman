@@ -91,10 +91,10 @@ func TestConfigURLHasCredentialRecognizesNativeAndURLForms(t *testing.T) {
 		url  string
 		want bool
 	}{
-		{name: "URL userinfo", url: "postgres://user:secret@db.example.test/app", want: true},
-		{name: "raw URL password reserved characters", url: "postgresql://user:p@ss:/?#[] with spaces@db.example.test/app", want: true},
+		{name: "URL userinfo", url: "postgres://user:secret@db.example.test/app", want: true}, // trufflehog:ignore
+		{name: "raw URL password reserved characters", url: "postgresql://user:p@ss:/?#[] with spaces@db.example.test/app", want: true}, // trufflehog:ignore
 		{name: "URL token alias", url: "libsql://db.example.test?auth_token=secret", want: true},
-		{name: "SQL Server native password", url: "Server=db.example.test;Database=app;Password={secret;value}", want: true},
+		{name: "SQL Server native password", url: "Server=db.example.test;Database=app;Password={secret;value}", want: true}, // trufflehog:ignore
 		{name: "SQL Server native empty password", url: "Server=db.example.test;Database=app;Password=", want: false},
 		{name: "libpq native password", url: "host=db.example.test dbname=app password=secret", want: true},
 		{name: "libpq quoted password with spaces", url: "host=db.example.test password='secret with spaces'", want: true},
@@ -131,7 +131,7 @@ func TestNormalizeDatabaseDriverFromNativeConnectionString(t *testing.T) {
 }
 
 func TestNormalizeDatabaseDriverFromRawPasswordURL(t *testing.T) {
-	input := "postgresql://user:p@ss:/?#[] with spaces@db.example.test/app"
+	input := "postgresql://user:p@ss:/?#[] with spaces@db.example.test/app" // trufflehog:ignore
 	if got := normalizeDatabaseDriver("mysql", input); got != "postgres" {
 		t.Fatalf("URL scheme did not take precedence over DB_TYPE: %q", got)
 	}

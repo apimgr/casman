@@ -103,7 +103,7 @@ func TestSQLDataSourcesBuildConfiguredConnections(t *testing.T) {
 		t.Errorf("PostgreSQL credential is not redacted: %q", redacted)
 	} else if parsedRedacted, parseErr := url.Parse(redacted); parseErr != nil {
 		t.Errorf("parse redacted PostgreSQL DSN: %v", parseErr)
-	} else if password, ok := parsedRedacted.User.Password(); !ok || password != "********" {
+	} else if password, ok := parsedRedacted.User.Password(); !ok || password != "********" { // trufflehog:ignore
 		t.Errorf("PostgreSQL password redaction = %q, %v", password, ok)
 	}
 
@@ -158,13 +158,13 @@ func TestNormalizeSQLDataSourceAcceptsOnlySelectedDriverForms(t *testing.T) {
 		input      string
 		wantError  bool
 	}{
-		{name: "postgres URL", driverName: "pgx", input: "postgresql://user:pass@db.example.internal/app"},
+		{name: "postgres URL", driverName: "pgx", input: "postgresql://user:pass@db.example.internal/app"}, // trufflehog:ignore
 		{name: "postgres native", driverName: "pgx", input: "host=db.example.internal dbname=app user=user password=pass"},
 		{name: "mysql URL", driverName: "mysql", input: "mariadb://user:pass@db.example.internal/app?parseTime=true"},
 		{name: "sql server URL", driverName: "sqlserver", input: "mssql://user:pass@db.example.internal?database=app"},
 		{name: "sql server native", driverName: "sqlserver", input: "Server=db.example.internal;Database=app;User Id=user;Password=pass"},
 		{name: "postgres rejects mysql URL", driverName: "pgx", input: "mysql://user:pass@db.example.internal/app", wantError: true},
-		{name: "mysql rejects JDBC URL", driverName: "mysql", input: "jdbc:mysql://db.example.internal/app", wantError: true},
+		{name: "mysql rejects JDBC URL", driverName: "mysql", input: "jdbc:mysql://db.example.internal/app", wantError: true}, // trufflehog:ignore
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
@@ -187,7 +187,7 @@ func TestNormalizeSQLDataSourceAcceptsRawSpecialCharactersInPassword(t *testing.
 	}{
 		{
 			name: "raw reserved characters",
-			raw:  "postgresql://app-user:p@ss:/?#[] with spaces@db.example.test:5432/app",
+			raw:  "postgresql://app-user:p@ss:/?#[] with spaces@db.example.test:5432/app", // trufflehog:ignore
 			want: "p@ss:/?#[] with spaces",
 		},
 		{

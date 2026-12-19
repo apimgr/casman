@@ -48,8 +48,8 @@ func TestLocalSQLiteDoesNotConfigureRemoteDatabaseHandlers(t *testing.T) {
 
 func TestRemoteStoreConfigPreservesConnectionFields(t *testing.T) {
 	database := config.DatabaseConfig{
-		Driver: "postgres", URL: "postgres://user:password@db.example.test/app", Token: "remote-token",
-		Path: "postgres://user:password@db.example.test/app", Host: "db.example.test", Port: "5433",
+		Driver: "postgres", URL: "postgres://user:password@db.example.test/app", Token: "remote-token", // trufflehog:ignore
+		Path: "postgres://user:password@db.example.test/app", Host: "db.example.test", Port: "5433", // trufflehog:ignore
 		Name: "app", Username: "user", Password: "password", SSLMode: "verify-full",
 		SSLCA: "ca.pem", SSLCert: "client.pem", SSLKey: "client-key.pem",
 		Pool:  config.DatabasePoolConfig{MaxOpen: 12, MaxIdle: 4, MaxLifetime: "6m", MaxIdleTime: "2m"},
