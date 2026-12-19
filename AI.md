@@ -647,10 +647,11 @@ primaryIP := "192.168.1.50"
 | **Generator** | Any generator that opens real connections and sends the existing health request, run from a separate host or container, never inside the server's own container. One source address offers fewer than 65,000 ports, so the target needs enough source addresses (or hosts), all on the `security.allowlist` for the run |
 | **Capacity** | The report records the CPU count, memory, the file-descriptor limit and the kernel connection settings of the server and the generator hosts; the server host is sized for the target, never the limits changed to fit the host |
 | **Ramp** | New connections are opened in steps of at most 5,000 per second until the target is reached, then held |
-| **Duration** | Connection check: hold the full target for 2 to 3 minutes after the ramp (3 minutes by default), never longer unless the user asks for it. Soak (part of the acceptance run): 2 minutes right after the connection check, under a steady load whose connection count and request rate are written in the report (default: 10% of the connection target, each connection sending one health request per interval); the memory and handle criteria below are measured over it. Long soak: 24 hours under the same load, ONLY when the user explicitly asks for it; it is never part of an automatic test, a checklist pass, a CI job or the acceptance run |
-| **Pass: connections** | At the end of the hold at least 99.9% of the target connections are established and received a valid response, and the process did not crash, restart or get killed |
+| **Soak phase** | It starts when the connection check's hold ends, without restarting the server: the generator closes every connection beyond the soak share (default 10% of the target) in steps of at most 5,000 per second, then keeps the soak share open and sending for 2 minutes. The soak has its OWN baseline, taken 10% into the phase (after the closes have been reclaimed); its criteria compare the end of the soak with that baseline and never with the full-target hold, whose memory, descriptors and threads are higher by design. The report records the hold and the soak as two phases |
+| **Duration** | Connection check: hold the full target for 2 to 3 minutes after the ramp (3 minutes by default), never longer unless the user asks for it. Soak (part of the acceptance run): 2 minutes right after the connection check, under a steady load whose connection count and request rate are written in the report (default: 10% of the connection target, each connection sending one health request per interval); the memory and handle criteria below are measured over it against its own baseline (the Soak phase row). Long soak: 24 hours under the same load, ONLY when the user explicitly asks for it; it is never part of an automatic test, a checklist pass, a CI job or the acceptance run |
+| **Pass: connections** | At the end of the hold at least 99.9% of the target connections are established and received a valid response, at the end of the soak at least 99.9% of the soak share are, and the process did not crash, restart or get killed |
 | **Pass: latency** | The p99 of the health request during the hold is at most twice the p99 measured with 1% of the target open |
-| **Pass: memory and handles** | After the warm-up (the ramp and the first 10% of the duration) resident memory, the open-descriptor count and the goroutine or thread count each stay within 10% of their value at the end of the warm-up, with no steadily rising trend over the rest of the run |
+| **Pass: memory and handles** | After the warm-up of each phase (the hold: the ramp and its first 10%; the soak: the closes and its first 10%) resident memory, the open-descriptor count and the goroutine or thread count each stay within 10% of their value at the end of that warm-up, with no steadily rising trend over the rest of the phase |
 | **Output** | The run writes its report outside the project tree ("Temporary Directory Structure"), and a failed run names the first criterion that failed |
 
 **Example scaling:**
@@ -10637,7 +10638,7 @@ func FromEnv() {
 | First run | Auto-create `server.yml` (this node's settings only) if absent, show banner with URLs and version |
 | First run | Auto-create required directories |
 | Double-click (Windows) | Console window opens, server runs in foreground with banner |
-| Signals | Proper handling (SIGTERM, SIGINT, SIGHUP) |
+| Signals | `SIGTERM`, `SIGINT` and `SIGQUIT` shut down gracefully; `SIGHUP` is ignored, because the file watcher reloads the configuration ("Signal Handling & Graceful Shutdown") |
 | PID file | Enabled by default |
 
 **See PART 32 "First-Run / Double-Click Behavior" for CLI setup wizard (CLI is the only binary with a built-in setup wizard).**
@@ -14574,7 +14575,7 @@ func GetWildcardDomain() string
 | Swagger/OpenAPI | `servers[0].url` = `BuildURL(r, "")` |
 | GraphQL | `BuildURL(r, "/api/{api_version}/server/graphql")` (or `/api/graphql` alias for the latest version) |
 | Email links | `BuildURL(r, "/server/security/report/{id}")` |
-| CORS origins | Auto-include `GetWildcardDomain()` if detected |
+| CORS origins | The allow-list of "CORS Allow-list Resolution Order" (explicit origins only: `web.cors`, the `DOMAIN` hosts, the learned origins); `GetWildcardDomain()` is never a CORS source, because a wildcard is not an `Origin` |
 | Generated well-known files (`/.well-known/security.txt`, `/.well-known/llms.txt`) | `BuildURL(r, "/path")` for every embedded URL — resolved per request, never frozen at startup |
 | `/server/security` page | `BuildURL(r, "/path")` for every rendered URL — must match the `security.txt` the same client fetches |
 
@@ -22921,7 +22922,7 @@ DOMAIN=api.example.com
 
 # Multiple domains (first is primary, auto-infers wildcard)
 DOMAIN=myapp.com,www.myapp.com,api.myapp.com
-# Result: fqdn=myapp.com, wildcard=*.myapp.com, CORS includes all
+# Result: fqdn=myapp.com, wildcard=*.myapp.com, CORS allows the three hosts as https origins (the wildcard is never an origin)
 
 # Complex TLDs work too
 DOMAIN=google.co.uk,www.google.co.uk
