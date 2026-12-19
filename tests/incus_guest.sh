@@ -158,8 +158,6 @@ if [ "$INIT_MODE" = "systemd" ]; then
     mkdir -p "/etc/systemd/system/${INTERNAL_NAME}.service.d"
     printf '[Service]\nEnvironment=DEBUG=true\n' >"/etc/systemd/system/${INTERNAL_NAME}.service.d/95-operator-route-test.conf"
     systemctl daemon-reload
-else
-    sed -i 's/^command_args=""$/command_args="--debug"/' "$UNIT_FILE"
 fi
 ${PROJECT_NAME} --service restart
 __check "service enabled at boot" __svc_enabled
@@ -263,6 +261,12 @@ if [ -f /usr/local/bin/${PROJECT_NAME}-cli ]; then
     fi
 
     echo '--- CLI Full Functionality Tests ---'
+    if [ "$INIT_MODE" = "openrc" ]; then
+        sed -i '/^export HOME=/a export DEBUG=true' "$UNIT_FILE"
+        rc-service "$INTERNAL_NAME" restart
+        __check "OpenRC debug service is active" __wait_for 30 __svc_active
+        __check "OpenRC debug service responds" __wait_for 60 __healthz_up
+    fi
     __run_operator_route_tests "http://localhost:$(__port)" "/etc/${INTERNAL_ORG}/${INTERNAL_NAME}/secrets.yml" || __fail "operator route authentication matrix"
     export CASMAN_TOKEN="$OPERATOR_ROUTES_LINKED_API_TOKEN"
     __check_cli_health "${PROJECT_NAME}-cli" --server "http://localhost:$(__port)" health

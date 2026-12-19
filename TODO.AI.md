@@ -1207,8 +1207,11 @@ coverage before synchronizing the sitemap and user documentation.
   any supported backend remains unverified and requires a host with that
   backend and its required image inputs. The Incus runner falls back to the
   previous Alpine image and upgrades it through the official 3.25 repositories
-  when the configured remote lacks the stable alias; the complete systemd and
-  OpenRC lifecycle suite passed on 2026-12-04.
+  when the configured remote lacks the stable alias; the full wrapped
+  `make test INCUS_ONLY=1` gate passes on 2026-12-19 under both systemd and
+  OpenRC. OpenRC debug-route acceptance injects `DEBUG=true` before a direct
+  `rc-service` restart so root CLI service refresh cannot overwrite the
+  test-only setting.
   Docker and Incus now test every operator route with missing, wrong, owner,
   linked, operator, and query-string credentials; both also run health, two
   read commands, and the expected unknown-page failure with a linked CLI token.
