@@ -161,8 +161,9 @@ coverage before synchronizing the sitemap and user documentation.
   now cover installation-secret rotation, encryption-key rotation, private-key
   export, local operator identity, and the typed reason; the confirmed
   vulnerability-report flow also asserts its audit event and sanitized
-  metadata. Every required security event in AI.md's event table is now
-  exercised by a test. Production server startup routes through the CLI's
+  metadata. Every required security event in AI.md's event table is exercised
+  by a test; startup-generated secrets assert six key-only events and exclude
+  webhook URLs and secret values. Production server startup routes through the CLI's
   prepared startup plan; direct app and server root-start guards have tests.
   The initial prescribed Docker `make test` gate passed on 2026-12-01 at
   62.9% coverage, including staticcheck, govulncheck, shell checks, and
@@ -1523,14 +1524,3 @@ coverage before synchronizing the sitemap and user documentation.
   complete.
   Relevant files: `src/common/i18n/`, `src/server/`, `src/client/`,
   `src/graphql/`, `src/config/`, `docs/`, `README.md`.
-
-## Unresolved AI.md conflicts
-
-- PART 11's scheduled cookie-key rotation requires actor type `scheduler`, but
-  the audit format permits only `owner`, `operator`, `anonymous`, or `system`
-  and separately requires scheduler tasks to use `system`. Define the event's
-  actor type before changing either contract or its existing event assertion.
-- PART 10 says the `audit_log` mirror is cleaned after a fixed 90 days, while
-  its mirror-retention rule derives retention from `log.audit.keep` and
-  compliance minima, including `forever`; PART 18 repeats fixed 90-day cleanup.
-  Define one retention rule before changing cleanup behavior or its tests.

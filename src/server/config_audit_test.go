@@ -2,6 +2,7 @@ package server
 
 import (
 	"encoding/json"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -24,6 +25,91 @@ func newConfigAuditTestServer(t *testing.T) *Server {
 		t.Fatalf("initialize authoritative audit log: %v", err)
 	}
 	return &Server{cfg: cfg, handlers: handlers}
+}
+
+func TestGeneratedSecretsWriteKeyOnlyAuditEvents(t *testing.T) {
+	directory := t.TempDir()
+	configDir := filepath.Join(directory, "config")
+	auditPath := filepath.Join(directory, "logs", "audit.log")
+	cfg := &config.Config{}
+	cfg.Paths.ConfigDir = configDir
+	cfg.Paths.DataDir = filepath.Join(directory, "data")
+	cfg.Server.SSL.Enabled = false
+	cfg.Server.Contact.Admin.Webhooks = map[string]string{"generic": "https://hooks.example.invalid/private"}
+	if err := os.MkdirAll(configDir, 0o700); err != nil {
+		t.Fatalf("create generated-secret config directory: %v", err)
+	}
+	handlers := handler.New(cfg, "1.0.0", "commit", "date")
+	if err := handlers.Init(filepath.Join(directory, "server.db")); err != nil {
+		t.Fatalf("initialize generated-secret audit handlers: %v", err)
+	}
+	t.Cleanup(func() { _ = handlers.Close() })
+	if err := handlers.Database().SetAuditLog(auditPath); err != nil {
+		t.Fatalf("initialize generated-secret audit log: %v", err)
+	}
+	server := &Server{cfg: cfg, handlers: handlers}
+	server.ensureWebhookSecrets(cfg)
+	webhookSecret := cfg.Server.Contact.Admin.Webhooks["generic_secret"]
+	if webhookSecret == "" {
+		t.Fatal("webhook secret was not generated")
+	}
+	if err := server.initSSL(); err != nil {
+		t.Fatalf("initialize generated secrets: %v", err)
+	}
+
+	content, err := os.ReadFile(auditPath)
+	if err != nil {
+		t.Fatalf("read generated-secret audit log: %v", err)
+	}
+	lines := strings.Split(strings.TrimSpace(string(content)), "\n")
+	if len(lines) != 6 {
+		t.Fatalf("generated-secret audit event count = %d, want 6", len(lines))
+	}
+	wantKeys := map[string]bool{
+		"server.contact.admin.webhooks_generic_secret": false,
+		"server.security.encryption_key":               false,
+		"server.token":                                 false,
+		"server.metrics.auth.tokens.prometheus":        false,
+		"server.metrics.auth.tokens.grafana":           false,
+		"server.metrics.auth.tokens.loki":              false,
+	}
+	for _, line := range lines {
+		var entry struct {
+			Event string `json:"event"`
+			Actor struct {
+				Type string `json:"type"`
+			} `json:"actor"`
+			Target struct {
+				Type string `json:"type"`
+				ID   string `json:"id"`
+			} `json:"target"`
+			Details map[string]any `json:"details"`
+		}
+		if err := json.Unmarshal([]byte(line), &entry); err != nil {
+			t.Fatalf("decode generated-secret audit entry: %v", err)
+		}
+		if entry.Event != "config.secret_generated" || entry.Actor.Type != "system" || entry.Target.Type != "config" {
+			t.Errorf("generated-secret audit entry has unexpected identity: event=%q actor=%q target=%q", entry.Event, entry.Actor.Type, entry.Target.Type)
+		}
+		key, ok := entry.Details["key"].(string)
+		if !ok || len(entry.Details) != 1 || key != entry.Target.ID {
+			t.Errorf("generated-secret audit details must contain only the target key name")
+			continue
+		}
+		if _, ok := wantKeys[key]; !ok || wantKeys[key] {
+			t.Errorf("unexpected or duplicate generated-secret audit key %q", key)
+			continue
+		}
+		wantKeys[key] = true
+		if strings.Contains(line, "https://hooks.example.invalid/private") || strings.Contains(line, webhookSecret) {
+			t.Error("generated-secret audit event exposed webhook data")
+		}
+	}
+	for key, found := range wantKeys {
+		if !found {
+			t.Errorf("generated-secret audit event for key %q is missing", key)
+		}
+	}
 }
 
 func TestExpiredSSLCertificateAuditIsRecordedOnceUntilRenewed(t *testing.T) {
