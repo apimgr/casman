@@ -178,7 +178,7 @@ coverage before synchronizing the sitemap and user documentation.
   OpenRC, and launchd service definitions now refresh during root startup;
   unchanged definitions are left in place, systemd reloads only after a change,
   and missing definitions are not installed. The early audit group/file read
-  now runs only in system mode. Focused tests are pending.
+  now runs only in system mode; focused CLI/server tests pass in Docker.
   The server also now
   implements PART 8's `--baseurl` through config validation and hot reload,
   prefix-aware route dispatch, redirects, generated links, HTML templates,
