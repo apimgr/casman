@@ -39824,14 +39824,14 @@ rm -rf "$TEMP_DIR"
 | Aspect | Local Development | CI/CD Workflows |
 |--------|-------------------|-----------------|
 | **Go installation** | Docker `casjaysdev/go:latest` | Docker `casjaysdev/go:latest` |
-| **Caching** | Canonical host cache dirs (`GO_CACHE`/`GO_BUILD`) bind-mounted into local toolchain containers | Use the canonical cache paths inside each isolated job container. Provider-managed persistence is optional; GitLab needs workspace-local `.ci-tmp` paths because its cache paths are relative to `CI_PROJECT_DIR` |
+| **Caching** | Canonical host cache dirs (`GO_CACHE`/`GO_BUILD`) bind-mounted into local toolchain containers | Use the canonical cache paths inside each isolated job container. Provider-managed persistence is optional; GitLab runs without a cache, because its cache paths must lie inside the checkout, which never holds caches |
 | **Build command** | `make build`, `make release` | Direct `go build` with explicit flags |
 | **Testing** | Docker/Incus containers | `casjaysdev/go:latest` job container or explicit `docker run` |
 | **Makefile** | ALWAYS use Makefile targets | NEVER use Makefile (explicit commands) |
 
 **CI/CD workflows MUST:**
 - Use explicit `go build` commands with all flags visible
-- Never bind or refer to runner-host cache paths in CI. Use the same canonical cache paths inside each job container; provider-native persistence between jobs or runs is optional. When configured, restore and save only those canonical paths (GitLab uses `.ci-tmp` because cache paths must be workspace-relative). Builds must succeed with a cold cache.
+- Never bind or refer to runner-host cache paths in CI. Use the same canonical cache paths inside each job container; provider-native persistence between jobs or runs is optional. When configured, restore and save only those canonical paths (GitLab configures none: its cache paths must be workspace-relative, and the checkout never holds caches). Builds must succeed with a cold cache.
 - Set VERSION, COMMIT_ID, BUILD_EPOCH explicitly in every workflow that builds an artifact or an image (release, beta, devel, docker); the `ci.yml` compile gate builds nothing that ships and needs none of them (BUILD_DATE is derived from BUILD_EPOCH for Docker OCI labels only — it is not an ldflag)
 - Read `OFFICIAL_SITE` the same way in every provider: the first line of `site.txt` wins, otherwise the provider's secret or variable, otherwise empty. A non-empty value must be a one-line `http://` or `https://` URL made only of URL characters, checked BEFORE it reaches an env file, a `--build-arg` or the linker flags, and a failed check stops the job; the GitHub, Gitea, Forgejo, GitLab and Jenkins examples all carry these same checks
 - Build all platforms in matrix: the Release, Beta and Devel workflows build every target; the CI workflow's `build` job is a compile gate for the container's own platform
@@ -43118,7 +43118,7 @@ pipeline {
         PROJECT_TMP_DIR = "${env.TMPDIR ?: env.HOME + '/.local/tmp'}/${PROJECT_ORG}/${INTERNAL_NAME}"
         BINDIR = "${PROJECT_TMP_DIR}/go/bin"
         RELDIR = "${PROJECT_TMP_DIR}/go/release"
-        ARCHIVE_DIR = ".ci-tmp/${PROJECT_ORG}/${INTERNAL_NAME}/${BUILD_NUMBER}/release"
+        ARCHIVE_DIR = "binaries"
         GO_CACHE = "${PROJECT_TMP_DIR}/go/mod"
         GO_BUILD = "${PROJECT_TMP_DIR}/go/build"
 
@@ -44135,7 +44135,7 @@ rm -rf "$TEMP_DIR"
 | `./docker/rootfs/` | ❌ NEVER for runtime | Build-time overlay only |
 | `$TEMP_DIR/volumes/` | ✅ ALWAYS | Proper temp directory isolation |
 | `$PROJECT_TMP_DIR/runs/{run-id}/volumes/` | ✅ ALWAYS | Runtime volume data under the stable project root |
-| `binaries/`, `releases/`, `target/` | ❌ Do not create in the checkout | Local outputs belong under `$PROJECT_TMP_DIR/go/`; CI may stage only final upload artifacts under its ephemeral workspace `.ci-tmp/` |
+| `binaries/`, `releases/`, `target/` | ❌ Do not create in the checkout | Local outputs belong under `$PROJECT_TMP_DIR/go/`; CI may stage only final upload artifacts under `binaries/` of its disposable job workspace (listed in `.gitignore`, removed after upload, never committed) |
 
 ### Summary
 
@@ -44257,7 +44257,7 @@ Create run directories only under `project_temp_root(...).join("runs")`; never c
 | Rust | `$PROJECT_TMP_DIR/rust/{cargo,rustup,sccache,target,bin,release}` | Set `CARGO_HOME`, `RUSTUP_HOME`, `SCCACHE_DIR`, and `CARGO_TARGET_DIR` to their matching paths; local binaries and release outputs go in `rust/bin` and `rust/release`. |
 | Android/Kotlin/Java | `$PROJECT_TMP_DIR/android/gradle` and `$PROJECT_TMP_DIR/android/build` | Set `GRADLE_USER_HOME`; configure every module's Gradle build directory under `android/build`. |
 
-Do not put caches or generated outputs in the source checkout, a container workspace, `$HOME/go`, `$HOME/.cache`, `$HOME/.cargo`, `$HOME/.gradle`, or a provider-specific alternate cache path. CI may use workspace-local `.ci-tmp/` only for GitLab's required relative cache paths and Jenkins' final archive staging. Remove run/output subdirectories before artifact upload; retain cache directories through cache upload, then let the runner remove the job workspace. Jenkins must resolve `${TMPDIR:-$HOME/.local/tmp}/{project_org}/{internal_name}` to the same absolute path on every agent and bind-mount that canonical project root into job containers. Keep caches and build/release outputs under `$PROJECT_TMP_DIR`; Jenkins `archiveArtifacts` requires workspace files, so copy only final release files to `.ci-tmp/{project_org}/{internal_name}/{BUILD_NUMBER}/release/`, then let the pipeline's `post { always { cleanWs() } }` remove that run-scoped staging. For local containers, bind-mount the canonical host cache directories and set the corresponding tool variables inside the container. In CI, preserve the same canonical paths and set the same tool variables inside each job container; cache persistence is an optimization and builds must succeed cold. GitLab cache paths are relative to `$CI_PROJECT_DIR`, so set `TMPDIR` to a workspace-local `.ci-tmp` before deriving `PROJECT_TMP_DIR`, cache those canonical relative paths, remove only run/output directories before cache upload, retain cache directories through upload, and let runner cleanup remove the job workspace; do not rely on symlinks or paths outside the workspace. Jenkins agents without the same canonical temp root use a cold cache and cannot run parallel artifact-producing stages from this sample. Never create a second cache tree or bind runner-host paths into CI containers.
+Do not put caches or generated outputs in the source checkout, a container workspace, `$HOME/go`, `$HOME/.cache`, `$HOME/.cargo`, `$HOME/.gradle`, or a provider-specific alternate cache path. CI creates no workspace-local directory except the `binaries/` staging of final upload artifacts (listed in `.gitignore`, removed after upload, never committed); a directory named `.ci-tmp` is never created. Remove run/output subdirectories before artifact upload; retain cache directories through cache upload, then let the runner remove the job workspace. Jenkins must resolve `${TMPDIR:-$HOME/.local/tmp}/{project_org}/{internal_name}` to the same absolute path on every agent and bind-mount that canonical project root into job containers. Keep caches and build/release outputs under `$PROJECT_TMP_DIR`; Jenkins `archiveArtifacts` requires workspace files, so copy only final release files to `binaries/` of the job workspace, then let the pipeline's `post { always { cleanWs() } }` remove that run-scoped staging. For local containers, bind-mount the canonical host cache directories and set the corresponding tool variables inside the container. In CI, preserve the same canonical paths and set the same tool variables inside each job container; cache persistence is an optimization and builds must succeed cold. GitLab cache paths must be relative to `$CI_PROJECT_DIR`, which the checkout rule forbids for caches, so a GitLab pipeline configures no `cache:` and builds cold; it never sets `TMPDIR` to a directory inside the checkout and never uses symlinks to get around the rule. Jenkins agents without the same canonical temp root use a cold cache and cannot run parallel artifact-producing stages from this sample. Never create a second cache tree or bind runner-host paths into CI containers.
 
 ### Output and cleanup rules
 
