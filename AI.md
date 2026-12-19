@@ -8546,7 +8546,7 @@ metrics:
 | `security.encryption_key_version` | `1` | Version of the at-rest key, raised by each rotation; kept in `secrets.yml` next to the key (not a secret itself) |
 | `security.blocklists.enabled` | `true` | Master enable/disable for all blocklist enforcement |
 | `security.blocklists.extra_sources` | `[]` | Blocklist sources the operator adds (the built-in firehol_level1 is always on) |
-| `security.allowlist` | `[]` | IPs and CIDR ranges that bypass blocklists and country blocking (the entries of the configuration example are illustrative, never defaults) |
+| `security.allowlist` | `[]` | A YAML list of IPs and CIDR ranges that bypass blocklists and country blocking. Each entry is an object with a required `cidr` (an IP or a CIDR) and an optional `description`, as in "Allowlist" of PART 12; a bare string entry is accepted as the `cidr` of an entry with no description. An entry whose `cidr` does not parse is invalid and skipped with one warning. The entries of the configuration example are illustrative, never defaults |
 | `security.reports.retention_days` | `365` | Days closed security reports are kept |
 | `security.blocked_ips` | `[]` | IPs and CIDR ranges blocked at start (list) |
 
