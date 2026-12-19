@@ -1544,7 +1544,7 @@ For complete details, see AI.md PART 0, 1, 33
 - ✅ All pages fully functional - no "coming soon" or placeholder pages
 - ✅ All routes this specification or the project's IDEA.md defines are implemented - no 501 Not Implemented responses
 
-**Routes that only IDEA.md names.** This specification is the contract for every route it defines; an implementation never invents a request or response shape. A route or API that IDEA.md lists but this specification does not define is built only when IDEA.md states its complete contract: method and path, authentication and role, request fields and limits, response body and status codes, persistence, failure behavior and the audit event. A listed route without that contract is NOT built, NOT stubbed and NOT answered with `501`: it is left out of the route inventory, the OpenAPI document and the help pages, and the gap is reported to the user and recorded in `TODO.AI.md` so the contract is written first. The contract also names the identity that owns what the route creates (an individual account, an organization or both) and how a request selects it. The same holds for a setting IDEA.md names without a key (a threshold, a limit, a default): it is a project-specific key, so IDEA.md declares its key, type, default and validation, and this specification never infers it.
+**Routes that only IDEA.md names.** This specification is the contract for every route it defines; an implementation never invents a request or response shape. A route or API that IDEA.md lists but this specification does not define is built only when IDEA.md states its complete contract: method and path, authentication and role, request fields and limits, response body and status codes, persistence, failure behavior and the audit event. A listed route without that contract is NOT built, NOT stubbed and NOT answered with `501`: it is left out of the route inventory, the OpenAPI document and the help pages, and the gap is reported to the user and recorded in `TODO.AI.md` so the contract is written first. The contract also names the identity that owns what the route creates (the owner of the resource) and how a request selects it. The same holds for a setting IDEA.md names without a key (a threshold, a limit, a default): it is a project-specific key, so IDEA.md declares its key, type, default and validation, and this specification never infers it.
 
 ## PAGE CONTENT SOURCING
 | Page | Content Source |
@@ -11277,12 +11277,11 @@ func (l Line) fancy() string {
     return l.Plain
 }
 
-// Banner is the startup banner of ANY binary: Groups in order (the lines of all groups are drawn in ONE box with no divider between groups; the server and the agent each pass one group),
-// Micro for the small layout, After for the lines printed after the banner in EVERY layout, never boxed
+// Banner is the startup banner of ANY binary: Groups in order (the lines of all groups are drawn in ONE box with no divider between groups; the server passes one group),
+// Micro for the small layout; nothing is printed after the banner
 type Banner struct {
     Groups [][]Line
     Micro  string
-    After  []string
 }
 
 // Render builds the whole banner as ONE string in the layout the console width selects
@@ -11330,9 +11329,6 @@ func Render(b Banner) string {
         } else {
             lines(true)
         }
-    }
-    for _, a := range b.After {
-        out.WriteString(a + "\n")
     }
     return out.String()
 }
@@ -12372,7 +12368,7 @@ PHASE 5: Server startup (actual server start)
 | **One event, one line** | Every event is logged exactly once, as a plain-text log line (no icons, colors or box drawing: "Console Output Rules"). A decorated copy of the same event (`✅ GraphQL API enabled`, `⚠️ Failed to start ...`, `📡 For documentation see ...`, `🕐 Ready: ...`) is a second line and is forbidden. The startup banner and `--status` are the only decorated output |
 | **No extra console lines** | Nothing but the banner (step 20) and log lines is written to the console at startup. "Ready", "Documentation" and "feature enabled" announcements are NOT separate lines: the banner carries the URLs, and a feature is logged once at INFO when it starts |
 | **The banner is one write** | The banner is built as ONE string and written with ONE write while holding the lock the logger uses (`logging.ConsoleMu`, the mutex the logger takes for every console line), so no log line from any goroutine (Tor, I2P, scheduler, file watcher) can land between two banner lines. Work that finishes after step 20 is logged after the banner |
-| **Banner header** | `{appName} · {version}` always shows the version. The first-run state is the line after the banner, never a replacement for the version |
+| **Banner header** | `{appName} · {version}` always shows the version. The first-run state is the token line inside the banner (line 9), never a replacement for the version |
 | **Banner order** | One sequence, in this order: the startup log lines of steps 1–19, then the banner (step 20, one contiguous write), then the step 21 lines (`Listening on {address}:{port}`, `Mode`, `Tor`, `I2P`) and any work that finishes after step 20, then the main loop. Nothing credential- or setup-related comes before the banner: the first-start `token: ... (shown once)` line is part of the banner (in every layout) and the setup URL line follows it in the same write; neither is printed earlier or in any other wording |
 | **Disabled is silent** | An optional feature that is not active logs nothing at INFO or above: I2P with no provider (step 17b), or a feature the project does not have. A missing Tor binary logs only the one INFO line of step 17 |
 | **Failure wording** | `Failed to start {feature}: {reason}` is only for an enabled feature that failed, logged ONCE at WARN (step 17: "log WARN, continue") |
@@ -53316,7 +53312,7 @@ update:
 | `--update [check\|yes]` | - | `update.auto` | `check` reports only; `yes` installs without prompting for this run |
 | project flags | - | `defaults.{flag}` | Added per project, one `defaults` key each |
 
-**The client has NO `--port`, `--address`, `--data`, `--log`, `--mode`, `--tui`, `--cli`, `--gui`, `--output`, `--verbose` or `--status` flag as a global flag; the one `--data` the client knows is the `--data FILE` option of an `--admin` command ("CLI Admin Command Mapping"), which names a JSON request body and never a directory.** Only `-h` and `-v` have short forms.
+**The client has NO `--port`, `--address`, `--data`, `--log`, `--mode`, `--tui`, `--cli`, `--gui`, `--output`, `--verbose` or `--status` flag as a global flag; a project command that sends a request body (a command IDEA.md declares) may take its own `--data FILE` option, which names that JSON body and never a directory.** Only `-h` and `-v` have short forms.
 
 ### Flag Defaults from Config
 
