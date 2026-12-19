@@ -310,7 +310,7 @@ permission rules, business invariants. The HOW lives in AI.md PARTS 0-32; PART 3
 
 - When a rule here conflicts with existing behavior, change the form (markup, class, file, route or screen name, where it lives, which library) and keep the function. Example: a section this spec moves off the home page or main screen goes where the spec puts it (an about page, a settings screen); it is not deleted
 - A prohibition or a closed list in this spec ("never", "only", "the complete list") governs how something is done; on its own it is never a reason to remove a feature. Removing one needs an explicit instruction from the user, or `IDEA.md` / `SPEC.md` naming it as a non-goal
-- When the form cannot change without losing the function, stop and record the conflict in `TODO.AI.md` and report it as a spec defect instead of choosing
+- When the form cannot change without losing the function, stop and report it as a spec defect by the `AI.md` row of "Where Findings Are Tracked" (never as a `TODO.AI.md` item) instead of choosing
 - An existing test is never deleted, skipped or weakened to make a change pass; a removed or weakened test is a regression
 - **Search and read before every change:** find the code, the tests and the spec rule the change touches (search the codebase and this file), read them, then change them; never write from memory or assumption; then inventory the WHOLE topic before the first edit: list its terms (the name, synonyms, file names and paths, numbers and limits, and the wording that states it such as "only", "all", "one", "never more than"), grep each across the project (code, tests, docs, config, i18n catalogs, templates, examples, directory trees, checklists, CI and Makefile steps, `.claude/rules/*.md`, `IDEA.md`, `TODO.AI.md`) and this file, read every hit in its section and classify it as change, keep (with the reason) or reference, change every place that states the rule, then grep again so that each remaining hit is a deliberate keep; state the inventory (terms, counts, places kept and why) in the report. Then verify every claim of the text you write against its owner: for each table, file, key, route, section, role, command or ordering the text names or relies on, grep its definition and confirm the property you assert (the store or file it lives in, who owns it, its type, which rows share a transaction, which step runs first, what happens on a crash between two steps), never assume that two things named in one sentence live together, and do not write a claim the definitions do not confirm; list each named entity with the line that confirms it. A change that edits only the place the task names while other places of the same topic remain is not finished
 
@@ -14999,7 +14999,6 @@ Error with structured context (validation, etc.):
 | `CONFLICT` | 409 | "Resource already exists" |
 | `REQUEST_TIMEOUT` | 408 | "Request timeout" |
 | `PAYLOAD_TOO_LARGE` | 413 | "Request body too large" |
-| `UNSUPPORTED_MEDIA_TYPE` | 415 | "Unsupported media type" |
 | `RATE_LIMITED` | 429 | "Too many requests" |
 | `SERVER_ERROR` | 500 | "Internal server error" |
 | `MAINTENANCE` | 503 | "Service unavailable" |
@@ -28277,7 +28276,6 @@ Screenshots are optional. Include screenshot files only when `manifest.json` ref
 | `CONFLICT` | 409 | "Resource already exists" | Already exists |
 | `REQUEST_TIMEOUT` | 408 | "Request timeout" | The request took too long |
 | `PAYLOAD_TOO_LARGE` | 413 | "Request body too large" | Too much data in one request |
-| `UNSUPPORTED_MEDIA_TYPE` | 415 | "Unsupported media type" | That kind of content is not accepted here |
 | `RATE_LIMITED` | 429 | "Too many requests" | Slow down, try later |
 | `SERVER_ERROR` | 500 | "Internal server error" | Something went wrong |
 | `MAINTENANCE` | 503 | "Service unavailable" | Maintenance, try later |
@@ -44872,7 +44870,7 @@ verify_all_endpoints_tested
 
 - Each test is named after the spec rule it proves (for example `TestStartupSequence_PermissionsBeforePrivilegeDrop`), so a failure points at the rule
 - Ordered steps are observable: the code runs an ordered sequence through named steps that a unit test can record, never one opaque function
-- A spec rule that cannot be tested as written is a spec defect: record it in `TODO.AI.md`; never guess
+- A spec rule that cannot be tested as written is a spec defect: handle it by the `AI.md` row of "Where Findings Are Tracked" (a report in the template maintainers' inbox, never an item in `TODO.AI.md`); never guess
 - A failing test is fixed by fixing the code; a test is never skipped, deleted or loosened to make a change pass
 
 ### What Counts as Tested
