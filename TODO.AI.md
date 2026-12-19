@@ -38,15 +38,64 @@ coverage before synchronizing the sitemap and user documentation.
   policy, and image scanning; the Devel Build run passed. The Docker Build's
   standard image build was still running at last check. The previous image
   scan findings were resolved by the runtime Dockerfile's Alpine package
-  upgrade. The current
-  wrapped Docker `make test` and full browser E2E suite both pass, including
-  backup temp-path and nested audit-actor coverage; golangci-lint reports zero
-  issues. `act --list --strict` parsed every GitHub workflow, and GitLab YAML
+  upgrade. The earlier wrapped Docker `make test` and full browser E2E suite
+  passed, including backup temp-path and nested audit-actor coverage;
+  golangci-lint reported zero issues. The latest full gate passed unit
+  coverage at 65.1% and the binary/API/browser/CLI checks, but remote recovery
+  remained degraded after sqld returned. The recovery path now uses a dedicated
+  probe connection while sync is active. The current wrapped Docker `make test`
+  passes, including sqld recovery, journal replay, health, browser, CLI, Tor,
+  and I2P checks. Focused store, security-report, i18n, and template tests pass.
+  `act --list --strict` parsed every GitHub workflow, and GitLab YAML
   plus Jenkinsfile Groovy syntax validation pass. Hosted CI for this follow-up
   must be checked after push. The remaining
-  inventory includes PostgreSQL, MySQL/MariaDB, and MSSQL connectivity, schema,
-  backup/restore, and adoption coverage; only SQLite and libSQL currently open
-  in the store. GitLab scheduled-run verification is also pending. Canonical
+  inventory includes canonical `db.*` configuration, PostgreSQL, MySQL/MariaDB,
+  and MSSQL connectivity, schema, backup/restore, and adoption coverage;
+  the canonical `db.*` root now loads, saves, and classifies restart-required
+  changes, and legacy root/nested database settings migrate to it. Driver alias
+  and URL-scheme normalization is unit-tested. First-run `DB_*` field seeding
+  now covers separate SQL fields, native PostgreSQL/SQL Server connection
+  strings, secret-safe password persistence, and AI.md's raw URL password
+  decoding rules. The store now opens PostgreSQL, MySQL/MariaDB and MSSQL
+  handles and has initial placeholder, type/timestamp, idempotent-DDL, typed
+  duplicate-column handling, and common MySQL/PostgreSQL/MSSQL upsert rewrites.
+  Live PostgreSQL/MySQL/MSSQL coverage now exercises schema initialization,
+  SQLite archive seeding, page read/upsert/search, mirror reads, and application
+  secret export/restore. SQL Server `MERGE` statements now use `HOLDLOCK`, and
+  the live matrix exercises concurrent same-key page writes. MySQL now preserves
+  the one-active-primary-token invariant with a generated nullable owner key
+  and unique index; SQLite archive seeding skips only the replaced partial
+  index, and live integration verifies duplicate rejection and replacement
+  after revocation. The latest wrapped full `make test` gate passes at 65.3%
+  coverage, including PostgreSQL/MySQL/MSSQL integrations and sqld recovery;
+  repository-wide `golangci-lint run` reports zero issues. Broad domain-query,
+  mirror recovery, and restore coverage remains incomplete. Complete this work
+  in dependency order: (1) finish per-driver SQL primitives, including
+  identifier, type and function rules and the remaining upsert cases; built-in
+  migration column discovery now uses PRAGMA for SQLite/libSQL and
+  information_schema for PostgreSQL, MySQL/MariaDB and MSSQL, with driver
+  placeholder rebinding for metadata lookups. Remote mirror
+  table discovery now uses information_schema for SQL drivers, and unit tests
+  cover MSSQL keyset and offset pagination. (2) Port schema creation, remaining
+  migrations and metadata inspection; security-report column-presence
+  migrations now use the shared dialect-aware metadata reader. Security-report
+  schemas now use the specified credit-name limits on all five dialects, and
+  the MSSQL schema step widens a legacy `VARCHAR(100)` column while preserving
+  its nullability, default, and rows; live migration acceptance is in tests.
+  The repository history has no legacy `credit_name NOT NULL` schema, so the
+  separate one-time adoption is not applicable to tracked database versions.
+  The `admins.id` adoption is not applicable because IDEA.md defines no
+  account or admin table. The `app_secrets.updated_at` now has PostgreSQL,
+  MySQL/MariaDB, and MSSQL
+  conversions with startup-safe normalization of legacy epoch strings; focused
+  migration tests pass. (3) port
+  application query paths and domain stores; (4) adapt remote mirror, journal,
+  replay and sync; then (5) complete backup/restore and server wiring. Main
+  seams: `src/server/store/`,
+  `src/server/securityreport/store.go`, `src/backup/` and
+  `src/server/server.go`. Extend the live PostgreSQL, MySQL/MariaDB and MSSQL
+  matrix to cover remaining domain operations and restore behavior before
+  marking support complete. GitLab scheduled-run verification is also pending. Canonical
   `log.syslog.forward_debug` and `metrics.loki.debug`
   now load into independent sink switches, and debug events are no longer
   gated by a global setting. Canonical Loki and syslog settings, including
@@ -59,9 +108,9 @@ coverage before synchronizing the sitemap and user documentation.
   `server.logs.remote` paths are ignored with the key-specific unknown-config
   warning. The full Docker test gate passes remote recovery integration;
   recovery observers now write to the recovered primary before maintenance can
-  clear. Database support remains limited to SQLite/libSQL, so the other
-  required driver implementations and adoption coverage are unfinished; GitLab
-  scheduled-run verification is also pending. Canonical logging keys now map to
+  clear. Broad cross-driver data operations, backup/restore and adoption
+  coverage remain unfinished; GitLab scheduled-run verification is also
+  pending. Canonical logging keys now map to
   runtime paths for levels, formats, file names, rotation, retention, audit
   enablement, and audit group/file settings. Global and per-audit compression
   inheritance, the `log.audit.include_user_agent` policy, sanitized User-Agent
@@ -240,11 +289,12 @@ coverage before synchronizing the sitemap and user documentation.
   and covered across `src/client/config_test.go`. Windows `~\` expansion for
   config and logging paths is implemented and tested. Remaining work includes
   native config/profile acceptance across supported OSes and complete
-  CLI/TUI/GUI acceptance. Output format now uses the
-  AI.md-defined `--output` flag and `table`, `json`, or
-  `plain` values; unsupported `--format`, `--quiet`, `--verbose`, `--pager`, and
-  `--no-pager` flags have been removed. Pager, quiet, and verbose remain
-  configurable through `cli.yml` and their environment variables, as specified.
+  CLI/TUI/GUI acceptance. Output format uses AI.md's canonical `--format`
+  flag and `table`, `json`, or `plain` values; there is no output-format
+  `--output` alias, and unsupported global `--quiet`, `--verbose`, `--pager`,
+  and `--no-pager` flags have been removed. Command-specific `--output FILE`
+  remains available for exports. Pager, quiet, and verbose remain configurable
+  through `cli.yml` and their environment variables, as specified.
   CLI help, shell completions,
   serializers, tests, and `docs/cli.md` now use this same contract. Both server
   and client binaries support PowerShell Core `pwsh`; POSIX `sh`, `dash`, and
@@ -328,6 +378,9 @@ coverage before synchronizing the sitemap and user documentation.
   overriding configured `display.mode: gui` or `tui`; command mode remains
   available, and first-run setup uses inline prompts instead of the full-screen
   wizard. The CLI guide documents this and regression tests cover the routing.
+  Forced TUI mode on a dumb terminal now reports `tui_unavailable`; automatic
+  mode stays plain and an available forced GUI remains usable. Regression
+  coverage passes in the Docker client suite.
   The optional GUI theme regression now checks light and dark colors against
   the shared palette; the GUI-tagged tests pass in Docker, and GUI test binaries
   cross-compile for macOS/arm64 and Windows/amd64.
@@ -425,9 +478,10 @@ coverage before synchronizing the sitemap and user documentation.
   corrected GitLab and Jenkins truffleHog exclusions, aligned Jenkins stage
   order with AI.md, and aligned the GitHub beta release action pin with the
   AI.md v3.0.3 pin used by the other release workflows. `act --list --strict`
-  parses all GitHub workflows; the full wrapped Docker `make test` gate passes
-  at 64.5% coverage, and the full browser E2E suite passes, including the
-  Part 16 matrix. GitHub hosted CI remains pending a push; GitLab and Jenkins
+  parses all GitHub workflows; the full wrapped Docker `make test` gate passed
+  at 65.3% coverage on 2026-12-19, Go lint passed with zero issues, and the
+  full browser E2E suite passed, including the PART 16 matrix. GitHub hosted CI
+  remains pending a push; GitLab and Jenkins
   hosted execution is unavailable from this GitHub remote.
 - [ ] Finish verification of the AI.md contact and security-report flows.
   `/server/contact` now renders configured abuse, DMCA, privacy, and security
@@ -471,9 +525,14 @@ coverage before synchronizing the sitemap and user documentation.
   silent-confirmation flow. The no-JavaScript privacy form now has a valid
   challenge/review/confirmation regression that verifies unavailable SMTP is
   reported as delivery failure while preserving the entered values; its
-  focused E2E test passes on 2026-12-03. The full browser E2E suite now passes
-  on 2026-12-03, including contact delivery failure and the PART 16 browser
-  review matrix; the remaining SMTP, PGP, keyserver, authorization, and
+  focused E2E test passes on 2026-12-03. The full browser E2E suite passed on
+  2026-12-19, including descriptor-driven security-contact fields, the
+  synthesized offline fallback, contact delivery failure, and the PART 16
+  browser review matrix. Security-page rendering now permits only the signed
+  16-hex `/server/contact?security_id=...` route through the server-page link
+  sanitizer. The offline-worker E2E waits for worker acknowledgment of the
+  browser's offline state before checking its synthesized page. The remaining
+  SMTP, PGP, keyserver, authorization, and
   rotation failure cases below still need full acceptance verification. A cross-process
   lock now serializes final report submissions with PGP key mutations, and a
   running server reloads the active
@@ -494,8 +553,11 @@ coverage before synchronizing the sitemap and user documentation.
   later CLI status notices to encrypt the subject and body to the researcher's
   key; a focused encryption regression was added. Overrides remain literal
   and hot-reloaded. Remaining: verify PGP behavior, keyserver retry/restart
-  recovery, CLI command authorization and output, and
-  rotation failure recovery across the full documented failure matrix. The
+  recovery, token-authorized CLI command output, and rotation failure recovery
+  across the full documented failure matrix. Root-authorized security CLI
+  regressions now verify six safe list columns, body-free show output,
+  ciphertext-only mode-0600 export with an ID-only audit entry, and rejection
+  before database opening. The
   shared SMTP sender now builds RFC 5322 multipart/alternative messages with
   encoded headers and scoped private-relay certificate handling. The
   `server.notifications.email` SMTP, sender, reply-to, and event settings
@@ -665,7 +727,11 @@ coverage before synchronizing the sitemap and user documentation.
   Disk-pressure cleanup now uses configurable threshold and log retention,
   removes managed expired log archives, EPUB export temp directories older than
   24 hours, and backups beyond their configured retention, then reports bytes
-  freed. EPUB temp output now uses the project-scoped OS temp path. When a
+  freed. Daily and hourly backup preflight also uses the configured disk
+  threshold instead of a hardcoded 90%; CLI and server manager construction
+  share the setting, hot reload updates it atomically, and invalid values fall
+  back to the documented 90%.
+  EPUB temp output now uses the project-scoped OS temp path. When a
   configured write path fails, the server checks an isolated temporary
   alternate location and exposes that result in operator guidance without
   redirecting authoritative data writes. Retry exhaustion is audited and
@@ -690,6 +756,10 @@ coverage before synchronizing the sitemap and user documentation.
   The scheduler suppresses its generic failure event for daily and hourly
   backup tasks, whose backup manager already records `backup.failed`; tests
   cover both task names.
+  Daily `security_cleanup` now trims the `audit_log` query mirror using the
+  effective `log.audit.keep` policy after compliance minima: `none` and count
+  retention use 90 days, age retention uses its configured age, and `forever`
+  retains all rows. The store cleanup and policy mapping have regression tests.
   Audit access remains local-file-only as AI.md specifies. The configured
   `log.audit.file` defaults to `audit.log`, rejects path separators
   and traversal names, and is used by runtime and CLI audit writers. The JSONL
@@ -755,7 +825,9 @@ coverage before synchronizing the sitemap and user documentation.
   source lookup failed. That path bypassed the pinned-source provenance gate
   and could create stored XSS. A regression confirms the command returns
   pinned-source guidance without inserting mirror content; supported catalog
-  updates use `scripts/build_catalog.sh`.
+  updates use `scripts/build_catalog.sh`. MSSQL catalog imports now size each
+  multi-row INSERT against a 2,000-parameter cap, below SQL Server's 2,100
+  parameter ceiling; SQLite retains its existing batch size.
 
   Current source decisions and blockers:
   * GNU coreutils 9.12 is pinned to the latest signed stable release; the
@@ -976,18 +1048,35 @@ coverage before synchronizing the sitemap and user documentation.
   leaves the cache dirty and queues the follow-up reconciliation. A regression
   verifies the write returns promptly while a sync is active and that the next
   pass refreshes the row. The full Docker test gate passes this case at 63.5%
-  coverage. The remote cache sync worker now probes
-  reachability while a long catalog sync is active, cancels that sync when the
-  remote fails, and honors caller deadlines while waiting for the cache sync
-  lock. Rate limiting switches to its in-memory counters while the remote
+  coverage. The remote cache monitor probes through an isolated connection
+  while a full sync query is active, avoiding libSQL stream collisions while
+  still detecting outages promptly. It honors caller deadlines while waiting
+  for the cache sync lock. The full Docker `make test` gate passes, including
+  the direct sqld recovery, journal replay, and health integration; focused
+  store tests pass as well.
+  The journal now records `base_row` and `new_row`, compares complete rows for
+  tables without `updated_at`, and detects an already-committed replay before
+  removing its journal entry; a regression simulates a crash between those two
+  operations. Remote row scans now convert byte slices to text for non-BLOB
+  columns before comparing them with journal snapshots, so MySQL text values
+  do not become false replay conflicts; a mixed TEXT/BLOB regression covers
+  the distinction. Rate limiting switches to its in-memory counters while the remote
   database is offline, so uncached per-request counters do not block cached
   public reads. The Docker sqld integration now verifies a cached man-page
   read returns 200, token listing, reveal, and creation return 503, health
   enters maintenance, and health plus catalog reads recover after sqld returns.
   SQLite archive seeding now stages the backup privately, checks that every
-  remote `srv_` table is empty, creates missing schema and indexes, and copies
-  rows in foreign-key order; tests cover the shared namespace and parent-first
-  insertion. Remote key material is compared with live `app_secrets` before file
+  remote `srv_` and `usr_` table is empty, creates missing schema and indexes,
+  and copies rows in foreign-key order; tests cover the shared namespace and
+  parent-first insertion. Empty-database and existing-secret discovery now use
+  each SQL driver's metadata catalog, and destination table/column quoting
+  follows its SQL dialect. Live service tests verify missing-table key
+  inspection returns empty without initializing application tables on
+  PostgreSQL, MySQL/MariaDB, and MSSQL, then seed SQLite archives and
+  application secrets into those empty databases and verify application reads
+  through the initialized remote store and its mirror. Broader PART 21 restore
+  acceptance remains open. Remote key
+  material is compared with live `app_secrets` before file
   extraction; mismatches are logged as `restore.key_material_kept` and archived
   `pgp.*` files are skipped. The real sqld integration test now also verifies
   cache sync and database recovery. Recovery initialization temporarily routes
@@ -1060,7 +1149,16 @@ coverage before synchronizing the sitemap and user documentation.
   restored `secrets.yml` as `enc:v1:`, and abort before applying staged files if
   it is missing or invalid. External certificate and key files with the same
   basename now restore to distinct paths, and config rewrites wait until all
-  archive files have been extracted. Remaining: complete restore acceptance
+  archive files have been extracted. Remote archives now record normalized
+  `source_driver` metadata, exclude the remote SQLite mirror and sidecars, and
+  seed an empty remote database only from SQLite-source archives; regression
+  tests cover source inference and file exclusion. Live PostgreSQL,
+  MySQL/MariaDB, and MSSQL integrations now verify security-report schema
+  creation, remote application-secret export, and non-overwriting restore
+  without a SQLite archive. `make test` runs this backup round-trip matrix
+  after the store service integration in its single Go toolchain container.
+  Dialect-aware SQLite archive seeding
+  and the rest of PART 21 restore acceptance remain open. Remaining: complete restore acceptance
   against the full PART 21 contract and resolve any gaps found. Remote
   key-mismatch handling compares the archived installation secret and PGP
   fingerprint with live remote rows, emits one `restore.key_material_kept`
@@ -1083,13 +1181,21 @@ coverage before synchronizing the sitemap and user documentation.
   Docker runtime health checks cover its hidden service. I2P now has a SAM
   client, eepsite key persistence, tunnel/status lifecycle, and configuration;
   finish checking the documented container/VM/host defaults and runtime health.
+  Server-owned GeoIP, scheduled update, public-IP, CAPTCHA, PGP keyserver,
+  remote Loki, and operator-configured blocklist HTTP requests now use the
+  shared Tor-aware client when `tor.use_network` is enabled; fixed-endpoint
+  requests reject redirects, and blocklist Tor downloads leave DNS resolution
+  to Tor. Caller-controlled destinations remain on their separate direct path.
   AI.md PART 31.1 loopback-only Tor control endpoints and the
   `--maintenance tor` CLI are implemented, including config validation,
   restart, key regeneration/import, and persisted vanity-key search/apply.
   CLI localization and reference documentation have been added; status reports
   control-protocol bootstrap percentage and circuit readiness. Focused Docker
-  tests pass. The surrounding I2P host-default, runtime-health, and complete
-  verification review is still open.
+  tests pass. `i2p.sam_address` now remains empty by default in both the server
+  config and I2P manager, and validation accepts the unset value while still
+  rejecting malformed configured addresses; regression coverage and the
+  configuration example match AI.md. The surrounding I2P host-default,
+  runtime-health, and complete verification review is still open.
   `tests/virt.sh` now implements Incus, libvirt, and VirtualBox backends,
   cloud-init SSH provisioning for non-Incus images, exact-name cleanup, and the
   complete shared guest service/overlay lifecycle from `tests/incus.sh`; the
@@ -1171,6 +1277,11 @@ coverage before synchronizing the sitemap and user documentation.
   and the remaining accessibility acceptance work.
   A build-time regression scans literal Go translation calls and embedded HTML
   template keys for references missing from `en.json`.
+  The scanner now also checks literal JavaScript `tr()` calls against the
+  frontend catalogue. Bookmark export failure messages and the localized
+  missing-translation fallback are present in all six locales; runtime
+  fallbacks do not expose raw keys. Locale parity tests reject printf and
+  positional placeholders, and the focused i18n/template Docker tests pass.
   Default enabled-language settings and server bash/zsh/fish/PowerShell
   completions now derive their language codes from the embedded registry;
   regressions check generated completions and config defaults against it.
@@ -1409,3 +1520,14 @@ coverage before synchronizing the sitemap and user documentation.
   complete.
   Relevant files: `src/common/i18n/`, `src/server/`, `src/client/`,
   `src/graphql/`, `src/config/`, `docs/`, `README.md`.
+
+## Unresolved AI.md conflicts
+
+- PART 11's scheduled cookie-key rotation requires actor type `scheduler`, but
+  the audit format permits only `owner`, `operator`, `anonymous`, or `system`
+  and separately requires scheduler tasks to use `system`. Define the event's
+  actor type before changing either contract or its existing event assertion.
+- PART 10 says the `audit_log` mirror is cleaned after a fixed 90 days, while
+  its mirror-retention rule derives retention from `log.audit.keep` and
+  compliance minima, including `forever`; PART 18 repeats fixed 90-day cleanup.
+  Define one retention rule before changing cleanup behavior or its tests.

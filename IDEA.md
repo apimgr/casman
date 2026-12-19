@@ -1227,6 +1227,7 @@ the print-friendly `.shtml` response stays inline.
 | `static/js/components/code-clipboard.js` | Code and clipboard controls | Copy code blocks, section links, and rendered page text | The browser clipboard API requires a user gesture and browser permission; the original content remains readable and selectable without JavaScript. |
 | `static/js/components/manual-page.js` | Manual page component | Show stale-translation guidance and previews for cross-references | Cross-reference descriptions are fetched on demand and positioned next to the hovered link; the linked pages remain available without JavaScript. |
 | `static/js/components/comparison.js` | Comparison component | Compare options across platform cards | The symmetric difference is computed from the server-rendered platform lists and improves their presentation; the page already shows all platform options without JavaScript. |
+| `static/js/components/contact-form.js` | Contact form component | Show fields and mark them required from their published descriptors, and apply conditional character limits | Field visibility and limits depend on live form values; all fields remain available and server validated without JavaScript. |
 
 ### UI components
 
@@ -1249,6 +1250,7 @@ the print-friendly `.shtml` response stays inline.
 | Selectable values | `.selectable-value` | none | `[aria-selected]` |
 | Cookie management control | `.cookie-manage` | none | `:hover`, `:focus-visible` |
 | Cookie preferences dialog | `.cookie-preferences-modal`, `.cookie-preferences-content`, `.cookie-preferences-heading`, `.cookie-preferences-essential`, `.cookie-preferences-category`, `.cookie-preferences-label`, `.cookie-preferences-description`, `.cookie-preferences-actions`, `.cookie-preferences-form`, `.cookie-preferences-button` | none | `[open]`, `:focus-visible` |
+| Preferences form actions | `.form-actions`, `.preferences-reset-group`, `.preferences-reset-trigger` | reset action aligned after save and cancel actions | hover, focus-visible |
 | Header brand mark | `.site-brand-mark` | none | none |
 | Icon theme control | `.theme-icon` | none | none |
 | Status icon | `.status-icon` | none | none |

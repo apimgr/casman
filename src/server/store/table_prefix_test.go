@@ -63,6 +63,16 @@ func TestPrefixDatabaseObjects(t *testing.T) {
 			query: "SELECT * FROM srv_owners JOIN srv_api_tokens ON srv_api_tokens.owner_id=srv_owners.id",
 			want:  "SELECT * FROM srv_owners JOIN srv_api_tokens ON srv_api_tokens.owner_id=srv_owners.id",
 		},
+		{
+			name:  "remote SQL metadata schema is not prefixed",
+			query: "SELECT column_name FROM information_schema.columns WHERE table_name = ?",
+			want:  "SELECT column_name FROM information_schema.columns WHERE table_name = ?",
+		},
+		{
+			name:  "PostgreSQL system catalogs are not prefixed",
+			query: "SELECT index_meta.indisunique FROM pg_catalog.pg_index index_meta, pg_catalog.pg_class table_class WHERE table_class.oid=index_meta.indrelid",
+			want:  "SELECT index_meta.indisunique FROM pg_catalog.pg_index index_meta, pg_catalog.pg_class table_class WHERE table_class.oid=index_meta.indrelid",
+		},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {

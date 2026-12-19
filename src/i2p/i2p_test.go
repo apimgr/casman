@@ -212,8 +212,15 @@ func mustDestination(t *testing.T, priv string) []byte {
 func TestValidateConfigRanges(t *testing.T) {
 	cfg := DefaultConfig()
 	cfg.ConfigDir, cfg.DataDir, cfg.LogDir = "/config", "/data", "/logs"
+	if cfg.SAMAddress != "" {
+		t.Fatalf("default SAM address = %q, want empty", cfg.SAMAddress)
+	}
 	if err := validateConfig(cfg); err != nil {
 		t.Fatalf("default config: %v", err)
+	}
+	cfg.SAMAddress = "not-a-host-port"
+	if err := validateConfig(cfg); err == nil {
+		t.Fatal("accepted invalid optional SAM address")
 	}
 	cfg = DefaultConfig()
 	cfg.ConfigDir, cfg.DataDir, cfg.LogDir = "/config", "/data", "/logs"

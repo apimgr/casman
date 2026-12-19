@@ -10,7 +10,8 @@ type sqlToken struct {
 }
 
 func databaseObjectName(name string, remote bool) string {
-	if !remote || strings.HasPrefix(strings.ToLower(name), "srv_") || strings.HasPrefix(strings.ToLower(name), "sqlite_") || strings.HasPrefix(strings.ToLower(name), "pragma_") {
+	lowerName := strings.ToLower(name)
+	if !remote || strings.HasPrefix(lowerName, "srv_") || strings.HasPrefix(lowerName, "sqlite_") || strings.HasPrefix(lowerName, "pragma_") || lowerName == "information_schema" || lowerName == "pg_catalog" || lowerName == "sys" || lowerName == "dbo" {
 		return name
 	}
 	return "srv_" + name

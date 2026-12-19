@@ -494,6 +494,8 @@ func TestPreferencesResetPreservesCredentials(t *testing.T) {
 	r.AddCookie(&http.Cookie{Name: "csrf_token", Value: "credential"})
 	r.AddCookie(&http.Cookie{Name: OwnerTokenCookieName, Value: "credential"})
 	r.AddCookie(&http.Cookie{Name: "theme", Value: "light"})
+	r.AddCookie(preferencesConsentCookie(true))
+	r.AddCookie(&http.Cookie{Name: "ccpa_opt_out", Value: "true"})
 	r.AddCookie(&http.Cookie{Name: "casman_build", Value: "old"})
 	r.AddCookie(&http.Cookie{Name: announcementCookie, Value: "dismissed"})
 	r.AddCookie(&http.Cookie{Name: "casman_pref_density", Value: "compact"})
@@ -508,8 +510,13 @@ func TestPreferencesResetPreservesCredentials(t *testing.T) {
 			cleared[cookie.Name] = true
 		}
 	}
-	if !cleared["theme"] || !cleared["casman_build"] || !cleared[announcementCookie] || !cleared["casman_pref_density"] {
+	if !cleared["theme"] || !cleared["cookie_consent"] || !cleared["ccpa_opt_out"] || !cleared["casman_build"] || !cleared[announcementCookie] || !cleared["casman_pref_density"] {
 		t.Fatalf("reset did not clear preferences: %v", cleared)
+	}
+	for _, cookie := range w.Result().Cookies() {
+		if cleared[cookie.Name] && (!cookie.HttpOnly || cookie.Path != "/" || cookie.SameSite != http.SameSiteLaxMode) {
+			t.Errorf("reset cookie %q attributes = %#v, want rule 8 path, HttpOnly and SameSite", cookie.Name, cookie)
+		}
 	}
 	if cleared["session"] || cleared["csrf_token"] || cleared[OwnerTokenCookieName] {
 		t.Fatalf("reset cleared credentials: %v", cleared)
@@ -621,6 +628,24 @@ func TestAPIPreferencesAcceptsJSON(t *testing.T) {
 	}
 	if cookies["theme"] != "light" || cookies["lang"] != "en" {
 		t.Fatalf("API save cookies = %v", cookies)
+	}
+}
+
+func TestAPIPreferencesReportsNonStringJSONValueAsIgnored(t *testing.T) {
+	h := &Handlers{}
+	r := httptest.NewRequest(http.MethodPost, "/api/v1/server/preferences", strings.NewReader(`{"theme":"light","lang":true}`))
+	r.Header.Set("Content-Type", "application/json")
+	r.AddCookie(preferencesConsentCookie(true))
+	w := httptest.NewRecorder()
+	h.APIPreferences(w, r)
+	var response struct {
+		Data preferenceResult `json:"data"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &response); err != nil {
+		t.Fatal(err)
+	}
+	if w.Code != http.StatusOK || len(response.Data.Applied) != 1 || response.Data.Applied[0] != "theme" || len(response.Data.Ignored) != 1 || response.Data.Ignored[0] != "lang" {
+		t.Fatalf("non-string JSON preference result = status %d, %+v", w.Code, response.Data)
 	}
 }
 

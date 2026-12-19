@@ -26,6 +26,7 @@ import (
 const maxPageContentBytes = 256 * 1024
 
 var overlayAddressPattern = regexp.MustCompile(`^(?:[a-z2-7]{56}\.onion|[a-z2-7]{52}\.b32\.i2p)$`)
+var securityContactIDPattern = regexp.MustCompile(`^[0-9a-f]{16}$`)
 
 type operatorPageContextKey struct{}
 
@@ -722,6 +723,26 @@ func safePageLink(value string) bool {
 		return parsed.Scheme == "mailto" && parsed.Opaque != ""
 	}
 	return strings.HasPrefix(value, "/") && !strings.HasPrefix(value, "//")
+}
+
+func safeSecurityContactLink(value string) bool {
+	parsed, err := url.Parse(value)
+	if err != nil || parsed.User != nil || parsed.Path != "/server/contact" || parsed.RawPath != "" || parsed.Fragment != "" {
+		return false
+	}
+	if parsed.IsAbs() {
+		if (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" {
+			return false
+		}
+	} else if !strings.HasPrefix(value, "/") || strings.HasPrefix(value, "//") {
+		return false
+	}
+	query, err := url.ParseQuery(parsed.RawQuery)
+	if err != nil || len(query) != 1 || len(query["security_id"]) != 1 {
+		return false
+	}
+	securityID := query.Get("security_id")
+	return len(securityID) == 16 && securityContactIDPattern.MatchString(securityID) && parsed.RawQuery == "security_id="+securityID
 }
 
 func sanitizePageHTML(source string) htmltemplate.HTML {

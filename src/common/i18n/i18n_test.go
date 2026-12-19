@@ -10,6 +10,8 @@ import (
 	"testing"
 )
 
+var forbiddenTranslationPlaceholder = regexp.MustCompile(`%[sd]|\{[0-9]+\}`)
+
 func TestKeyConsistency(t *testing.T) {
 	if len(Languages()) < 6 {
 		t.Fatalf("registered %d languages, want at least six", len(Languages()))
@@ -130,6 +132,7 @@ func checkMessageValues(t *testing.T, lang string, english, localized map[string
 			if englishMessage == "" || localizedMessage == "" {
 				t.Errorf("%s message %q is empty", lang, key)
 			}
+			checkForbiddenTranslationPlaceholders(t, lang, key, localizedMessage)
 			if !reflect.DeepEqual(placeholders(englishMessage), placeholders(localizedMessage)) {
 				t.Errorf("%s message %q interpolation variables differ from English", lang, key)
 			}
@@ -149,10 +152,31 @@ func checkMessageValues(t *testing.T, lang string, english, localized map[string
 				t.Errorf("%s plural message %q category %q is empty or invalid", lang, key, category)
 				continue
 			}
+			checkForbiddenTranslationPlaceholders(t, lang, key, message)
 			got := withoutCount(placeholders(message))
 			if !reflect.DeepEqual(got, want) {
 				t.Errorf("%s plural message %q category %q interpolation variables = %v, want %v", lang, key, category, got, want)
 			}
+		}
+	}
+}
+
+func checkForbiddenTranslationPlaceholders(t *testing.T, lang, key, message string) {
+	t.Helper()
+	if match := forbiddenTranslationPlaceholder.FindString(message); match != "" {
+		t.Errorf("%s message %q contains forbidden placeholder %q", lang, key, match)
+	}
+}
+
+func TestForbiddenTranslationPlaceholders(t *testing.T) {
+	for _, value := range []string{"%s", "%d", "{0}", "{12}"} {
+		if !forbiddenTranslationPlaceholder.MatchString(value) {
+			t.Errorf("placeholder %q was not rejected", value)
+		}
+	}
+	for _, value := range []string{"100%", "{name}", "{count}"} {
+		if forbiddenTranslationPlaceholder.MatchString(value) {
+			t.Errorf("valid literal or named token %q was rejected", value)
 		}
 	}
 }

@@ -118,7 +118,8 @@ func (h *Handlers) servePreferences(w http.ResponseWriter, r *http.Request) {
 		ConsentPreferences: preferences, ConsentAnalytics: analytics,
 		PreferencesOffered: preferencesOffered, AnalyticsOffered: analyticsOffered,
 		CCPAApplicable: ccpaApplicable, CCPAOptedOut: ccpaApplicable && ccpaOptedOut(r), PrivacySignal: privacySignal,
-		HubPages: template.RegisteredHubPages("/server/preferences", lang, h.ConfigSnapshot()),
+		CancelURL: preferenceRedirect(r, "/"),
+		HubPages:  template.RegisteredHubPages("/server/preferences", lang, h.ConfigSnapshot()),
 	}, http.StatusOK)
 }
 
@@ -311,6 +312,7 @@ func (h *Handlers) APIPreferences(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var values url.Values
+	var invalidJSONFields []string
 	if strings.HasPrefix(r.Header.Get("Content-Type"), "application/json") {
 		var body map[string]interface{}
 		if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&body); err != nil {
@@ -321,6 +323,8 @@ func (h *Handlers) APIPreferences(w http.ResponseWriter, r *http.Request) {
 		for key, item := range body {
 			if value, ok := item.(string); ok {
 				values.Set(key, value)
+			} else if !preferenceControlField(key) {
+				invalidJSONFields = append(invalidJSONFields, key)
 			}
 		}
 	} else if err := r.ParseForm(); err != nil {
@@ -330,6 +334,8 @@ func (h *Handlers) APIPreferences(w http.ResponseWriter, r *http.Request) {
 		values = url.Values(r.Form)
 	}
 	result := h.applyPreferenceValues(w, r, values, h.preferenceConsentAllowed(r))
+	result.Ignored = append(result.Ignored, invalidJSONFields...)
+	sort.Strings(result.Ignored)
 	if len(result.Applied) == 0 && !result.ConsentRequired {
 		h.apiError(w, r, http.StatusBadRequest, "VALIDATION_FAILED")
 		return
@@ -645,7 +651,7 @@ func (h *Handlers) resetPreferences(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	for name := range clear {
-		http.SetCookie(w, &http.Cookie{Name: name, Value: "", Path: "/", MaxAge: -1, SameSite: http.SameSiteLaxMode, Secure: secureCookieRequest(r)})
+		http.SetCookie(w, &http.Cookie{Name: name, Value: "", Path: "/", MaxAge: -1, HttpOnly: true, SameSite: http.SameSiteLaxMode, Secure: secureCookieRequest(r)})
 	}
 	h.redirect(w, r, preferenceRedirect(r, "/"), http.StatusSeeOther)
 }
@@ -719,8 +725,12 @@ func preferenceRedirect(r *http.Request, fallback string) string {
 		parsed, err := url.ParseRequestURI(value)
 		return err == nil && parsed.Host == "" && parsed.Scheme == ""
 	}
-	if value := r.Form.Get("redirect"); valid(value) && !preferenceRedirectLoop(value) {
-		return value
+	redirect := r.Form.Get("redirect")
+	if redirect == "" && r.URL != nil {
+		redirect = r.URL.Query().Get("redirect")
+	}
+	if valid(redirect) && !preferenceRedirectLoop(redirect) {
+		return redirect
 	}
 	if referrer := r.Referer(); referrer != "" {
 		parsed, err := url.Parse(referrer)

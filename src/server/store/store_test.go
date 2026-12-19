@@ -711,6 +711,70 @@ func TestMergeTokenOwnerLimitRefusalIsAtomic(t *testing.T) {
 	}
 }
 
+func TestOwnerResourceSQLDialectMetadataAndEquality(t *testing.T) {
+	tests := []struct {
+		dialect       sqlDialect
+		nameQueryPart string
+		uniqueQuery   string
+		quote         string
+		equality      string
+		arguments     int
+	}{
+		{dialect: dialectSQLite, nameQueryPart: "sqlite_master", quote: `"name"`, equality: `"name" IS ?`, arguments: 1},
+		{dialect: dialectLibSQL, nameQueryPart: "sqlite_master", quote: `"name"`, equality: `"name" IS ?`, arguments: 1},
+		{dialect: dialectPostgres, nameQueryPart: "information_schema.tables", uniqueQuery: "pg_catalog.pg_index", quote: `"name"`, equality: `"name" IS NOT DISTINCT FROM ?`, arguments: 1},
+		{dialect: dialectMySQL, nameQueryPart: "information_schema.tables", uniqueQuery: "sub_part IS NULL", quote: "`name`", equality: "`name` <=> ?", arguments: 1},
+		{dialect: dialectMSSQL, nameQueryPart: "table_schema=N'dbo'", uniqueQuery: "s.name=N'dbo'", quote: "[name]", equality: "([name]=? OR ([name] IS NULL AND ? IS NULL))", arguments: 2},
+	}
+	for _, test := range tests {
+		t.Run(string(test.dialect), func(t *testing.T) {
+			if query := ownerResourceTableNamesQuery(test.dialect); !strings.Contains(query, test.nameQueryPart) {
+				t.Fatalf("table names query %q does not contain %q", query, test.nameQueryPart)
+			}
+			if test.uniqueQuery != "" {
+				query := ownerResourceUniqueKeysQuery(test.dialect)
+				if !strings.Contains(query, test.uniqueQuery) {
+					t.Fatalf("unique-key query %q does not contain %q", query, test.uniqueQuery)
+				}
+			}
+			if got := quoteOwnerResourceIdentifier("name", test.dialect); got != test.quote {
+				t.Errorf("quoted identifier = %q, want %q", got, test.quote)
+			}
+			query, args := ownerResourceNullSafeEqual("name", nil, test.dialect)
+			if query != test.equality || len(args) != test.arguments {
+				t.Errorf("null-safe equality = %q with %d arguments, want %q with %d", query, len(args), test.equality, test.arguments)
+			}
+		})
+	}
+	for _, name := range []string{"owners", "api_tokens", "srv_owners", "srv_api_tokens"} {
+		if !isOwnerResourceSystemTable(name) {
+			t.Errorf("system table %q was treated as an owner resource", name)
+		}
+	}
+	if isOwnerResourceSystemTable("srv_bookmarks") {
+		t.Fatal("owner resource table was treated as a system table")
+	}
+	if !sqliteOwnerResourceUniqueIndexEligible(1, 0) || sqliteOwnerResourceUniqueIndexEligible(1, 1) || sqliteOwnerResourceUniqueIndexEligible(0, 0) {
+		t.Fatal("SQLite partial or non-unique indexes were included in owner merge conflict handling")
+	}
+	if got, ok := ownerResourceStringValue([]byte("favorite")); !ok || got != "favorite" {
+		t.Fatalf("byte-backed SQL text value = %q, %t", got, ok)
+	}
+	postgresIndexes := ownerResourceUniqueKeysQuery(dialectPostgres)
+	for _, required := range []string{"indisunique", "indpred IS NULL", "indexprs IS NULL", "ordinality<=index_meta.indnkeyatts"} {
+		if !strings.Contains(postgresIndexes, required) {
+			t.Errorf("PostgreSQL unique-index query %q does not contain %q", postgresIndexes, required)
+		}
+	}
+	legacyPostgresIndexes := postgresOwnerResourceUniqueKeysQuery(90600)
+	if !strings.Contains(legacyPostgresIndexes, "ordinality<=index_meta.indnatts") || strings.Contains(legacyPostgresIndexes, "indnkeyatts") {
+		t.Errorf("PostgreSQL 9.6 unique-index query is not backward compatible: %q", legacyPostgresIndexes)
+	}
+	if modernPostgresIndexes := postgresOwnerResourceUniqueKeysQuery(110000); !strings.Contains(modernPostgresIndexes, "ordinality<=index_meta.indnkeyatts") {
+		t.Errorf("PostgreSQL 11 unique-index query does not exclude included columns: %q", modernPostgresIndexes)
+	}
+}
+
 func TestVerifyCatalog(t *testing.T) {
 	db := newTestDB(t)
 	if err := db.VerifyCatalog(); err == nil {
@@ -1247,5 +1311,46 @@ func TestLogAndGetAuditLogs(t *testing.T) {
 	}
 	if len(logs) == 0 {
 		t.Error("GetAuditLogs returned nothing")
+	}
+}
+
+func TestCleanupAuditMirrorUsesRetentionPolicy(t *testing.T) {
+	tests := []struct {
+		name        string
+		keep        string
+		wantRemoved int64
+	}{
+		{name: "none defaults to ninety days", keep: "none", wantRemoved: 1},
+		{name: "count defaults to ninety days", keep: "5", wantRemoved: 1},
+		{name: "age retention", keep: "30d", wantRemoved: 2},
+		{name: "forever", keep: "forever", wantRemoved: 0},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			db := newTestDB(t)
+			now := time.Date(2026, time.December, 19, 0, 0, 0, 0, time.UTC)
+			for _, entry := range []struct {
+				action string
+				age    time.Duration
+			}{
+				{action: "audit_old", age: 100 * 24 * time.Hour},
+				{action: "audit_middle", age: 60 * 24 * time.Hour},
+				{action: "audit_recent", age: 24 * time.Hour},
+			} {
+				if err := db.LogAudit(AuditEvent{Level: "info", Category: "system", Action: entry.action, ActorType: "system", Success: true}); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := db.conn.Exec(`UPDATE audit_log SET timestamp=? WHERE action=?`, now.Add(-entry.age).Unix(), entry.action); err != nil {
+					t.Fatal(err)
+				}
+			}
+			removed, err := db.CleanupAuditMirror(now, test.keep)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if removed != test.wantRemoved {
+				t.Fatalf("removed %d mirror rows, want %d", removed, test.wantRemoved)
+			}
+		})
 	}
 }

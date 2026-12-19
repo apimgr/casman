@@ -77,15 +77,23 @@ func (db *DB) CountResources() (int, error) {
 // SecurityReportCount returns zero when optional report tables have not been
 // initialized yet, as on a first-run database.
 func (db *DB) SecurityReportCount() (int, error) {
-	var exists int
-	if err := db.QueryRow(`SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='security_reports'`).Scan(&exists); err != nil {
+	var exists bool
+	err := db.Write(context.Background(), func(tx *sql.Tx) error {
+		columns, err := db.TableColumns(tx, "security_reports")
+		if err != nil {
+			return err
+		}
+		exists = len(columns) > 0
+		return nil
+	})
+	if err != nil {
 		return 0, err
 	}
-	if exists == 0 {
+	if !exists {
 		return 0, nil
 	}
 	var count int
-	err := db.QueryRow(`SELECT COUNT(*) FROM security_reports WHERE status NOT IN ('disclosed','wont_fix')`).Scan(&count)
+	err = db.QueryRow(`SELECT COUNT(*) FROM security_reports WHERE status NOT IN ('disclosed','wont_fix')`).Scan(&count)
 	return count, err
 }
 

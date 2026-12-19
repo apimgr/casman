@@ -874,9 +874,6 @@ func selectDisplayMode(args []string, configured string, env display.DisplayEnv,
 			i++
 		}
 	}
-	if env.IsDumbTerminal() {
-		return modePlain, nil
-	}
 	if env.IsContainer {
 		if configured == "gui" {
 			return "", errors.New("gui_unavailable: containers do not provide a supported desktop session")
@@ -893,11 +890,14 @@ func selectDisplayMode(args []string, configured string, env display.DisplayEnv,
 		}
 		return modeGUI, nil
 	case "tui":
-		if !env.IsTerminal {
+		if !env.IsTerminal || env.IsDumbTerminal() {
 			return "", errors.New("tui_unavailable: an interactive terminal is required")
 		}
 		return modeTUI, nil
 	case "auto":
+		if env.IsTerminal && env.IsDumbTerminal() {
+			return modePlain, nil
+		}
 	default:
 		return "", fmt.Errorf("display.mode must be auto, gui, or tui")
 	}

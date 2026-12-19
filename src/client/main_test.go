@@ -89,6 +89,8 @@ func TestSelectDisplayMode(t *testing.T) {
 		{"forced missing GUI fails", nil, "gui", local, false, "", "gui_unavailable"},
 		{"forced TUI needs terminal", nil, "tui", display.DisplayEnv{}, false, "", "tui_unavailable"},
 		{"dumb terminal wins", nil, "auto", dumb, true, modePlain, ""},
+		{"forced TUI rejects dumb terminal", nil, "tui", dumb, false, "", "tui_unavailable"},
+		{"forced GUI ignores dumb terminal setting", nil, "gui", dumb, true, modeGUI, ""},
 		{"container uses command mode", nil, "auto", container, false, modePlain, ""},
 		{"non-interactive TERM without command is headless", nil, "auto", display.DisplayEnv{TerminalType: "xterm-256color"}, false, "", "headless"},
 		{"config flags keep interface mode", []string{"--server", "https://man.example"}, "auto", terminal, false, modeTUI, ""},

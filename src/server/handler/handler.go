@@ -101,6 +101,16 @@ func (h *Handlers) SetSecurityLogger(logger func(serverlogging.SecurityEvent) er
 	}
 }
 
+// SetContactCaptchaHTTPClient configures outbound verification for CAPTCHA providers.
+func (h *Handlers) SetContactCaptchaHTTPClient(client *http.Client) {
+	if h == nil || h.contact == nil || client == nil {
+		return
+	}
+	h.contact.mu.Lock()
+	h.contact.captchaClient = client
+	h.contact.mu.Unlock()
+}
+
 // SetMetrics connects authentication outcomes to the shared metrics registry.
 func (h *Handlers) SetMetrics(collector *metrics.Metrics) {
 	if h != nil {
@@ -345,7 +355,7 @@ func (h *Handlers) InitWithDatabase(database config.DatabaseConfig) error {
 		databasePath = database.URL
 	}
 	driver := strings.ToLower(strings.TrimSpace(database.Driver))
-	remote := driver == "libsql" || driver == "turso"
+	remote := driver != "" && driver != "sqlite" && driver != "sqlite2" && driver != "sqlite3"
 	configuredDatabaseExists := remote
 	if databasePath != "" && !remote {
 		if _, statErr := os.Stat(databasePath); statErr == nil {
@@ -361,6 +371,8 @@ func (h *Handlers) InitWithDatabase(database config.DatabaseConfig) error {
 	if configuredDatabaseExists {
 		openedDB, openErr := store.NewWithDatabaseConfig(store.DatabaseConfig{
 			Driver: database.Driver, URL: database.URL, Token: database.Token, Path: database.Path,
+			Host: database.Host, Port: database.Port, Name: database.Name, Username: database.Username, Password: database.Password,
+			SSLMode: database.SSLMode, SSLCA: database.SSLCA, SSLCert: database.SSLCert, SSLKey: database.SSLKey,
 			Pool:                     store.DatabasePoolConfig{MaxOpen: database.Pool.MaxOpen, MaxIdle: database.Pool.MaxIdle, MaxLifetime: database.Pool.MaxLifetime, MaxIdleTime: database.Pool.MaxIdleTime},
 			Cache:                    store.DatabaseCacheConfig{Path: database.Cache.Path, SyncInterval: database.Cache.SyncInterval, MaxAge: database.Cache.MaxAge},
 			SelfHealingRetryInterval: h.ConfigSnapshot().Server.Maintenance.SelfHealing.RetryInterval,

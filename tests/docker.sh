@@ -399,11 +399,10 @@ printf -v REMOTE_SUFFIX '%04x%04x' "$RANDOM" "$RANDOM"
 TEST_REMOTE_CONTAINER=$PROJECT_NAME-remote-$REMOTE_SUFFIX
 mkdir -p "$TEST_ROOT/remote/config/server.d"
 cat >"$TEST_ROOT/remote/config/server.d/50-remote-cache.yml" <<'REMOTE_CONFIG'
-server:
-  database:
-    cache:
-      sync_interval: 10s
-      max_age: 10m
+db:
+  cache:
+    sync_interval: 10s
+    max_age: 10m
 REMOTE_CONFIG
 cat >"$TEST_ROOT/remote/config/server.d/maintenance.yml" <<'REMOTE_MAINTENANCE'
 server:

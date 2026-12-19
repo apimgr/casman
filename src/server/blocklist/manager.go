@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"net/http"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -40,6 +41,7 @@ type Config struct {
 	AutoUpdate bool
 	Sources    []Source
 	Trusted    []netip.Prefix
+	HTTPClient *http.Client
 }
 
 type sourceState struct {
@@ -80,12 +82,15 @@ func NewManager(cfg Config) *Manager {
 	for _, source := range sources {
 		states[source.ID] = &sourceState{source: source}
 	}
-	return &Manager{
-		config: cfg, sources: states, clock: time.Now,
-		fetch: func(ctx context.Context, rawURL string) ([]byte, error) {
-			return urlutil.FetchRemoteFile(ctx, rawURL, MaxTransferBytes, MaxExpandedBytes, SourceFetchTimeout)
-		},
+	manager := &Manager{config: cfg, sources: states, clock: time.Now}
+	manager.fetch = func(ctx context.Context, rawURL string) ([]byte, error) {
+		active := manager.configuration()
+		if active.HTTPClient != nil {
+			return urlutil.FetchRemoteFileWithClient(ctx, rawURL, MaxTransferBytes, MaxExpandedBytes, SourceFetchTimeout, active.HTTPClient)
+		}
+		return urlutil.FetchRemoteFile(ctx, rawURL, MaxTransferBytes, MaxExpandedBytes, SourceFetchTimeout)
 	}
+	return manager
 }
 
 func (m *Manager) Reconfigure(cfg Config) error {

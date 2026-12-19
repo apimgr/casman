@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -772,13 +773,24 @@ func TestBlocklistRuntimeConfigExcludesTrustedProxyRanges(t *testing.T) {
 	if err := proxies.Refresh(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	runtime := blocklistRuntimeConfig(&config.Config{}, proxies)
+	runtime := blocklistRuntimeConfig(&config.Config{}, proxies, nil)
 	entries, err := blocklist.Parse([]byte("198.51.100.7\n203.0.113.9\n"), blocklist.SourceIP, blocklist.FormatPlain, runtime.Trusted)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(entries.IPs) != 1 || entries.IPs[0].String() != "203.0.113.9/32" {
 		t.Fatalf("blocklist entries = %v, want only 203.0.113.9/32", entries.IPs)
+	}
+
+	torConfig := &config.Config{}
+	torConfig.Server.Tor = &config.TorConfig{UseNetwork: true}
+	client := &http.Client{}
+	if got := blocklistRuntimeConfig(torConfig, proxies, client).HTTPClient; got != client {
+		t.Fatal("Tor-enabled blocklists did not receive the Tor-only HTTP client")
+	}
+	torConfig.Server.Tor.UseNetwork = false
+	if got := blocklistRuntimeConfig(torConfig, proxies, client).HTTPClient; got != nil {
+		t.Fatal("direct blocklists unexpectedly received the Tor-only HTTP client")
 	}
 }
 
@@ -849,6 +861,20 @@ func TestOutboundHTTPClient_NoTor(t *testing.T) {
 	if c.Timeout != 5*time.Second {
 		t.Errorf("Timeout = %v, want 5s", c.Timeout)
 	}
+	var requests atomic.Int32
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		requests.Add(1)
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer upstream.Close()
+	response, err := c.Get(upstream.URL)
+	if err != nil {
+		t.Fatalf("direct outbound request: %v", err)
+	}
+	_ = response.Body.Close()
+	if got := requests.Load(); got != 1 {
+		t.Fatalf("direct outbound request count = %d, want 1", got)
+	}
 }
 
 func TestOutboundHTTPClient_TorConfiguredButNotRunning(t *testing.T) {
@@ -858,6 +884,32 @@ func TestOutboundHTTPClient_TorConfiguredButNotRunning(t *testing.T) {
 	c := s.OutboundHTTPClient(0)
 	if c == nil {
 		t.Fatal("OutboundHTTPClient returned nil")
+	}
+	var requests atomic.Int32
+	upstream := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		requests.Add(1)
+	}))
+	defer upstream.Close()
+	if _, err := c.Get(upstream.URL); err == nil {
+		t.Fatal("outbound request succeeded without the required Tor SOCKS listener")
+	}
+	if got := requests.Load(); got != 0 {
+		t.Fatalf("outbound request reached clearnet upstream %d times", got)
+	}
+}
+
+func TestOutboundTorHTTPClientForcesTorWithoutConfig(t *testing.T) {
+	s := &Server{cfg: &config.Config{}}
+	var requests atomic.Int32
+	upstream := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		requests.Add(1)
+	}))
+	defer upstream.Close()
+	if _, err := s.OutboundTorHTTPClient(time.Second).Get(upstream.URL); err == nil {
+		t.Fatal("Tor-only outbound request succeeded without a Tor SOCKS listener")
+	}
+	if got := requests.Load(); got != 0 {
+		t.Fatalf("Tor-only outbound request reached direct upstream %d times", got)
 	}
 }
 

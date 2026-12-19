@@ -309,6 +309,8 @@ func TestSaveLoad_RoundTrip(t *testing.T) {
 	cfg.Server.SSL.Enabled = true
 	cfg.Server.SSL.LetsEncrypt.Email = "ops@example.com"
 	cfg.Server.SSL.LetsEncrypt.Challenge = "dns-01"
+	cfg.Server.Database.Password = "private-db-password"
+	cfg.Server.Database.Token = "private-db-token"
 	cfg.Server.CORS.AllowedOrigins = []string{"https://app.example.com"}
 	cfg.Server.CORS.AllowCredentials = true
 	cfg.Server.CORS.MaxAge = 900
@@ -370,6 +372,9 @@ func TestSaveLoad_RoundTrip(t *testing.T) {
 	}
 	if !strings.HasPrefix(string(data), serverConfigHeader) || strings.Contains(string(data), "tokens:") || strings.Contains(string(data), "cors:") || strings.Contains(string(data), "robots:") {
 		t.Errorf("Save wrote a non-node setting or omitted the header: %s", data)
+	}
+	if !strings.Contains(string(data), "\ndb:") || strings.Contains(string(data), "database:") || strings.Contains(string(data), "private-db-password") || strings.Contains(string(data), "private-db-token") {
+		t.Errorf("Save did not keep database settings under db or exposed a secret: %s", data)
 	}
 }
 
@@ -765,6 +770,13 @@ func TestLoadMapsLegacyDatabaseKeys(t *testing.T) {
 	if strings.Contains(warnings.String(), "unknown config key") {
 		t.Errorf("accepted legacy database keys produced an unknown-key warning: %s", warnings.String())
 	}
+	data, err := os.ReadFile(filepath.Join(dir, "server.yml"))
+	if err != nil {
+		t.Fatalf("read migrated config: %v", err)
+	}
+	if !strings.Contains(string(data), "db:") || strings.Contains(string(data), "database:") {
+		t.Fatalf("legacy database config was not written under db: %s", data)
+	}
 }
 
 func TestLoadMigratesSchedulerTaskKeysAndBuiltInDefaults(t *testing.T) {
@@ -872,7 +884,7 @@ func TestLoadImportsLegacyAppSecretValuesForDatabaseMigration(t *testing.T) {
 
 func TestLoadCanonicalDatabaseURL(t *testing.T) {
 	dir := t.TempDir()
-	content := []byte("server:\n  database:\n    driver: sqlite\n    url: '{data_dir}/canonical.db'\n")
+	content := []byte("db:\n  driver: sqlite\n  url: '{data_dir}/canonical.db'\n")
 	if err := os.WriteFile(filepath.Join(dir, "server.yml"), content, 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -883,6 +895,30 @@ func TestLoadCanonicalDatabaseURL(t *testing.T) {
 	want := filepath.Join(dir, "canonical.db")
 	if cfg.Server.Database.URL != want || cfg.Server.Database.Path != want {
 		t.Errorf("canonical database URL/path = %q/%q, want %q", cfg.Server.Database.URL, cfg.Server.Database.Path, want)
+	}
+}
+
+func TestLoadMigratesNestedDatabaseConfigToCanonicalRoot(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "server.yml")
+	content := []byte("server:\n  database:\n    driver: sqlite\n    url: '{data_dir}/legacy-nested.db'\n")
+	if err := os.WriteFile(path, content, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := Load(dir, dir)
+	if err != nil {
+		t.Fatalf("Load migrated database config: %v", err)
+	}
+	want := filepath.Join(dir, "legacy-nested.db")
+	if cfg.Server.Database.URL != want {
+		t.Fatalf("migrated database URL = %q, want %q", cfg.Server.Database.URL, want)
+	}
+	migrated, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(migrated), "db:") || strings.Contains(string(migrated), "database:") {
+		t.Fatalf("nested database config was not migrated to db root: %s", migrated)
 	}
 }
 
@@ -2183,6 +2219,51 @@ func TestLoadSeedsSeparateDatabaseAndCacheSettingsOnce(t *testing.T) {
 	}
 }
 
+func TestLoadSeedsSeparateSQLDatabaseFieldsAndKeepsPasswordSecret(t *testing.T) {
+	root := t.TempDir()
+	for name, value := range map[string]string{
+		"DATABASE_URL": "", "DATABASE_DRIVER": "", "DB_TYPE": "postgres",
+		"DB_HOST": "db.example.test", "DB_PORT": "5433", "DB_NAME": "appdb",
+		"DB_USER": "appuser", "DB_PASSWORD": "first-db-password", "DB_TOKEN": "",
+		"CACHE_URL": "", "CACHE_TYPE": "", "CACHE_HOST": "", "CACHE_PORT": "",
+		"CACHE_DB": "", "CACHE_USER": "", "CACHE_PASSWORD": "", "I2P_ENABLED": "",
+	} {
+		t.Setenv(name, value)
+	}
+	configDir := filepath.Join(root, "config")
+	cfg, err := Load(configDir, filepath.Join(root, "data"))
+	if err != nil {
+		t.Fatalf("first Load: %v", err)
+	}
+	db := cfg.Server.Database
+	if db.Driver != "postgres" || db.Host != "db.example.test" || db.Port != "5433" || db.Name != "appdb" || db.Username != "appuser" || db.Password != "first-db-password" {
+		t.Fatalf("separate SQL fields were not seeded: %+v", db)
+	}
+	serverData, err := os.ReadFile(filepath.Join(configDir, "server.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(serverData), "first-db-password") {
+		t.Fatal("database password was written to server.yml")
+	}
+	secretData, err := os.ReadFile(filepath.Join(configDir, "secrets.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(secretData), "first-db-password") {
+		t.Fatal("database password was not saved to secrets.yml")
+	}
+	t.Setenv("DB_PORT", "6543")
+	t.Setenv("DB_PASSWORD", "changed-db-password")
+	second, err := Load(configDir, filepath.Join(root, "data"))
+	if err != nil {
+		t.Fatalf("second Load: %v", err)
+	}
+	if second.Server.Database.Port != "5433" || second.Server.Database.Password != "first-db-password" {
+		t.Fatal("changed init-only database variables replaced saved settings")
+	}
+}
+
 func TestLoadSeedsSMTPEnvironmentOnceAndKeepsPasswordSecret(t *testing.T) {
 	root := t.TempDir()
 	configDir, dataDir := filepath.Join(root, "config"), filepath.Join(root, "data")
@@ -2244,7 +2325,7 @@ func TestLoadWithoutConnectionEnvironmentDoesNotSeedDefaultDatabaseURL(t *testin
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(string(serverData), "database:") || strings.Contains(string(serverData), "cache:") {
+	if strings.Contains(string(serverData), "db:") || strings.Contains(string(serverData), "database:") || strings.Contains(string(serverData), "cache:") {
 		t.Fatalf("default connection settings were unnecessarily seeded: %s", serverData)
 	}
 }
@@ -2363,7 +2444,7 @@ func TestLoadMovesLegacyLibSQLURLTokenToSecrets(t *testing.T) {
 			if strings.Contains(warnings.String(), "legacy-secret") || strings.Contains(warnings.String(), "saved-secret") {
 				t.Fatalf("warning exposed a database token: %s", warnings.String())
 			}
-			if got := strings.Contains(warnings.String(), "server.database.token already exists in secrets.yml"); got != test.wantWarning {
+			if got := strings.Contains(warnings.String(), "db.token already exists in secrets.yml"); got != test.wantWarning {
 				t.Fatalf("token conflict warning presence = %t, want %t: %s", got, test.wantWarning, warnings.String())
 			}
 		})
@@ -2421,6 +2502,14 @@ func TestContainerDetectionUsesServiceManagerPrecedence(t *testing.T) {
 	t.Setenv("RC_SVCNAME", "casman")
 	if isApplicationContainer() || defaultConfig(PathConfig{}).Server.I2P.Enabled {
 		t.Fatal("OpenRC-managed system container must use host defaults")
+	}
+}
+
+func TestI2PSAMAddressDefaultsEmpty(t *testing.T) {
+	t.Setenv("container", "")
+	cfg := defaultConfig(PathConfig{})
+	if cfg.Server.I2P.SAMAddress != "" {
+		t.Fatalf("default I2P SAM address = %q, want empty", cfg.Server.I2P.SAMAddress)
 	}
 }
 
@@ -2507,7 +2596,7 @@ func TestConfigManagerDefersCorrectedDatabaseURLUntilRestart(t *testing.T) {
 	serverPath := filepath.Join(dir, "server.yml")
 	writeConfig := func(url string) {
 		t.Helper()
-		content := "server:\n  database:\n    driver: libsql\n    url: " + url + "\n"
+		content := "db:\n  driver: libsql\n  url: " + url + "\n"
 		if err := os.WriteFile(serverPath, []byte(content), 0o600); err != nil {
 			t.Fatal(err)
 		}
@@ -2522,13 +2611,13 @@ func TestConfigManagerDefersCorrectedDatabaseURLUntilRestart(t *testing.T) {
 	if err != nil {
 		t.Fatalf("reload corrected database URL: %v", err)
 	}
-	if !changed || len(change.GracefulReload) != 0 || !reflect.DeepEqual(change.RestartRequired, []string{"server.database.url"}) {
+	if !changed || len(change.GracefulReload) != 0 || !reflect.DeepEqual(change.RestartRequired, []string{"db.url"}) {
 		t.Fatalf("corrected URL classification = changed %t, graceful %v, restart %v", changed, change.GracefulReload, change.RestartRequired)
 	}
 	if got := change.Config.Server.Database.URL; got != "libsql://old.example" {
 		t.Fatalf("active database URL = %q, want old URL until restart", got)
 	}
-	if !manager.PendingRestart() || !reflect.DeepEqual(manager.RestartSettings(), []string{"server.database.url"}) {
+	if !manager.PendingRestart() || !reflect.DeepEqual(manager.RestartSettings(), []string{"db.url"}) {
 		t.Fatal("corrected database URL did not mark restart as required")
 	}
 	restarted, err := NewConfigManager(PathConfig{ConfigDir: dir, DataDir: dir})

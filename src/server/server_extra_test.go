@@ -763,6 +763,29 @@ func TestAuditLogWeeklyRotationUsesMondayBoundary(t *testing.T) {
 	}
 }
 
+func TestAuditMirrorKeepPolicyUsesAuditAndComplianceRetention(t *testing.T) {
+	cfg := &config.Config{}
+	if got := auditMirrorKeepPolicy(cfg); got != "none" {
+		t.Fatalf("empty audit keep policy = %q, want none", got)
+	}
+	cfg.Server.Logs.Defaults.Keep = "7d"
+	if got := auditMirrorKeepPolicy(cfg); got != "7d" {
+		t.Fatalf("default audit keep policy = %q, want 7d", got)
+	}
+	cfg.Server.Logs.Audit.Keep = "5"
+	if got := auditMirrorKeepPolicy(cfg); got != "5" {
+		t.Fatalf("count audit keep policy = %q, want 5", got)
+	}
+	cfg.Server.Compliance.HIPAA = true
+	if got := auditMirrorKeepPolicy(cfg); got != "2190d" {
+		t.Fatalf("compliance audit keep policy = %q, want 2190d", got)
+	}
+	cfg.Server.Logs.Audit.Keep = "forever"
+	if got := auditMirrorKeepPolicy(cfg); got != "forever" {
+		t.Fatalf("forever audit keep policy = %q, want forever", got)
+	}
+}
+
 func TestListenerBrokerRetriesConnectionAfterSwitch(t *testing.T) {
 	broker := &listenerBroker{closed: make(chan struct{})}
 	old := &brokerListener{broker: broker, conns: make(chan net.Conn), closed: make(chan struct{})}

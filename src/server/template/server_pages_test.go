@@ -443,6 +443,28 @@ func TestSafePageLinkRejectsContactAndUnsafeSchemes(t *testing.T) {
 	}
 }
 
+func TestSafeSecurityContactLinkRequiresCurrentSecurityIDShape(t *testing.T) {
+	for _, value := range []string{
+		"/server/contact?security_id=0123456789abcdef",
+		"https://example.test/server/contact?security_id=0123456789abcdef",
+	} {
+		if !safeSecurityContactLink(value) {
+			t.Errorf("safeSecurityContactLink(%q) = false, want true", value)
+		}
+	}
+	for _, value := range []string{
+		"/server/contact",
+		"/server/contact?security_id=invalid",
+		"/server/contact?security_id=0123456789abcdef&next=https://evil.example",
+		"//evil.example/server/contact?security_id=0123456789abcdef",
+		"https://evil.example/server/contact?security_id=0123456789abcdef#fragment",
+	} {
+		if safeSecurityContactLink(value) {
+			t.Errorf("safeSecurityContactLink(%q) = true, want false", value)
+		}
+	}
+}
+
 func TestOperatorContentSuppressesClearnetLinksOnlyOnOverlayHosts(t *testing.T) {
 	onionHost := strings.Repeat("a", 56) + ".onion"
 	i2pHost := strings.Repeat("b", 52) + ".b32.i2p"
@@ -498,6 +520,28 @@ func TestServerLabelAndLongValueStylesPreserveWords(t *testing.T) {
 	} {
 		if !strings.Contains(styles, rule) {
 			t.Errorf("label/value CSS is missing %q", rule)
+		}
+	}
+}
+
+func TestPreferencesResetActionUsesSeparatedOutlineStyles(t *testing.T) {
+	css, err := os.ReadFile("../static/css/components.css")
+	if err != nil {
+		t.Fatal(err)
+	}
+	styles := string(css)
+	for _, rule := range []string{
+		".preferences-reset-group",
+		"margin-inline-start: auto",
+		"padding-inline-start: var(--space-4)",
+		".preferences-reset-trigger.btn-danger",
+		"background: var(--color-bg-card)",
+		"margin-block-end: 0",
+		"color: var(--color-error)",
+		"margin-block-end: var(--space-6)",
+	} {
+		if !strings.Contains(styles, rule) {
+			t.Errorf("Preferences reset action styling is missing %q", rule)
 		}
 	}
 }

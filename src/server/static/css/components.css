@@ -601,6 +601,25 @@
         margin-block-end: var(--space-6);
     }
 
+    .preferences-reset-group {
+        margin-inline-start: auto;
+        padding-inline-start: var(--space-4);
+    }
+
+    .preferences-reset-trigger {
+        margin-block-end: 0;
+    }
+
+    .preferences-reset-trigger.btn-danger {
+        background: var(--color-bg-card);
+        color: var(--color-error);
+    }
+
+    .preferences-reset-trigger.btn-danger:hover {
+        background: var(--color-error-bg);
+        color: var(--color-error);
+    }
+
 
 /* TLDR card per IDEA.md "TLDR Display" */
 .tldr-card {

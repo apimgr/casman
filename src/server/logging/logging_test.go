@@ -165,9 +165,11 @@ func TestRemoteLokiPushBatchUsesBoundedLabelsAndRedacts(t *testing.T) {
 			Auth:   config.RemoteLokiAuthConfig{Type: "bearer", BearerToken: "test-token"},
 			Labels: map[string]string{"service": "casman", "environment": "test"},
 		},
-		client: server.Client(), queue: make(chan remoteSyslogMessage, 1),
+		client: &http.Client{Timeout: 5 * time.Second}, queue: make(chan remoteSyslogMessage, 1),
 		secrets: []string{"private-value"},
 	}
+	manager := &Manager{remoteLoki: sink}
+	manager.SetRemoteHTTPClient(server.Client())
 	stamp := time.Date(2026, time.December, 4, 12, 0, 0, 123000000, time.UTC)
 	sink.enqueue(remoteSyslogMessage{kind: "access", line: `{"ip":"private-value","path":"/private"}`, level: "info", time: stamp})
 	message := <-sink.queue
@@ -183,6 +185,39 @@ func TestRemoteLokiPushBatchUsesBoundedLabelsAndRedacts(t *testing.T) {
 	}
 	if len(stream.Values) != 1 || stream.Values[0][0] != fmt.Sprint(stamp.UnixNano()) || strings.Contains(stream.Values[0][1], "private-value") {
 		t.Errorf("Loki values = %#v", stream.Values)
+	}
+}
+
+func TestRemoteLokiWaitsForConfiguredOutboundHTTPClient(t *testing.T) {
+	requests := make(chan struct{}, 1)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		requests <- struct{}{}
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer server.Close()
+	cfg := loggingTestConfig(t.TempDir())
+	cfg.Server.Tor = &config.TorConfig{UseNetwork: true}
+	cfg.Server.Logs.Remote.Loki = config.RemoteLokiConfig{
+		Enabled: true, PushURL: server.URL + "/loki/api/v1/push",
+		BatchSize: 1, FlushInterval: "100ms", QueueCapacity: 4,
+		Labels: map[string]string{"service": "casman", "environment": "test"},
+	}
+	sink, err := newRemoteLokiSink(cfg)
+	if err != nil {
+		t.Fatalf("create Loki sink: %v", err)
+	}
+	defer sink.Close()
+	sink.enqueue(remoteSyslogMessage{kind: "server", line: "startup", level: "info", time: time.Now()})
+	select {
+	case <-requests:
+		t.Fatal("Loki request used a direct HTTP client before the configured outbound client was installed")
+	case <-time.After(150 * time.Millisecond):
+	}
+	sink.setHTTPClient(server.Client())
+	select {
+	case <-requests:
+	case <-time.After(time.Second):
+		t.Fatal("Loki sink did not send after the configured outbound client was installed")
 	}
 }
 

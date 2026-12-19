@@ -103,7 +103,7 @@
         {{if $section.Links}}
         <ul>
             {{range $section.Links}}
-            {{if safePageLink .URL}}<li><a href="{{path .URL}}">{{.Label}}</a>{{if or (contains .URL ".onion") (contains .URL ".b32.i2p")}} <code class="{{if contains .URL ".onion"}}onion-address{{else}}i2p-address{{end}}">{{.URL}}</code>{{end}}</li>{{end}}
+            {{if or (safePageLink .URL) (and (eq $.PagePath "security") (safeSecurityContactLink .URL))}}<li><a href="{{path .URL}}">{{.Label}}</a>{{if or (contains .URL ".onion") (contains .URL ".b32.i2p")}} <code class="{{if contains .URL ".onion"}}onion-address{{else}}i2p-address{{end}}">{{.URL}}</code>{{end}}</li>{{end}}
             {{end}}
         </ul>
         {{end}}

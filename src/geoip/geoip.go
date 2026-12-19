@@ -56,6 +56,7 @@ type Config struct {
 	Dir            string
 	DenyCountries  []string
 	AllowCountries []string
+	HTTPClient     *http.Client
 }
 
 // DefaultConfig returns the always-active GeoIP defaults with no country blocking.
@@ -219,7 +220,14 @@ func (g *GeoIP) Update(ctx context.Context) error {
 	}
 	var updateErrors []error
 	for _, spec := range g.specs() {
-		if err := downloadDatabase(ctx, spec, filepath.Join(g.config.Dir, spec.filename)); err != nil {
+		var err error
+		destination := filepath.Join(g.config.Dir, spec.filename)
+		if g.config.HTTPClient == nil {
+			err = downloadDatabase(ctx, spec, destination)
+		} else {
+			err = downloadDatabaseFrom(ctx, g.config.HTTPClient, spec, destination)
+		}
+		if err != nil {
 			g.recordSourceResult(spec, err)
 			var permanent permanentSourceError
 			if !errors.As(err, &permanent) {

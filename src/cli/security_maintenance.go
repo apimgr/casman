@@ -25,12 +25,16 @@ import (
 )
 
 func handleMaintenanceSecurity(cfg *CLIConfig, appCfg *config.Config) int {
+	return handleMaintenanceSecurityWithAuthorization(cfg, appCfg, authorizeMaintenancePGP)
+}
+
+func handleMaintenanceSecurityWithAuthorization(cfg *CLIConfig, appCfg *config.Config, authorize func(string, string) (bool, error)) int {
 	language := maintenanceLanguage(cfg, appCfg)
 	if len(cfg.MaintenanceArgs) == 0 {
 		fmt.Fprintln(os.Stderr, i18n.Translate(language, "cli.security_maintenance.usage"))
 		return 1
 	}
-	if authorized, err := authorizeMaintenancePGP(appCfg.Paths.ConfigDir, language); err != nil || !authorized {
+	if authorized, err := authorize(appCfg.Paths.ConfigDir, language); err != nil || !authorized {
 		if err == nil {
 			err = fmt.Errorf("operator token is invalid")
 		}

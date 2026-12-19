@@ -2228,11 +2228,39 @@ func handleMaintenancePGP(cfg *CLIConfig, appCfg *config.Config) int {
 }
 
 func openPGPStore(appCfg *config.Config) (*securityreport.Store, []byte, error) {
-	path := appCfg.Server.Database.Path
-	if path == "" {
-		path = filepath.Join(appCfg.Paths.DatabaseDir, "server.db")
+	if appCfg == nil {
+		return nil, nil, errors.New("application configuration is unavailable")
 	}
-	return securityreport.Open(path)
+	databaseConfig := appCfg.Server.Database
+	if strings.TrimSpace(databaseConfig.Path) == "" && strings.TrimSpace(databaseConfig.URL) == "" {
+		databaseConfig.Path = filepath.Join(appCfg.Paths.DatabaseDir, "server.db")
+	}
+	database, err := store.NewWithDatabaseConfig(store.DatabaseConfig{
+		Driver: databaseConfig.Driver, Path: databaseConfig.Path, URL: databaseConfig.URL, Token: databaseConfig.Token,
+		Host: databaseConfig.Host, Port: databaseConfig.Port, Name: databaseConfig.Name,
+		Username: databaseConfig.Username, Password: databaseConfig.Password,
+		SSLMode: databaseConfig.SSLMode, SSLCA: databaseConfig.SSLCA,
+		SSLCert: databaseConfig.SSLCert, SSLKey: databaseConfig.SSLKey,
+		Pool: store.DatabasePoolConfig{
+			MaxOpen: databaseConfig.Pool.MaxOpen, MaxIdle: databaseConfig.Pool.MaxIdle,
+			MaxLifetime: databaseConfig.Pool.MaxLifetime, MaxIdleTime: databaseConfig.Pool.MaxIdleTime,
+		},
+		Cache: store.DatabaseCacheConfig{
+			Path: databaseConfig.Cache.Path, SyncInterval: databaseConfig.Cache.SyncInterval,
+			MaxAge: databaseConfig.Cache.MaxAge,
+		},
+		SelfHealingRetryInterval: appCfg.Server.Maintenance.SelfHealing.RetryInterval,
+		SelfHealingMaxAttempts:   appCfg.Server.Maintenance.SelfHealing.MaxAttempts,
+	}, nil)
+	if err != nil {
+		return nil, nil, err
+	}
+	reports, installationSecret, err := securityreport.OpenOwnedDatabase(database, nil)
+	if err != nil {
+		_ = database.Close()
+		return nil, nil, err
+	}
+	return reports, installationSecret, nil
 }
 
 func exportPGPPublic(publicPath string, args []string, language string) int {
@@ -3145,6 +3173,7 @@ func maintenanceDatabaseEmpty(path, driver, language string) (empty bool, retErr
 func loadBackupManager(appCfg *config.Config, language string) (*backup.Manager, error) {
 	backupCfg := backup.DefaultConfig()
 	backupCfg.Compliance = appCfg.Server.Compliance.Enabled()
+	backupCfg.DiskThreshold = float64(appCfg.Server.Maintenance.Cleanup.DiskThreshold)
 	backupCfg.Restore = backup.RestoreLimitsFromConfig(appCfg.Server.Restore)
 	if appCfg.Server.Backup != nil {
 		backupCfg.EncryptionPassword = appCfg.Server.Backup.Encryption.Password

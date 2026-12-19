@@ -539,6 +539,7 @@ func TestRemoteSQLiteCacheSyncsRowsInStablePages(t *testing.T) {
 func TestRemoteCachePageQueryUsesValidKeysetAndOffsetPredicates(t *testing.T) {
 	tests := []struct {
 		name       string
+		dialect    sqlDialect
 		updatedAt  bool
 		full       bool
 		watermark  string
@@ -577,10 +578,34 @@ func TestRemoteCachePageQueryUsesValidKeysetAndOffsetPredicates(t *testing.T) {
 			want:      `SELECT "id" FROM "srv_items" ORDER BY "updated_at" LIMIT ? OFFSET ?`,
 			wantArgs:  []any{10, 10},
 		},
+		{
+			name:       "MSSQL composite key uses expanded keyset pagination",
+			dialect:    dialectMSSQL,
+			full:       true,
+			primaryKey: []cacheColumn{{name: "part_a"}, {name: "part_b"}},
+			cursor:     []any{"a", "b"},
+			want:       `SELECT [id] FROM [srv_items] WHERE (([part_a] > ?) OR ([part_a] = ? AND [part_b] > ?)) ORDER BY [part_a],[part_b] OFFSET 0 ROWS FETCH NEXT ? ROWS ONLY`,
+			wantArgs:   []any{"a", "a", "b", 10},
+		},
+		{
+			name:     "MSSQL missing key uses deterministic offset pagination",
+			dialect:  dialectMSSQL,
+			full:     true,
+			offset:   10,
+			want:     `SELECT [id] FROM [srv_items] ORDER BY (SELECT NULL) OFFSET ? ROWS FETCH NEXT ? ROWS ONLY`,
+			wantArgs: []any{10, 10},
+		},
+		{
+			name:     "MySQL uses backtick identifiers",
+			dialect:  dialectMySQL,
+			full:     true,
+			want:     "SELECT `id` FROM `srv_items` LIMIT ? OFFSET ?",
+			wantArgs: []any{10, 0},
+		},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			query, args := remoteCachePageQuery("items", []string{`"id"`}, test.updatedAt, test.full, test.watermark, test.upper, test.primaryKey, test.cursor, 10, test.offset)
+			query, args := remoteCachePageQuery("items", []string{quoteRemoteCacheIdentifier("id", test.dialect)}, test.updatedAt, test.full, test.watermark, test.upper, test.primaryKey, test.cursor, 10, test.offset, test.dialect)
 			if query != test.want {
 				t.Fatalf("query = %q, want %q", query, test.want)
 			}
@@ -859,6 +884,43 @@ func TestRemoteOfflineWritesUpdateMirrorAndJournalAtomically(t *testing.T) {
 	}
 }
 
+func TestEnsureMirrorJournalColumnsPreservesPendingEntries(t *testing.T) {
+	conn, err := sql.Open("sqlite", filepath.Join(t.TempDir(), "cache.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = conn.Close() }()
+	if _, err := conn.Exec(`CREATE TABLE mirror_journal (
+		seq INTEGER PRIMARY KEY AUTOINCREMENT,
+		table_name TEXT NOT NULL,
+		row_key TEXT NOT NULL,
+		op TEXT NOT NULL,
+		row_data TEXT NOT NULL,
+		base_updated_at TEXT NOT NULL DEFAULT '',
+		written_at TEXT NOT NULL
+	);
+	INSERT INTO mirror_journal(table_name,row_key,op,row_data,base_updated_at,written_at)
+	VALUES('items','{"id":1}','update','{"id":1,"value":"offline"}','before','2026-12-01T00:00:00Z')`); err != nil {
+		t.Fatal(err)
+	}
+	if err := ensureMirrorJournalColumns(conn); err != nil {
+		t.Fatalf("upgrade mirror journal schema: %v", err)
+	}
+	var table, rowKey, operation, rowData, baseUpdatedAt string
+	var baseRow, newRow sql.NullString
+	if err := conn.QueryRow(`SELECT table_name,row_key,op,row_data,base_updated_at,base_row,new_row FROM mirror_journal WHERE seq=1`).Scan(
+		&table, &rowKey, &operation, &rowData, &baseUpdatedAt, &baseRow, &newRow,
+	); err != nil {
+		t.Fatal(err)
+	}
+	if table != "items" || rowKey != `{"id":1}` || operation != "update" || rowData != `{"id":1,"value":"offline"}` || baseUpdatedAt != "before" {
+		t.Fatalf("pending journal entry changed during upgrade: %q %q %q %q %q", table, rowKey, operation, rowData, baseUpdatedAt)
+	}
+	if baseRow.Valid || newRow.Valid {
+		t.Fatalf("legacy pending entry unexpectedly received snapshots: base=%v new=%v", baseRow, newRow)
+	}
+}
+
 func TestRemoteMirrorReplaysJournalBeforeSync(t *testing.T) {
 	root := t.TempDir()
 	remote, err := sql.Open("sqlite", filepath.Join(root, "remote.db"))
@@ -911,6 +973,79 @@ func TestRemoteMirrorReplaysJournalBeforeSync(t *testing.T) {
 	}
 }
 
+func TestRemoteMirrorReplayUsesRowsWithoutUpdatedAtAndResumesAfterCommit(t *testing.T) {
+	root := t.TempDir()
+	remote, err := sql.Open("sqlite", filepath.Join(root, "remote.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = remote.Close() }()
+	if _, err := remote.Exec(`CREATE TABLE srv_items (id INTEGER PRIMARY KEY, value TEXT NOT NULL);
+		INSERT INTO srv_items(id,value) VALUES(1,'before')`); err != nil {
+		t.Fatal(err)
+	}
+	cache, err := openRemoteSQLiteCache(DatabaseCacheConfig{Path: filepath.Join(root, "cache", "cache.db")}, configuredConnectionPool(0, 0, "", ""))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		_ = cache.readConn.Close()
+		_ = cache.writeConn.Close()
+	}()
+	if _, err := cache.writeConn.Exec(`CREATE TABLE items (id INTEGER PRIMARY KEY, value TEXT NOT NULL)`); err != nil {
+		t.Fatal(err)
+	}
+	if err := installMirrorJournalTriggers(cache); err != nil {
+		t.Fatal(err)
+	}
+	db := &DB{conn: remote, readConn: remote, writeConn: remote, remote: true, cache: cache}
+	if err := cache.sync(context.Background(), db); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := cache.writeConn.Exec(`UPDATE mirror_state SET degraded=1 WHERE id=1`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.writeMirrorOffline(context.Background(), func(tx *sql.Tx) error {
+		_, err := tx.Exec(`UPDATE items SET value='offline' WHERE id=1`)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	entry, found, err := cache.nextJournalEntry(context.Background())
+	if err != nil || !found || entry.baseRow == "" || entry.newRow == "" {
+		t.Fatalf("journal row snapshots missing: found=%t entry=%+v err=%v", found, entry, err)
+	}
+	if conflict, _, _, err := cache.applyJournalEntry(context.Background(), db, entry); err != nil || conflict {
+		t.Fatalf("first remote replay = conflict %t, %v", conflict, err)
+	}
+	if err := cache.replayJournal(context.Background(), db); err != nil {
+		t.Fatalf("resume replay after remote commit: %v", err)
+	}
+	var value string
+	if err := remote.QueryRow(`SELECT value FROM srv_items WHERE id=1`).Scan(&value); err != nil || value != "offline" {
+		t.Fatalf("remote row after resumed replay = %q, %v", value, err)
+	}
+	var count int
+	if err := cache.readConn.QueryRow(`SELECT COUNT(*) FROM mirror_journal`).Scan(&count); err != nil || count != 0 {
+		t.Fatalf("journal entries after resumed replay = %d, %v", count, err)
+	}
+}
+
+func TestJournalRowsEqualNormalizesRemoteTextBytesByColumnType(t *testing.T) {
+	columns := []cacheColumn{
+		{name: "title", columnType: "TEXT"},
+		{name: "body_enc", columnType: "BLOB"},
+	}
+	current := normalizeJournalRow(columns, []any{[]byte("same title"), []byte{0xde, 0xad}})
+	snapshot := map[string]any{
+		"title":    "same title",
+		"body_enc": map[string]any{"__mirror_blob_hex__": "dead"},
+	}
+	if !journalRowsEqual(current, snapshot) {
+		t.Fatalf("remote row %v did not match its journal snapshot %v", current, snapshot)
+	}
+}
+
 func TestRemoteRecoveryWaitsForObserverSuccess(t *testing.T) {
 	db := &DB{}
 	db.remoteRecoveryPending.Store(true)
@@ -927,6 +1062,89 @@ func TestRemoteRecoveryWaitsForObserverSuccess(t *testing.T) {
 	db.SetRemoteRecoveryObserver(func() error { return nil })
 	if err := db.finishRemoteRecovery(); err != nil || db.remoteRecoveryPending.Load() {
 		t.Fatalf("successful recovery observer left pending state: %v", err)
+	}
+}
+
+func TestRemoteCacheRunCompletesRecoveryAfterFullSync(t *testing.T) {
+	root := t.TempDir()
+	remote, err := sql.Open("sqlite", filepath.Join(root, "remote.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	remote.SetMaxOpenConns(1)
+	defer func() { _ = remote.Close() }()
+	probe, err := sql.Open("sqlite", ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = probe.Close() }()
+	if _, err := remote.Exec(`CREATE TABLE srv_items (id INTEGER PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT NOT NULL);
+		INSERT INTO srv_items(id,value,updated_at) VALUES(1,'remote','2026-01-01T00:00:00Z')`); err != nil {
+		t.Fatal(err)
+	}
+	cache, err := openRemoteSQLiteCache(DatabaseCacheConfig{
+		Path: filepath.Join(root, "cache", "cache.db"), SyncInterval: "1ms",
+	}, configuredConnectionPool(0, 0, "", ""))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		_ = cache.readConn.Close()
+		_ = cache.writeConn.Close()
+	}()
+	if _, err := cache.writeConn.Exec(`CREATE TABLE items (id INTEGER PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT NOT NULL)`); err != nil {
+		t.Fatal(err)
+	}
+	db := &DB{conn: remote, readConn: remote, writeConn: remote, probeConn: probe, remote: true, cache: cache}
+	db.remoteRecoveryPending.Store(true)
+	cache.remoteDown.Store(true)
+	db.SetRemoteRecoveryObserver(func() error { return nil })
+	go cache.run(db)
+	cache.wake <- struct{}{}
+	deadline := time.NewTimer(5 * time.Second)
+	defer deadline.Stop()
+	for db.remoteRecoveryPending.Load() {
+		select {
+		case <-deadline.C:
+			close(cache.stop)
+			<-cache.done
+			t.Fatal("remote cache run did not finish recovery after synchronizing the mirror")
+		case <-time.After(5 * time.Millisecond):
+		}
+	}
+	close(cache.stop)
+	<-cache.done
+	if cache.remoteDown.Load() {
+		t.Fatal("remote cache remained marked offline after recovery")
+	}
+	var value string
+	if err := cache.readConn.QueryRow(`SELECT value FROM items WHERE id=1`).Scan(&value); err != nil || value != "remote" {
+		t.Fatalf("recovered mirror value = %q, %v", value, err)
+	}
+}
+
+func TestRemotePingUsesDedicatedProbeConnection(t *testing.T) {
+	readConn, err := sql.Open("sqlite", ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := readConn.Close(); err != nil {
+		t.Fatal(err)
+	}
+	probeConn, err := sql.Open("sqlite", ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = probeConn.Close() }()
+	db := &DB{readConn: readConn, probeConn: probeConn, remote: true}
+	if db.remotePingFailed() {
+		t.Fatal("remote ping used the unavailable query connection instead of its dedicated probe connection")
+	}
+	if err := probeConn.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if !db.remotePingFailed() {
+		t.Fatal("remote ping reported a closed probe connection as healthy")
 	}
 }
 

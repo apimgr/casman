@@ -70,7 +70,7 @@ func openLibSQLDataSource(rawURL, token string, logger QueryLogger) (*sql.DB, er
 	if err != nil {
 		return nil, redactLibSQLError(err, dsn)
 	}
-	return sql.OpenDB(queryLoggingConnector{connector: connector, logger: logger, prefixObjects: true}), nil
+	return sql.OpenDB(queryLoggingConnector{connector: connector, logger: logger, prefixObjects: true, dialect: dialectLibSQL}), nil
 }
 
 func openLibSQLHandlesWithOffline(rawURL, token string, logger QueryLogger, pool connectionPoolConfig, allowOffline bool) (*sql.DB, *sql.DB, error) {

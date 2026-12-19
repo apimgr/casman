@@ -20,21 +20,24 @@ import (
 )
 
 type remoteLokiSink struct {
-	config  config.RemoteLokiConfig
-	client  *http.Client
-	queue   chan remoteSyslogMessage
-	warnings chan struct{}
-	secrets []string
-	stop    chan struct{}
-	done    chan struct{}
-	dropped atomic.Uint64
-	pending atomic.Int64
-	stateMu sync.RWMutex
-	state string
-	lastSuccessAt *time.Time
+	config          config.RemoteLokiConfig
+	client          *http.Client
+	clientMu        sync.RWMutex
+	queue           chan remoteSyslogMessage
+	warnings        chan struct{}
+	secrets         []string
+	stop            chan struct{}
+	done            chan struct{}
+	dropped         atomic.Uint64
+	pending         atomic.Int64
+	stateMu         sync.RWMutex
+	state           string
+	lastSuccessAt   *time.Time
 	lastFailureCode *string
-	warning sync.Mutex
-	lastWarning time.Time
+	warning         sync.Mutex
+	lastWarning     time.Time
+	start           chan struct{}
+	startOnce       sync.Once
 }
 
 func newRemoteLokiSink(appConfig *config.Config) (*remoteLokiSink, error) {
@@ -50,14 +53,18 @@ func newRemoteLokiSink(appConfig *config.Config) (*remoteLokiSink, error) {
 		return nil, fmt.Errorf("invalid Loki flush interval")
 	}
 	sink := &remoteLokiSink{
-		config: cfg,
-		client: &http.Client{Timeout: 5 * time.Second},
-		queue: make(chan remoteSyslogMessage, cfg.QueueCapacity),
+		config:   cfg,
+		queue:    make(chan remoteSyslogMessage, cfg.QueueCapacity),
 		warnings: make(chan struct{}, 1),
-		state: "idle",
-		secrets: configuredSecretValues(reflect.ValueOf(appConfig), ""),
-		stop: make(chan struct{}),
-		done: make(chan struct{}),
+		state:    "idle",
+		secrets:  configuredSecretValues(reflect.ValueOf(appConfig), ""),
+		stop:     make(chan struct{}),
+		done:     make(chan struct{}),
+		start:    make(chan struct{}),
+	}
+	if appConfig.Server.Tor == nil || !appConfig.Server.Tor.UseNetwork {
+		sink.client = &http.Client{Timeout: 5 * time.Second}
+		sink.startOnce.Do(func() { close(sink.start) })
 	}
 	go sink.run(interval)
 	return sink, nil
@@ -97,6 +104,11 @@ func (s *remoteLokiSink) warnDropped() {
 
 func (s *remoteLokiSink) run(interval time.Duration) {
 	defer close(s.done)
+	select {
+	case <-s.start:
+	case <-s.stop:
+		return
+	}
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
 	batch := make([]remoteSyslogMessage, 0, s.config.BatchSize)
@@ -202,9 +214,9 @@ func (s *remoteLokiSink) sendBatch(messages []remoteSyslogMessage) error {
 			level = "warn"
 		}
 		labels := map[string]string{
-			"service": s.config.Labels["service"],
+			"service":     s.config.Labels["service"],
 			"environment": s.config.Labels["environment"],
-			"level": level,
+			"level":       level,
 		}
 		key, _ := json.Marshal(labels)
 		streamKey := string(key)
@@ -240,7 +252,10 @@ func (s *remoteLokiSink) sendBatch(messages []remoteSyslogMessage) error {
 		case "basic":
 			request.SetBasicAuth(s.config.Auth.Username, s.config.Auth.Password)
 		}
-		response, err := s.client.Do(request)
+		s.clientMu.RLock()
+		client := s.client
+		s.clientMu.RUnlock()
+		response, err := client.Do(request)
 		if err == nil {
 			_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, 4096))
 			_ = response.Body.Close()
@@ -259,6 +274,18 @@ func (s *remoteLokiSink) sendBatch(messages []remoteSyslogMessage) error {
 		}
 	}
 	return lastErr
+}
+
+func (s *remoteLokiSink) setHTTPClient(client *http.Client) {
+	if s == nil || client == nil {
+		return
+	}
+	s.clientMu.Lock()
+	s.client = client
+	s.clientMu.Unlock()
+	if s.start != nil {
+		s.startOnce.Do(func() { close(s.start) })
+	}
 }
 
 func (s *remoteLokiSink) Close() {

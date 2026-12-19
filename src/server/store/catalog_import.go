@@ -9,6 +9,7 @@ import (
 )
 
 const catalogImportBatchSize = 500
+const catalogImportMSSQLParameterLimit = 2000
 
 const catalogImportColumns = `
 	name, section, title, platform, distro, version, language, source_format,
@@ -35,14 +36,15 @@ func (db *DB) ImportCatalogFrom(path string) error {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
+	batchSize := catalogImportBatchLimit(db.dialect)
 	var lastID int64
 	for {
 		rows, err := reader.QueryContext(ctx, `SELECT id, `+catalogImportColumns+`
-			FROM manpages WHERE id > ? ORDER BY id LIMIT ?`, lastID, catalogImportBatchSize)
+			FROM manpages WHERE id > ? ORDER BY id LIMIT ?`, lastID, batchSize)
 		if err != nil {
 			return fmt.Errorf("reading bundled catalog: %w", err)
 		}
-		batch := make([][]any, 0, catalogImportBatchSize)
+		batch := make([][]any, 0, batchSize)
 		for rows.Next() {
 			values := make([]any, 30)
 			destinations := make([]any, len(values))
@@ -91,7 +93,7 @@ func (db *DB) ImportCatalogFrom(path string) error {
 		}); err != nil {
 			return fmt.Errorf("copying bundled catalog batch ending at id %d: %w", lastID, err)
 		}
-		if len(batch) == catalogImportBatchSize {
+		if len(batch) == batchSize {
 			timer := time.NewTimer(10 * time.Millisecond)
 			select {
 			case <-timer.C:
@@ -101,11 +103,28 @@ func (db *DB) ImportCatalogFrom(path string) error {
 			}
 		}
 	}
-	if err := db.writeDeferredCacheSync(ctx, func(tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, "INSERT INTO manpages_fts(manpages_fts) VALUES('rebuild')")
-		return err
-	}); err != nil {
-		return fmt.Errorf("rebuilding full-text catalog index: %w", err)
+	if db.usesFTS() {
+		if err := db.writeDeferredCacheSync(ctx, func(tx *sql.Tx) error {
+			_, err := tx.ExecContext(ctx, "INSERT INTO manpages_fts(manpages_fts) VALUES('rebuild')")
+			return err
+		}); err != nil {
+			return fmt.Errorf("rebuilding full-text catalog index: %w", err)
+		}
 	}
 	return nil
+}
+
+func catalogImportColumnCount() int {
+	return strings.Count(catalogImportColumns, ",") + 1
+}
+
+func catalogImportBatchLimit(dialect sqlDialect) int {
+	batchSize := catalogImportBatchSize
+	if dialect == dialectMSSQL {
+		parameterBound := catalogImportMSSQLParameterLimit / catalogImportColumnCount()
+		if parameterBound < batchSize {
+			batchSize = parameterBound
+		}
+	}
+	return batchSize
 }

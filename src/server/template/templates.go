@@ -40,11 +40,18 @@ type Templates struct {
 // New creates a new Templates instance.
 func New() (*Templates, error) {
 	funcMap := htmltemplate.FuncMap{
-		"lower":            strings.ToLower,
-		"upper":            strings.ToUpper,
-		"title":            titleCaser.String,
-		"contains":         strings.Contains,
-		"join":             strings.Join,
+		"lower":    strings.ToLower,
+		"upper":    strings.ToUpper,
+		"title":    titleCaser.String,
+		"contains": strings.Contains,
+		"join":     strings.Join,
+		"jsonData": func(value interface{}) string {
+			encoded, err := json.Marshal(value)
+			if err != nil {
+				return "null"
+			}
+			return string(encoded)
+		},
 		"safe":             func(s string) htmltemplate.HTML { return htmltemplate.HTML(s) },
 		"frontendMessages": FrontendMessages,
 		"markdownToHTML": func(source string) htmltemplate.HTML {
@@ -76,10 +83,11 @@ func New() (*Templates, error) {
 			parsed, err := url.Parse(canonical)
 			return err == nil && parsed.Path == target
 		},
-		"add":          func(a, b int) int { return a + b },
-		"sub":          func(a, b int) int { return a - b },
-		"safePageLink": safePageLink,
-		"hubPath":      RegisteredHubPath,
+		"add":                     func(a, b int) int { return a + b },
+		"sub":                     func(a, b int) int { return a - b },
+		"safePageLink":            safePageLink,
+		"safeSecurityContactLink": safeSecurityContactLink,
+		"hubPath":                 RegisteredHubPath,
 		"isHomePage": func(value interface{}) bool {
 			_, ok := value.(HomeData)
 			return ok
@@ -107,6 +115,10 @@ func New() (*Templates, error) {
 		"isBookmarkPage": func(value interface{}) bool {
 			_, ok := value.(BookmarkData)
 			return ok
+		},
+		"isContactForm": func(value interface{}) bool {
+			data, ok := value.(ContactData)
+			return ok && !data.ChooseType && data.Success == "" && data.Step != "review"
 		},
 		"path": func(value string) string { return prefixTemplatePath("/", value) },
 	}
@@ -667,6 +679,7 @@ type PreferencesData struct {
 	SEO                SEOData
 	Theme              string
 	CanonicalURL       string
+	CancelURL          string
 	AssetStamp         string
 	CSRFToken          string
 	Version            string

@@ -10,6 +10,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"sort"
 	"strings"
@@ -100,11 +101,18 @@ func openRemoteSQLiteCache(cfg DatabaseCacheConfig, pool connectionPoolConfig) (
 		op TEXT NOT NULL CHECK (op IN ('insert','update','delete')),
 		row_data TEXT NOT NULL,
 		base_updated_at TEXT NOT NULL DEFAULT '',
+		base_row TEXT,
+		new_row TEXT,
 		written_at TEXT NOT NULL
 	)`); err != nil {
 		_ = readConn.Close()
 		_ = writeConn.Close()
 		return nil, fmt.Errorf("initialize remote mirror journal schema: %w", err)
+	}
+	if err := ensureMirrorJournalColumns(writeConn); err != nil {
+		_ = readConn.Close()
+		_ = writeConn.Close()
+		return nil, fmt.Errorf("upgrade remote mirror journal schema: %w", err)
 	}
 	if err := ensureMirrorStateSyncing(writeConn); err != nil {
 		_ = readConn.Close()
@@ -136,6 +144,39 @@ func openRemoteSQLiteCache(cfg DatabaseCacheConfig, pool connectionPoolConfig) (
 		return nil, fmt.Errorf("install remote mirror journal triggers: %w", err)
 	}
 	return cache, nil
+}
+
+func ensureMirrorJournalColumns(conn *sql.DB) error {
+	rows, err := conn.Query(`PRAGMA table_info(mirror_journal)`)
+	if err != nil {
+		return err
+	}
+	columns := map[string]bool{}
+	for rows.Next() {
+		var cid, notNull, primaryKey int
+		var name, columnType string
+		var defaultValue any
+		if err := rows.Scan(&cid, &name, &columnType, &notNull, &defaultValue, &primaryKey); err != nil {
+			_ = rows.Close()
+			return err
+		}
+		columns[name] = true
+	}
+	if err := rows.Err(); err != nil {
+		_ = rows.Close()
+		return err
+	}
+	if err := rows.Close(); err != nil {
+		return err
+	}
+	for name, definition := range map[string]string{"base_row": "TEXT", "new_row": "TEXT"} {
+		if !columns[name] {
+			if _, err := conn.Exec(`ALTER TABLE mirror_journal ADD COLUMN ` + name + ` ` + definition); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 func ensureMirrorStateSyncing(conn *sql.DB) error {
@@ -217,10 +258,12 @@ func installMirrorJournalTriggers(cache *remoteSQLiteCache) error {
 			rowKey    string
 			rowData   string
 			base      string
+			baseRow   string
+			newRow    string
 		}{
-			{operation: "insert", rowKey: rowKeyNew, rowData: rowDataNew},
-			{operation: "update", rowKey: rowKeyNew, rowData: rowDataNew, base: oldUpdatedAt},
-			{operation: "delete", rowKey: rowKeyOld, rowData: `json_object()`, base: oldUpdatedAt},
+			{operation: "insert", rowKey: rowKeyNew, rowData: rowDataNew, newRow: rowDataNew},
+			{operation: "update", rowKey: rowKeyNew, rowData: rowDataNew, base: oldUpdatedAt, baseRow: cacheJournalJSON(columns, "OLD"), newRow: rowDataNew},
+			{operation: "delete", rowKey: rowKeyOld, rowData: `json_object()`, base: oldUpdatedAt, baseRow: cacheJournalJSON(columns, "OLD")},
 		}
 		for _, definition := range definitions {
 			base := definition.base
@@ -230,15 +273,22 @@ func installMirrorJournalTriggers(cache *remoteSQLiteCache) error {
 			statement := `CREATE TRIGGER ` + quoteCacheIdentifier(prefix+definition.operation) +
 				` AFTER ` + strings.ToUpper(definition.operation) + ` ON ` + quoteCacheIdentifier(table) +
 				` WHEN (SELECT degraded FROM mirror_state WHERE id=1)=1 AND (SELECT syncing FROM mirror_state WHERE id=1)=0 BEGIN ` +
-				`INSERT INTO mirror_journal(table_name,row_key,op,row_data,base_updated_at,written_at) VALUES(` +
+				`INSERT INTO mirror_journal(table_name,row_key,op,row_data,base_updated_at,base_row,new_row,written_at) VALUES(` +
 				sqlLiteral(table) + `,` + definition.rowKey + `,` + sqlLiteral(definition.operation) + `,` + definition.rowData + `,` + base +
-				`,strftime('%Y-%m-%dT%H:%M:%fZ','now')); END`
+				`,` + nullableJSON(definition.baseRow) + `,` + nullableJSON(definition.newRow) + `,strftime('%Y-%m-%dT%H:%M:%fZ','now')); END`
 			if _, err := cache.writeConn.Exec(statement); err != nil {
 				return fmt.Errorf("create trigger %s: %w", prefix+definition.operation, err)
 			}
 		}
 	}
 	return nil
+}
+
+func nullableJSON(value string) string {
+	if value == "" {
+		return `NULL`
+	}
+	return value
 }
 
 func cacheJournalJSON(columns []cacheColumn, prefix string) string {
@@ -367,6 +417,8 @@ type mirrorJournalEntry struct {
 	operation     string
 	rowData       string
 	baseUpdatedAt string
+	baseRow       string
+	newRow        string
 }
 
 func (cache *remoteSQLiteCache) replayJournal(ctx context.Context, db *DB) error {
@@ -411,8 +463,8 @@ func (cache *remoteSQLiteCache) replayJournal(ctx context.Context, db *DB) error
 
 func (cache *remoteSQLiteCache) nextJournalEntry(ctx context.Context) (mirrorJournalEntry, bool, error) {
 	var entry mirrorJournalEntry
-	err := cache.readConn.QueryRowContext(ctx, `SELECT seq,table_name,row_key,op,row_data,base_updated_at FROM mirror_journal ORDER BY seq LIMIT 1`).Scan(
-		&entry.seq, &entry.table, &entry.rowKey, &entry.operation, &entry.rowData, &entry.baseUpdatedAt,
+	err := cache.readConn.QueryRowContext(ctx, `SELECT seq,table_name,row_key,op,row_data,base_updated_at,COALESCE(base_row,''),COALESCE(new_row,'') FROM mirror_journal ORDER BY seq LIMIT 1`).Scan(
+		&entry.seq, &entry.table, &entry.rowKey, &entry.operation, &entry.rowData, &entry.baseUpdatedAt, &entry.baseRow, &entry.newRow,
 	)
 	if errors.Is(err, sql.ErrNoRows) {
 		return mirrorJournalEntry{}, false, nil
@@ -456,10 +508,10 @@ func (cache *remoteSQLiteCache) applyJournalEntry(ctx context.Context, db *DB, e
 	where := make([]string, 0, len(keys))
 	keyArgs := make([]any, 0, len(keys))
 	for _, name := range keys {
-		where = append(where, quoteCacheIdentifier(name)+"=?")
+		where = append(where, quoteRemoteCacheIdentifier(name, db.dialect)+"=?")
 		keyArgs = append(keyArgs, mirrorJournalValue(key[name]))
 	}
-	remoteTable := quoteCacheIdentifier("srv_" + entry.table)
+	remoteTable := quoteRemoteCacheIdentifier(databaseObjectName(entry.table, true), db.dialect)
 	tx, err := db.writeConn.BeginTx(ctx, nil)
 	if err != nil {
 		return false, "", "", err
@@ -472,48 +524,66 @@ func (cache *remoteSQLiteCache) applyJournalEntry(ctx context.Context, db *DB, e
 	}()
 	remoteUpdatedAt := ""
 	exists := true
-	selectColumn := "1"
-	if hasUpdatedAt {
-		selectColumn = quoteCacheIdentifier("updated_at")
+	selectColumns := make([]string, len(columns))
+	for index, column := range columns {
+		selectColumns[index] = quoteRemoteCacheIdentifier(column.name, db.dialect)
 	}
-	query := `SELECT ` + selectColumn + ` FROM ` + remoteTable + ` WHERE ` + strings.Join(where, " AND ")
-	var current sql.NullString
-	if err := tx.QueryRowContext(ctx, query, keyArgs...).Scan(&current); err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
+	query := `SELECT ` + strings.Join(selectColumns, ",") + ` FROM ` + remoteTable + ` WHERE ` + strings.Join(where, " AND ")
+	currentRow, readErr := scanJournalRow(tx, ctx, query, keyArgs, columns)
+	if readErr != nil {
+		if errors.Is(readErr, sql.ErrNoRows) {
 			exists = false
 		} else {
-			return false, "", "", err
+			return false, "", "", readErr
 		}
 	}
-	if exists && hasUpdatedAt {
-		remoteUpdatedAt = current.String
+	if exists {
+		remoteUpdatedAt = fmt.Sprint(currentRow["updated_at"])
 	}
 	localUpdatedAt := entry.baseUpdatedAt
 	if value, ok := row["updated_at"]; ok {
 		localUpdatedAt, _ = value.(string)
 	}
+	newRow, err := decodeJournalRow(entry.newRow)
+	if err != nil && entry.newRow != "" {
+		return false, "", "", fmt.Errorf("decode journal new row: %w", err)
+	}
+	if newRow == nil && entry.operation != "delete" {
+		newRow = row
+	}
+	baseRow, err := decodeJournalRow(entry.baseRow)
+	if err != nil && entry.baseRow != "" {
+		return false, "", "", fmt.Errorf("decode journal base row: %w", err)
+	}
 	conflict := false
 	alreadyApplied := false
-	if entry.operation == "insert" {
-		alreadyApplied = exists && hasUpdatedAt && remoteUpdatedAt == localUpdatedAt
+	switch entry.operation {
+	case "insert":
+		alreadyApplied = exists && journalRowsEqual(currentRow, newRow)
+		if exists && !alreadyApplied && entry.newRow == "" && hasUpdatedAt {
+			alreadyApplied = remoteUpdatedAt == localUpdatedAt
+		}
 		conflict = exists && !alreadyApplied
-	} else if entry.operation == "update" {
-		alreadyApplied = exists && hasUpdatedAt && remoteUpdatedAt == localUpdatedAt
-		conflict = !exists || hasUpdatedAt && remoteUpdatedAt != entry.baseUpdatedAt && !alreadyApplied
-	} else if exists && hasUpdatedAt && remoteUpdatedAt != entry.baseUpdatedAt {
-		conflict = true
-	}
-	if entry.operation == "delete" && !exists {
-		conflict = false
+	case "update":
+		alreadyApplied = exists && journalRowsEqual(currentRow, newRow)
+		if exists && !alreadyApplied && entry.newRow == "" && hasUpdatedAt {
+			alreadyApplied = remoteUpdatedAt == localUpdatedAt
+		}
+		baseMatches := exists && (hasUpdatedAt && remoteUpdatedAt == entry.baseUpdatedAt || !hasUpdatedAt && journalRowsEqual(currentRow, baseRow))
+		conflict = !alreadyApplied && !baseMatches
+	case "delete":
+		alreadyApplied = !exists
+		baseMatches := exists && (hasUpdatedAt && remoteUpdatedAt == entry.baseUpdatedAt || !hasUpdatedAt && journalRowsEqual(currentRow, baseRow))
+		conflict = !alreadyApplied && !baseMatches
 	}
 	if !conflict && !alreadyApplied {
 		switch entry.operation {
 		case "insert":
-			if err := mirrorJournalInsert(ctx, tx, remoteTable, row); err != nil {
+			if err := mirrorJournalInsert(ctx, tx, remoteTable, row, db.dialect); err != nil {
 				return false, "", "", err
 			}
 		case "update":
-			if err := mirrorJournalUpdate(ctx, tx, remoteTable, row, key, keys); err != nil {
+			if err := mirrorJournalUpdate(ctx, tx, remoteTable, row, key, keys, db.dialect); err != nil {
 				return false, "", "", err
 			}
 		case "delete":
@@ -529,7 +599,72 @@ func (cache *remoteSQLiteCache) applyJournalEntry(ctx context.Context, db *DB, e
 	return conflict, localUpdatedAt, remoteUpdatedAt, nil
 }
 
-func mirrorJournalInsert(ctx context.Context, tx *sql.Tx, table string, row map[string]any) error {
+func scanJournalRow(tx *sql.Tx, ctx context.Context, query string, args []any, columns []cacheColumn) (map[string]any, error) {
+	values := make([]any, len(columns))
+	destinations := make([]any, len(columns))
+	for index := range values {
+		destinations[index] = &values[index]
+	}
+	if err := tx.QueryRowContext(ctx, query, args...).Scan(destinations...); err != nil {
+		return nil, err
+	}
+	return normalizeJournalRow(columns, values), nil
+}
+
+func normalizeJournalRow(columns []cacheColumn, values []any) map[string]any {
+	row := make(map[string]any, len(columns))
+	for index, column := range columns {
+		value := values[index]
+		if bytes, ok := value.([]byte); ok && !strings.Contains(strings.ToUpper(column.columnType), "BLOB") {
+			value = string(bytes)
+		}
+		row[column.name] = value
+	}
+	return row
+}
+
+func decodeJournalRow(encoded string) (map[string]any, error) {
+	if encoded == "" {
+		return nil, nil
+	}
+	var row map[string]any
+	decoder := json.NewDecoder(strings.NewReader(encoded))
+	decoder.UseNumber()
+	if err := decoder.Decode(&row); err != nil {
+		return nil, err
+	}
+	return row, nil
+}
+
+func journalRowsEqual(left, right map[string]any) bool {
+	if len(left) != len(right) {
+		return false
+	}
+	for name, value := range left {
+		other, ok := right[name]
+		if !ok || !reflect.DeepEqual(normalizeJournalValue(value), normalizeJournalValue(other)) {
+			return false
+		}
+	}
+	return true
+}
+
+func normalizeJournalValue(value any) any {
+	switch typed := value.(type) {
+	case []byte:
+		return map[string]any{"__mirror_blob_hex__": hex.EncodeToString(typed)}
+	case json.Number:
+		if integer, err := typed.Int64(); err == nil {
+			return integer
+		}
+		if decimal, err := typed.Float64(); err == nil {
+			return decimal
+		}
+	}
+	return value
+}
+
+func mirrorJournalInsert(ctx context.Context, tx *sql.Tx, table string, row map[string]any, dialect sqlDialect) error {
 	columns := make([]string, 0, len(row))
 	for name := range row {
 		if !cacheIdentifier.MatchString(name) {
@@ -545,7 +680,7 @@ func mirrorJournalInsert(ctx context.Context, tx *sql.Tx, table string, row map[
 	placeholders := make([]string, len(columns))
 	args := make([]any, len(columns))
 	for index, name := range columns {
-		quoted[index] = quoteCacheIdentifier(name)
+		quoted[index] = quoteRemoteCacheIdentifier(name, dialect)
 		placeholders[index] = "?"
 		args[index] = mirrorJournalValue(row[name])
 	}
@@ -553,7 +688,7 @@ func mirrorJournalInsert(ctx context.Context, tx *sql.Tx, table string, row map[
 	return err
 }
 
-func mirrorJournalUpdate(ctx context.Context, tx *sql.Tx, table string, row, key map[string]any, keys []string) error {
+func mirrorJournalUpdate(ctx context.Context, tx *sql.Tx, table string, row, key map[string]any, keys []string, dialect sqlDialect) error {
 	keySet := make(map[string]bool, len(keys))
 	for _, name := range keys {
 		keySet[name] = true
@@ -571,12 +706,12 @@ func mirrorJournalUpdate(ctx context.Context, tx *sql.Tx, table string, row, key
 	assignments := make([]string, len(columns))
 	args := make([]any, 0, len(columns)+len(keys))
 	for index, name := range columns {
-		assignments[index] = quoteCacheIdentifier(name) + "=?"
+		assignments[index] = quoteRemoteCacheIdentifier(name, dialect) + "=?"
 		args = append(args, mirrorJournalValue(row[name]))
 	}
 	where := make([]string, len(keys))
 	for index, name := range keys {
-		where[index] = quoteCacheIdentifier(name) + "=?"
+		where[index] = quoteRemoteCacheIdentifier(name, dialect) + "=?"
 		args = append(args, mirrorJournalValue(key[name]))
 	}
 	_, err := tx.ExecContext(ctx, `UPDATE `+table+` SET `+strings.Join(assignments, ",")+` WHERE `+strings.Join(where, " AND "), args...)
@@ -867,7 +1002,7 @@ func (cache *remoteSQLiteCache) syncLocked(ctx context.Context, db *DB) error {
 	if err != nil {
 		return err
 	}
-	remoteTables, err := remoteCacheTableNames(ctx, db.readConn)
+	remoteTables, err := remoteCacheTableNames(ctx, db.readConn, db.dialect)
 	if err != nil {
 		return fmt.Errorf("list remote tables: %w", redactLibSQLError(err, ""))
 	}
@@ -902,7 +1037,7 @@ func (cache *remoteSQLiteCache) syncLocked(ctx context.Context, db *DB) error {
 		if _, err := tx.ExecContext(ctx, `UPDATE mirror_state SET syncing=1 WHERE id=1`); err != nil {
 			return fmt.Errorf("mark mirror synchronization in progress for %s: %w", table, errors.Join(err, rollbackRemoteCacheTransaction(cache.writeConn, tx)))
 		}
-		if err := cache.syncTable(ctx, db.readConn, tx, table, now); err != nil {
+		if err := cache.syncTable(ctx, db.readConn, tx, table, now, db.dialect); err != nil {
 			return fmt.Errorf("synchronize cached table %s: %w", table, errors.Join(err, rollbackRemoteCacheTransaction(cache.writeConn, tx)))
 		}
 		if table == "manpages" {
@@ -1022,8 +1157,19 @@ func (cache *remoteSQLiteCache) tableNames(ctx context.Context) ([]string, error
 	return tables, rows.Err()
 }
 
-func remoteCacheTableNames(ctx context.Context, remote *sql.DB) (map[string]bool, error) {
-	rows, err := remote.QueryContext(ctx, `SELECT name FROM sqlite_master WHERE type='table' AND substr(name,1,4)='srv_' ORDER BY name`)
+func remoteCacheTableNames(ctx context.Context, remote *sql.DB, dialect sqlDialect) (map[string]bool, error) {
+	query := `SELECT name FROM sqlite_master WHERE type='table' AND substr(name,1,4)='srv_' ORDER BY name`
+	if dialect != "" && dialect != dialectSQLite && dialect != dialectLibSQL {
+		schema := "current_schema()"
+		switch dialect {
+		case dialectMySQL:
+			schema = "DATABASE()"
+		case dialectMSSQL:
+			schema = "N'dbo'"
+		}
+		query = "SELECT table_name FROM information_schema.tables WHERE table_schema = " + schema + " AND table_type = 'BASE TABLE' AND SUBSTRING(table_name,1,4)='srv_' ORDER BY table_name"
+	}
+	rows, err := remote.QueryContext(ctx, query)
 	if err != nil {
 		return nil, err
 	}
@@ -1044,10 +1190,11 @@ func remoteCacheTableNames(ctx context.Context, remote *sql.DB) (map[string]bool
 
 type cacheColumn struct {
 	name       string
+	columnType string
 	primaryKey int
 }
 
-func (cache *remoteSQLiteCache) syncTable(ctx context.Context, remote *sql.DB, tx *sql.Tx, table, syncedAt string) error {
+func (cache *remoteSQLiteCache) syncTable(ctx context.Context, remote *sql.DB, tx *sql.Tx, table, syncedAt string, dialect sqlDialect) error {
 	columns, err := cache.columns(ctx, table)
 	if err != nil {
 		return err
@@ -1059,7 +1206,7 @@ func (cache *remoteSQLiteCache) syncTable(ctx context.Context, remote *sql.DB, t
 	primaryKey := make([]cacheColumn, 0, len(columns))
 	updatedAt := false
 	for _, column := range columns {
-		columnNames = append(columnNames, quoteCacheIdentifier(column.name))
+		columnNames = append(columnNames, quoteRemoteCacheIdentifier(column.name, dialect))
 		if column.primaryKey > 0 {
 			primaryKey = append(primaryKey, column)
 		}
@@ -1079,7 +1226,7 @@ func (cache *remoteSQLiteCache) syncTable(ctx context.Context, remote *sql.DB, t
 	var nextWatermark string
 	if updatedAt {
 		var remoteWatermark sql.NullString
-		query := `SELECT MAX(` + quoteCacheIdentifier("updated_at") + `) FROM ` + quoteCacheIdentifier("srv_"+table)
+		query := `SELECT MAX(` + quoteRemoteCacheIdentifier("updated_at", dialect) + `) FROM ` + quoteRemoteCacheIdentifier(databaseObjectName(table, true), dialect)
 		if err := remote.QueryRowContext(ctx, query).Scan(&remoteWatermark); err != nil {
 			return redactLibSQLError(err, "")
 		}
@@ -1105,7 +1252,7 @@ func (cache *remoteSQLiteCache) syncTable(ctx context.Context, remote *sql.DB, t
 	var offset int
 	pageSize := remoteCacheSyncPageSize
 	for {
-		query, args := remoteCachePageQuery(table, columnNames, updatedAt, full, watermark, nextWatermark, primaryKey, cursor, pageSize, offset)
+		query, args := remoteCachePageQuery(table, columnNames, updatedAt, full, watermark, nextWatermark, primaryKey, cursor, pageSize, offset, dialect)
 		rows, err := remote.QueryContext(ctx, query, args...)
 		if err != nil {
 			if isRemoteResponseTooLarge(err) && pageSize > 1 {
@@ -1147,6 +1294,15 @@ func (cache *remoteSQLiteCache) syncTable(ctx context.Context, remote *sql.DB, t
 		if err := rows.Close(); err != nil {
 			return err
 		}
+		for _, values := range pageRows {
+			for index, column := range columns {
+				if !strings.Contains(strings.ToUpper(column.columnType), "BLOB") {
+					if bytes, ok := values[index].([]byte); ok {
+						values[index] = string(bytes)
+					}
+				}
+			}
+		}
 		rowsPerInsert := remoteCacheInsertVariableLimit / len(columns)
 		if rowsPerInsert < 1 {
 			rowsPerInsert = 1
@@ -1176,7 +1332,7 @@ func (cache *remoteSQLiteCache) syncTable(ctx context.Context, remote *sql.DB, t
 		}
 	}
 	if len(primaryKey) > 0 && !full {
-		if err := cache.reconcileDeletes(ctx, remote, tx, table, primaryKey); err != nil {
+		if err := cache.reconcileDeletes(ctx, remote, tx, table, primaryKey, dialect); err != nil {
 			return err
 		}
 	}
@@ -1185,47 +1341,78 @@ func (cache *remoteSQLiteCache) syncTable(ctx context.Context, remote *sql.DB, t
 	return err
 }
 
-func remoteCachePageQuery(table string, columnNames []string, updatedAt, full bool, watermark, upperWatermark string, primaryKey []cacheColumn, cursor []any, limit, offset int) (string, []any) {
-	query := `SELECT ` + strings.Join(columnNames, ",") + ` FROM ` + quoteCacheIdentifier("srv_"+table)
+func remoteCachePageQuery(table string, columnNames []string, updatedAt, full bool, watermark, upperWatermark string, primaryKey []cacheColumn, cursor []any, limit, offset int, dialect sqlDialect) (string, []any) {
+	query := `SELECT ` + strings.Join(columnNames, ",") + ` FROM ` + quoteRemoteCacheIdentifier(databaseObjectName(table, true), dialect)
 	var args []any
 	whereAdded := false
 	if updatedAt && !full && watermark != "" && upperWatermark != "" {
-		query += ` WHERE ` + quoteCacheIdentifier("updated_at") + ` >= ? AND ` + quoteCacheIdentifier("updated_at") + ` <= ?`
+		query += ` WHERE ` + quoteRemoteCacheIdentifier("updated_at", dialect) + ` >= ? AND ` + quoteRemoteCacheIdentifier("updated_at", dialect) + ` <= ?`
 		args = append(args, watermark, upperWatermark)
 		whereAdded = true
 	}
 	if len(primaryKey) > 0 {
 		keyNames := make([]string, len(primaryKey))
 		for index, key := range primaryKey {
-			keyNames[index] = quoteCacheIdentifier(key.name)
+			keyNames[index] = quoteRemoteCacheIdentifier(key.name, dialect)
 		}
 		if len(cursor) > 0 {
-			placeholders := strings.TrimSuffix(strings.Repeat("?,", len(cursor)), ",")
-			if len(cursor) == 1 {
+			if dialect == dialectMSSQL && len(cursor) > 1 {
+				var comparisons []string
+				for index := range cursor {
+					parts := make([]string, 0, index+1)
+					for equalIndex := 0; equalIndex < index; equalIndex++ {
+						parts = append(parts, keyNames[equalIndex]+" = ?")
+						args = append(args, cursor[equalIndex])
+					}
+					parts = append(parts, keyNames[index]+" > ?")
+					args = append(args, cursor[index])
+					comparisons = append(comparisons, "("+strings.Join(parts, " AND ")+")")
+				}
+				separator := " WHERE "
+				if whereAdded {
+					separator = " AND "
+				}
+				query += separator + "(" + strings.Join(comparisons, " OR ") + ")"
+			} else if len(cursor) == 1 {
 				if whereAdded {
 					query += ` AND ` + keyNames[0] + ` > ?`
 				} else {
 					query += ` WHERE ` + keyNames[0] + ` > ?`
 				}
+				args = append(args, cursor...)
 			} else {
+				placeholders := strings.TrimSuffix(strings.Repeat("?,", len(cursor)), ",")
 				if whereAdded {
 					query += ` AND `
 				} else {
 					query += ` WHERE `
 				}
 				query += `(` + strings.Join(keyNames, ",") + `) > (` + placeholders + `)`
+				args = append(args, cursor...)
 			}
-			args = append(args, cursor...)
 		}
 		query += ` ORDER BY ` + strings.Join(keyNames, ",")
 	} else if updatedAt {
-		query += ` ORDER BY ` + quoteCacheIdentifier("updated_at")
+		query += ` ORDER BY ` + quoteRemoteCacheIdentifier("updated_at", dialect)
 	}
-	query += ` LIMIT ?`
-	args = append(args, limit)
-	if len(primaryKey) == 0 {
-		query += ` OFFSET ?`
-		args = append(args, offset)
+	if dialect == dialectMSSQL {
+		if !strings.Contains(query, ` ORDER BY `) {
+			query += ` ORDER BY (SELECT NULL)`
+		}
+		if len(primaryKey) == 0 {
+			query += ` OFFSET ? ROWS FETCH NEXT ? ROWS ONLY`
+			args = append(args, offset, limit)
+		} else {
+			query += ` OFFSET 0 ROWS FETCH NEXT ? ROWS ONLY`
+			args = append(args, limit)
+		}
+	} else {
+		query += ` LIMIT ?`
+		args = append(args, limit)
+		if len(primaryKey) == 0 {
+			query += ` OFFSET ?`
+			args = append(args, offset)
+		}
 	}
 	return query, args
 }
@@ -1248,7 +1435,7 @@ func (cache *remoteSQLiteCache) columns(ctx context.Context, table string) ([]ca
 		if err := rows.Scan(&cid, &name, &columnType, &notNull, &defaultValue, &primary); err != nil {
 			return nil, err
 		}
-		columns = append(columns, cacheColumn{name: name, primaryKey: primary})
+		columns = append(columns, cacheColumn{name: name, columnType: columnType, primaryKey: primary})
 	}
 	return columns, rows.Err()
 }
@@ -1282,13 +1469,17 @@ func cacheUpsertSQL(table string, columns []string, primaryKey []cacheColumn, ro
 	return query + `DO UPDATE SET ` + strings.Join(updates, ",")
 }
 
-func (cache *remoteSQLiteCache) reconcileDeletes(ctx context.Context, remote *sql.DB, tx *sql.Tx, table string, primaryKey []cacheColumn) error {
+func (cache *remoteSQLiteCache) reconcileDeletes(ctx context.Context, remote *sql.DB, tx *sql.Tx, table string, primaryKey []cacheColumn, dialect sqlDialect) error {
 	keyColumns := make([]string, 0, len(primaryKey))
 	for _, key := range primaryKey {
 		keyColumns = append(keyColumns, quoteCacheIdentifier(key.name))
 	}
-	query := `SELECT ` + strings.Join(keyColumns, ",") + ` FROM ` + quoteCacheIdentifier("srv_"+table)
-	remoteRows, err := remote.QueryContext(ctx, query)
+	remoteKeyColumns := make([]string, len(primaryKey))
+	for index, key := range primaryKey {
+		remoteKeyColumns[index] = quoteRemoteCacheIdentifier(key.name, dialect)
+	}
+	remoteQuery := `SELECT ` + strings.Join(remoteKeyColumns, ",") + ` FROM ` + quoteRemoteCacheIdentifier(databaseObjectName(table, true), dialect)
+	remoteRows, err := remote.QueryContext(ctx, remoteQuery)
 	if err != nil {
 		return redactLibSQLError(err, "")
 	}
@@ -1365,6 +1556,13 @@ func quoteCacheIdentifier(value string) string {
 	return `"` + value + `"`
 }
 
+func quoteRemoteCacheIdentifier(value string, dialect sqlDialect) string {
+	if !cacheIdentifier.MatchString(value) {
+		panic("invalid remote cache table or column identifier")
+	}
+	return quoteOwnerResourceIdentifier(value, dialect)
+}
+
 func (db *DB) readCacheFirst(query string, args ...any) (*readRows, bool) {
 	if db == nil || db.cache == nil || !db.cache.canServe(query) {
 		return nil, false
@@ -1379,13 +1577,20 @@ func (db *DB) readCacheFirst(query string, args ...any) (*readRows, bool) {
 }
 
 func (db *DB) remotePingFailed() bool {
-	if db == nil || !db.remote || db.readConn == nil {
+	if db == nil || !db.remote {
+		return false
+	}
+	connection := db.probeConn
+	if connection == nil {
+		connection = db.readConn
+	}
+	if connection == nil {
 		return false
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 	var value int
-	return db.readConn.QueryRowContext(ctx, "SELECT 1").Scan(&value) != nil
+	return connection.QueryRowContext(ctx, "SELECT 1").Scan(&value) != nil
 }
 
 func (db *DB) RemoteOffline() bool {

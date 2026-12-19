@@ -48,13 +48,13 @@ type sourceDigests struct {
 // ConfigManager polls file-backed configuration and assets. Callbacks own
 // applying supported service changes; the manager never mutates live config.
 type ConfigManager struct {
-	paths               PathConfig
-	mu                  sync.Mutex
-	current             atomic.Pointer[Config]
-	snapshots           *FileSnapshots
-	digests             sourceDigests
-	overrides           map[string]interface{}
-	pendingRestart      []string
+	paths          PathConfig
+	mu             sync.Mutex
+	current        atomic.Pointer[Config]
+	snapshots      *FileSnapshots
+	digests        sourceDigests
+	overrides      map[string]interface{}
+	pendingRestart []string
 }
 
 // NewConfigManager loads the initial file-backed configuration and snapshots.
@@ -330,6 +330,7 @@ func configWithoutDeferredChanges(previous, next *Config, deferred []string) (*C
 	if err := yaml.Unmarshal(data, effective); err != nil {
 		return nil, err
 	}
+	effective.Server.Database = effective.Database
 	effective.Paths = next.Paths
 	effective.Build = next.Build
 	effective.Sources = next.Sources
@@ -376,6 +377,7 @@ func applyConfigOverrides(cfg *Config, overrides map[string]interface{}) (*Confi
 	if err := yaml.Unmarshal(data, result); err != nil {
 		return nil, err
 	}
+	result.Server.Database = result.Database
 	result.Paths = cfg.Paths
 	result.Build = cfg.Build
 	result.Sources = make(map[string]string, len(cfg.Sources))
@@ -417,7 +419,7 @@ func flattenConfig(values map[string]interface{}) map[string]interface{} {
 }
 
 func configChangeClass(key string) string {
-	if key == "server.port" || key == "server.address" || key == "server.daemonize" || key == "server.pidfile" || key == "server.healthz.root.enabled" || strings.HasPrefix(key, "server.database.") || strings.HasPrefix(key, "server.ssl.") && !strings.HasPrefix(key, "server.ssl.letsencrypt.") {
+	if key == "server.port" || key == "server.address" || key == "server.daemonize" || key == "server.pidfile" || key == "server.healthz.root.enabled" || strings.HasPrefix(key, "db.") || strings.HasPrefix(key, "server.ssl.") && !strings.HasPrefix(key, "server.ssl.letsencrypt.") {
 		return "restart"
 	}
 	if key == "server.limits.read_timeout" || key == "server.limits.write_timeout" || key == "server.limits.idle_timeout" || strings.HasPrefix(key, "server.tor.") || strings.HasPrefix(key, "server.i2p.") {

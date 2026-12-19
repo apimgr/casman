@@ -11,7 +11,7 @@
         messages = {};
     }
     function tr(key, values) {
-        let message = messages[key] || key;
+        let message = messages[key] || messages.translation_unavailable || '';
         Object.keys(values || {}).forEach(name => {
             message = message.split('{' + name + '}').join(String(values[name]));
         });

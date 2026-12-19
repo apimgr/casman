@@ -16,6 +16,7 @@ import (
 )
 
 var templateTranslationCall = regexp.MustCompile(`{{\s*(?:t|tf|tp)\s+[^\s"]+\s+"([^"]+)"`)
+var javascriptTranslationCall = regexp.MustCompile(`\btr\s*\(\s*['"]([A-Za-z0-9_.]+)['"]`)
 
 func TestReferencedTranslationKeysExistInEnglish(t *testing.T) {
 	_, sourceFile, _, ok := runtime.Caller(0)
@@ -27,11 +28,22 @@ func TestReferencedTranslationKeysExistInEnglish(t *testing.T) {
 	for _, key := range messageKeys(translations["en"]) {
 		englishKeys[key] = struct{}{}
 	}
+	frontendKeys := make(map[string]struct{})
+	for key := range englishKeys {
+		if strings.HasPrefix(key, "frontend.") {
+			frontendKeys[strings.TrimPrefix(key, "frontend.")] = struct{}{}
+		}
+	}
 	var missing []string
 
 	checkKey := func(path, key string) {
 		if _, ok := englishKeys[key]; !ok {
 			missing = append(missing, filepath.ToSlash(path)+": "+key)
+		}
+	}
+	checkFrontendKey := func(path, key string) {
+		if _, ok := frontendKeys[key]; !ok {
+			missing = append(missing, filepath.ToSlash(path)+": frontend."+key+" (JavaScript message)")
 		}
 	}
 
@@ -89,6 +101,14 @@ func TestReferencedTranslationKeysExistInEnglish(t *testing.T) {
 			for _, match := range templateTranslationCall.FindAllSubmatch(content, -1) {
 				checkKey(relative, string(match[1]))
 			}
+		case ".js":
+			content, err := os.ReadFile(path)
+			if err != nil {
+				return err
+			}
+			for _, key := range javascriptTranslationKeys(content) {
+				checkFrontendKey(relative, key)
+			}
 		}
 		return nil
 	})
@@ -98,6 +118,47 @@ func TestReferencedTranslationKeysExistInEnglish(t *testing.T) {
 	sort.Strings(missing)
 	if len(missing) > 0 {
 		t.Fatalf("translation references missing from en.json:\n%s", strings.Join(missing, "\n"))
+	}
+}
+
+func javascriptTranslationKeys(content []byte) []string {
+	matches := javascriptTranslationCall.FindAllSubmatch(content, -1)
+	keys := make([]string, 0, len(matches))
+	for _, match := range matches {
+		keys = append(keys, string(match[1]))
+	}
+	sort.Strings(keys)
+	return keys
+}
+
+func TestJavaScriptTranslationKeyScanner(t *testing.T) {
+	source := []byte(`tr('copy'); tr("bookmark_page_link", { name: 'ls' }); tr(key);`)
+	got := strings.Join(javascriptTranslationKeys(source), ",")
+	if want := "bookmark_page_link,copy"; got != want {
+		t.Fatalf("JavaScript translation keys = %q, want %q", got, want)
+	}
+}
+
+func TestJavaScriptTranslationFallbackDoesNotExposeRawKey(t *testing.T) {
+	_, sourceFile, _, ok := runtime.Caller(0)
+	if !ok {
+		t.Fatal("could not locate translation key test source")
+	}
+	projectRoot := filepath.Clean(filepath.Join(filepath.Dir(sourceFile), "../../.."))
+	for _, target := range []struct {
+		path     string
+		fallback string
+	}{
+		{path: "src/server/static/js/app.js", fallback: "frontendMessages.translation_unavailable || ''"},
+		{path: "src/server/static/js/components/search.js", fallback: "messages.translation_unavailable || ''"},
+	} {
+		content, err := os.ReadFile(filepath.Join(projectRoot, target.path))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(content), target.fallback) {
+			t.Errorf("%s does not fall back to localized unavailable text", target.path)
+		}
 	}
 }
 

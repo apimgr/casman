@@ -67,7 +67,7 @@
     {{else}}
     <section class="section-card" aria-labelledby="contact-form-heading">
     <h2 id="contact-form-heading">{{t .Lang "server_ui.submit_report"}}</h2>
-    <form method="post" action="{{path "/server/contact"}}">
+    <form method="post" action="{{path "/server/contact"}}" data-contact-form>
         <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
         <input type="hidden" name="form_token" value="{{.FormToken}}">
         {{if eq .CaptchaProvider "simple"}}<input type="hidden" name="captcha_id" value="{{.CaptchaID}}">{{end}}
@@ -77,20 +77,20 @@
         <label class="contact-honeypot" aria-hidden="true" tabindex="-1">{{t .Lang "server_ui.leave_empty"}} <input type="text" name="website" autocomplete="off" tabindex="-1"></label>
         {{range .Fields}}
         {{$field := .}}
-        <div class="form-group">
+        <div class="form-group" data-contact-field-group="{{.Name}}"{{if .RequiredWhen}} data-required-when="{{jsonData .RequiredWhen}}"{{end}}>
             {{if eq .Type "checkbox"}}
-            <label class="form-group-label"><input class="check-box" type="checkbox" name="{{.Name}}" value="true"{{if eq (index $.Values .Name) "true"}} checked{{end}}{{if .Required}} required{{end}}{{if index $.InvalidFields .Name}} aria-invalid="true" aria-describedby="contact-validation-error"{{end}}> {{.Label}}</label>
+            <label class="form-group-label"><input class="check-box" type="checkbox" name="{{.Name}}" value="true"{{if eq (index $.Values .Name) "true"}} checked{{end}}{{if .Required}} required{{end}}{{if index $.InvalidFields .Name}} aria-invalid="true" aria-describedby="contact-validation-error"{{end}}> {{.Label}}{{if .RequiredWhen}} <span data-contact-required-cue hidden aria-label="{{t $.Lang "server_ui.required"}}">*</span>{{end}}</label>
             {{else}}
-            <label class="form-group-label" for="field-{{.Name}}">{{.Label}}{{if .Required}} <span aria-label="{{t $.Lang "server_ui.required"}}">*</span>{{end}}</label>
+            <label class="form-group-label" for="field-{{.Name}}">{{.Label}}{{if .Required}} <span aria-label="{{t $.Lang "server_ui.required"}}">*</span>{{else if .RequiredWhen}} <span data-contact-required-cue hidden aria-label="{{t $.Lang "server_ui.required"}}">*</span>{{end}}</label>
             {{if eq .Type "textarea"}}
-            <textarea class="input" id="field-{{.Name}}" name="{{.Name}}"{{if .Required}} required{{end}}{{if .MaxLength}} maxlength="{{.MaxLength}}"{{end}}{{if index $.InvalidFields .Name}} aria-invalid="true" aria-describedby="contact-validation-error"{{end}}>{{index $.Values .Name}}</textarea>
+            <textarea class="input" id="field-{{.Name}}" name="{{.Name}}"{{if .Required}} required{{end}}{{if .MaxLength}} maxlength="{{.MaxLength}}" data-max-length="{{.MaxLength}}"{{end}}{{if .MaxLengthWhen}} data-max-length-when="{{jsonData .MaxLengthWhen}}"{{end}}{{if index $.InvalidFields .Name}} aria-invalid="true" aria-describedby="contact-validation-error"{{end}}>{{index $.Values .Name}}</textarea>
             {{else if eq .Type "select"}}
             <select class="input" id="field-{{.Name}}" name="{{.Name}}"{{if .Required}} required{{end}}{{if index $.InvalidFields .Name}} aria-invalid="true" aria-describedby="contact-validation-error"{{end}}>
                 <option value="">{{t $.Lang "server_ui.choose"}}</option>
                 {{range $index, $option := .Options}}<option value="{{$option}}"{{if eq (index $.Values $field.Name) $option}} selected{{end}}>{{index $field.OptionLabels $index}}</option>{{end}}
             </select>
             {{else}}
-            <input class="input" id="field-{{.Name}}" type="{{.Type}}" name="{{.Name}}" value="{{index $.Values .Name}}"{{if .Required}} required{{end}}{{if .MaxLength}} maxlength="{{.MaxLength}}"{{end}}{{if index $.InvalidFields .Name}} aria-invalid="true" aria-describedby="contact-validation-error"{{end}}>
+            <input class="input" id="field-{{.Name}}" type="{{.Type}}" name="{{.Name}}" value="{{index $.Values .Name}}"{{if .Required}} required{{end}}{{if .MaxLength}} maxlength="{{.MaxLength}}" data-max-length="{{.MaxLength}}"{{end}}{{if .MaxLengthWhen}} data-max-length-when="{{jsonData .MaxLengthWhen}}"{{end}}{{if index $.InvalidFields .Name}} aria-invalid="true" aria-describedby="contact-validation-error"{{end}}>
             {{end}}
             {{end}}
         </div>

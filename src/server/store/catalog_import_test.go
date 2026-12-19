@@ -8,6 +8,20 @@ import (
 	"testing"
 )
 
+func TestCatalogImportBatchLimitRespectsSQLServerParameters(t *testing.T) {
+	batchSize := catalogImportBatchLimit(dialectMSSQL)
+	parameterCount := batchSize * catalogImportColumnCount()
+	if parameterCount > catalogImportMSSQLParameterLimit {
+		t.Fatalf("SQL Server catalog batch uses %d parameters, limit is %d", parameterCount, catalogImportMSSQLParameterLimit)
+	}
+	if batchSize <= 0 || batchSize >= catalogImportBatchSize {
+		t.Fatalf("SQL Server catalog batch size = %d, want a positive size below %d", batchSize, catalogImportBatchSize)
+	}
+	if got := catalogImportBatchLimit(dialectSQLite); got != catalogImportBatchSize {
+		t.Fatalf("SQLite catalog batch size = %d, want %d", got, catalogImportBatchSize)
+	}
+}
+
 func TestImportCatalogFromMergesRowsAndRebuildsSearchIndex(t *testing.T) {
 	sourcePath := filepath.Join(t.TempDir(), "bundled.db")
 	source, err := New(sourcePath)

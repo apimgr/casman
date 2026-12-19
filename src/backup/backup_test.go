@@ -61,6 +61,9 @@ func setupDirs(t *testing.T) (configDir, dataDir, backupDir string) {
 
 func TestDefaultConfig(t *testing.T) {
 	cfg := DefaultConfig()
+	if cfg.DiskThreshold != 90 {
+		t.Errorf("DiskThreshold = %v, want 90", cfg.DiskThreshold)
+	}
 	if cfg.Retention.MaxBackups != 1 {
 		t.Errorf("MaxBackups = %d, want 1", cfg.Retention.MaxBackups)
 	}
@@ -73,6 +76,104 @@ func TestDefaultConfig(t *testing.T) {
 	limits := RestoreLimitsFromConfig(config.RestoreConfig{})
 	if limits.MaxArchiveSize != 20<<30 || limits.MaxExpandedSize != 50<<30 || limits.MaxFiles != 1_000_000 || limits.MaxPathLength != 4096 {
 		t.Errorf("default restore limits = %#v", limits)
+	}
+}
+
+func TestShouldSkipForDiskSpaceUsesConfiguredThreshold(t *testing.T) {
+	configDir, dataDir, backupDir := setupDirs(t)
+	if err := os.MkdirAll(backupDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	cfg := DefaultConfig()
+	cfg.Dir = backupDir
+	cfg.DiskThreshold = 80
+	manager := New(cfg, "1.0.0", configDir, dataDir)
+	usagePercent := 85.0
+	manager.diskUsage = func(path string) (*disk.UsageStat, error) {
+		return &disk.UsageStat{Path: path, Free: 1 << 30, UsedPercent: usagePercent}, nil
+	}
+	var details map[string]string
+	manager.SetAuditLogger(func(_ string, values map[string]string, _ bool) {
+		details = values
+	})
+	skipped, err := manager.ShouldSkipForDiskSpace()
+	if err != nil || !skipped {
+		t.Fatalf("disk-space preflight = (%t, %v), want skip at configured threshold", skipped, err)
+	}
+	if details["threshold_percent"] != "80.00" {
+		t.Fatalf("audited threshold = %q, want 80.00", details["threshold_percent"])
+	}
+	manager.SetDiskThreshold(90)
+	usagePercent = 95
+	skipped, err = manager.ShouldSkipForDiskSpace()
+	if err != nil || !skipped {
+		t.Fatalf("disk-space preflight after threshold update = (%t, %v), want skip at updated threshold", skipped, err)
+	}
+	if details["threshold_percent"] != "90.00" {
+		t.Fatalf("updated audited threshold = %q, want 90.00", details["threshold_percent"])
+	}
+}
+
+func TestNewInvalidDiskThresholdUsesDefault(t *testing.T) {
+	for _, threshold := range []float64{0, -1, 101} {
+		cfg := DefaultConfig()
+		cfg.DiskThreshold = threshold
+		manager := New(cfg, "1.0.0", t.TempDir(), t.TempDir())
+		if manager.config.DiskThreshold != defaultDiskUsageThreshold {
+			t.Errorf("New() threshold for %v = %v, want %v", threshold, manager.config.DiskThreshold, defaultDiskUsageThreshold)
+		}
+	}
+}
+
+func TestRemoteBackupOmitsDatabaseAndMirrorFiles(t *testing.T) {
+	configDir, dataDir, _ := setupDirs(t)
+	for _, name := range []string{"cache.db", "cache.db-wal", "server.db-wal", "server.db-shm"} {
+		if err := os.WriteFile(filepath.Join(dataDir, "db", name), []byte("mirror"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	usersDB := filepath.Join(dataDir, "db", "users.db")
+	if err := os.WriteFile(usersDB, []byte("users"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	manager := New(DefaultConfig(), "1.0.0", configDir, dataDir)
+	manager.setDatabaseSource(config.DatabaseConfig{Driver: "postgres", Cache: config.DatabaseCacheConfig{Path: filepath.Join(dataDir, "db", "cache.db")}})
+	manager.SetSQLiteSnapshotter(filepath.Join(dataDir, "db", "server.db"), "data/db/server.db", func(context.Context, string) error { return nil })
+	manager.includeData = true
+	files, err := manager.collectBackupFiles()
+	if err != nil {
+		t.Fatalf("collectBackupFiles: %v", err)
+	}
+	for _, path := range files {
+		if manager.isRemoteDatabaseArtifact(path) {
+			t.Errorf("remote database artifact included: %s", path)
+		}
+	}
+	foundUsers := false
+	for _, path := range files {
+		foundUsers = foundUsers || path == usersDB
+	}
+	if !foundUsers {
+		t.Fatal("backup omitted users.db")
+	}
+}
+
+func TestManifestSourceDriverLegacyInference(t *testing.T) {
+	for _, test := range []struct {
+		name     string
+		manifest Manifest
+		want     string
+	}{
+		{name: "explicit normalized alias", manifest: Manifest{SourceDriver: "mariadb", Contents: []string{"server.db"}}, want: "mysql"},
+		{name: "legacy database member", manifest: Manifest{Contents: []string{"data/db/server.db"}}, want: "sqlite"},
+		{name: "legacy no database member", manifest: Manifest{Contents: []string{"app_secrets.json"}}, want: "unknown"},
+		{name: "invalid explicit driver does not infer", manifest: Manifest{SourceDriver: "future", Contents: []string{"server.db"}}, want: "unknown"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			if got := manifestSourceDriver(test.manifest); got != test.want {
+				t.Fatalf("manifestSourceDriver() = %q, want %q", got, test.want)
+			}
+		})
 	}
 }
 

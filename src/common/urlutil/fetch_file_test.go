@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"io"
 	"net/http"
 	"strings"
 	"testing"
@@ -27,7 +28,7 @@ func TestFetchRemoteFileReadsGzipWithinTransferAndExpansionLimits(t *testing.T) 
 		_, _ = w.Write(encoded.Bytes())
 	}))
 	resolver, dial, tlsConfig := testFetcher(server, roots)
-	got, err := fetchRemoteFile(context.Background(), "https://images.example/list", 1024, 1024, time.Second, resolver, dial, tlsConfig)
+	got, err := fetchRemoteFile(context.Background(), "https://images.example/list", 1024, 1024, time.Second, nil, resolver, dial, tlsConfig)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -46,10 +47,33 @@ func TestFetchRemoteFileEnforcesTransferAndExpandedLimits(t *testing.T) {
 		_, _ = w.Write(encoded.Bytes())
 	}))
 	resolver, dial, tlsConfig := testFetcher(server, roots)
-	if _, err := fetchRemoteFile(context.Background(), "https://images.example/list", 4, 2048, time.Second, resolver, dial, tlsConfig); err == nil {
+	if _, err := fetchRemoteFile(context.Background(), "https://images.example/list", 4, 2048, time.Second, nil, resolver, dial, tlsConfig); err == nil {
 		t.Fatal("oversized transfer was accepted")
 	}
-	if _, err := fetchRemoteFile(context.Background(), "https://images.example/list", 1024, 10, time.Second, resolver, dial, tlsConfig); err == nil {
+	if _, err := fetchRemoteFile(context.Background(), "https://images.example/list", 1024, 10, time.Second, nil, resolver, dial, tlsConfig); err == nil {
 		t.Fatal("oversized expanded file was accepted")
+	}
+}
+
+type fetchRoundTripper func(*http.Request) (*http.Response, error)
+
+func (f fetchRoundTripper) RoundTrip(request *http.Request) (*http.Response, error) {
+	return f(request)
+}
+
+func TestFetchRemoteFileWithClientLeavesDNSToProxy(t *testing.T) {
+	client := &http.Client{Transport: fetchRoundTripper(func(request *http.Request) (*http.Response, error) {
+		if request.URL.Host != "source.example.test" {
+			t.Errorf("request host = %q, want source.example.test", request.URL.Host)
+		}
+		return &http.Response{
+			StatusCode: http.StatusOK,
+			Body:       io.NopCloser(strings.NewReader("203.0.113.1\n")),
+			Request:    request,
+		}, nil
+	})}
+	got, err := FetchRemoteFileWithClient(context.Background(), "https://source.example.test/list", 1024, 1024, time.Second, client)
+	if err != nil || string(got) != "203.0.113.1\n" {
+		t.Fatalf("FetchRemoteFileWithClient() = %q, %v", got, err)
 	}
 }

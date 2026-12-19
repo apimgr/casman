@@ -9,13 +9,28 @@ import (
 	"modernc.org/sqlite"
 )
 
+func TestIsMySQLPrimaryTokenPartialIndex(t *testing.T) {
+	if !isMySQLPrimaryTokenPartialIndex("CREATE UNIQUE INDEX idx_api_tokens_primary ON api_tokens(owner_id) WHERE kind = 'primary' AND revoked_at IS NULL") {
+		t.Fatal("primary-token partial unique index was not identified")
+	}
+	for _, statement := range []string{
+		"CREATE UNIQUE INDEX idx_other ON api_tokens(owner_id) WHERE kind = 'primary'",
+		"CREATE INDEX idx_api_tokens_primary ON api_tokens(owner_id) WHERE revoked_at IS NULL",
+		"CREATE UNIQUE INDEX idx_api_tokens_primary ON api_tokens(owner_id)",
+	} {
+		if isMySQLPrimaryTokenPartialIndex(statement) {
+			t.Errorf("isMySQLPrimaryTokenPartialIndex(%q) = true, want false", statement)
+		}
+	}
+}
+
 func TestSeedFromSQLiteCopiesTablesIntoSharedNamespaceOnce(t *testing.T) {
 	sourcePath := filepath.Join(t.TempDir(), "source.db")
 	source, err := sql.Open("sqlite", sourcePath)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := source.Exec(`CREATE TABLE records (id INTEGER PRIMARY KEY, value TEXT NOT NULL)`); err != nil {
+	if _, err := source.Exec(`CREATE TABLE records (id INTEGER PRIMARY KEY, value TEXT NOT NULL, "select" TEXT NOT NULL)`); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := source.Exec(`CREATE INDEX idx_records_value ON records(value)`); err != nil {
@@ -36,7 +51,7 @@ func TestSeedFromSQLiteCopiesTablesIntoSharedNamespaceOnce(t *testing.T) {
 	if _, err := source.Exec(`INSERT INTO a_children(id, parent_id) VALUES(9, 7)`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := source.Exec(`INSERT INTO records(id, value) VALUES(1, 'archived')`); err != nil {
+	if _, err := source.Exec(`INSERT INTO records(id, value, "select") VALUES(1, 'archived', 'quoted column')`); err != nil {
 		t.Fatal(err)
 	}
 	if err := source.Close(); err != nil {
@@ -65,6 +80,13 @@ func TestSeedFromSQLiteCopiesTablesIntoSharedNamespaceOnce(t *testing.T) {
 	if value != "archived" {
 		t.Fatalf("seeded value = %q, want archived", value)
 	}
+	var selected string
+	if err := destination.readConn.QueryRow(`SELECT "select" FROM records WHERE id=1`).Scan(&selected); err != nil {
+		t.Fatal(err)
+	}
+	if selected != "quoted column" {
+		t.Fatalf("seeded reserved-name column = %q, want quoted column", selected)
+	}
 	var secret string
 	if err := destination.readConn.QueryRow(`SELECT value FROM app_secrets WHERE name='installation_secret'`).Scan(&secret); err != nil {
 		t.Fatalf("read atomically seeded application secret: %v", err)
@@ -82,5 +104,13 @@ func TestSeedFromSQLiteCopiesTablesIntoSharedNamespaceOnce(t *testing.T) {
 	seeded, err = destination.SeedFromSQLiteWithAppSecrets(context.Background(), sourcePath, appSecrets)
 	if err != nil || seeded {
 		t.Fatalf("second SeedFromSQLite() = (%t, %v), want (false, nil)", seeded, err)
+	}
+}
+
+func TestSQLiteSeedSelectQueryNamesAndQuotesColumns(t *testing.T) {
+	got := sqliteSeedSelectQuery(`records"archive`, []string{"id", "select"})
+	want := `SELECT "id","select" FROM "records""archive"`
+	if got != want {
+		t.Fatalf("sqliteSeedSelectQuery() = %q, want %q", got, want)
 	}
 }

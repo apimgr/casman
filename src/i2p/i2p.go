@@ -101,7 +101,7 @@ var i2pBase64 = base64.NewEncoding("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqr
 // DefaultConfig returns the outside-container default. The loader sets Enabled
 // to true for container defaults before reading operator overrides.
 func DefaultConfig() Config {
-	return Config{SAMAddress: "127.0.0.1:7656", VirtualPort: 80, InboundLength: 3, OutboundLength: 3, InboundQuantity: 5, OutboundQuantity: 5, SignatureType: 7, BootstrapTimeout: 300 * time.Second}
+	return Config{VirtualPort: 80, InboundLength: 3, OutboundLength: 3, InboundQuantity: 5, OutboundQuantity: 5, SignatureType: 7, BootstrapTimeout: 300 * time.Second}
 }
 
 // New creates an I2P manager with validated defaults filled in.
@@ -944,13 +944,15 @@ func validateConfig(cfg Config) error {
 	if cfg.BootstrapTimeout < 30*time.Second || cfg.BootstrapTimeout > 600*time.Second {
 		return errors.New("I2P bootstrap_timeout must be between 30 and 600 seconds")
 	}
-	host, port, err := net.SplitHostPort(cfg.SAMAddress)
-	if err != nil || host == "" {
-		return errors.New("I2P sam_address must be a host:port address")
-	}
-	portNumber, err := strconv.Atoi(port)
-	if err != nil || portNumber < 1 || portNumber > 65535 {
-		return errors.New("I2P sam_address port must be between 1 and 65535")
+	if cfg.SAMAddress != "" {
+		host, port, err := net.SplitHostPort(cfg.SAMAddress)
+		if err != nil || host == "" {
+			return errors.New("I2P sam_address must be a host:port address")
+		}
+		portNumber, err := strconv.Atoi(port)
+		if err != nil || portNumber < 1 || portNumber > 65535 {
+			return errors.New("I2P sam_address port must be between 1 and 65535")
+		}
 	}
 	if cfg.ConfigDir == "" || cfg.DataDir == "" || cfg.LogDir == "" {
 		return errors.New("I2P directories must be configured")

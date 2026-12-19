@@ -20,14 +20,15 @@ import (
 var ErrRemoteUnavailable = errors.New("remote database unavailable")
 
 const (
-	sqliteReaderMaxOpen    = 25
-	sqliteReaderMaxIdle    = 5
-	sqliteReadTimeout      = 5 * time.Second
-	sqliteComplexTimeout   = 15 * time.Second
-	sqliteBulkTimeout      = 60 * time.Second
-	sqliteReportTimeout    = 2 * time.Minute
-	sqliteWriteTimeout     = 10 * time.Second
-	sqliteWriteMaxAttempts = 5
+	sqliteReaderMaxOpen      = 25
+	sqliteReaderMaxIdle      = 5
+	sqliteReadTimeout        = 5 * time.Second
+	sqliteComplexTimeout     = 15 * time.Second
+	sqliteBulkTimeout        = 60 * time.Second
+	sqliteReportTimeout      = 2 * time.Minute
+	sqliteWriteTimeout       = 10 * time.Second
+	remoteTransactionTimeout = 30 * time.Second
+	sqliteWriteMaxAttempts   = 5
 )
 
 type readRows struct {
@@ -140,6 +141,48 @@ func (db *DB) QueryRow(query string, args ...any) *readRow {
 	return &readRow{row: db.readConn.QueryRowContext(ctx, query, args...), cancel: cancel, db: db, query: query, args: append([]any(nil), args...)}
 }
 
+// TableColumns returns the column names for a table using the active SQL dialect.
+func (db *DB) TableColumns(tx *sql.Tx, table string) (map[string]struct{}, error) {
+	if db == nil || tx == nil {
+		return nil, errors.New("database transaction is unavailable")
+	}
+	dialect, remote := db.metadataDialect()
+	return sqlTableColumns(tx, table, dialect, remote)
+}
+
+// TableColumnTypes returns column names and declared types for the active SQL dialect.
+func (db *DB) TableColumnTypes(tx *sql.Tx, table string) (map[string]string, error) {
+	if db == nil || tx == nil {
+		return nil, errors.New("database transaction is unavailable")
+	}
+	dialect, remote := db.metadataDialect()
+	return sqlTableColumnTypes(tx, table, dialect, remote)
+}
+
+func (db *DB) metadataDialect() (sqlDialect, bool) {
+	if db.remote && db.cache != nil && (db.cache.remoteDown.Load() || db.remoteRecoveryPending.Load() && !db.remoteRecoveryRunning.Load()) {
+		return dialectSQLite, false
+	}
+	return db.dialect, db.remote
+}
+
+// UsesSQLite reports whether the store uses SQLite-compatible schema behavior.
+func (db *DB) UsesSQLite() bool {
+	return db != nil && (db.dialect == "" || db.dialect == dialectSQLite || db.dialect == dialectLibSQL)
+}
+
+func (db *DB) usesFTS() bool {
+	return db == nil || !db.remote || db.dialect == dialectLibSQL
+}
+
+// SQLDialect reports the normalized dialect used by the active database.
+func (db *DB) SQLDialect() string {
+	if db == nil || db.dialect == "" {
+		return string(dialectSQLite)
+	}
+	return string(db.dialect)
+}
+
 func sqliteReadTimeoutFor(query string) time.Duration {
 	statement := strings.ToLower(query)
 	if strings.Contains(statement, "security_reports") || strings.Contains(statement, "security_thanks") || strings.Contains(statement, "audit_log") {
@@ -155,8 +198,7 @@ func sqliteReadTimeoutFor(query string) time.Duration {
 	return sqliteReadTimeout
 }
 
-// Write runs a short transaction on the single immediate writer and retries
-// SQLite busy/locked failures within the ten-second deadline.
+// Write runs a bounded transaction and retries SQLite busy/locked failures.
 func (db *DB) Write(ctx context.Context, fn func(*sql.Tx) error) error {
 	return db.write(ctx, fn, false)
 }
@@ -169,7 +211,7 @@ func (db *DB) write(ctx context.Context, fn func(*sql.Tx) error, deferCacheSync 
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	ctx, cancel := context.WithTimeout(ctx, sqliteWriteTimeout)
+	ctx, cancel := context.WithTimeout(ctx, databaseWriteTimeout(db))
 	defer cancel()
 	var waited time.Duration
 	var retries int
@@ -241,6 +283,13 @@ func (db *DB) write(ctx context.Context, fn func(*sql.Tx) error, deferCacheSync 
 		db.markDatabaseWriteFailure()
 	}
 	return result
+}
+
+func databaseWriteTimeout(db *DB) time.Duration {
+	if db != nil && db.remote {
+		return remoteTransactionTimeout
+	}
+	return sqliteWriteTimeout
 }
 
 func (db *DB) writeMirrorOffline(ctx context.Context, fn func(*sql.Tx) error) (time.Duration, error) {

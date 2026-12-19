@@ -179,6 +179,10 @@ REQUIRE_OVERLAY=1 ./tests/incus.sh all
 ./tests/e2e.sh
 ```
 
+The routine `make test` gate starts isolated PostgreSQL, MariaDB, and SQL
+Server containers for live remote-database schema, cache, archive-seeding, and
+backup-secret checks, then removes those containers and their network.
+
 The browser end-to-end harness builds the application in Docker and runs it
 against a headless Chromium browser in an isolated Docker network. It requires
 Docker, Python 3, and Git, and pulls the configured Go and browser images

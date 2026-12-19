@@ -159,9 +159,9 @@ server:
     letsencrypt:
       enabled: false
       email: admin@example.com
-  database:
-    driver: sqlite
-    url: "{data_dir}/db/server.db"
+db:
+  driver: sqlite
+  url: "{data_dir}/db/server.db"
 ```
 
 ## API
@@ -284,11 +284,13 @@ CLI health, two read commands, and unknown-page failure. They build only the
 host-platform debug server and client in the Go toolchain container, using a
 private binary directory for each run.
 `make test` runs the static-analysis and vulnerability gates, Go tests, the
-60% coverage threshold, and the basic binary checks. The Docker tier builds the
-host-platform server and CLI debug binaries directly in the Go toolchain
-container, then checks their binaries and HTTP behavior in
-Alpine. Runtime test data lives under a project-scoped OS temporary directory
-that the script removes when it exits. The Incus tier also needs Docker for
+60% coverage threshold, and the basic binary checks. It also provisions
+PostgreSQL, MariaDB, and SQL Server containers for live remote-SQL integration
+tests, then removes those containers and their network. The Docker tier builds
+the host-platform server and CLI debug binaries directly in the Go toolchain
+container, then checks their binaries and HTTP behavior in Alpine. Runtime test
+data lives under a project-scoped OS temporary directory that the script
+removes when it exits. The Incus tier also needs Docker for
 the host-platform build and runs service checks in Debian/systemd and
 Alpine/OpenRC containers by default.
 

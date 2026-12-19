@@ -65,6 +65,11 @@ func PublishKey(configDir string, hosts []string, armored []byte, fingerprint st
 	return publishKey(configDir, hosts, armored, fingerprint, now, &http.Client{Timeout: 20 * time.Second})
 }
 
+// PublishKeyWithClient submits a project key through the supplied HTTP client.
+func PublishKeyWithClient(configDir string, hosts []string, armored []byte, fingerprint string, now time.Time, client *http.Client) error {
+	return publishKey(configDir, hosts, armored, fingerprint, now, client)
+}
+
 func publishKey(configDir string, hosts []string, armored []byte, fingerprint string, now time.Time, client *http.Client) error {
 	if client == nil {
 		return fmt.Errorf("keyserver HTTP client is required")

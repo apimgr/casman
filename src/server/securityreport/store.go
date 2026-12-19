@@ -695,25 +695,16 @@ func OpenOnDatabase(db *store.DB, legacy map[string]string) (*Store, []byte, err
 	return openDatabase(db, legacy, false)
 }
 
+// OpenOwnedDatabase initializes security reports on a database this store closes.
+func OpenOwnedDatabase(db *store.DB, legacy map[string]string) (*Store, []byte, error) {
+	if db == nil {
+		return nil, nil, fmt.Errorf("security report database is unavailable")
+	}
+	return openDatabase(db, legacy, true)
+}
+
 func openDatabase(db *store.DB, legacy map[string]string, owned bool) (*Store, []byte, error) {
-	const schema = `
-		CREATE TABLE IF NOT EXISTS app_secrets (name TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT NOT NULL);
-		CREATE TABLE IF NOT EXISTS security_reports (
-			tracking_id TEXT PRIMARY KEY, id_window BIGINT NOT NULL, severity TEXT NOT NULL,
-			component TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'received', body_enc BLOB NOT NULL,
-			body_alg TEXT NOT NULL, key_fingerprint TEXT, contact_enc BLOB, credit_pref TEXT NOT NULL DEFAULT 'no',
-			credit_name TEXT, researcher_comment TEXT NOT NULL DEFAULT '', disclosure_date TEXT,
-			researcher_language TEXT NOT NULL DEFAULT 'en',
-			cve_requested INTEGER NOT NULL DEFAULT 0, cve_id TEXT, token_hash TEXT NOT NULL,
-			token_last_used TEXT, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-			updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, closed_at TEXT);
-		CREATE INDEX IF NOT EXISTS idx_security_reports_status ON security_reports(status, created_at);
-		CREATE TABLE IF NOT EXISTS captcha_challenges (
-			id VARCHAR(32) PRIMARY KEY, answer_hash VARCHAR(64) NOT NULL, expires_at INTEGER NOT NULL);
-		CREATE INDEX IF NOT EXISTS idx_captcha_challenges_expires ON captcha_challenges(expires_at);
-		CREATE TABLE IF NOT EXISTS security_thanks (
-			tracking_id TEXT PRIMARY KEY, credit TEXT NOT NULL, handle TEXT,
-			visible INTEGER NOT NULL DEFAULT 1, severity TEXT NOT NULL, disclosed_on TEXT NOT NULL);`
+	schema := securityReportSchema(db.SQLDialect())
 	if err := db.Write(context.Background(), func(tx *sql.Tx) error {
 		_, err := tx.Exec(schema)
 		return err
@@ -722,6 +713,14 @@ func openDatabase(db *store.DB, legacy map[string]string, owned bool) (*Store, [
 			_ = db.Close()
 		}
 		return nil, nil, fmt.Errorf("initialize security report schema: %w", err)
+	}
+	if err := migrateSecurityReportCreditName(db); err != nil {
+		db.MarkSchemaDegraded()
+		log.Printf("ERROR: security report credit-name migration failed: %v; database is in degraded maintenance mode", err)
+		if owned {
+			_ = db.Close()
+		}
+		return nil, nil, fmt.Errorf("migrate security report credit names: %w", err)
 	}
 	if err := migrateSecurityReportWindow(db); err != nil {
 		db.MarkSchemaDegraded()
@@ -802,32 +801,98 @@ func openDatabase(db *store.DB, legacy map[string]string, owned bool) (*Store, [
 	return &Store{db: db, ownedDB: owned}, storedSecret, nil
 }
 
+func securityReportSchema(dialect string) string {
+	creditNameType := "TEXT"
+	switch dialect {
+	case "pgx", "mysql":
+		creditNameType = "VARCHAR(100)"
+	case "sqlserver":
+		creditNameType = "NVARCHAR(200)"
+	}
+	return `
+		CREATE TABLE IF NOT EXISTS app_secrets (name TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT NOT NULL);
+		CREATE TABLE IF NOT EXISTS security_reports (
+			tracking_id TEXT PRIMARY KEY, id_window BIGINT NOT NULL, severity TEXT NOT NULL,
+			component TEXT NOT NULL, status VARCHAR(191) NOT NULL DEFAULT 'received', body_enc BLOB NOT NULL,
+			body_alg TEXT NOT NULL, key_fingerprint TEXT, contact_enc BLOB, credit_pref TEXT NOT NULL DEFAULT 'no',
+			credit_name ` + creditNameType + `, researcher_comment TEXT NOT NULL DEFAULT '', disclosure_date TEXT,
+			researcher_language TEXT NOT NULL DEFAULT 'en',
+			cve_requested INTEGER NOT NULL DEFAULT 0, cve_id TEXT, token_hash TEXT NOT NULL,
+			token_last_used TEXT, created_at VARCHAR(191) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+			updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, closed_at TEXT);
+		CREATE INDEX IF NOT EXISTS idx_security_reports_status ON security_reports(status, created_at);
+		CREATE TABLE IF NOT EXISTS captcha_challenges (
+			id VARCHAR(32) PRIMARY KEY, answer_hash VARCHAR(64) NOT NULL, expires_at INTEGER NOT NULL);
+		CREATE INDEX IF NOT EXISTS idx_captcha_challenges_expires ON captcha_challenges(expires_at);
+		CREATE TABLE IF NOT EXISTS security_thanks (
+			tracking_id TEXT PRIMARY KEY, credit TEXT NOT NULL, handle TEXT,
+			visible INTEGER NOT NULL DEFAULT 1, severity TEXT NOT NULL, disclosed_on TEXT NOT NULL);`
+}
+
+func migrateSecurityReportCreditName(db *store.DB) error {
+	if db == nil || db.SQLDialect() != "sqlserver" {
+		return nil
+	}
+	return db.Write(context.Background(), func(tx *sql.Tx) error {
+		var dataType, nullable string
+		var length sql.NullInt64
+		err := tx.QueryRow(`SELECT data_type, character_maximum_length, is_nullable FROM information_schema.columns WHERE table_schema=N'dbo' AND table_name=N'srv_security_reports' AND column_name=N'credit_name'`).Scan(&dataType, &length, &nullable)
+		if err != nil {
+			return fmt.Errorf("inspect SQL Server credit_name column: %w", err)
+		}
+		if !strings.EqualFold(dataType, "varchar") || !length.Valid || length.Int64 != 100 {
+			return nil
+		}
+		nullability := ""
+		switch {
+		case strings.EqualFold(nullable, "YES"):
+			nullability = "NULL"
+		case strings.EqualFold(nullable, "NO"):
+			nullability = "NOT NULL"
+		default:
+			return fmt.Errorf("SQL Server credit_name nullability is invalid")
+		}
+		var defaultName, defaultDefinition sql.NullString
+		err = tx.QueryRow(`SELECT constraint_meta.name, constraint_meta.definition
+			FROM sys.default_constraints AS constraint_meta
+			JOIN sys.columns AS column_meta ON column_meta.object_id=constraint_meta.parent_object_id AND column_meta.column_id=constraint_meta.parent_column_id
+			JOIN sys.tables AS table_meta ON table_meta.object_id=column_meta.object_id
+			JOIN sys.schemas AS schema_meta ON schema_meta.schema_id=table_meta.schema_id
+			WHERE schema_meta.name=N'dbo' AND table_meta.name=N'srv_security_reports' AND column_meta.name=N'credit_name'`).Scan(&defaultName, &defaultDefinition)
+		if err != nil && err != sql.ErrNoRows {
+			return fmt.Errorf("inspect SQL Server credit_name default: %w", err)
+		}
+		if defaultName.Valid != defaultDefinition.Valid {
+			return fmt.Errorf("SQL Server credit_name default metadata is incomplete")
+		}
+		if defaultName.Valid {
+			if _, err := tx.Exec(`ALTER TABLE dbo.srv_security_reports DROP CONSTRAINT ` + quoteMSSQLIdentifier(defaultName.String)); err != nil {
+				return fmt.Errorf("drop SQL Server credit_name default: %w", err)
+			}
+		}
+		if _, err := tx.Exec(`ALTER TABLE security_reports ALTER COLUMN credit_name NVARCHAR(200) ` + nullability); err != nil {
+			return fmt.Errorf("widen SQL Server credit_name column: %w", err)
+		}
+		if defaultName.Valid {
+			if _, err := tx.Exec(`ALTER TABLE dbo.srv_security_reports ADD CONSTRAINT ` + quoteMSSQLIdentifier(defaultName.String) + ` DEFAULT ` + defaultDefinition.String + ` FOR credit_name`); err != nil {
+				return fmt.Errorf("restore SQL Server credit_name default: %w", err)
+			}
+		}
+		return nil
+	})
+}
+
+func quoteMSSQLIdentifier(identifier string) string {
+	return `[` + strings.ReplaceAll(identifier, `]`, `]]`) + `]`
+}
+
 func migrateSecurityReportWindow(db *store.DB) error {
 	return db.Write(context.Background(), func(tx *sql.Tx) error {
-		rows, err := tx.Query(`PRAGMA table_info(security_reports)`)
+		columns, err := db.TableColumns(tx, "security_reports")
 		if err != nil {
 			return err
 		}
-		present := false
-		for rows.Next() {
-			var cid, notNull, primary int
-			var name, declared string
-			var defaultValue sql.NullString
-			if err := rows.Scan(&cid, &name, &declared, &notNull, &defaultValue, &primary); err != nil {
-				_ = rows.Close()
-				return err
-			}
-			if name == "id_window" {
-				present = true
-			}
-		}
-		if err := rows.Err(); err != nil {
-			_ = rows.Close()
-			return err
-		}
-		if err := rows.Close(); err != nil {
-			return err
-		}
+		_, present := columns["id_window"]
 		if !present {
 			if _, err := tx.Exec(`ALTER TABLE security_reports ADD COLUMN id_window BIGINT`); err != nil {
 				return err
@@ -881,29 +946,8 @@ func parseReportTimestamp(value string) (time.Time, error) {
 }
 
 func migrateSecurityReportLanguage(db *store.DB) error {
-	rows, err := db.Query(`PRAGMA table_info(security_reports)`)
+	present, err := tableColumnExists(db, "security_reports", "researcher_language")
 	if err != nil {
-		return err
-	}
-	present := false
-	for rows.Next() {
-		var cid int
-		var name, kind string
-		var notNull, primary int
-		var defaultValue interface{}
-		if err := rows.Scan(&cid, &name, &kind, &notNull, &defaultValue, &primary); err != nil {
-			_ = rows.Close()
-			return err
-		}
-		if name == "researcher_language" {
-			present = true
-		}
-	}
-	if err := rows.Err(); err != nil {
-		_ = rows.Close()
-		return err
-	}
-	if err := rows.Close(); err != nil {
 		return err
 	}
 	if present {
@@ -916,29 +960,8 @@ func migrateSecurityReportLanguage(db *store.DB) error {
 }
 
 func migrateSecurityReportCVE(db *store.DB) error {
-	rows, err := db.Query(`PRAGMA table_info(security_reports)`)
+	present, err := tableColumnExists(db, "security_reports", "cve_id")
 	if err != nil {
-		return err
-	}
-	present := false
-	for rows.Next() {
-		var cid int
-		var name, kind string
-		var notNull, primary int
-		var defaultValue interface{}
-		if err := rows.Scan(&cid, &name, &kind, &notNull, &defaultValue, &primary); err != nil {
-			_ = rows.Close()
-			return err
-		}
-		if name == "cve_id" {
-			present = true
-		}
-	}
-	if err := rows.Err(); err != nil {
-		_ = rows.Close()
-		return err
-	}
-	if err := rows.Close(); err != nil {
 		return err
 	}
 	if present {
@@ -948,6 +971,19 @@ func migrateSecurityReportCVE(db *store.DB) error {
 		_, err := tx.Exec(`ALTER TABLE security_reports ADD COLUMN cve_id TEXT`)
 		return err
 	})
+}
+
+func tableColumnExists(db *store.DB, table, column string) (bool, error) {
+	var exists bool
+	err := db.Write(context.Background(), func(tx *sql.Tx) error {
+		columns, err := db.TableColumns(tx, table)
+		if err != nil {
+			return err
+		}
+		_, exists = columns[strings.ToLower(column)]
+		return nil
+	})
+	return exists, err
 }
 
 // ResearcherLanguage returns the canonical locale captured with a report.
@@ -965,39 +1001,41 @@ func canonicalResearcherLanguage(value string) string {
 }
 
 func migrateAppSecretsUpdatedAt(db *store.DB) error {
-	rows, err := db.Query(`PRAGMA table_info(app_secrets)`)
+	var columnType string
+	if err := db.Write(context.Background(), func(tx *sql.Tx) error {
+		types, err := db.TableColumnTypes(tx, "app_secrets")
+		if err != nil {
+			return err
+		}
+		columnType = types["updated_at"]
+		return nil
+	}); err != nil {
+		return err
+	}
+	hasEpochTimestamps, err := hasLegacyAppSecretEpochTimestamps(db)
 	if err != nil {
 		return err
 	}
-	columnType := ""
-	for rows.Next() {
-		var cid, notNull, primaryKey int
-		var name, declaredType string
-		var defaultValue sql.NullString
-		if err := rows.Scan(&cid, &name, &declaredType, &notNull, &defaultValue, &primaryKey); err != nil {
-			_ = rows.Close()
-			return err
-		}
-		if name == "updated_at" {
-			columnType = declaredType
-		}
-	}
-	if err := rows.Err(); err != nil {
-		_ = rows.Close()
-		return err
-	}
-	if err := rows.Close(); err != nil {
-		return err
-	}
-	if strings.EqualFold(columnType, "TEXT") {
+	if isTextSQLType(columnType) && !hasEpochTimestamps {
 		return nil
 	}
-	statements := []string{
-		`ALTER TABLE app_secrets RENAME TO app_secrets_legacy`,
-		`CREATE TABLE app_secrets (name TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT NOT NULL)`,
-		`INSERT INTO app_secrets(name,value,updated_at) SELECT name,value,CASE WHEN typeof(updated_at)='integer' THEN strftime('%Y-%m-%dT%H:%M:%fZ',updated_at,'unixepoch') ELSE CAST(updated_at AS TEXT) END FROM app_secrets_legacy`,
-		`DROP TABLE app_secrets_legacy`,
+	if db.UsesSQLite() {
+		statements := []string{
+			`ALTER TABLE app_secrets RENAME TO app_secrets_legacy`,
+			`CREATE TABLE app_secrets (name TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT NOT NULL)`,
+			`INSERT INTO app_secrets(name,value,updated_at) SELECT name,value,CASE WHEN CAST(updated_at AS TEXT)=CAST(CAST(updated_at AS INTEGER) AS TEXT) THEN strftime('%Y-%m-%dT%H:%M:%fZ',CAST(updated_at AS INTEGER),'unixepoch') ELSE CAST(updated_at AS TEXT) END FROM app_secrets_legacy`,
+			`DROP TABLE app_secrets_legacy`,
+		}
+		return executeAppSecretsMigration(db, statements)
 	}
+	statements, err := remoteAppSecretsTimestampMigration(db.SQLDialect(), columnType)
+	if err != nil {
+		return err
+	}
+	return executeAppSecretsMigration(db, statements)
+}
+
+func executeAppSecretsMigration(db *store.DB, statements []string) error {
 	return db.Write(context.Background(), func(tx *sql.Tx) error {
 		for _, statement := range statements {
 			if _, err := tx.Exec(statement); err != nil {
@@ -1008,37 +1046,74 @@ func migrateAppSecretsUpdatedAt(db *store.DB) error {
 	})
 }
 
+func hasLegacyAppSecretEpochTimestamps(db *store.DB) (bool, error) {
+	dialect := db.SQLDialect()
+	predicate := `CAST(updated_at AS TEXT)=CAST(CAST(updated_at AS INTEGER) AS TEXT)`
+	query := `SELECT COUNT(*) FROM app_secrets WHERE ` + predicate
+	switch dialect {
+	case "pgx":
+		query = `SELECT COUNT(*) FROM app_secrets WHERE updated_at::text ~ '^-?[0-9]+$'`
+	case "mysql":
+		query = `SELECT COUNT(*) FROM app_secrets WHERE CAST(updated_at AS CHAR) REGEXP '^-?[0-9]+$'`
+	case "sqlserver":
+		query = `SELECT COUNT(*) FROM app_secrets WHERE TRY_CONVERT(bigint, updated_at) IS NOT NULL AND CONVERT(nvarchar(64), TRY_CONVERT(bigint, updated_at))=CONVERT(nvarchar(64), updated_at)`
+	}
+	var count int
+	if err := db.Write(context.Background(), func(tx *sql.Tx) error { return tx.QueryRow(query).Scan(&count) }); err != nil {
+		return false, err
+	}
+	return count > 0, nil
+}
+
+func remoteAppSecretsTimestampMigration(dialect, columnType string) ([]string, error) {
+	if dialect == "pgx" {
+		if isTextSQLType(columnType) {
+			return []string{`UPDATE app_secrets SET updated_at=to_char(to_timestamp(updated_at::double precision), 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') WHERE updated_at ~ '^-?[0-9]+$'`}, nil
+		}
+		return []string{`ALTER TABLE app_secrets ALTER COLUMN updated_at TYPE TEXT USING CASE WHEN updated_at::text ~ '^-?[0-9]+$' THEN to_char(to_timestamp(updated_at::double precision), 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') ELSE updated_at::text END`}, nil
+	}
+	if dialect == "mysql" {
+		statements := []string{}
+		if !isTextSQLType(columnType) {
+			statements = append(statements, `ALTER TABLE app_secrets MODIFY COLUMN updated_at TEXT NOT NULL`)
+		}
+		return append(statements, `UPDATE app_secrets SET updated_at=DATE_FORMAT(FROM_UNIXTIME(CAST(updated_at AS DECIMAL(20,6))), '%Y-%m-%dT%H:%i:%s.%fZ') WHERE CAST(updated_at AS CHAR) REGEXP '^-?[0-9]+(\\.[0-9]+)?$'`), nil
+	}
+	if dialect == "sqlserver" {
+		statements := []string{}
+		if !isTextSQLType(columnType) {
+			statements = append(statements, `ALTER TABLE app_secrets ALTER COLUMN updated_at NVARCHAR(MAX) NOT NULL`)
+		}
+		return append(statements, `UPDATE app_secrets SET updated_at=CONVERT(varchar(23),DATEADD(SECOND,TRY_CONVERT(bigint,updated_at),CONVERT(datetime2,'1970-01-01')),126)+'Z' WHERE TRY_CONVERT(bigint,updated_at) IS NOT NULL AND CONVERT(nvarchar(64),TRY_CONVERT(bigint,updated_at))=CONVERT(nvarchar(64),updated_at)`), nil
+	}
+	return nil, fmt.Errorf("legacy app_secrets updated_at type %q cannot be migrated for SQL dialect %q", columnType, dialect)
+}
+
+func isTextSQLType(columnType string) bool {
+	switch strings.ToLower(strings.TrimSpace(columnType)) {
+	case "text", "tinytext", "mediumtext", "longtext", "varchar", "character varying", "nvarchar", "ntext":
+		return true
+	default:
+		return false
+	}
+}
+
 func migrateSecurityThanksSchema(db *store.DB) error {
-	rows, err := db.Query(`PRAGMA table_info(security_thanks)`)
+	hasHandle, err := tableColumnExists(db, "security_thanks", "handle")
 	if err != nil {
 		return err
 	}
-	columns := map[string]bool{}
-	for rows.Next() {
-		var cid int
-		var name, declared string
-		var notNull, primary int
-		var defaultValue sql.NullString
-		if err := rows.Scan(&cid, &name, &declared, &notNull, &defaultValue, &primary); err != nil {
-			_ = rows.Close()
-			return err
-		}
-		columns[name] = true
-	}
-	if err := rows.Err(); err != nil {
-		_ = rows.Close()
-		return err
-	}
-	if err := rows.Close(); err != nil {
+	hasVisible, err := tableColumnExists(db, "security_thanks", "visible")
+	if err != nil {
 		return err
 	}
 	return db.Write(context.Background(), func(tx *sql.Tx) error {
-		if !columns["handle"] {
+		if !hasHandle {
 			if _, err := tx.Exec(`ALTER TABLE security_thanks ADD COLUMN handle TEXT`); err != nil {
 				return err
 			}
 		}
-		if !columns["visible"] {
+		if !hasVisible {
 			if _, err := tx.Exec(`ALTER TABLE security_thanks ADD COLUMN visible INTEGER NOT NULL DEFAULT 1`); err != nil {
 				return err
 			}
@@ -1048,28 +1123,8 @@ func migrateSecurityThanksSchema(db *store.DB) error {
 }
 
 func migrateSecurityReportFingerprint(db *store.DB) error {
-	rows, err := db.Query(`PRAGMA table_info(security_reports)`)
+	present, err := tableColumnExists(db, "security_reports", "key_fingerprint")
 	if err != nil {
-		return err
-	}
-	present := false
-	for rows.Next() {
-		var cid, notNull, primary int
-		var name, declared string
-		var defaultValue sql.NullString
-		if err := rows.Scan(&cid, &name, &declared, &notNull, &defaultValue, &primary); err != nil {
-			_ = rows.Close()
-			return err
-		}
-		if name == "key_fingerprint" {
-			present = true
-		}
-	}
-	if err := rows.Err(); err != nil {
-		_ = rows.Close()
-		return err
-	}
-	if err := rows.Close(); err != nil {
 		return err
 	}
 	if present {

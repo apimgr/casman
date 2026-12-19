@@ -228,7 +228,21 @@ else ifeq ($(VIRT_ONLY),1)
 else
 	@mkdir -p $(GO_CACHE) $(GO_BUILD) $(PROJECT_TMP_DIR)/runs
 	@echo "Running tests with coverage..."
-	@$(GO_DOCKER_TEST) sh -c " \
+	@set -eu; \
+	SQL_TEST_DIR=$$(mktemp -d "$(PROJECT_TMP_DIR)/runs/$(INTERNAL_NAME)-sql-XXXXXX"); \
+	chmod 0700 "$$SQL_TEST_DIR"; \
+	__cleanup_sql_test() { status=$$?; cleanup_status=0; trap - EXIT; bash tests/remote_sql_services.sh cleanup "$$SQL_TEST_DIR" || cleanup_status=$$?; rm -r -- "$$SQL_TEST_DIR" || cleanup_status=$$?; if [ "$$status" -eq 0 ]; then status=$$cleanup_status; fi; exit "$$status"; }; \
+	trap __cleanup_sql_test EXIT; \
+	bash tests/remote_sql_services.sh start "$$SQL_TEST_DIR"; \
+	. "$$SQL_TEST_DIR/remote-sql.env"; \
+	echo "Running live remote SQL integration tests..."; \
+	$(GO_DOCKER_RUN) --network "$$SQL_TEST_NETWORK" \
+		-e CASMAN_TEST_POSTGRES_URL="$$CASMAN_TEST_POSTGRES_URL" \
+		-e CASMAN_TEST_MYSQL_URL="$$CASMAN_TEST_MYSQL_URL" \
+		-e CASMAN_TEST_MSSQL_URL="$$CASMAN_TEST_MSSQL_URL" \
+		-e CASMAN_TEST_MSSQL_SECURITY_REPORT_URL="$$CASMAN_TEST_MSSQL_SECURITY_REPORT_URL" \
+		--tmpfs /tmp:rw,noexec,nosuid,size=2g --tmpfs /var/tmp:rw,exec,nosuid,size=2g \
+		-e XDG_CACHE_HOME=/tmp/xdg-cache casjaysdev/go:latest sh -c " \
 		COVDIR=$$(mktemp -d "$(PROJECT_TMP_DIR)/runs/$(INTERNAL_NAME)-XXXXXX") && \
 		trap 'rm -rf \"\$$COVDIR\"' EXIT && \
 		go mod download && \
@@ -239,7 +253,10 @@ else
 		bash scripts/license_attribution_test.sh && \
 		bash scripts/catalog_license_test.sh && \
 		mkdir -p \$$COVDIR/data && \
-		TMPDIR=\$$COVDIR go test -p=2 -v -cover ./... -args -test.gocoverdir=\$$COVDIR/data && \
+		TMPDIR=\$$COVDIR go test -p=2 -v -cover -skip='^(TestRemoteSQLServiceIntegration|TestRemoteSQLMissingAppSecretsTable|TestRemoteSQLAppSecretsRoundTrip)$$' ./... -args -test.gocoverdir=\$$COVDIR/data && \
+		TMPDIR=\$$COVDIR go test ./src/backup -run '^TestRemoteSQLMissingAppSecretsTable$$' -count=1 && \
+		TMPDIR=\$$COVDIR go test ./src/server/store -run '^TestRemoteSQLServiceIntegration$$' -count=1 && \
+		TMPDIR=\$$COVDIR go test ./src/backup -run '^TestRemoteSQLAppSecretsRoundTrip$$' -count=1 && \
 		go tool covdata textfmt -i=\$$COVDIR/data -o=\$$COVDIR/coverage.out && \
 		COVERAGE=\$$(go tool cover -func=\$$COVDIR/coverage.out | grep '^total:' | awk '{print \$$3}' | sed 's/%//') && \
 		echo \"Coverage: \$$COVERAGE%\" && \
@@ -274,7 +291,7 @@ clean:
 help:
 	@echo "Targets:"
 	@echo "  build    Debug binaries for all platforms to $(BINDIR)/"
-	@echo "  test     Lint, vulnerability scan, unit tests, then the binary checks (start, --help, --version, CLI)"
+	@echo "  test     Lint, vulnerability scan, unit and live SQL tests, then binary checks"
 	@echo "  test E2E_ONLY=1  Browser E2E tests in Docker"
 	@echo "  release  Production binaries for all platforms, source archive and checksums to $(RELDIR)/"
 	@echo "  docker   Container image for the host platform (no push)"

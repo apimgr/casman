@@ -155,7 +155,7 @@ func TestMain(m *testing.M) {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(2)
 	}
-	if err := os.WriteFile(filepath.Join(privacyConfigDir, "90-e2e-privacy.yml"), []byte("server:\n  healthz:\n    root:\n      enabled: true\n  privacy:\n    data:\n      sold: true\n      stored_on_server: true\n  pages:\n    contact:\n      antispam:\n        per_ip: 100\n        per_email: 100\n        global: 1000\n  rate_limit:\n    read:\n      requests: 50000\n      window: 60\n    write:\n      requests: 50000\n      window: 60\n    strict:\n      requests: 50000\n      window: 60\n    auth_failures:\n      requests: 50000\n      window: 60\n    global_burst: 50000\n"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(privacyConfigDir, "90-e2e-privacy.yml"), []byte("server:\n  healthz:\n    root:\n      enabled: true\n  privacy:\n    data:\n      sold: true\n      stored_on_server: true\n  pages:\n    contact:\n      enabled: true\n      antispam:\n        per_ip: 100\n        per_email: 100\n        global: 1000\n  rate_limit:\n    read:\n      requests: 50000\n      window: 60\n    write:\n      requests: 50000\n      window: 60\n    strict:\n      requests: 50000\n      window: 60\n    auth_failures:\n      requests: 50000\n      window: 60\n    global_burst: 50000\n"), 0o600); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(2)
 	}
@@ -2372,6 +2372,20 @@ func TestOfflineWorkerServesCachedPageAndSynthesizesFallback(t *testing.T) {
 	if err != nil || online {
 		t.Fatalf("browser online state = %t, err=%v; want offline", online, err)
 	}
+	offlineState, err := chromedp.Run(ctx, chromedp.Evaluate[bool](`new Promise((resolve, reject) => {
+		const worker = navigator.serviceWorker && navigator.serviceWorker.controller;
+		if (!worker) return reject(new Error('page has no controlling service worker'));
+		const channel = new MessageChannel();
+		const timer = setTimeout(() => reject(new Error('service worker did not acknowledge offline state')), 3000);
+		channel.port1.onmessage = event => {
+			clearTimeout(timer);
+			resolve(event.data && event.data.online === navigator.onLine);
+		};
+		worker.postMessage({ type: 'NETWORK_STATE', online: navigator.onLine }, [channel.port2]);
+	})`, chromedp.EvalAwaitPromise))
+	if err != nil || !offlineState {
+		t.Fatalf("service worker offline-state acknowledgement = %t, err=%v", offlineState, err)
+	}
 	resumeServer := pauseE2EServer(t)
 	defer resumeServer()
 	apiFailedOffline, err := chromedp.Run(ctx, chromedp.Evaluate[bool](`fetch('/api/v1/server/healthz', {signal: AbortSignal.timeout(1000)}).then(() => false).catch(() => true)`, chromedp.EvalAwaitPromise))
@@ -3224,6 +3238,59 @@ func TestNoJavaScriptContactFormRendersSimpleChallenge(t *testing.T) {
 	for _, check := range []string{"hasPostForm", "hasChallenge", "hasAnswer", "hasChallengeID", "hasCSRFToken", "hasSubmitButton"} {
 		if !form[check] {
 			t.Errorf("no-JS contact form is missing %s: %v", check, form)
+		}
+	}
+}
+
+func TestContactFormDescriptorsDriveConditionalFieldsAndLimits(t *testing.T) {
+	ctx, cancel := newBrowser(t, false)
+	defer cancel()
+	if err := chromedp.Do(ctx, chromedp.Navigate(browserURL+"/server/security")); err != nil {
+		t.Fatalf("security page navigation: %v", err)
+	}
+	contactURL, err := chromedp.Run(ctx, chromedp.Evaluate[string](`(() => {
+		const link = document.querySelector('a[href*="/server/contact?security_id="]');
+		return link ? link.href : '';
+	})()`))
+	if err != nil || contactURL == "" {
+		t.Fatalf("find security contact URL: %v, %q", err, contactURL)
+	}
+	if err := chromedp.Do(ctx, chromedp.Navigate(contactURL)); err != nil {
+		t.Fatalf("security contact form navigation: %v", err)
+	}
+	state, err := chromedp.Run(ctx, chromedp.Evaluate[map[string]bool](`(() => {
+		const form = document.querySelector('form[data-contact-form]');
+		if (!form) return {found: false};
+		const group = (name) => form.querySelector('[data-contact-field-group="' + name + '"]');
+		const control = (name) => form.querySelector('[name="' + name + '"]');
+		const componentOther = group('component_other');
+		const creditHandle = group('credit_handle');
+		const component = control('component');
+		const preference = control('credit_preference');
+		const key = control('researcher_gpg');
+		if (!componentOther || !creditHandle || !component || !preference || !key) return {found: false};
+		const initiallyHidden = componentOther.hidden && creditHandle.hidden;
+		component.value = 'Other';
+		component.dispatchEvent(new Event('change', {bubbles: true}));
+		preference.value = 'handle';
+		preference.dispatchEvent(new Event('change', {bubbles: true}));
+		const enabled = !componentOther.hidden && control('component_other').required && !creditHandle.hidden && control('credit_handle').required;
+		key.value = 'https://keys.example.test/key';
+		key.dispatchEvent(new Event('input', {bubbles: true}));
+		const urlLimit = key.maxLength === 2048;
+		key.value = '-----BEGIN PGP PUBLIC KEY BLOCK-----';
+		key.dispatchEvent(new Event('input', {bubbles: true}));
+		const keyLimit = key.maxLength === 16384;
+		preference.value = 'anonymous';
+		preference.dispatchEvent(new Event('change', {bubbles: true}));
+		return {found: true, initiallyHidden, enabled, urlLimit, keyLimit, hiddenAgain: creditHandle.hidden && !control('credit_handle').required};
+	})()`))
+	if err != nil {
+		t.Fatalf("inspect descriptor-driven contact form: %v", err)
+	}
+	for _, check := range []string{"found", "initiallyHidden", "enabled", "urlLimit", "keyLimit", "hiddenAgain"} {
+		if !state[check] {
+			t.Errorf("contact descriptors did not satisfy %s: %v", check, state)
 		}
 	}
 }

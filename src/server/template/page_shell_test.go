@@ -24,7 +24,7 @@ func TestServerPageShellConformance(t *testing.T) {
 		{"healthz.html", HealthData{Title: "Health", Health: model.HealthResponse{Project: model.ProjectInfo{Name: "casman", Tagline: "Man pages", Description: "Reference pages"}, Status: "healthy"}}, ""},
 		{"contact.html", ContactData{Title: "Contact", CSRFToken: "csrf", FormToken: "form", Values: map[string]string{}}, ""},
 		{"contact.html", ContactData{Title: "Contact", CSRFToken: "csrf", FormToken: "form", CaptchaID: "fallback-id", CaptchaProvider: "recaptcha", CaptchaSiteKey: "public-site-key", Challenge: "What is 2 + 2?", Values: map[string]string{}}, ""},
-		{"preferences.html", PreferencesData{Title: "Preferences", CSRFToken: "csrf", Languages: nil, HubPages: RegisteredHubPages("/server/preferences", "en", nil)}, ""},
+		{"preferences.html", PreferencesData{Title: "Preferences", CSRFToken: "csrf", CanonicalURL: "https://example.test/server/preferences", Languages: nil, HubPages: RegisteredHubPages("/server/preferences", "en", nil)}, ""},
 		{"preferences_sync.html", PreferencesSyncData{Title: "Sync", CSRFToken: "csrf", URL: "https://example.test/preferences"}, "/server/preferences"},
 		{"bookmarks.html", BookmarkData{Lang: "en", Title: "Bookmarks", CSRFToken: "csrf"}, "/server/preferences"},
 		{"owner_tokens.html", OwnerTokensData{Title: "Tokens", CSRFToken: "csrf"}, "/server/preferences"},
@@ -64,7 +64,7 @@ func TestServerPageShellConformance(t *testing.T) {
 			if err := templates.Render(&output, page.name, page.data); err != nil {
 				t.Fatal(err)
 			}
-			assertPageShell(t, output.String(), page.breadcrumb)
+			assertPageShell(t, output.String(), page.breadcrumb, page.name != "preferences.html")
 		})
 	}
 	for code := 400; code < 600; code++ {
@@ -110,6 +110,71 @@ func TestServerPageShellConformance(t *testing.T) {
 	}
 }
 
+func TestPreferencesPageHeaderAndActionsFollowContract(t *testing.T) {
+	templates, err := New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var output bytes.Buffer
+	data := PreferencesData{
+		Title: "Preferences", Lang: "en", Theme: "dark", CSRFToken: "csrf",
+		CanonicalURL: "https://example.test/server/preferences",
+		CancelURL:    "/browse?section=8",
+		HubPages:     RegisteredHubPages("/server/preferences", "en", nil),
+	}
+	if err := templates.Render(&output, "preferences.html", data); err != nil {
+		t.Fatal(err)
+	}
+	rendered := output.String()
+	if strings.Contains(rendered, `class="theme-toggle-form"`) {
+		t.Fatal("Preferences page rendered the shared header theme toggle")
+	}
+	document, err := html.Parse(strings.NewReader(rendered))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var actionRow *html.Node
+	var findActionRow func(*html.Node)
+	findActionRow = func(node *html.Node) {
+		if node.Type == html.ElementNode && hasClass(attributeValue(node, "class"), "preferences-actions") {
+			actionRow = node
+			return
+		}
+		for child := node.FirstChild; child != nil && actionRow == nil; child = child.NextSibling {
+			findActionRow(child)
+		}
+	}
+	findActionRow(document)
+	if actionRow == nil {
+		t.Fatal("Preferences form action row is missing")
+	}
+	var controls []*html.Node
+	for child := actionRow.FirstChild; child != nil; child = child.NextSibling {
+		if child.Type == html.ElementNode {
+			controls = append(controls, child)
+		}
+	}
+	if len(controls) != 3 || controls[0].Data != "button" || !hasClass(attributeValue(controls[0], "class"), "btn-primary") || !strings.Contains(controls[0].FirstChild.Data, "Save") {
+		t.Fatalf("first action must be Save/primary, got %#v", controls)
+	}
+	if controls[1].Data != "a" || !hasClass(attributeValue(controls[1], "class"), "btn-secondary") || !strings.Contains(controls[1].FirstChild.Data, "Cancel") || attributeValue(controls[1], "href") != "/browse?section=8" {
+		t.Fatalf("second action must be Cancel/secondary, got <%s class=%q>", controls[1].Data, attributeValue(controls[1], "class"))
+	}
+	if controls[2].Data != "div" || !hasClass(attributeValue(controls[2], "class"), "preferences-reset-group") {
+		t.Fatalf("third action must be the separate Reset group, got <%s class=%q>", controls[2].Data, attributeValue(controls[2], "class"))
+	}
+	var resetTrigger *html.Node
+	for child := controls[2].FirstChild; child != nil; child = child.NextSibling {
+		if child.Type == html.ElementNode && hasClass(attributeValue(child, "class"), "preferences-reset-trigger") {
+			resetTrigger = child
+			break
+		}
+	}
+	if resetTrigger == nil || !hasClass(attributeValue(resetTrigger, "class"), "btn-danger") {
+		t.Fatal("Reset action is missing its outlined danger trigger")
+	}
+}
+
 func TestRenderDocsPageLocalizesFallbackSEODescription(t *testing.T) {
 	request := httptest.NewRequest("GET", "https://example.test/server/docs/swagger?lang=es", nil)
 	var output bytes.Buffer
@@ -137,6 +202,42 @@ func TestProviderCaptchaContactFormHasNoScriptFallback(t *testing.T) {
 	}
 	if !strings.Contains(rendered, `name="captcha_id" value="fallback-id"`) || !strings.Contains(rendered, `name="captcha" inputmode="numeric"`) {
 		t.Fatal("no-JavaScript CAPTCHA fallback is missing its simple challenge proof fields")
+	}
+}
+
+func TestContactFormRendersDescriptorDrivenEnhancementMetadata(t *testing.T) {
+	tmpl, err := New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	baseLimit, conditionalLimit := 16384, 2048
+	data := ContactData{
+		Title: "Security report", Values: map[string]string{},
+		Fields: []ContactField{
+			{Name: "component", Label: "Component", Type: "select", Options: []string{"Other"}, OptionLabels: []string{"Other"}},
+			{Name: "component_other", Label: "Other component", Type: "text", RequiredWhen: &ContactRequiredWhen{Field: "component", Equals: "Other"}},
+			{Name: "researcher_gpg", Label: "Researcher key", Type: "textarea", MaxLength: &baseLimit, MaxLengthWhen: &[]ContactLengthWhen{{Prefix: "https://", MaxLength: conditionalLimit}}},
+		},
+	}
+	var output bytes.Buffer
+	if err := tmpl.Render(&output, "contact.html", data); err != nil {
+		t.Fatal(err)
+	}
+	page := output.String()
+	for _, expected := range []string{
+		`data-contact-form`,
+		`data-contact-field-group="component_other"`,
+		`data-required-when="{&#34;field&#34;:&#34;component&#34;,&#34;equals&#34;:&#34;Other&#34;}"`,
+		`data-contact-required-cue hidden`,
+		`data-max-length="16384"`,
+		`data-max-length-when="[{&#34;prefix&#34;:&#34;https://&#34;,&#34;max_length&#34;:2048}]"`,
+	} {
+		if !strings.Contains(page, expected) {
+			t.Errorf("contact page missing descriptor enhancement metadata %q", expected)
+		}
+	}
+	if strings.Contains(page, `<div class="form-group" data-contact-field-group="component_other" hidden`) {
+		t.Fatal("conditional field group must remain visible when JavaScript is disabled")
 	}
 }
 
@@ -229,7 +330,7 @@ func TestOperatorFooterFragmentIsAboveApplicationFooter(t *testing.T) {
 	}
 }
 
-func assertPageShell(t *testing.T, rendered, breadcrumb string) {
+func assertPageShell(t *testing.T, rendered, breadcrumb string, themeToggle ...bool) {
 	t.Helper()
 	document, err := html.Parse(strings.NewReader(rendered))
 	if err != nil {
@@ -396,7 +497,11 @@ func assertPageShell(t *testing.T, rendered, breadcrumb string) {
 	if len(headers) != 1 {
 		t.Errorf("header count = %d, want one", len(headers))
 	} else {
-		assertHeaderConformance(t, headers[0])
+		showThemeToggle := true
+		if len(themeToggle) > 0 {
+			showThemeToggle = themeToggle[0]
+		}
+		assertHeaderConformance(t, headers[0], showThemeToggle)
 	}
 	for _, link := range links {
 		href := attributeValue(link, "href")
@@ -503,8 +608,12 @@ func assertBodyShellOrder(t *testing.T, document *html.Node) {
 	}
 }
 
-func assertHeaderConformance(t *testing.T, header *html.Node) {
+func assertHeaderConformance(t *testing.T, header *html.Node, themeToggle ...bool) {
 	t.Helper()
+	showThemeToggle := true
+	if len(themeToggle) > 0 {
+		showThemeToggle = themeToggle[0]
+	}
 	var children []*html.Node
 	for child := header.FirstChild; child != nil; child = child.NextSibling {
 		if child.Type == html.ElementNode {
@@ -527,9 +636,18 @@ func assertHeaderConformance(t *testing.T, header *html.Node) {
 			actionChildren = append(actionChildren, child)
 		}
 	}
-	if len(actionChildren) != 2 || actionChildren[0].Data != "a" || !hasClass(attributeValue(actionChildren[0], "class"), "site-header-link") || actionChildren[1].Data != "form" || !hasClass(attributeValue(actionChildren[1], "class"), "theme-toggle-form") {
-		t.Error("header actions must contain only the preferences link followed by the theme-toggle form")
+	wantActions := 1
+	if showThemeToggle {
+		wantActions = 2
+	}
+	if len(actionChildren) != wantActions || actionChildren[0].Data != "a" || !hasClass(attributeValue(actionChildren[0], "class"), "site-header-link") {
+		t.Errorf("header actions have %d elements, want preferences link and theme-toggle=%t", len(actionChildren), showThemeToggle)
 		return
+	}
+	if showThemeToggle {
+		if actionChildren[1].Data != "form" || !hasClass(attributeValue(actionChildren[1], "class"), "theme-toggle-form") {
+			t.Error("header theme toggle is missing outside the Preferences page")
+		}
 	}
 	if attributeValue(actionChildren[0], "aria-label") == "" || !hasDescendant(actionChildren[0], "svg") {
 		t.Error("preferences header control must have an accessible name and an inline SVG icon")

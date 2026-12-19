@@ -36,9 +36,11 @@ type DB struct {
 	conn                         *sql.DB
 	readConn                     *sql.DB
 	writeConn                    *sql.DB
+	probeConn                    *sql.DB
 	databasePath                 string
 	remoteDSN                    string
 	remote                       bool
+	dialect                      sqlDialect
 	cache                        *remoteSQLiteCache
 	auditLogMu                   sync.RWMutex
 	auditLog                     *AuditLog
@@ -94,6 +96,15 @@ type DatabaseConfig struct {
 	Path                     string
 	URL                      string
 	Token                    string
+	Host                     string
+	Port                     string
+	Name                     string
+	Username                 string
+	Password                 string
+	SSLMode                  string
+	SSLCA                    string
+	SSLCert                  string
+	SSLKey                   string
 	Pool                     DatabasePoolConfig
 	Cache                    DatabaseCacheConfig
 	SelfHealingRetryInterval string
@@ -154,7 +165,7 @@ func NewWithQueryLogger(path string, logger queryLogFunc) (*DB, error) {
 	return initializeDB(db)
 }
 
-// NewWithDatabaseConfig opens the configured SQLite or remote libSQL store.
+// NewWithDatabaseConfig opens the configured SQLite or remote SQL store.
 func NewWithDatabaseConfig(cfg DatabaseConfig, logger QueryLogger) (*DB, error) {
 	driverName := strings.ToLower(strings.TrimSpace(cfg.Driver))
 	if driverName == "" {
@@ -179,33 +190,72 @@ func NewWithDatabaseConfig(cfg DatabaseConfig, logger QueryLogger) (*DB, error) 
 		if err != nil {
 			return nil, err
 		}
-		db := &DB{conn: writeConn, readConn: readConn, writeConn: writeConn, remote: true, remoteDSN: cfg.URL}
-		configureSelfHealing(db, cfg)
-		db.cache, err = openRemoteSQLiteCache(cfg.Cache, pool)
+		probeConn, err := openLibSQLDataSource(cfg.URL, cfg.Token, logger)
 		if err != nil {
 			_ = readConn.Close()
 			_ = writeConn.Close()
 			return nil, err
 		}
-		initialized, err := initializeDB(db)
+		configureRemoteProbeConnection(probeConn, pool, dialectLibSQL)
+		db := &DB{conn: writeConn, readConn: readConn, writeConn: writeConn, probeConn: probeConn, remote: true, remoteDSN: cfg.URL, dialect: dialectLibSQL}
+		configureSelfHealing(db, cfg)
+		db.cache, err = openRemoteSQLiteCache(cfg.Cache, pool)
 		if err != nil {
+			_ = readConn.Close()
+			_ = writeConn.Close()
+			_ = probeConn.Close()
 			return nil, err
 		}
-		if initialized.cache != nil {
-			cache := initialized.cache
-			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
-			syncErr := cache.sync(ctx, initialized)
-			cancel()
-			if syncErr != nil {
-				cache.remoteDown.Store(initialized.remotePingFailed())
-				cache.warnSyncFailure(syncErr)
-			}
-			cache.start(initialized)
+		return initializeRemoteDatabase(db)
+	case "postgres", "pgsql", "postgresql", "mysql", "mariadb", "mssql":
+		pool := configuredConnectionPool(cfg.Pool.MaxOpen, cfg.Pool.MaxIdle, cfg.Pool.MaxLifetime, cfg.Pool.MaxIdleTime)
+		connection, redactedDSN, err := openRemoteSQLConnection(cfg, logger, pool)
+		if err != nil {
+			return nil, fmt.Errorf("opening remote database: %w", err)
 		}
-		return initialized, nil
+		probeConn, _, err := openRemoteSQLConnection(cfg, logger, pool)
+		if err != nil {
+			_ = connection.Close()
+			return nil, fmt.Errorf("opening remote database probe: %w", err)
+		}
+		dialect, err := normalizeSQLDialect(driverName)
+		if err != nil {
+			_ = connection.Close()
+			_ = probeConn.Close()
+			return nil, err
+		}
+		configureRemoteProbeConnection(probeConn, pool, dialect)
+		db := &DB{conn: connection, readConn: connection, writeConn: connection, probeConn: probeConn, remote: true, remoteDSN: redactedDSN, dialect: dialect}
+		configureSelfHealing(db, cfg)
+		db.cache, err = openRemoteSQLiteCache(cfg.Cache, pool)
+		if err != nil {
+			_ = connection.Close()
+			_ = probeConn.Close()
+			return nil, err
+		}
+		return initializeRemoteDatabase(db)
 	default:
 		return nil, fmt.Errorf("unsupported database driver %q", driverName)
 	}
+}
+
+func initializeRemoteDatabase(db *DB) (*DB, error) {
+	initialized, err := initializeDB(db)
+	if err != nil {
+		return nil, err
+	}
+	if initialized.cache != nil {
+		cache := initialized.cache
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+		syncErr := cache.sync(ctx, initialized)
+		cancel()
+		if syncErr != nil {
+			cache.remoteDown.Store(initialized.remotePingFailed())
+			cache.warnSyncFailure(syncErr)
+		}
+		cache.start(initialized)
+	}
+	return initialized, nil
 }
 
 func configureSelfHealing(db *DB, cfg DatabaseConfig) {
@@ -214,6 +264,19 @@ func configureSelfHealing(db *DB, cfg DatabaseConfig) {
 		db.selfHealingInterval = interval
 	}
 	db.selfHealingMaxAttempts = cfg.SelfHealingMaxAttempts
+}
+
+func configureRemoteProbeConnection(connection *sql.DB, pool connectionPoolConfig, dialect sqlDialect) {
+	connection.SetMaxOpenConns(1)
+	connection.SetMaxIdleConns(1)
+	lifetime := pool.maxLifetime
+	idleTime := pool.maxIdleTime
+	if dialect == dialectLibSQL {
+		lifetime = libSQLConnMaxLifetime(lifetime)
+		idleTime = libSQLConnMaxIdleTime(idleTime)
+	}
+	connection.SetConnMaxLifetime(lifetime)
+	connection.SetConnMaxIdleTime(idleTime)
 }
 
 func configuredConnectionPool(maxOpen, maxIdle int, maxLifetime, maxIdleTime string) connectionPoolConfig {
@@ -485,14 +548,17 @@ func (db *DB) Close() error {
 				checkpointErr = fmt.Errorf("WAL checkpoint remained busy (%d frames, %d checkpointed)", logFrames, checkpointed)
 			}
 		}
-		var readErr, writeErr error
+		var readErr, writeErr, probeErr error
 		if db.readConn != nil {
 			readErr = db.readConn.Close()
 		}
 		if db.writeConn != nil {
 			writeErr = db.writeConn.Close()
 		}
-		db.closeErr = errors.Join(cacheErr, flushErr, checkpointErr, readErr, writeErr)
+		if db.probeConn != nil {
+			probeErr = db.probeConn.Close()
+		}
+		db.closeErr = errors.Join(cacheErr, flushErr, checkpointErr, readErr, writeErr, probeErr)
 	})
 	return db.closeErr
 }
@@ -712,7 +778,7 @@ func (db *DB) MergeTokenOwner(sourceOwnerID, targetOwnerID, linkedPrimaryName st
 				result.LinkedTokensMoved++
 			}
 		}
-		resources, err := mergeOwnerResourceRows(tx, sourceOwnerID, targetOwnerID)
+		resources, err := mergeOwnerResourceRows(tx, sourceOwnerID, targetOwnerID, db.dialect, db.remote)
 		if err != nil {
 			return err
 		}
@@ -764,33 +830,33 @@ func uniqueOwnerTokenName(name string, used map[string]struct{}) string {
 	}
 }
 
-func mergeOwnerResourceRows(tx *sql.Tx, sourceOwnerID, targetOwnerID string) (int, error) {
-	tables, err := listOwnerResourceTables(tx)
+func mergeOwnerResourceRows(tx *sql.Tx, sourceOwnerID, targetOwnerID string, dialect sqlDialect, remote bool) (int, error) {
+	tables, err := listOwnerResourceTables(tx, dialect, remote)
 	if err != nil {
 		return 0, err
 	}
 	moved := 0
 	for _, table := range tables {
-		rows, err := loadOwnerResourceRows(tx, table, sourceOwnerID)
+		rows, err := loadOwnerResourceRows(tx, table, sourceOwnerID, dialect)
 		if err != nil {
 			return 0, err
 		}
 		for _, row := range rows {
-			duplicate, err := ownerResourceDuplicateExists(tx, table, targetOwnerID, row)
+			duplicate, err := ownerResourceDuplicateExists(tx, table, targetOwnerID, row, dialect)
 			if err != nil {
 				return 0, err
 			}
 			if duplicate {
-				if err := deleteOwnerResourceRow(tx, table, sourceOwnerID, row); err != nil {
+				if err := deleteOwnerResourceRow(tx, table, sourceOwnerID, row, dialect); err != nil {
 					return 0, err
 				}
 				moved++
 				continue
 			}
-			if err := resolveOwnerResourceUniqueConflicts(tx, table, targetOwnerID, row); err != nil {
+			if err := resolveOwnerResourceUniqueConflicts(tx, table, targetOwnerID, row, dialect); err != nil {
 				return 0, err
 			}
-			if err := updateOwnerResourceRow(tx, table, sourceOwnerID, targetOwnerID, row); err != nil {
+			if err := updateOwnerResourceRow(tx, table, sourceOwnerID, targetOwnerID, row, dialect); err != nil {
 				return 0, err
 			}
 			moved++
@@ -799,8 +865,12 @@ func mergeOwnerResourceRows(tx *sql.Tx, sourceOwnerID, targetOwnerID string) (in
 	return moved, nil
 }
 
-func listOwnerResourceTables(tx *sql.Tx) ([]ownerResourceTable, error) {
-	rows, err := tx.Query(`SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name`)
+func listOwnerResourceTables(tx *sql.Tx, dialect sqlDialect, remote bool) ([]ownerResourceTable, error) {
+	if dialect == "" {
+		dialect = dialectSQLite
+	}
+	query := ownerResourceTableNamesQuery(dialect)
+	rows, err := tx.Query(query)
 	if err != nil {
 		return nil, err
 	}
@@ -822,99 +892,29 @@ func listOwnerResourceTables(tx *sql.Tx) ([]ownerResourceTable, error) {
 	}
 	tables := make([]ownerResourceTable, 0)
 	for _, name := range names {
-		if name == "owners" || name == "api_tokens" {
+		if isOwnerResourceSystemTable(name) {
 			continue
-		}
-		quoted := quoteSQLiteIdentifier(name)
-		columns, err := tx.Query(`PRAGMA table_info(` + quoted + `)`)
-		if err != nil {
-			return nil, err
 		}
 		var table ownerResourceTable
 		table.name = name
-		hasOwner := false
-		for columns.Next() {
-			var cid, notNull, primary int
-			var column, typeName string
-			var defaultValue sql.NullString
-			if err := columns.Scan(&cid, &column, &typeName, &notNull, &defaultValue, &primary); err != nil {
-				_ = columns.Close()
-				return nil, err
-			}
-			table.columns = append(table.columns, ownerResourceColumn{name: column, typeName: typeName})
-			if column == "owner_id" {
-				hasOwner = true
-			}
-			if primary > 0 {
-				table.primaryKey = append(table.primaryKey, column)
-			}
-		}
-		if err := columns.Err(); err != nil {
-			_ = columns.Close()
-			return nil, err
-		}
-		if err := columns.Close(); err != nil {
-			return nil, err
-		}
-		if !hasOwner {
-			continue
-		}
-		indexes, err := tx.Query(`PRAGMA index_list(` + quoted + `)`)
+		columnTypes, err := sqlTableColumnTypes(tx, name, dialect, remote)
 		if err != nil {
 			return nil, err
 		}
-		var indexNames []string
-		for indexes.Next() {
-			var sequence, unique, partial int
-			var indexName, origin string
-			if err := indexes.Scan(&sequence, &indexName, &unique, &origin, &partial); err != nil {
-				_ = indexes.Close()
-				return nil, err
-			}
-			if unique == 1 {
-				indexNames = append(indexNames, indexName)
+		hasOwner := false
+		for column, typeName := range columnTypes {
+			table.columns = append(table.columns, ownerResourceColumn{name: column, typeName: typeName})
+			if strings.EqualFold(column, "owner_id") {
+				hasOwner = true
 			}
 		}
-		if err := indexes.Err(); err != nil {
-			_ = indexes.Close()
+		sort.Slice(table.columns, func(i, j int) bool { return table.columns[i].name < table.columns[j].name })
+		if !hasOwner {
+			continue
+		}
+		table.primaryKey, table.uniquePerOwner, err = ownerResourceKeys(tx, name, dialect, remote)
+		if err != nil {
 			return nil, err
-		}
-		if err := indexes.Close(); err != nil {
-			return nil, err
-		}
-		for _, indexName := range indexNames {
-			indexRows, err := tx.Query(`PRAGMA index_info(` + quoteSQLiteIdentifier(indexName) + `)`)
-			if err != nil {
-				return nil, err
-			}
-			var index ownerResourceIndex
-			index.name = indexName
-			hasOwnerIndex := false
-			for indexRows.Next() {
-				var sequence, columnID int
-				var column sql.NullString
-				if err := indexRows.Scan(&sequence, &columnID, &column); err != nil {
-					_ = indexRows.Close()
-					return nil, err
-				}
-				if !column.Valid {
-					continue
-				}
-				index.columns = append(index.columns, column.String)
-				if column.String == "owner_id" {
-					hasOwnerIndex = true
-				}
-			}
-			if err := indexRows.Err(); err != nil {
-				_ = indexRows.Close()
-				return nil, err
-			}
-			if err := indexRows.Close(); err != nil {
-				return nil, err
-			}
-			if hasOwnerIndex {
-				table.uniquePerOwner = append(table.uniquePerOwner, index)
-			}
 		}
 		tables = append(tables, table)
 	}
@@ -922,12 +922,218 @@ func listOwnerResourceTables(tx *sql.Tx) ([]ownerResourceTable, error) {
 	return tables, nil
 }
 
-func loadOwnerResourceRows(tx *sql.Tx, table ownerResourceTable, ownerID string) ([]ownerResourceRow, error) {
+func isOwnerResourceSystemTable(name string) bool {
+	logicalName := strings.TrimPrefix(strings.ToLower(name), "srv_")
+	return logicalName == "owners" || logicalName == "api_tokens"
+}
+
+func ownerResourceTableNamesQuery(dialect sqlDialect) string {
+	if dialect == dialectSQLite || dialect == dialectLibSQL || dialect == "" {
+		return `SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name`
+	}
+	schema := "current_schema()"
+	switch dialect {
+	case dialectMySQL:
+		schema = "DATABASE()"
+	case dialectMSSQL:
+		schema = "N'dbo'"
+	}
+	return `SELECT table_name FROM information_schema.tables WHERE table_schema=` + schema + ` AND table_type='BASE TABLE' ORDER BY table_name`
+}
+
+func ownerResourceKeys(tx *sql.Tx, table string, dialect sqlDialect, remote bool) ([]string, []ownerResourceIndex, error) {
+	if dialect == dialectSQLite || dialect == dialectLibSQL || dialect == "" {
+		return sqliteOwnerResourceKeys(tx, table)
+	}
+	physicalTable := databaseObjectName(table, remote)
+	query := `SELECT kcu.column_name FROM information_schema.table_constraints tc JOIN information_schema.key_column_usage kcu ON kcu.constraint_catalog=tc.constraint_catalog AND kcu.constraint_schema=tc.constraint_schema AND kcu.constraint_name=tc.constraint_name AND kcu.table_name=tc.table_name WHERE tc.table_schema=` + ownerResourceSchema(dialect) + ` AND tc.table_name=? AND tc.constraint_type='PRIMARY KEY' ORDER BY kcu.ordinal_position`
+	primaryRows, err := tx.Query(query, physicalTable)
+	if err != nil {
+		return nil, nil, err
+	}
+	var primary []string
+	for primaryRows.Next() {
+		var column string
+		if err := primaryRows.Scan(&column); err != nil {
+			_ = primaryRows.Close()
+			return nil, nil, err
+		}
+		primary = append(primary, strings.ToLower(column))
+	}
+	if err := primaryRows.Err(); err != nil {
+		_ = primaryRows.Close()
+		return nil, nil, err
+	}
+	if err := primaryRows.Close(); err != nil {
+		return nil, nil, err
+	}
+	uniqueQuery := ownerResourceUniqueKeysQuery(dialect)
+	if dialect == dialectPostgres {
+		var version int
+		if err := tx.QueryRow(`SELECT current_setting('server_version_num')::INTEGER`).Scan(&version); err != nil {
+			return nil, nil, fmt.Errorf("read PostgreSQL server version: %w", err)
+		}
+		uniqueQuery = postgresOwnerResourceUniqueKeysQuery(version)
+	}
+	uniqueRows, err := tx.Query(uniqueQuery, physicalTable)
+	if err != nil {
+		return nil, nil, err
+	}
+	byName := make(map[string]*ownerResourceIndex)
+	for uniqueRows.Next() {
+		var indexName, column string
+		if err := uniqueRows.Scan(&indexName, &column); err != nil {
+			_ = uniqueRows.Close()
+			return nil, nil, err
+		}
+		key := strings.ToLower(indexName)
+		index := byName[key]
+		if index == nil {
+			index = &ownerResourceIndex{name: indexName}
+			byName[key] = index
+		}
+		index.columns = append(index.columns, strings.ToLower(column))
+	}
+	if err := uniqueRows.Err(); err != nil {
+		_ = uniqueRows.Close()
+		return nil, nil, err
+	}
+	if err := uniqueRows.Close(); err != nil {
+		return nil, nil, err
+	}
+	indexes := make([]ownerResourceIndex, 0, len(byName))
+	for _, index := range byName {
+		if containsString(index.columns, "owner_id") {
+			indexes = append(indexes, *index)
+		}
+	}
+	sort.Slice(indexes, func(i, j int) bool { return indexes[i].name < indexes[j].name })
+	return primary, indexes, nil
+}
+
+func sqliteOwnerResourceKeys(tx *sql.Tx, table string) ([]string, []ownerResourceIndex, error) {
+	quoted := quoteSQLiteIdentifier(table)
+	columns, err := tx.Query(`PRAGMA table_info(` + quoted + `)`)
+	if err != nil {
+		return nil, nil, err
+	}
+	var primary []string
+	for columns.Next() {
+		var cid, notNull, keyPosition int
+		var name, typeName string
+		var defaultValue sql.NullString
+		if err := columns.Scan(&cid, &name, &typeName, &notNull, &defaultValue, &keyPosition); err != nil {
+			_ = columns.Close()
+			return nil, nil, err
+		}
+		if keyPosition > 0 {
+			primary = append(primary, name)
+		}
+	}
+	if err := columns.Err(); err != nil {
+		_ = columns.Close()
+		return nil, nil, err
+	}
+	if err := columns.Close(); err != nil {
+		return nil, nil, err
+	}
+	indexes, err := tx.Query(`PRAGMA index_list(` + quoted + `)`)
+	if err != nil {
+		return nil, nil, err
+	}
+	var indexNames []string
+	for indexes.Next() {
+		var sequence, unique, partial int
+		var indexName, origin string
+		if err := indexes.Scan(&sequence, &indexName, &unique, &origin, &partial); err != nil {
+			_ = indexes.Close()
+			return nil, nil, err
+		}
+		if sqliteOwnerResourceUniqueIndexEligible(unique, partial) {
+			indexNames = append(indexNames, indexName)
+		}
+	}
+	if err := indexes.Err(); err != nil {
+		_ = indexes.Close()
+		return nil, nil, err
+	}
+	if err := indexes.Close(); err != nil {
+		return nil, nil, err
+	}
+	var uniquePerOwner []ownerResourceIndex
+	for _, indexName := range indexNames {
+		indexRows, err := tx.Query(`PRAGMA index_info(` + quoteSQLiteIdentifier(indexName) + `)`)
+		if err != nil {
+			return nil, nil, err
+		}
+		index := ownerResourceIndex{name: indexName}
+		for indexRows.Next() {
+			var sequence, columnID int
+			var column sql.NullString
+			if err := indexRows.Scan(&sequence, &columnID, &column); err != nil {
+				_ = indexRows.Close()
+				return nil, nil, err
+			}
+			if column.Valid {
+				index.columns = append(index.columns, column.String)
+			}
+		}
+		if err := indexRows.Err(); err != nil {
+			_ = indexRows.Close()
+			return nil, nil, err
+		}
+		if err := indexRows.Close(); err != nil {
+			return nil, nil, err
+		}
+		if containsString(index.columns, "owner_id") {
+			uniquePerOwner = append(uniquePerOwner, index)
+		}
+	}
+	return primary, uniquePerOwner, nil
+}
+
+func sqliteOwnerResourceUniqueIndexEligible(unique, partial int) bool {
+	return unique == 1 && partial == 0
+}
+
+func ownerResourceSchema(dialect sqlDialect) string {
+	switch dialect {
+	case dialectMySQL:
+		return "DATABASE()"
+	case dialectMSSQL:
+		return "N'dbo'"
+	default:
+		return "current_schema()"
+	}
+}
+
+func ownerResourceUniqueKeysQuery(dialect sqlDialect) string {
+	switch dialect {
+	case dialectPostgres:
+		return `SELECT index_class.relname, attribute.attname FROM pg_catalog.pg_index index_meta, pg_catalog.pg_class table_class, pg_catalog.pg_class index_class, pg_catalog.pg_namespace table_schema, unnest(index_meta.indkey) WITH ORDINALITY AS key_column(attnum,ordinality), pg_catalog.pg_attribute attribute WHERE table_class.oid=index_meta.indrelid AND index_class.oid=index_meta.indexrelid AND table_schema.oid=table_class.relnamespace AND attribute.attrelid=table_class.oid AND attribute.attnum=key_column.attnum AND table_schema.nspname=current_schema() AND table_class.relname=? AND index_meta.indisunique AND index_meta.indpred IS NULL AND index_meta.indexprs IS NULL AND key_column.ordinality<=index_meta.indnkeyatts ORDER BY index_class.relname,key_column.ordinality`
+	case dialectMySQL:
+		return `SELECT index_name, column_name FROM information_schema.statistics WHERE table_schema=DATABASE() AND table_name=? AND non_unique=0 AND sub_part IS NULL ORDER BY index_name,seq_in_index`
+	case dialectMSSQL:
+		return `SELECT i.name, c.name FROM sys.indexes i JOIN sys.index_columns ic ON ic.object_id=i.object_id AND ic.index_id=i.index_id JOIN sys.columns c ON c.object_id=ic.object_id AND c.column_id=ic.column_id JOIN sys.tables t ON t.object_id=i.object_id JOIN sys.schemas s ON s.schema_id=t.schema_id WHERE s.name=N'dbo' AND t.name=? AND i.is_unique=1 AND i.has_filter=0 AND ic.key_ordinal>0 ORDER BY i.name,ic.key_ordinal`
+	default:
+		return `SELECT tc.constraint_name, kcu.column_name FROM information_schema.table_constraints tc JOIN information_schema.key_column_usage kcu ON kcu.constraint_catalog=tc.constraint_catalog AND kcu.constraint_schema=tc.constraint_schema AND kcu.constraint_name=tc.constraint_name AND kcu.table_name=tc.table_name WHERE tc.table_schema=current_schema() AND tc.table_name=? AND tc.constraint_type IN ('UNIQUE','PRIMARY KEY') ORDER BY tc.constraint_name,kcu.ordinal_position`
+	}
+}
+
+func postgresOwnerResourceUniqueKeysQuery(version int) string {
+	query := ownerResourceUniqueKeysQuery(dialectPostgres)
+	if version > 0 && version < 110000 {
+		query = strings.Replace(query, "index_meta.indnkeyatts", "index_meta.indnatts", 1)
+	}
+	return query
+}
+
+func loadOwnerResourceRows(tx *sql.Tx, table ownerResourceTable, ownerID string, dialect sqlDialect) ([]ownerResourceRow, error) {
 	columns := make([]string, len(table.columns))
 	for i, column := range table.columns {
-		columns[i] = quoteSQLiteIdentifier(column.name)
+		columns[i] = quoteOwnerResourceIdentifier(column.name, dialect)
 	}
-	query := `SELECT ` + strings.Join(columns, ",") + ` FROM ` + quoteSQLiteIdentifier(table.name) + ` WHERE "owner_id"=?`
+	query := `SELECT ` + strings.Join(columns, ",") + ` FROM ` + quoteOwnerResourceIdentifier(table.name, dialect) + ` WHERE ` + quoteOwnerResourceIdentifier("owner_id", dialect) + `=?`
 	rows, err := tx.Query(query, ownerID)
 	if err != nil {
 		return nil, err
@@ -958,24 +1164,25 @@ func loadOwnerResourceRows(tx *sql.Tx, table ownerResourceTable, ownerID string)
 	return result, rows.Err()
 }
 
-func ownerResourceDuplicateExists(tx *sql.Tx, table ownerResourceTable, targetOwnerID string, row ownerResourceRow) (bool, error) {
-	conditions := []string{`"owner_id"=?`}
+func ownerResourceDuplicateExists(tx *sql.Tx, table ownerResourceTable, targetOwnerID string, row ownerResourceRow, dialect sqlDialect) (bool, error) {
+	conditions := []string{quoteOwnerResourceIdentifier("owner_id", dialect) + `=?`}
 	args := []any{targetOwnerID}
 	for _, column := range table.columns {
 		if column.name == "owner_id" {
 			continue
 		}
-		conditions = append(conditions, quoteSQLiteIdentifier(column.name)+` IS ?`)
-		args = append(args, row.values[column.name])
+		condition, values := ownerResourceNullSafeEqual(column.name, row.values[column.name], dialect)
+		conditions = append(conditions, condition)
+		args = append(args, values...)
 	}
 	var count int
-	err := tx.QueryRow(`SELECT COUNT(*) FROM `+quoteSQLiteIdentifier(table.name)+` WHERE `+strings.Join(conditions, ` AND `), args...).Scan(&count)
+	err := tx.QueryRow(`SELECT COUNT(*) FROM `+quoteOwnerResourceIdentifier(table.name, dialect)+` WHERE `+strings.Join(conditions, ` AND `), args...).Scan(&count)
 	return count > 0, err
 }
 
-func resolveOwnerResourceUniqueConflicts(tx *sql.Tx, table ownerResourceTable, targetOwnerID string, row ownerResourceRow) error {
+func resolveOwnerResourceUniqueConflicts(tx *sql.Tx, table ownerResourceTable, targetOwnerID string, row ownerResourceRow, dialect sqlDialect) error {
 	for _, index := range table.uniquePerOwner {
-		conflict, err := resourceIndexConflict(tx, table, index, targetOwnerID, row)
+		conflict, err := resourceIndexConflict(tx, table, index, targetOwnerID, row, dialect)
 		if err != nil {
 			return err
 		}
@@ -997,14 +1204,14 @@ func resolveOwnerResourceUniqueConflicts(tx *sql.Tx, table ownerResourceTable, t
 		if rename == nil {
 			return fmt.Errorf("owner resource unique conflict in %s.%s cannot be resolved", table.name, index.name)
 		}
-		base, ok := row.values[rename.name].(string)
+		base, ok := ownerResourceStringValue(row.values[rename.name])
 		if !ok {
 			return fmt.Errorf("owner resource unique conflict in %s.%s has a non-text key", table.name, index.name)
 		}
 		resolved := false
 		for suffix := 2; suffix < 10000; suffix++ {
 			row.values[rename.name] = fmt.Sprintf("%s (%d)", base, suffix)
-			conflict, err := resourceIndexConflict(tx, table, index, targetOwnerID, row)
+			conflict, err := resourceIndexConflict(tx, table, index, targetOwnerID, row, dialect)
 			if err != nil {
 				return err
 			}
@@ -1020,48 +1227,65 @@ func resolveOwnerResourceUniqueConflicts(tx *sql.Tx, table ownerResourceTable, t
 	return nil
 }
 
-func resourceIndexConflict(tx *sql.Tx, table ownerResourceTable, index ownerResourceIndex, targetOwnerID string, row ownerResourceRow) (bool, error) {
+func ownerResourceStringValue(value any) (string, bool) {
+	switch typed := value.(type) {
+	case string:
+		return typed, true
+	case []byte:
+		return string(typed), true
+	default:
+		return "", false
+	}
+}
+
+func resourceIndexConflict(tx *sql.Tx, table ownerResourceTable, index ownerResourceIndex, targetOwnerID string, row ownerResourceRow, dialect sqlDialect) (bool, error) {
 	conditions := make([]string, 0, len(index.columns))
 	args := make([]any, 0, len(index.columns))
 	for _, column := range index.columns {
 		if column == "owner_id" {
+			conditions = append(conditions, quoteOwnerResourceIdentifier(column, dialect)+`=?`)
 			args = append(args, targetOwnerID)
 		} else {
-			args = append(args, row.values[column])
+			if row.values[column] == nil && dialect != dialectMSSQL {
+				return false, nil
+			}
+			condition, values := ownerResourceNullSafeEqual(column, row.values[column], dialect)
+			conditions = append(conditions, condition)
+			args = append(args, values...)
 		}
-		conditions = append(conditions, quoteSQLiteIdentifier(column)+` IS ?`)
 	}
 	var count int
-	if err := tx.QueryRow(`SELECT COUNT(*) FROM `+quoteSQLiteIdentifier(table.name)+` WHERE `+strings.Join(conditions, ` AND `), args...).Scan(&count); err != nil {
+	if err := tx.QueryRow(`SELECT COUNT(*) FROM `+quoteOwnerResourceIdentifier(table.name, dialect)+` WHERE `+strings.Join(conditions, ` AND `), args...).Scan(&count); err != nil {
 		return false, err
 	}
 	return count > 0, nil
 }
 
-func updateOwnerResourceRow(tx *sql.Tx, table ownerResourceTable, sourceOwnerID, targetOwnerID string, row ownerResourceRow) error {
-	sets := []string{`"owner_id"=?`}
+func updateOwnerResourceRow(tx *sql.Tx, table ownerResourceTable, sourceOwnerID, targetOwnerID string, row ownerResourceRow, dialect sqlDialect) error {
+	sets := []string{quoteOwnerResourceIdentifier("owner_id", dialect) + `=?`}
 	args := []any{targetOwnerID}
 	updatedColumns := make(map[string]struct{})
 	for _, index := range table.uniquePerOwner {
 		for _, column := range index.columns {
-			if column != "owner_id" && !containsString(table.primaryKey, column) {
+			if column != "owner_id" {
 				if _, exists := updatedColumns[column]; exists {
 					continue
 				}
 				updatedColumns[column] = struct{}{}
-				sets = append(sets, quoteSQLiteIdentifier(column)+`=?`)
+				sets = append(sets, quoteOwnerResourceIdentifier(column, dialect)+`=?`)
 				args = append(args, row.values[column])
 			}
 		}
 	}
 	where := make([]string, 0, len(table.primaryKey)+1)
-	where = append(where, `"owner_id"=?`)
+	where = append(where, quoteOwnerResourceIdentifier("owner_id", dialect)+`=?`)
 	args = append(args, sourceOwnerID)
 	for _, key := range table.primaryKey {
-		where = append(where, quoteSQLiteIdentifier(key)+` IS ?`)
-		args = append(args, row.identity[key])
+		condition, values := ownerResourceNullSafeEqual(key, row.identity[key], dialect)
+		where = append(where, condition)
+		args = append(args, values...)
 	}
-	result, err := tx.Exec(`UPDATE `+quoteSQLiteIdentifier(table.name)+` SET `+strings.Join(sets, `,`)+` WHERE `+strings.Join(where, ` AND `), args...)
+	result, err := tx.Exec(`UPDATE `+quoteOwnerResourceIdentifier(table.name, dialect)+` SET `+strings.Join(sets, `,`)+` WHERE `+strings.Join(where, ` AND `), args...)
 	if err != nil {
 		return err
 	}
@@ -1075,14 +1299,15 @@ func updateOwnerResourceRow(tx *sql.Tx, table ownerResourceTable, sourceOwnerID,
 	return nil
 }
 
-func deleteOwnerResourceRow(tx *sql.Tx, table ownerResourceTable, ownerID string, row ownerResourceRow) error {
-	where := []string{`"owner_id"=?`}
+func deleteOwnerResourceRow(tx *sql.Tx, table ownerResourceTable, ownerID string, row ownerResourceRow, dialect sqlDialect) error {
+	where := []string{quoteOwnerResourceIdentifier("owner_id", dialect) + `=?`}
 	args := []any{ownerID}
 	for _, key := range table.primaryKey {
-		where = append(where, quoteSQLiteIdentifier(key)+` IS ?`)
-		args = append(args, row.identity[key])
+		condition, values := ownerResourceNullSafeEqual(key, row.identity[key], dialect)
+		where = append(where, condition)
+		args = append(args, values...)
 	}
-	result, err := tx.Exec(`DELETE FROM `+quoteSQLiteIdentifier(table.name)+` WHERE `+strings.Join(where, ` AND `), args...)
+	result, err := tx.Exec(`DELETE FROM `+quoteOwnerResourceIdentifier(table.name, dialect)+` WHERE `+strings.Join(where, ` AND `), args...)
 	if err != nil {
 		return err
 	}
@@ -1094,6 +1319,31 @@ func deleteOwnerResourceRow(tx *sql.Tx, table ownerResourceTable, ownerID string
 		return fmt.Errorf("owner resource %s duplicate row disappeared during merge", table.name)
 	}
 	return nil
+}
+
+func quoteOwnerResourceIdentifier(name string, dialect sqlDialect) string {
+	switch dialect {
+	case dialectMySQL:
+		return "`" + strings.ReplaceAll(name, "`", "``") + "`"
+	case dialectMSSQL:
+		return "[" + strings.ReplaceAll(name, "]", "]]") + "]"
+	default:
+		return quoteSQLiteIdentifier(name)
+	}
+}
+
+func ownerResourceNullSafeEqual(column string, value any, dialect sqlDialect) (string, []any) {
+	quoted := quoteOwnerResourceIdentifier(column, dialect)
+	switch dialect {
+	case dialectPostgres:
+		return quoted + ` IS NOT DISTINCT FROM ?`, []any{value}
+	case dialectMySQL:
+		return quoted + ` <=> ?`, []any{value}
+	case dialectMSSQL:
+		return `(` + quoted + `=? OR (` + quoted + ` IS NULL AND ? IS NULL))`, []any{value, value}
+	default:
+		return quoted + ` IS ?`, []any{value}
+	}
 }
 
 func containsString(values []string, value string) bool {
@@ -1558,6 +1808,12 @@ func (db *DB) initSchema() error {
 
 	CREATE INDEX IF NOT EXISTS idx_backups_created ON backups(created_at);
 	`
+	if !db.usesFTS() {
+		schema = withoutManPageFTSSchema(schema)
+	}
+	if db.dialect == dialectMySQL {
+		schema = strings.Replace(schema, "\tCREATE UNIQUE INDEX IF NOT EXISTS idx_api_tokens_primary ON api_tokens(owner_id) WHERE kind = 'primary' AND revoked_at IS NULL;\n", "", 1)
+	}
 
 	if err := db.Write(context.Background(), func(tx *sql.Tx) error {
 		if _, err := tx.Exec(schema); err != nil {
@@ -1568,14 +1824,33 @@ func (db *DB) initSchema() error {
 		return err
 	}
 	migrations := []schemaMigration{
-		{statement: "ALTER TABLE api_tokens ADD COLUMN scope TEXT NOT NULL DEFAULT 'read-write' CHECK (scope IN ('read', 'read-write', 'global'))", run: ensureTokenScopeColumn},
-		{statement: "ALTER TABLE manpages ADD COLUMN source provenance columns", run: ensureManPageProvenanceColumns},
-		{statement: "ALTER TABLE rate_limits ADD COLUMN prev_count INTEGER NOT NULL DEFAULT 0", run: ensureRateLimitPreviousCountColumn},
-		{statement: "ALTER TABLE audit_log ADD COLUMN user_agent TEXT", run: ensureAuditUserAgentColumn},
+		{statement: "ALTER TABLE api_tokens ADD COLUMN scope TEXT NOT NULL DEFAULT 'read-write' CHECK (scope IN ('read', 'read-write', 'global'))", run: func(tx *sql.Tx) error { return ensureTokenScopeColumn(tx, db.dialect, db.remote) }},
+		{statement: "ALTER TABLE manpages ADD COLUMN source provenance columns", run: func(tx *sql.Tx) error { return ensureManPageProvenanceColumns(tx, db.dialect, db.remote) }},
+		{statement: "ALTER TABLE rate_limits ADD COLUMN prev_count INTEGER NOT NULL DEFAULT 0", run: func(tx *sql.Tx) error { return ensureRateLimitPreviousCountColumn(tx, db.dialect, db.remote) }},
+		{statement: "ALTER TABLE audit_log ADD COLUMN user_agent TEXT", run: func(tx *sql.Tx) error { return ensureAuditUserAgentColumn(tx, db.dialect, db.remote) }},
 		{statement: "CREATE TABLE webhook_outbox", run: ensureWebhookOutboxTable},
+	}
+	if db.dialect == dialectMySQL {
+		migrations = append(migrations, schemaMigration{
+			statement: "CREATE UNIQUE INDEX idx_api_tokens_primary_owner ON api_tokens(primary_owner_id)",
+			run:       func(tx *sql.Tx) error { return ensureMySQLPrimaryTokenUniqueness(tx, db.remote) },
+		})
 	}
 	db.applySchemaMigrations(migrations)
 	return nil
+}
+
+func withoutManPageFTSSchema(schema string) string {
+	start := strings.Index(schema, "\tCREATE VIRTUAL TABLE IF NOT EXISTS manpages_fts")
+	if start < 0 {
+		return schema
+	}
+	endOffset := strings.Index(schema[start:], "\n\t);")
+	if endOffset < 0 {
+		return schema
+	}
+	end := start + endOffset + len("\n\t);")
+	return schema[:start] + schema[end:]
 }
 
 // ConsumeTokenViewNonce atomically claims a signed one-use token reveal nonce.
@@ -1612,29 +1887,9 @@ func (db *DB) applySchemaMigrations(migrations []schemaMigration) {
 	}
 }
 
-func ensureRateLimitPreviousCountColumn(tx *sql.Tx) error {
-	rows, err := tx.Query(`PRAGMA table_info(rate_limits)`)
+func ensureRateLimitPreviousCountColumn(tx *sql.Tx, dialect sqlDialect, remote bool) error {
+	hasPreviousCount, err := tableHasColumn(tx, "rate_limits", "prev_count", dialect, remote)
 	if err != nil {
-		return err
-	}
-	hasPreviousCount := false
-	for rows.Next() {
-		var cid, notNull, primaryKey int
-		var name, columnType string
-		var defaultValue sql.NullString
-		if err := rows.Scan(&cid, &name, &columnType, &notNull, &defaultValue, &primaryKey); err != nil {
-			_ = rows.Close()
-			return err
-		}
-		if name == "prev_count" {
-			hasPreviousCount = true
-		}
-	}
-	if err := rows.Err(); err != nil {
-		_ = rows.Close()
-		return err
-	}
-	if err := rows.Close(); err != nil {
 		return err
 	}
 	if !hasPreviousCount {
@@ -1645,29 +1900,9 @@ func ensureRateLimitPreviousCountColumn(tx *sql.Tx) error {
 	return nil
 }
 
-func ensureAuditUserAgentColumn(tx *sql.Tx) error {
-	rows, err := tx.Query(`PRAGMA table_info(audit_log)`)
+func ensureAuditUserAgentColumn(tx *sql.Tx, dialect sqlDialect, remote bool) error {
+	hasUserAgent, err := tableHasColumn(tx, "audit_log", "user_agent", dialect, remote)
 	if err != nil {
-		return err
-	}
-	hasUserAgent := false
-	for rows.Next() {
-		var cid, notNull, primaryKey int
-		var name, columnType string
-		var defaultValue sql.NullString
-		if err := rows.Scan(&cid, &name, &columnType, &notNull, &defaultValue, &primaryKey); err != nil {
-			_ = rows.Close()
-			return err
-		}
-		if name == "user_agent" {
-			hasUserAgent = true
-		}
-	}
-	if err := rows.Err(); err != nil {
-		_ = rows.Close()
-		return err
-	}
-	if err := rows.Close(); err != nil {
 		return err
 	}
 	if !hasUserAgent {
@@ -1943,8 +2178,8 @@ func (db *DB) UpdateSelfHealingPolicy(retryInterval string, maxAttempts int) err
 	return nil
 }
 
-func ensureManPageProvenanceColumns(tx *sql.Tx) error {
-	rows, err := tx.Query(`PRAGMA table_info(manpages)`)
+func ensureManPageProvenanceColumns(tx *sql.Tx, dialect sqlDialect, remote bool) error {
+	columns, err := sqlTableColumns(tx, "manpages", dialect, remote)
 	if err != nil {
 		return err
 	}
@@ -1954,24 +2189,10 @@ func ensureManPageProvenanceColumns(tx *sql.Tx) error {
 		"source_license_url": true, "source_license_basis": true,
 		"source_retrieved_at": true, "source_modifications": true,
 	}
-	for rows.Next() {
-		var cid, notNull, primaryKey int
-		var name, columnType string
-		var defaultValue sql.NullString
-		if err := rows.Scan(&cid, &name, &columnType, &notNull, &defaultValue, &primaryKey); err != nil {
-			_ = rows.Close()
-			return err
-		}
-		if _, ok := missing[name]; ok {
+	for name := range missing {
+		if _, exists := columns[name]; exists {
 			missing[name] = false
 		}
-	}
-	if err := rows.Err(); err != nil {
-		_ = rows.Close()
-		return err
-	}
-	if err := rows.Close(); err != nil {
-		return err
 	}
 	for _, column := range []string{"source_id", "source_notice_id", "source_publisher", "source_version", "source_revision", "source_license", "source_license_url", "source_license_basis", "source_retrieved_at", "source_modifications"} {
 		if missing[column] {
@@ -1983,29 +2204,9 @@ func ensureManPageProvenanceColumns(tx *sql.Tx) error {
 	return nil
 }
 
-func ensureTokenScopeColumn(tx *sql.Tx) error {
-	rows, err := tx.Query(`PRAGMA table_info(api_tokens)`)
+func ensureTokenScopeColumn(tx *sql.Tx, dialect sqlDialect, remote bool) error {
+	hasScope, err := tableHasColumn(tx, "api_tokens", "scope", dialect, remote)
 	if err != nil {
-		return err
-	}
-	hasScope := false
-	for rows.Next() {
-		var cid, notNull, primaryKey int
-		var name, columnType string
-		var defaultValue sql.NullString
-		if err := rows.Scan(&cid, &name, &columnType, &notNull, &defaultValue, &primaryKey); err != nil {
-			_ = rows.Close()
-			return err
-		}
-		if name == "scope" {
-			hasScope = true
-		}
-	}
-	if err := rows.Err(); err != nil {
-		_ = rows.Close()
-		return err
-	}
-	if err := rows.Close(); err != nil {
 		return err
 	}
 	if !hasScope {
@@ -2324,6 +2525,9 @@ func (db *DB) GetOtherPlatforms(name, section, excludePlatform string) ([]string
 
 // Search performs a full-text search across man pages.
 func (db *DB) Search(query, section, platform string, page, limit int) ([]model.SearchResult, int, error) {
+	if !db.usesFTS() {
+		return db.searchWithoutFTS(query, section, platform, page, limit)
+	}
 	offset := (page - 1) * limit
 
 	// Build the search query
@@ -2389,6 +2593,93 @@ func (db *DB) Search(query, section, platform string, page, limit int) ([]model.
 	}
 
 	return results, total, nil
+}
+
+func (db *DB) searchWithoutFTS(query, section, platform string, page, limit int) ([]model.SearchResult, int, error) {
+	if page < 1 {
+		page = 1
+	}
+	if limit < 1 {
+		limit = 20
+	}
+	if limit > 100 {
+		limit = 100
+	}
+	needle := strings.ToLower(strings.TrimSpace(query))
+	if needle == "" {
+		return []model.SearchResult{}, 0, nil
+	}
+	pattern := "%" + strings.NewReplacer("!", "!!", "%", "!%", "_", "!_").Replace(needle) + "%"
+	conditions := []string{`(LOWER(COALESCE(m.name, '')) LIKE ? ESCAPE '!'
+		OR LOWER(COALESCE(m.title, '')) LIKE ? ESCAPE '!'
+		OR LOWER(COALESCE(m.synopsis, '')) LIKE ? ESCAPE '!'
+		OR LOWER(COALESCE(m.description, '')) LIKE ? ESCAPE '!'
+		OR LOWER(COALESCE(m.search_text, '')) LIKE ? ESCAPE '!')`}
+	args := []any{pattern, pattern, pattern, pattern, pattern}
+	if section != "" && section != "any" {
+		conditions = append(conditions, "m.section = ?")
+		args = append(args, section)
+	}
+	if platform != "" && platform != "any" {
+		conditions = append(conditions, "m.platform = ?")
+		args = append(args, platform)
+	}
+	where := strings.Join(conditions, " AND ")
+	var total int
+	if err := db.QueryRow("SELECT COUNT(*) FROM manpages m WHERE "+where, args...).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+	searchQuery := `SELECT m.name, m.section, m.title, m.platform, m.distro, m.language, m.search_text
+		FROM manpages m WHERE ` + where + ` ORDER BY m.name, m.section, m.platform LIMIT ? OFFSET ?`
+	args = append(args, limit, (page-1)*limit)
+	rows, err := db.Query(searchQuery, args...)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer func() { _ = rows.Close() }()
+	results := make([]model.SearchResult, 0, limit)
+	for rows.Next() {
+		var result model.SearchResult
+		var language, searchText string
+		if err := rows.Scan(&result.Name, &result.Section, &result.Title, &result.Platform, &result.Distro, &language, &searchText); err != nil {
+			return nil, 0, err
+		}
+		result.ContentID = model.ManPageContentID(result.Name, result.Section, result.Platform, language)
+		result.URL = fmt.Sprintf("/man/%s/%s/%s", result.Platform, result.Section, result.Name)
+		result.Snippet = searchExcerpt(searchText, needle)
+		results = append(results, result)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, 0, err
+	}
+	return results, total, nil
+}
+
+func searchExcerpt(content, needle string) string {
+	content = strings.Join(strings.Fields(content), " ")
+	if len(content) <= 180 {
+		return content
+	}
+	index := strings.Index(strings.ToLower(content), needle)
+	if index < 0 {
+		return content[:180] + "..."
+	}
+	start := index - 60
+	if start < 0 {
+		start = 0
+	}
+	end := start + 180
+	if end > len(content) {
+		end = len(content)
+	}
+	if start > 0 {
+		content = "..." + content[start:]
+		end = len(content)
+	}
+	if end < len(content) {
+		content = content[:end] + "..."
+	}
+	return content
 }
 
 // Autocomplete returns quick name matches for autocomplete.
@@ -3147,13 +3438,16 @@ func (db *DB) InsertManPage(page *model.ManPage) error {
 				return scanErr
 			}
 		}
-		if previousID != 0 {
+		if db.usesFTS() && previousID != 0 {
 			if _, err := tx.Exec(`
 				INSERT INTO manpages_fts(manpages_fts, rowid, name, title, synopsis, description, search_text)
 				VALUES ('delete', ?, ?, ?, ?, ?, ?)
 			`, previousID, previousName, previousTitle, previousSynopsis, previousDescription, previousSearchText); err != nil {
 				return err
 			}
+		}
+		if !db.usesFTS() {
+			return nil
 		}
 		_, err = tx.Exec(`
 			INSERT INTO manpages_fts(rowid, name, title, synopsis, description, search_text)
@@ -3348,6 +3642,36 @@ func (db *DB) RotateAuditLog(now time.Time, keep string, compress bool) error {
 		return nil
 	}
 	return writer.Rotate(now, keep, compress)
+}
+
+// CleanupAuditMirror removes query-mirror rows past the effective retention.
+func (db *DB) CleanupAuditMirror(now time.Time, keep string) (int64, error) {
+	if db == nil {
+		return 0, errors.New("database is unavailable")
+	}
+	keep = strings.ToLower(strings.TrimSpace(keep))
+	if keep == "forever" {
+		return 0, nil
+	}
+	if keep == "" || keep == "none" {
+		keep = "90d"
+	} else if _, err := strconv.Atoi(keep); err == nil {
+		keep = "90d"
+	}
+	cutoff, err := auditRetentionDeadline(now.UTC(), keep)
+	if err != nil {
+		return 0, err
+	}
+	var removed int64
+	err = db.Write(context.Background(), func(tx *sql.Tx) error {
+		result, err := tx.Exec(`DELETE FROM audit_log WHERE timestamp < ?`, cutoff.Unix())
+		if err != nil {
+			return err
+		}
+		removed, err = result.RowsAffected()
+		return err
+	})
+	return removed, err
 }
 
 // LogAudit records an audit event per AI.md PART 11.

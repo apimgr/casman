@@ -31,10 +31,11 @@ This software includes the following third-party packages from the shipped Go pa
 | cloud.google.com/go/auth | v0.20.0 | Apache-2.0 | Google LLC |
 | cloud.google.com/go/auth/oauth2adapt | v0.2.8 | Apache-2.0 | Google LLC |
 | cloud.google.com/go/compute/metadata | v0.9.0 | Apache-2.0 | Google LLC |
+| filippo.io/edwards25519 | v1.2.0 | BSD-3-Clause | 2009 The Go Authors. All rights reserved |
 | github.com/AdamSLevy/jsonrpc2/v14 | v14.1.0 | MIT | 2018 Adam S Levy |
 | github.com/Azure/azure-sdk-for-go | v68.0.0+incompatible | MIT | Microsoft Corporation |
-| github.com/Azure/azure-sdk-for-go/sdk/azcore | v1.21.1 | MIT | Microsoft Corporation |
-| github.com/Azure/azure-sdk-for-go/sdk/azidentity | v1.13.1 | MIT | Microsoft Corporation |
+| github.com/Azure/azure-sdk-for-go/sdk/azcore | v1.23.1 | MIT | Microsoft Corporation |
+| github.com/Azure/azure-sdk-for-go/sdk/azidentity | v1.14.1 | MIT | Microsoft Corporation |
 | github.com/Azure/azure-sdk-for-go/sdk/internal | v1.12.0 | MIT | Microsoft Corporation |
 | github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/dns/armdns | v1.2.0 | MIT | Microsoft Corporation. All rights reserved |
 | github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/privatedns/armprivatedns | v1.3.0 | MIT | Microsoft Corporation. All rights reserved |
@@ -47,7 +48,7 @@ This software includes the following third-party packages from the shipped Go pa
 | github.com/Azure/go-autorest/autorest/to | v0.4.1 | Apache-2.0 | Microsoft Corporation |
 | github.com/Azure/go-autorest/logger | v0.2.1 | Apache-2.0 | Microsoft Corporation |
 | github.com/Azure/go-autorest/tracing | v0.6.0 | Apache-2.0 | Microsoft Corporation |
-| github.com/AzureAD/microsoft-authentication-library-for-go/apps | v1.6.0 | MIT | Microsoft Corporation |
+| github.com/AzureAD/microsoft-authentication-library-for-go/apps | v1.8.0 | MIT | Microsoft Corporation |
 | github.com/ProtonMail/go-crypto | v1.5.2 | BSD-3-Clause | 2009 The Go Authors. All rights reserved |
 | github.com/akamai/AkamaiOPEN-edgegrid-golang/v13/pkg | v13.1.0 | Apache-2.0 | Akamai Technologies, Inc. |
 | github.com/alibabacloud-go/alibabacloud-gateway-spi/client | v0.0.5 | Apache-2.0 | Alibaba Cloud |
@@ -122,12 +123,15 @@ This software includes the following third-party packages from the shipped Go pa
 | github.com/go-playground/universal-translator | v0.18.1 | MIT | 2016 Go Playground |
 | github.com/go-playground/validator/v10 | v10.23.0 | MIT | 2015 Dean Karn |
 | github.com/go-resty/resty/v2 | v2.17.2 | MIT | 2015-2024 Jeevanandam M., https://myjeeva.com <jeeva@myjeeva.com> |
+| github.com/go-sql-driver/mysql | v1.11.0 | MPL-2.0 | The Go-MySQL-Driver Authors |
 | github.com/go-viper/mapstructure/v2 | v2.5.0 | MIT | 2013 Mitchell Hashimoto |
 | github.com/goccy/go-yaml | v1.19.2 | MIT | 2019 Masaaki Goshima |
 | github.com/gofrs/flock | v0.13.0 | BSD-3-Clause | 2018-2025, The Gofrs; 2015-2020, Tim Heckman |
 | github.com/gofrs/uuid | v4.4.0+incompatible | MIT | 2013-2018 by Maxim Bublis <b@codemonkey.ru> |
 | github.com/golang-jwt/jwt/v4 | v4.5.2 | MIT | 2012 Dave Grijalva; 2021 golang-jwt maintainers |
 | github.com/golang-jwt/jwt/v5 | v5.3.1 | MIT | 2012 Dave Grijalva; 2021 golang-jwt maintainers |
+| github.com/golang-sql/civil | v0.0.0-20220223132316-b832511892a9 | Apache-2.0 | Not stated in upstream files |
+| github.com/golang-sql/sqlexp | v0.1.0 | BSD-3-Clause | 2019 Jack Christensen |
 | github.com/golang/protobuf/proto | v1.5.4 | BSD-3-Clause | 2010 The Go Authors.  All rights reserved |
 | github.com/google/go-querystring/query | v1.2.0 | BSD-3-Clause | 2013 Google. All rights reserved |
 | github.com/google/s2a-go | v0.1.9 | Apache-2.0 | Google LLC |
@@ -146,6 +150,10 @@ This software includes the following third-party packages from the shipped Go pa
 | github.com/huaweicloud/huaweicloud-sdk-go-v3 | v0.1.192 | BSD-2-Clause | Huawei Technologies Co., Ltd.; The Go Authors; Xianjie |
 | github.com/iij/doapi | v0.0.0-20190504054126-0bbf12d6d7df | Apache-2.0 | Not stated in upstream files |
 | github.com/infobloxopen/infoblox-go-client/v2 | v2.11.0 | Apache-2.0 | Not stated in upstream files |
+| github.com/jackc/pgpassfile | v1.0.0 | MIT | 2019 Jack Christensen |
+| github.com/jackc/pgservicefile | v0.0.0-20240606120523-5a60cdf6a761 | MIT | 2020 Jack Christensen |
+| github.com/jackc/pgx/v5 | v5.13.0 | MIT | 2013-2021 Jack Christensen |
+| github.com/jackc/puddle/v2 | v2.2.3 | MIT | 2018 Jack Christensen |
 | github.com/jcmturner/aescts/v2 | v2.0.0 | Apache-2.0 | Not stated in upstream files |
 | github.com/jcmturner/dnsutils/v2 | v2.0.0 | Apache-2.0 | Not stated in upstream files |
 | github.com/jcmturner/gofork | v1.7.6 | BSD-3-Clause | 2009 The Go Authors. All rights reserved |
@@ -173,6 +181,8 @@ This software includes the following third-party packages from the shipped Go pa
 | github.com/mattn/go-isatty | v0.0.21 | MIT | Yasuhiro MATSUMOTO <mattn.jp@gmail.com> |
 | github.com/mattn/go-runewidth | v0.0.16 | MIT | 2016 Yasuhiro Matsumoto |
 | github.com/miekg/dns | v1.1.72 | BSD-3-Clause | 2009, The Go Authors. Extensions copyright (c) 2011, Miek Gieben |
+| github.com/microsoft/go-mssqldb | v1.12.0 | BSD-3-Clause | 2012 The Go Authors. All rights reserved; Microsoft Corporation |
+| github.com/microsoft/go-mssqldb/internal/github.com/swisscom/mssql-always-encrypted/pkg | v1.12.0 | MIT | 2021 Swisscom (Switzerland) Ltd |
 | github.com/mimuret/golang-iij-dpf/pkg | v0.9.1 | MIT | 2021 Manabu Sonoda |
 | github.com/mitchellh/go-homedir | v1.1.0 | MIT | 2013 Mitchell Hashimoto |
 | github.com/mitchellh/mapstructure | v1.5.0 | MIT | 2013 Mitchell Hashimoto |

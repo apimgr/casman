@@ -22,7 +22,12 @@ func TestOwnerTokenViewCookieRequiresValidCurrentOrGraceSignature(t *testing.T) 
 	if !valid || card != "primary" || nonce == "" || expiry != now.Add(time.Minute).Unix() {
 		t.Fatalf("grace-signed view claim = %q, %q, %d, valid=%t", card, nonce, expiry, valid)
 	}
-	tampered := cookie[:len(cookie)-1] + map[bool]string{true: "A", false: "B"}[strings.HasSuffix(cookie, "A")]
+	parts := strings.Split(cookie, ".")
+	firstSignatureByte := "A"
+	if strings.HasPrefix(parts[1], "A") {
+		firstSignatureByte = "B"
+	}
+	tampered := parts[0] + "." + firstSignatureByte + parts[1][1:]
 	if _, _, _, ok := h.parseOwnerTokenViewCookie(tampered, now); ok {
 		t.Fatal("tampered view cookie signature was accepted")
 	}

@@ -6,9 +6,13 @@ import (
 	"database/sql/driver"
 	"errors"
 	"io"
+	"strings"
 	"time"
 
 	"github.com/casapps/casman/src/common/requestinfo"
+	"github.com/go-sql-driver/mysql"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/microsoft/go-mssqldb"
 	"modernc.org/sqlite"
 )
 
@@ -22,6 +26,7 @@ type queryLoggingConnector struct {
 	connector     driver.Connector
 	logger        QueryLogger
 	prefixObjects bool
+	dialect       sqlDialect
 }
 
 func (c queryLoggingConnector) Connect(ctx context.Context) (driver.Conn, error) {
@@ -35,7 +40,7 @@ func (c queryLoggingConnector) Connect(ctx context.Context) (driver.Conn, error)
 	if err != nil {
 		return nil, err
 	}
-	return queryLoggingConn{Conn: connection, logger: c.logger, prefixObjects: c.prefixObjects}, nil
+	return queryLoggingConn{Conn: connection, logger: c.logger, prefixObjects: c.prefixObjects, dialect: c.dialect}, nil
 }
 
 func (c queryLoggingConnector) Driver() driver.Driver {
@@ -54,28 +59,36 @@ type queryLoggingConn struct {
 	driver.Conn
 	logger        QueryLogger
 	prefixObjects bool
+	dialect       sqlDialect
 }
 
 func (c queryLoggingConn) Prepare(query string) (driver.Stmt, error) {
-	statement, err := c.Conn.Prepare(c.rewrite(query))
+	rewritten, err := c.rewrite(query)
 	if err != nil {
 		return nil, err
 	}
-	return queryLoggingStmt{Stmt: statement, query: query, logger: c.logger}, nil
+	statement, err := c.Conn.Prepare(rewritten)
+	if err != nil {
+		return nil, err
+	}
+	return queryLoggingStmt{Stmt: statement, query: query, logger: c.logger, dialect: c.dialect}, nil
 }
 
 func (c queryLoggingConn) PrepareContext(ctx context.Context, query string) (driver.Stmt, error) {
+	rewritten, err := c.rewrite(query)
+	if err != nil {
+		return nil, err
+	}
 	var statement driver.Stmt
-	var err error
 	if preparer, ok := c.Conn.(driver.ConnPrepareContext); ok {
-		statement, err = preparer.PrepareContext(ctx, c.rewrite(query))
+		statement, err = preparer.PrepareContext(ctx, rewritten)
 	} else {
-		statement, err = c.Conn.Prepare(c.rewrite(query))
+		statement, err = c.Conn.Prepare(rewritten)
 	}
 	if err != nil {
 		return nil, err
 	}
-	return queryLoggingStmt{Stmt: statement, query: query, logger: c.logger}, nil
+	return queryLoggingStmt{Stmt: statement, query: query, logger: c.logger, dialect: c.dialect}, nil
 }
 
 func (c queryLoggingConn) ExecContext(ctx context.Context, query string, args []driver.NamedValue) (driver.Result, error) {
@@ -93,16 +106,28 @@ func (c queryLoggingConn) ExecContext(ctx context.Context, query string, args []
 		c.log(ctx, query, time.Since(started), 0, len(args), err)
 		return nil, err
 	}
+	if c.dialect == dialectMSSQL && len(statements) == 1 {
+		args = reorderMSSQLLimitArgs(query, args)
+	}
 	var result driver.Result
 	var affected int64
 	var err error
 	for _, statement := range statements {
+		rewritten, rewriteErr := c.rewrite(statement)
+		if rewriteErr != nil {
+			err = rewriteErr
+			break
+		}
 		if executor != nil {
-			result, err = executor.ExecContext(ctx, c.rewrite(statement), args)
+			result, err = executor.ExecContext(ctx, rewritten, args)
 			if errors.Is(err, driver.ErrSkip) {
 				executor = nil
 			} else if err != nil {
-				break
+				if !isIdempotentSchemaError(statement, err, c.dialect) {
+					break
+				}
+				err = nil
+				result = driver.RowsAffected(0)
 			} else if result != nil {
 				count, countErr := result.RowsAffected()
 				if countErr == nil {
@@ -113,9 +138,9 @@ func (c queryLoggingConn) ExecContext(ctx context.Context, query string, args []
 		if executor == nil {
 			var statementHandle driver.Stmt
 			if preparer, supportsContext := c.Conn.(driver.ConnPrepareContext); supportsContext {
-				statementHandle, err = preparer.PrepareContext(ctx, c.rewrite(statement))
+				statementHandle, err = preparer.PrepareContext(ctx, rewritten)
 			} else {
-				statementHandle, err = c.Conn.Prepare(c.rewrite(statement))
+				statementHandle, err = c.Conn.Prepare(rewritten)
 			}
 			if err != nil {
 				break
@@ -130,7 +155,11 @@ func (c queryLoggingConn) ExecContext(ctx context.Context, query string, args []
 				err = closeErr
 			}
 			if err != nil {
-				break
+				if !isIdempotentSchemaError(statement, err, c.dialect) {
+					break
+				}
+				err = nil
+				result = driver.RowsAffected(0)
 			}
 			if result != nil {
 				count, countErr := result.RowsAffected()
@@ -150,7 +179,15 @@ func (c queryLoggingConn) QueryContext(ctx context.Context, query string, args [
 		return nil, driver.ErrSkip
 	}
 	started := time.Now()
-	rows, err := queryer.QueryContext(ctx, c.rewrite(query), args)
+	if c.dialect == dialectMSSQL {
+		args = reorderMSSQLLimitArgs(query, args)
+	}
+	rewritten, err := c.rewrite(query)
+	if err != nil {
+		c.log(ctx, query, time.Since(started), 0, len(args), err)
+		return nil, err
+	}
+	rows, err := queryer.QueryContext(ctx, rewritten, args)
 	if err != nil {
 		c.log(ctx, query, time.Since(started), 0, len(args), err)
 		return nil, err
@@ -158,11 +195,91 @@ func (c queryLoggingConn) QueryContext(ctx context.Context, query string, args [
 	return &queryLoggingRows{Rows: rows, query: query, started: started, args: len(args), logger: c.logger, ctx: ctx}, nil
 }
 
-func (c queryLoggingConn) rewrite(query string) string {
-	if !c.prefixObjects {
-		return query
+func (c queryLoggingConn) rewrite(query string) (string, error) {
+	if c.prefixObjects {
+		query = prefixDatabaseObjects(query)
 	}
-	return prefixDatabaseObjects(query)
+	if c.dialect == "" {
+		return query, nil
+	}
+	query = rewriteSQLDialectFunctions(query, c.dialect)
+	query = rewriteSQLDialectTypes(query, c.dialect)
+	if c.dialect == dialectMSSQL {
+		query = rewriteMSSQLLimit(query)
+	}
+	query = rewriteSQLUpsert(query, c.dialect)
+	query = quoteReservedKeyIdentifier(query, c.dialect)
+	query, err := rewriteIdempotentDDL(query, c.dialect)
+	if err != nil {
+		return "", err
+	}
+	return rebindSQLPlaceholders(query, c.dialect), nil
+}
+
+func isDuplicateMySQLIndexError(query string, err error, dialect sqlDialect) bool {
+	if dialect != dialectMySQL {
+		return false
+	}
+	var databaseError *mysql.MySQLError
+	if !errors.As(err, &databaseError) || databaseError.Number != 1061 {
+		return false
+	}
+	tokens := lexSQL(query)
+	if len(tokens) < 2 || !tokenIs(tokens[0], "CREATE") {
+		return false
+	}
+	for _, token := range tokens[1:] {
+		if tokenIs(token, "INDEX") {
+			return true
+		}
+		if tokenIs(token, "TABLE") || tokenIs(token, "VIEW") {
+			return false
+		}
+	}
+	return false
+}
+
+func isIdempotentSchemaError(query string, err error, dialect sqlDialect) bool {
+	if err == nil {
+		return false
+	}
+	if isDuplicateMySQLIndexError(query, err, dialect) {
+		return true
+	}
+	if !isAddColumnStatement(query) {
+		return false
+	}
+	switch dialect {
+	case dialectSQLite, dialectLibSQL:
+		return strings.Contains(strings.ToLower(err.Error()), "duplicate column name")
+	case dialectPostgres:
+		var databaseError *pgconn.PgError
+		return errors.As(err, &databaseError) && databaseError.Code == "42701"
+	case dialectMySQL:
+		var databaseError *mysql.MySQLError
+		return errors.As(err, &databaseError) && databaseError.Number == 1060
+	case dialectMSSQL:
+		var databaseError mssql.Error
+		return errors.As(err, &databaseError) && databaseError.Number == 2705
+	default:
+		return false
+	}
+}
+
+func isAddColumnStatement(query string) bool {
+	tokens := lexSQL(query)
+	if len(tokens) < 4 || !tokenIs(tokens[0], "ALTER") || !tokenIs(tokens[1], "TABLE") {
+		return false
+	}
+	for index := 2; index < len(tokens); index++ {
+		if tokenIs(tokens[index], "ADD") {
+			return true
+		}
+		if tokenIs(tokens[index], ";") {
+			return false
+		}
+	}
+	return false
 }
 
 func (c queryLoggingConn) log(ctx context.Context, query string, elapsed time.Duration, rows int64, args int, err error) {
@@ -174,8 +291,9 @@ func (c queryLoggingConn) log(ctx context.Context, query string, elapsed time.Du
 
 type queryLoggingStmt struct {
 	driver.Stmt
-	query  string
-	logger queryLogFunc
+	query   string
+	logger  queryLogFunc
+	dialect sqlDialect
 }
 
 func (s queryLoggingStmt) Exec(args []driver.Value) (driver.Result, error) {
@@ -183,7 +301,11 @@ func (s queryLoggingStmt) Exec(args []driver.Value) (driver.Result, error) {
 	if !ok {
 		return nil, driver.ErrSkip
 	}
-	return executor.ExecContext(context.Background(), namedDriverValues(args))
+	named := namedDriverValues(args)
+	if s.dialect == dialectMSSQL {
+		named = reorderMSSQLLimitArgs(s.query, named)
+	}
+	return executor.ExecContext(context.Background(), named)
 }
 
 func (s queryLoggingStmt) Query(args []driver.Value) (driver.Rows, error) {
@@ -191,7 +313,11 @@ func (s queryLoggingStmt) Query(args []driver.Value) (driver.Rows, error) {
 	if !ok {
 		return nil, driver.ErrSkip
 	}
-	return queryer.QueryContext(context.Background(), namedDriverValues(args))
+	named := namedDriverValues(args)
+	if s.dialect == dialectMSSQL {
+		named = reorderMSSQLLimitArgs(s.query, named)
+	}
+	return queryer.QueryContext(context.Background(), named)
 }
 
 func namedDriverValues(args []driver.Value) []driver.NamedValue {
@@ -208,7 +334,14 @@ func (s queryLoggingStmt) ExecContext(ctx context.Context, args []driver.NamedVa
 		return nil, driver.ErrSkip
 	}
 	started := time.Now()
+	if s.dialect == dialectMSSQL {
+		args = reorderMSSQLLimitArgs(s.query, args)
+	}
 	result, err := executor.ExecContext(ctx, args)
+	if isIdempotentSchemaError(s.query, err, s.dialect) {
+		result = driver.RowsAffected(0)
+		err = nil
+	}
 	var affected int64
 	if result != nil {
 		affected, _ = result.RowsAffected()
@@ -227,6 +360,9 @@ func (s queryLoggingStmt) QueryContext(ctx context.Context, args []driver.NamedV
 		return nil, driver.ErrSkip
 	}
 	started := time.Now()
+	if s.dialect == dialectMSSQL {
+		args = reorderMSSQLLimitArgs(s.query, args)
+	}
 	rows, err := queryer.QueryContext(ctx, args)
 	elapsed := time.Since(started)
 	if err != nil {
@@ -289,5 +425,10 @@ func openWithQueryLogger(path string, logger queryLogFunc) (*sql.DB, error) {
 
 func openWithDriver(driverInstance driver.Driver, dsn string, logger QueryLogger, prefixObjects bool) *sql.DB {
 	connector := queryLoggingConnector{dsn: dsn, driver: driverInstance, logger: logger, prefixObjects: prefixObjects}
+	return sql.OpenDB(connector)
+}
+
+func openWithDriverDialect(driverInstance driver.Driver, dsn string, logger QueryLogger, prefixObjects bool, dialect sqlDialect) *sql.DB {
+	connector := queryLoggingConnector{dsn: dsn, driver: driverInstance, logger: logger, prefixObjects: prefixObjects, dialect: dialect}
 	return sql.OpenDB(connector)
 }

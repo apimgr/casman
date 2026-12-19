@@ -121,7 +121,14 @@ func migrateLegacyAreaConfigKeys(configDir string) error {
 			continue
 		}
 		values, _, err := decodeConfigYAML(data)
-		if err != nil || !migrateLegacyConfigKeys(values) {
+		if err != nil {
+			continue
+		}
+		changed := normalizeLegacyDatabase(values)
+		if migrateLegacyConfigKeys(values) {
+			changed = true
+		}
+		if !changed {
 			continue
 		}
 		if err := rewriteMigratedConfigFile(path, values); err != nil {
@@ -775,9 +782,12 @@ func migrateSecretValues(configDir string) error {
 	if data, readErr := os.ReadFile(secretsPath); readErr == nil {
 		current, _, decodeErr := decodeConfigYAML(data)
 		if decodeErr == nil {
-			existingSecretsChanged = migrateLegacyBackupEncryptionPassword(current)
+			existingSecretsChanged = normalizeLegacyDatabase(current)
+			if migrateLegacyBackupEncryptionPassword(current) {
+				existingSecretsChanged = true
+			}
 			existingSecrets = current
-			if value, exists := getConfigPath(current, "server.database.token"); exists {
+			if value, exists := getConfigPath(current, "db.token"); exists {
 				existingToken = strings.TrimSpace(fmt.Sprint(value))
 			}
 		}
@@ -797,16 +807,16 @@ func migrateSecretValues(configDir string) error {
 			continue
 		}
 		normalizedURL := false
-		if raw, exists := getConfigPath(values, "server.database.url"); exists {
+		if raw, exists := getConfigPath(values, "db.url"); exists {
 			cleanURL, embeddedToken, changed := normalizeLibSQLURLToken(fmt.Sprint(raw))
 			if changed {
-				setConfigPath(values, "server.database.url", cleanURL)
+				setConfigPath(values, "db.url", cleanURL)
 				normalizedURL = true
 				if embeddedToken != "" {
 					if existingToken != "" && existingToken != embeddedToken {
-						log.Printf("WARNING: server.database.token already exists in secrets.yml; dropping the libSQL URL token")
+						log.Printf("WARNING: db.token already exists in secrets.yml; dropping the libSQL URL token")
 					} else {
-						setConfigPath(values, "server.database.token", embeddedToken)
+						setConfigPath(values, "db.token", embeddedToken)
 						existingToken = embeddedToken
 					}
 				}
@@ -936,7 +946,8 @@ func deleteConfigPath(values map[string]interface{}, dotted string) {
 func isConfigSecret(path string, value interface{}) bool {
 	switch path {
 	case "server.token", "server.security.encryption_key", "server.security.encryption_key_version",
-		"server.notifications.email.smtp.password", "server.cache.password", "server.database.token",
+		"server.notifications.email.smtp.password", "server.cache.password", "db.password", "db.token",
+		"server.database.password", "server.database.token",
 		"server.pages.contact.captcha_secret_key", "server.ssl.letsencrypt.dns_credentials",
 		"data.cve.api_key", "server.backup.encryption.password", "server.backup.encryption_password",
 		"metrics.loki.token.push", "metrics.loki.token.pull", "metrics.loki.username", "metrics.loki.password":
@@ -954,14 +965,14 @@ func isConfigSecret(path string, value interface{}) bool {
 	if strings.Contains(path, ".webhooks.") || strings.Contains(path, ".webhooks_") {
 		return true
 	}
-	if path == "server.database.url" || path == "server.cache.url" {
+	if path == "db.url" || path == "server.database.url" || path == "server.cache.url" {
 		return configURLHasCredential(fmt.Sprint(value))
 	}
 	return false
 }
 
 func configURLHasCredential(raw string) bool {
-	parsed, err := url.Parse(raw)
+	parsed, err := parseDatabaseConfigURL(raw)
 	if err != nil {
 		return false
 	}
@@ -972,13 +983,226 @@ func configURLHasCredential(raw string) bool {
 	}
 	for key, values := range parsed.Query() {
 		switch strings.ToLower(key) {
-		case "password", "pwd", "token", "authtoken":
+		case "password", "pwd", "token", "authtoken", "auth_token", "jwt", "access_token":
 			if len(values) > 0 && values[0] != "" {
 				return true
 			}
 		}
 	}
+	return nativeConnectionStringHasPassword(raw)
+}
+
+func parseDatabaseConfigURL(raw string) (*url.URL, error) {
+	raw = strings.TrimSpace(raw)
+	separator := strings.Index(raw, "://")
+	if separator <= 0 {
+		return url.Parse(raw)
+	}
+	if parsed, err := url.Parse(raw); err == nil && parsed.Host != "" && parsed.User != nil && !strings.HasSuffix(parsed.Host, ":") && !strings.Contains(parsed.Fragment, "@") {
+		return parsed, nil
+	}
+	scheme := raw[:separator]
+	remainder := raw[separator+3:]
+	lastAt := strings.LastIndex(remainder, "@")
+	if lastAt < 0 {
+		return url.Parse(raw)
+	}
+	userinfo := remainder[:lastAt]
+	username, password, hasPassword := userinfo, "", false
+	if colon := strings.IndexByte(userinfo, ':'); colon >= 0 {
+		username, password, hasPassword = userinfo[:colon], userinfo[colon+1:], true
+	}
+	username = decodeDatabaseURLUserInfo(username)
+	var encodedUser *url.Userinfo
+	if hasPassword {
+		encodedUser = url.UserPassword(username, decodeDatabaseURLUserInfo(password))
+	} else {
+		encodedUser = url.User(username)
+	}
+	return url.Parse(scheme + "://" + encodedUser.String() + "@" + remainder[lastAt+1:])
+}
+
+func decodeDatabaseURLUserInfo(value string) string {
+	var decoded strings.Builder
+	decoded.Grow(len(value))
+	for index := 0; index < len(value); index++ {
+		if value[index] == '%' && index+2 < len(value) {
+			first, firstOK := databaseURLHex(value[index+1])
+			second, secondOK := databaseURLHex(value[index+2])
+			if firstOK && secondOK {
+				decoded.WriteByte(first<<4 | second)
+				index += 2
+				continue
+			}
+		}
+		decoded.WriteByte(value[index])
+	}
+	return decoded.String()
+}
+
+func databaseURLHex(value byte) (byte, bool) {
+	switch {
+	case value >= '0' && value <= '9':
+		return value - '0', true
+	case value >= 'a' && value <= 'f':
+		return value - 'a' + 10, true
+	case value >= 'A' && value <= 'F':
+		return value - 'A' + 10, true
+	default:
+		return 0, false
+	}
+}
+
+func nativeConnectionStringHasPassword(raw string) bool {
+	if strings.Contains(raw, ";") {
+		start, inBraces := 0, false
+		for index := 0; index <= len(raw); index++ {
+			if index < len(raw) {
+				switch raw[index] {
+				case '{':
+					inBraces = true
+				case '}':
+					inBraces = false
+				case ';':
+					if inBraces {
+						continue
+					}
+				}
+				if raw[index] != ';' || inBraces {
+					continue
+				}
+			}
+			segment := strings.TrimSpace(raw[start:index])
+			start = index + 1
+			key, value, found := strings.Cut(segment, "=")
+			if found && nativePasswordKey(key) && strings.TrimSpace(value) != "" {
+				return true
+			}
+			inBraces = false
+		}
+		return false
+	}
+	for index := 0; index < len(raw); {
+		for index < len(raw) && (raw[index] == ' ' || raw[index] == '\t' || raw[index] == '\n' || raw[index] == '\r') {
+			index++
+		}
+		start := index
+		for index < len(raw) && raw[index] != '=' && raw[index] != ' ' && raw[index] != '\t' && raw[index] != '\n' && raw[index] != '\r' {
+			index++
+		}
+		key := raw[start:index]
+		if index >= len(raw) || raw[index] != '=' {
+			for index < len(raw) && raw[index] != ' ' && raw[index] != '\t' && raw[index] != '\n' && raw[index] != '\r' {
+				index++
+			}
+			continue
+		}
+		index++
+		value := ""
+		if index < len(raw) && raw[index] == '\'' {
+			index++
+			var decoded strings.Builder
+			for index < len(raw) && raw[index] != '\'' {
+				if raw[index] == '\\' && index+1 < len(raw) {
+					index++
+				}
+				decoded.WriteByte(raw[index])
+				index++
+			}
+			if index < len(raw) {
+				index++
+			}
+			value = decoded.String()
+		} else {
+			start = index
+			for index < len(raw) && raw[index] != ' ' && raw[index] != '\t' && raw[index] != '\n' && raw[index] != '\r' {
+				index++
+			}
+			value = raw[start:index]
+		}
+		if nativePasswordKey(key) && value != "" {
+			return true
+		}
+	}
 	return false
+}
+
+func nativeConnectionStringHasKey(raw, expected string) bool {
+	expected = strings.ToLower(strings.TrimSpace(expected))
+	if strings.Contains(raw, ";") {
+		start, inBraces := 0, false
+		for index := 0; index <= len(raw); index++ {
+			if index < len(raw) {
+				switch raw[index] {
+				case '{':
+					inBraces = true
+				case '}':
+					inBraces = false
+				case ';':
+					if inBraces {
+						continue
+					}
+				}
+				if raw[index] != ';' || inBraces {
+					continue
+				}
+			}
+			segment := strings.TrimSpace(raw[start:index])
+			start = index + 1
+			key, _, found := strings.Cut(segment, "=")
+			if found && strings.EqualFold(strings.TrimSpace(key), expected) {
+				return true
+			}
+			inBraces = false
+		}
+		return false
+	}
+	for index := 0; index < len(raw); {
+		for index < len(raw) && (raw[index] == ' ' || raw[index] == '\t' || raw[index] == '\n' || raw[index] == '\r') {
+			index++
+		}
+		start := index
+		for index < len(raw) && raw[index] != '=' && raw[index] != ' ' && raw[index] != '\t' && raw[index] != '\n' && raw[index] != '\r' {
+			index++
+		}
+		key := raw[start:index]
+		if index >= len(raw) || raw[index] != '=' {
+			for index < len(raw) && raw[index] != ' ' && raw[index] != '\t' && raw[index] != '\n' && raw[index] != '\r' {
+				index++
+			}
+			continue
+		}
+		index++
+		if strings.EqualFold(key, expected) {
+			return true
+		}
+		if index < len(raw) && raw[index] == '\'' {
+			index++
+			for index < len(raw) && raw[index] != '\'' {
+				if raw[index] == '\\' && index+1 < len(raw) {
+					index++
+				}
+				index++
+			}
+			if index < len(raw) {
+				index++
+			}
+		} else {
+			for index < len(raw) && raw[index] != ' ' && raw[index] != '\t' && raw[index] != '\n' && raw[index] != '\r' {
+				index++
+			}
+		}
+	}
+	return false
+}
+
+func nativePasswordKey(key string) bool {
+	switch strings.ToLower(strings.TrimSpace(key)) {
+	case "password", "pwd":
+		return true
+	default:
+		return false
+	}
 }
 
 func normalizeLibSQLURLToken(raw string) (string, string, bool) {
@@ -1009,6 +1233,20 @@ func normalizeLibSQLURLToken(raw string) (string, string, bool) {
 
 func normalizeDatabaseDriver(driver, rawURL string) string {
 	if rawURL != "" {
+		if separator := strings.Index(rawURL, "://"); separator > 0 {
+			switch strings.ToLower(rawURL[:separator]) {
+			case "sqlite", "sqlite2", "sqlite3", "file":
+				return "sqlite"
+			case "libsql", "https", "http":
+				return "libsql"
+			case "postgres", "postgresql", "pgsql":
+				return "postgres"
+			case "mysql", "mariadb":
+				return "mysql"
+			case "mssql", "sqlserver":
+				return "mssql"
+			}
+		}
 		parsed, err := url.Parse(rawURL)
 		if err == nil {
 			switch strings.ToLower(parsed.Scheme) {
@@ -1016,16 +1254,34 @@ func normalizeDatabaseDriver(driver, rawURL string) string {
 				return "sqlite"
 			case "libsql", "https", "http":
 				return "libsql"
+			case "postgres", "postgresql", "pgsql":
+				return "postgres"
+			case "mysql", "mariadb":
+				return "mysql"
+			case "mssql", "sqlserver":
+				return "mssql"
 			}
 		}
+		if nativeConnectionStringHasKey(rawURL, "server") || nativeConnectionStringHasKey(rawURL, "data source") {
+			return "mssql"
+		}
+		if nativeConnectionStringHasKey(rawURL, "dbname") || nativeConnectionStringHasKey(rawURL, "sslmode") {
+			return "postgres"
+		}
 	}
-	switch strings.ToLower(driver) {
+	switch strings.ToLower(strings.TrimSpace(driver)) {
 	case "sqlite", "sqlite2", "sqlite3":
 		return "sqlite"
 	case "libsql", "turso":
 		return "libsql"
+	case "postgres", "pgsql", "postgresql":
+		return "postgres"
+	case "mysql", "mariadb":
+		return "mysql"
+	case "mssql", "sqlserver":
+		return "mssql"
 	default:
-		return driver
+		return strings.TrimSpace(driver)
 	}
 }
 
@@ -1034,7 +1290,7 @@ func seedInitialEnvironment(cfg *Config, sources map[string]string) {
 		cfg.Server.I2P = defaultConfig(cfg.Paths).Server.I2P
 	}
 	if strings.EqualFold(cfg.Server.Database.Driver, "libsql") {
-		if _, hasURL := sources["server.database.url"]; !hasURL {
+		if _, hasURL := sources["db.url"]; !hasURL {
 			cfg.Server.Database.URL = ""
 		}
 	}
@@ -1181,20 +1437,20 @@ func seedDatabaseEnvironment(cfg *Config, sources map[string]string, serverValue
 	dbType := strings.TrimSpace(os.Getenv("DB_TYPE"))
 	legacyDriver := strings.TrimSpace(os.Getenv("DATABASE_DRIVER"))
 	dbHost := strings.TrimSpace(os.Getenv("DB_HOST"))
+	dbPort := strings.TrimSpace(os.Getenv("DB_PORT"))
+	dbName := strings.TrimSpace(os.Getenv("DB_NAME"))
+	dbUser := strings.TrimSpace(os.Getenv("DB_USER"))
+	dbPassword := os.Getenv("DB_PASSWORD")
 	dbToken := os.Getenv("DB_TOKEN")
-	unsupported := setEnvironmentNames("DB_PORT", "DB_NAME", "DB_USER", "DB_PASSWORD")
-	if len(unsupported) > 0 {
-		log.Printf("WARNING: ignoring unsupported database environment variables: %s", strings.Join(unsupported, ", "))
-	}
 	if databaseURL == "" && dbType != "" && legacyDriver != "" && !strings.EqualFold(dbType, legacyDriver) {
 		log.Printf("WARNING: DB_TYPE and DATABASE_DRIVER differ; DB_TYPE is used")
 	}
-	separateNames := setEnvironmentNames("DB_TYPE", "DB_HOST", "DB_TOKEN", "DATABASE_DRIVER")
+	separateNames := setEnvironmentNames("DB_TYPE", "DB_HOST", "DB_PORT", "DB_NAME", "DB_USER", "DB_PASSWORD", "DB_TOKEN", "DATABASE_DRIVER")
 	if databaseURL != "" && len(separateNames) > 0 {
 		log.Printf("WARNING: DATABASE_URL is set; ignoring separate database variables: %s", strings.Join(separateNames, ", "))
 	}
 	if databaseSettingSaved(sources) {
-		if ignored := databaseEnvironmentDifferences(cfg, databaseURL, dbType, dbHost, dbToken, legacyDriver); len(ignored) > 0 {
+		if ignored := databaseEnvironmentDifferences(cfg, databaseURL, dbType, dbHost, dbPort, dbName, dbUser, dbPassword, dbToken, legacyDriver); len(ignored) > 0 {
 			log.Printf("WARNING: init-only database environment variables differ from saved settings; saved values are used: %s", strings.Join(ignored, ", "))
 		}
 		return false, false
@@ -1204,26 +1460,38 @@ func seedDatabaseEnvironment(cfg *Config, sources map[string]string, serverValue
 		if driverInput == "" {
 			driverInput = legacyDriver
 		}
+		urlDriver := normalizeDatabaseDriver("", databaseURL)
+		configuredDriver := normalizeDatabaseDriver(driverInput, "")
 		cfg.Server.Database.Driver = normalizeDatabaseDriver(driverInput, databaseURL)
+		if urlDriver != "" && configuredDriver != "" && urlDriver != configuredDriver {
+			variable := "DB_TYPE"
+			if dbType == "" {
+				variable = "DATABASE_DRIVER"
+			}
+			log.Printf("WARNING: %s disagrees with database connection string; the connection string selects %s", variable, urlDriver)
+		}
 		cleanURL, embeddedToken, normalized := normalizeLibSQLURLToken(databaseURL)
 		if normalized {
 			databaseURL = cleanURL
 			if embeddedToken != "" {
 				if cfg.Server.Database.Token != "" && cfg.Server.Database.Token != embeddedToken {
-					log.Printf("WARNING: server.database.token already exists in secrets.yml; dropping the libSQL URL token")
+					log.Printf("WARNING: db.token already exists in secrets.yml; dropping the libSQL URL token")
 				} else {
 					cfg.Server.Database.Token = embeddedToken
-					setConfigPath(secretValues, "server.database.token", embeddedToken)
+					setConfigPath(secretValues, "db.token", embeddedToken)
 				}
 			}
 		}
 		cfg.Server.Database.URL = databaseURL
 		if configURLHasCredential(databaseURL) {
-			setConfigPath(secretValues, "server.database.url", databaseURL)
+			setConfigPath(secretValues, "db.url", databaseURL)
 		} else {
-			setConfigPath(serverValues, "server.database.url", databaseURL)
+			setConfigPath(serverValues, "db.url", databaseURL)
 		}
-		sources["server.database.url"] = "environment DATABASE_URL"
+		sources["db.url"] = "environment DATABASE_URL"
+		if driverInput != "" {
+			sources["db.driver"] = "environment DB_TYPE"
+		}
 		return !configURLHasCredential(databaseURL), configURLHasCredential(databaseURL) || (normalized && embeddedToken != "")
 	}
 	driverInput := dbType
@@ -1249,7 +1517,7 @@ func seedDatabaseEnvironment(cfg *Config, sources map[string]string, serverValue
 				return false, false
 			}
 			cfg.Server.Database.URL = dbHost
-			setConfigPath(serverValues, "server.database.url", dbHost)
+			setConfigPath(serverValues, "db.url", dbHost)
 		case "libsql":
 			parsed, err := url.Parse("libsql://" + dbHost)
 			if err != nil || parsed.Hostname() == "" || parsed.User != nil || parsed.Path != "" || parsed.RawQuery != "" || parsed.Fragment != "" {
@@ -1257,42 +1525,72 @@ func seedDatabaseEnvironment(cfg *Config, sources map[string]string, serverValue
 				return false, false
 			}
 			cfg.Server.Database.URL = (&url.URL{Scheme: "libsql", Host: parsed.Host}).String()
-			setConfigPath(serverValues, "server.database.url", cfg.Server.Database.URL)
+			setConfigPath(serverValues, "db.url", cfg.Server.Database.URL)
 		default:
-			log.Printf("WARNING: invalid environment value DB_TYPE; supported values are sqlite and libsql")
-			return false, false
+			cfg.Server.Database.Host = dbHost
+			setConfigPath(serverValues, "db.host", dbHost)
 		}
 		cfg.Server.Database.Driver = driver
-		setConfigPath(serverValues, "server.database.driver", driver)
-		sources["server.database.url"] = "environment DB_HOST"
-		if dbType != "" || legacyDriver != "" {
-			sources["server.database.driver"] = "environment DB_TYPE"
+		setConfigPath(serverValues, "db.driver", driver)
+		if driver == "sqlite" || driver == "libsql" {
+			sources["db.url"] = "environment DB_HOST"
 		} else {
-			sources["server.database.driver"] = "environment DB_HOST"
+			sources["db.host"] = "environment DB_HOST"
+		}
+		if dbType != "" || legacyDriver != "" {
+			sources["db.driver"] = "environment DB_TYPE"
+		} else {
+			sources["db.driver"] = "environment DB_HOST"
 		}
 	} else if driver != "" {
-		if driver != "sqlite" && driver != "libsql" {
-			log.Printf("WARNING: invalid environment value DB_TYPE; supported values are sqlite and libsql")
-			return false, false
-		}
 		cfg.Server.Database.Driver = driver
-		setConfigPath(serverValues, "server.database.driver", driver)
-		sources["server.database.driver"] = "environment DB_TYPE"
+		setConfigPath(serverValues, "db.driver", driver)
+		sources["db.driver"] = "environment DB_TYPE"
 		if driver == "libsql" {
 			cfg.Server.Database.URL = ""
 		}
 	}
+	for _, item := range []struct {
+		name, key, value string
+	}{
+		{"DB_PORT", "db.port", dbPort},
+		{"DB_NAME", "db.name", dbName},
+		{"DB_USER", "db.username", dbUser},
+	} {
+		if item.value != "" {
+			setConfigPath(serverValues, item.key, item.value)
+			sources[item.key] = "environment " + item.name
+			switch item.key {
+			case "db.port":
+				cfg.Server.Database.Port = item.value
+			case "db.name":
+				cfg.Server.Database.Name = item.value
+			case "db.username":
+				cfg.Server.Database.Username = item.value
+			}
+		}
+	}
 	secretsChanged := false
+	if dbPassword != "" {
+		if cfg.Server.Database.Password != "" && cfg.Server.Database.Password != dbPassword {
+			log.Printf("WARNING: db.password already exists in secrets.yml; DB_PASSWORD is ignored")
+		} else {
+			cfg.Server.Database.Password = dbPassword
+			setConfigPath(secretValues, "db.password", dbPassword)
+			secretsChanged = true
+			sources["db.password"] = "environment DB_PASSWORD"
+		}
+	}
 	if dbToken != "" {
 		if cfg.Server.Database.Driver != "libsql" {
 			log.Printf("WARNING: DB_TOKEN requires the libsql database driver; it is ignored")
 		} else if cfg.Server.Database.Token != "" && cfg.Server.Database.Token != dbToken {
-			log.Printf("WARNING: server.database.token already exists in secrets.yml; DB_TOKEN is ignored")
+			log.Printf("WARNING: db.token already exists in secrets.yml; DB_TOKEN is ignored")
 		} else {
 			cfg.Server.Database.Token = dbToken
-			setConfigPath(secretValues, "server.database.token", dbToken)
+			setConfigPath(secretValues, "db.token", dbToken)
 			secretsChanged = true
-			sources["server.database.token"] = "environment DB_TOKEN"
+			sources["db.token"] = "environment DB_TOKEN"
 		}
 	}
 	return len(serverValues) > 0, secretsChanged
@@ -1391,7 +1689,7 @@ func seedCacheEnvironment(cfg *Config, sources map[string]string, serverValues, 
 }
 
 func databaseSettingSaved(sources map[string]string) bool {
-	for _, key := range []string{"server.database.url", "server.database.driver", "server.database.token"} {
+	for _, key := range []string{"db.url", "db.driver", "db.token", "db.host", "db.port", "db.name", "db.username", "db.password", "db.sslmode", "db.ssl_ca", "db.ssl_cert", "db.ssl_key"} {
 		if _, exists := sources[key]; exists {
 			return true
 		}
@@ -1408,7 +1706,7 @@ func cacheSettingSaved(sources map[string]string) bool {
 	return false
 }
 
-func databaseEnvironmentDifferences(cfg *Config, databaseURL, dbType, dbHost, dbToken, legacyDriver string) []string {
+func databaseEnvironmentDifferences(cfg *Config, databaseURL, dbType, dbHost, dbPort, dbName, dbUser, dbPassword, dbToken, legacyDriver string) []string {
 	var different []string
 	if databaseURL != "" {
 		cleanURL, urlToken, _ := normalizeLibSQLURLToken(databaseURL)
@@ -1423,13 +1721,34 @@ func databaseEnvironmentDifferences(cfg *Config, databaseURL, dbType, dbHost, db
 		different = append(different, "DATABASE_DRIVER")
 	}
 	if dbHost != "" {
-		want := dbHost
-		if cfg.Server.Database.Driver == "libsql" && !strings.Contains(want, "://") {
-			want = (&url.URL{Scheme: "libsql", Host: want}).String()
+		matches := false
+		switch cfg.Server.Database.Driver {
+		case "libsql":
+			want := dbHost
+			if !strings.Contains(want, "://") {
+				want = (&url.URL{Scheme: "libsql", Host: want}).String()
+			}
+			matches = want == cfg.Server.Database.URL
+		case "sqlite":
+			matches = dbHost == cfg.Server.Database.URL
+		default:
+			matches = cfg.Server.Database.Host == dbHost
 		}
-		if want != cfg.Server.Database.URL {
+		if !matches {
 			different = append(different, "DB_HOST")
 		}
+	}
+	if dbPort != "" && dbPort != cfg.Server.Database.Port {
+		different = append(different, "DB_PORT")
+	}
+	if dbName != "" && dbName != cfg.Server.Database.Name {
+		different = append(different, "DB_NAME")
+	}
+	if dbUser != "" && dbUser != cfg.Server.Database.Username {
+		different = append(different, "DB_USER")
+	}
+	if dbPassword != "" && dbPassword != cfg.Server.Database.Password {
+		different = append(different, "DB_PASSWORD")
 	}
 	if dbToken != "" && dbToken != cfg.Server.Database.Token {
 		different = append(different, "DB_TOKEN")
@@ -2134,51 +2453,64 @@ func sameConfigType(value, defaultValue interface{}) bool {
 }
 
 func normalizeLegacyDatabase(values map[string]interface{}) bool {
-	legacy, ok := values["database"].(map[string]interface{})
-	if !ok {
+	server, _ := values["server"].(map[string]interface{})
+	legacyRoot, hasLegacyRoot := values["database"].(map[string]interface{})
+	legacyServer, hasLegacyServer := server["database"].(map[string]interface{})
+	canonical, hasCanonical := values["db"].(map[string]interface{})
+	if !hasLegacyRoot && !hasLegacyServer {
 		return false
 	}
-	delete(values, "database")
-	primary, _ := legacy["primary"].(map[string]interface{})
-	delete(legacy, "primary")
-	for key, value := range primary {
-		if key == "type" {
-			key = "driver"
+
+	merged := make(map[string]interface{})
+	mergeLegacy := func(source map[string]interface{}) {
+		if source == nil {
+			return
 		}
-		if _, exists := legacy[key]; !exists {
+		legacy := make(map[string]interface{}, len(source))
+		for key, value := range source {
 			legacy[key] = value
 		}
-	}
-	if value, exists := legacy["type"]; exists {
-		delete(legacy, "type")
-		if _, hasDriver := legacy["driver"]; !hasDriver {
-			legacy["driver"] = value
+		primary, _ := legacy["primary"].(map[string]interface{})
+		delete(legacy, "primary")
+		for key, value := range primary {
+			if key == "type" {
+				key = "driver"
+			}
+			if _, exists := legacy[key]; !exists {
+				legacy[key] = value
+			}
+		}
+		if value, exists := legacy["type"]; exists {
+			delete(legacy, "type")
+			if _, hasDriver := legacy["driver"]; !hasDriver {
+				legacy["driver"] = value
+			}
+		}
+		if _, hasURL := legacy["url"]; !hasURL {
+			if value, exists := legacy["path"]; exists {
+				legacy["url"] = value
+				delete(legacy, "path")
+			} else if value, exists := legacy["dsn"]; exists {
+				legacy["url"] = value
+				delete(legacy, "dsn")
+			}
+		}
+		for key, value := range legacy {
+			merged[key] = value
 		}
 	}
-	if _, hasURL := legacy["url"]; !hasURL {
-		if value, exists := legacy["path"]; exists {
-			legacy["url"] = value
-			delete(legacy, "path")
-		} else if value, exists := legacy["dsn"]; exists {
-			legacy["url"] = value
-			delete(legacy, "dsn")
+	mergeLegacy(legacyRoot)
+	mergeLegacy(legacyServer)
+	if hasCanonical {
+		for key, value := range canonical {
+			merged[key] = value
 		}
 	}
-	server, _ := values["server"].(map[string]interface{})
-	if server == nil {
-		server = make(map[string]interface{})
-		values["server"] = server
+	delete(values, "database")
+	if server != nil {
+		delete(server, "database")
 	}
-	current, _ := server["database"].(map[string]interface{})
-	if current == nil {
-		server["database"] = legacy
-		return true
-	}
-	for key, value := range legacy {
-		if _, exists := current[key]; !exists {
-			current[key] = value
-		}
-	}
+	values["db"] = merged
 	return true
 }
 

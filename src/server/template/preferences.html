@@ -7,6 +7,7 @@
     {{if .PrivacySignal}}<p class="notice" role="status">{{t .Lang .PrivacySignal}}</p>{{end}}
     <form method="POST" action="{{path "/server/preferences"}}">
         <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
+        <input type="hidden" name="redirect" value="{{.CancelURL}}">
         <input type="hidden" name="consent_form" value="1">
         <section class="section-card" aria-labelledby="appearance-heading">
             <h2 id="appearance-heading">{{t .Lang "server_ui.appearance"}}</h2>
@@ -36,10 +37,12 @@
             {{if .AnalyticsOffered}}<div class="form-group"><label class="form-group-label"><input class="check-box" type="checkbox" name="consent_analytics"{{if .ConsentAnalytics}} checked{{end}}> {{t .Lang "server_ui.analytics_cookies"}}</label></div>{{end}}
             {{if .CCPAApplicable}}<div class="form-group"><label class="form-group-label"><input class="check-box" type="checkbox" name="ccpa_opt_out"{{if .CCPAOptedOut}} checked{{end}}> {{t .Lang "server_ui.ccpa_opt_out"}}</label></div>{{end}}
         </section>
-        <div class="form-actions">
-            <a class="btn" href="{{path "/"}}">{{t .Lang "server_ui.cancel"}}</a>
-            <button class="btn" type="button" popovertarget="reset-preferences">{{t .Lang "server_ui.reset"}}</button>
+        <div class="form-actions preferences-actions">
             <button class="btn btn-primary" type="submit">{{t .Lang "server_ui.save"}}</button>
+            <a class="btn btn-secondary" href="{{if .CancelURL}}{{path .CancelURL}}{{else}}{{path "/"}}{{end}}">{{t .Lang "server_ui.cancel"}}</a>
+            <div class="preferences-reset-group">
+                <button class="btn btn-danger preferences-reset-trigger" type="button" popovertarget="reset-preferences">{{t .Lang "server_ui.reset"}}</button>
+            </div>
         </div>
         <section class="section-card" id="reset-preferences" popover aria-labelledby="reset-preferences-heading">
             <h2 id="reset-preferences-heading">{{t .Lang "server_ui.forget_me"}}</h2>

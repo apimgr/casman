@@ -53,6 +53,7 @@ const (
 // Config holds backup configuration.
 type Config struct {
 	Dir                string
+	DiskThreshold      float64
 	Restore            RestoreLimits
 	EncryptionPassword string
 	Retention          RetentionConfig
@@ -85,6 +86,7 @@ type EncryptionConfig struct {
 // DefaultConfig returns default backup configuration.
 func DefaultConfig() Config {
 	return Config{
+		DiskThreshold: defaultDiskUsageThreshold,
 		Retention: RetentionConfig{
 			MaxBackups:   1,
 			KeepWeekly:   0,
@@ -292,6 +294,7 @@ type Manifest struct {
 	CreatedAt        time.Time      `json:"created_at"`
 	CreatedBy        string         `json:"created_by"`
 	AppVersion       string         `json:"app_version"`
+	SourceDriver     string         `json:"source_driver"`
 	Contents         []string       `json:"contents"`
 	Encrypted        bool           `json:"encrypted"`
 	EncryptionMethod string         `json:"encryption_method,omitempty"`
@@ -321,6 +324,7 @@ type appSecretRecord struct {
 type Manager struct {
 	config                   Config
 	complianceEnabled        atomic.Bool
+	diskThreshold            atomic.Uint64
 	backupDir                string
 	appVersion               string
 	configDir                string
@@ -334,6 +338,8 @@ type Manager struct {
 	includeSSL               bool
 	includeData              bool
 	remoteDatabase           bool
+	sourceDriver             string
+	remoteCachePath          string
 	exportAppSecrets         func(context.Context) ([]byte, error)
 	restoreAppSecretsHandler func(context.Context, []byte) error
 	inspectRemoteSecrets     func(context.Context) (map[string]string, error)
@@ -380,6 +386,9 @@ func New(cfg Config, appVersion, configDir, dataDir string) *Manager {
 	if cfg.Restore.MaxPathLength <= 0 {
 		cfg.Restore.MaxPathLength = 4096
 	}
+	if math.IsNaN(cfg.DiskThreshold) || math.IsInf(cfg.DiskThreshold, 0) || cfg.DiskThreshold <= 0 || cfg.DiskThreshold > 100 {
+		cfg.DiskThreshold = defaultDiskUsageThreshold
+	}
 	manager := &Manager{
 		config:             cfg,
 		backupDir:          backupDir,
@@ -389,8 +398,10 @@ func New(cfg Config, appVersion, configDir, dataDir string) *Manager {
 		snapshotters:       make(map[string]sqliteSnapshotter),
 		configuredTLSFiles: make(map[string]struct{}),
 		requiredFiles:      make(map[string]string),
+		sourceDriver:       "sqlite",
 	}
 	manager.complianceEnabled.Store(cfg.Compliance)
+	manager.SetDiskThreshold(cfg.DiskThreshold)
 	return manager
 }
 
@@ -399,6 +410,17 @@ func (m *Manager) SetCompliance(enabled bool) {
 	if m != nil {
 		m.complianceEnabled.Store(enabled)
 	}
+}
+
+// SetDiskThreshold updates the backup preflight threshold during config reload.
+func (m *Manager) SetDiskThreshold(threshold float64) {
+	if m == nil {
+		return
+	}
+	if math.IsNaN(threshold) || math.IsInf(threshold, 0) || threshold <= 0 || threshold > 100 {
+		threshold = defaultDiskUsageThreshold
+	}
+	m.diskThreshold.Store(math.Float64bits(threshold))
 }
 
 // SetRestoreBackupPassword sets the encrypted password for future scheduled backups.
@@ -423,7 +445,7 @@ func (m *Manager) ConfigureTLSFiles(cfg *config.Config) {
 		m.requiredFiles[path] = archiveName
 		m.configuredTLSFiles[path] = struct{}{}
 	}
-	m.remoteDatabase = strings.EqualFold(strings.TrimSpace(cfg.Server.Database.Driver), "libsql") || strings.EqualFold(strings.TrimSpace(cfg.Server.Database.Driver), "turso")
+	m.setDatabaseSource(cfg.Server.Database)
 	for _, name := range []string{cfg.Server.Cache.TLSCA, cfg.Server.Cache.TLSCert, cfg.Server.Cache.TLSKey} {
 		if name == "" {
 			continue
@@ -609,7 +631,7 @@ func (m *Manager) ShouldSkipForDiskSpace() (bool, error) {
 		previousSize = item.Size
 		break
 	}
-	threshold := defaultDiskUsageThreshold
+	threshold := math.Float64frombits(m.diskThreshold.Load())
 	if shouldSkipForDiskSpace(usage.Free, usage.UsedPercent, previousSize, threshold) {
 		m.logAudit("backup.skipped_disk_full", map[string]string{
 			"free_space_bytes":   fmt.Sprint(usage.Free),
@@ -695,15 +717,16 @@ func (m *Manager) Backup(ctx context.Context, filename, password, createdBy stri
 		return "", fmt.Errorf("building backup manifest: %w", err)
 	}
 	manifest := Manifest{
-		Version:    "1.0.0",
-		CreatedAt:  snapshotAt,
-		CreatedBy:  createdBy,
-		AppVersion: m.appVersion,
-		Contents:   archiveFileNames(archiveFiles),
-		Encrypted:  encrypt,
-		Type:       "full",
-		SnapshotAt: snapshotAt,
-		Files:      fileRecords,
+		Version:      "1.0.0",
+		CreatedAt:    snapshotAt,
+		CreatedBy:    createdBy,
+		AppVersion:   m.appVersion,
+		SourceDriver: m.backupSourceDriver(),
+		Contents:     archiveFileNames(archiveFiles),
+		Encrypted:    encrypt,
+		Type:         "full",
+		SnapshotAt:   snapshotAt,
+		Files:        fileRecords,
 	}
 	manifest.SHA256 = manifestFilesDigest(manifest.Files)
 	if encrypt {
@@ -852,7 +875,7 @@ func (m *Manager) createRollingIncremental(ctx context.Context, password, create
 		filename += ".enc"
 	}
 	manifest := Manifest{Version: "1.0.0", CreatedAt: snapshotAt, CreatedBy: createdBy, AppVersion: m.appVersion,
-		Contents: archiveFileNames(selected), Encrypted: password != "", Type: "incremental", SnapshotAt: snapshotAt,
+		SourceDriver: m.backupSourceDriver(), Contents: archiveFileNames(selected), Encrypted: password != "", Type: "incremental", SnapshotAt: snapshotAt,
 		Files: incrementalFileRecords(currentFiles, selected), BaseBackup: base.Name, BaseSHA256: baseManifest.SHA256, Deleted: deleted}
 	manifest.SHA256 = manifestFilesDigest(manifest.Files)
 	if password != "" {
@@ -1014,7 +1037,7 @@ func (m *Manager) backupDailyAt(ctx context.Context, password, createdBy string,
 			}
 			incrementalPath := filepath.Join(m.backupDir, incrementalName)
 			manifest := Manifest{Version: "1.0.0", CreatedAt: snapshotAt, CreatedBy: createdBy, AppVersion: m.appVersion,
-				Contents: archiveFileNames(incrementalFiles), Encrypted: password != "", Type: "incremental", SnapshotAt: snapshotAt,
+				SourceDriver: m.backupSourceDriver(), Contents: archiveFileNames(incrementalFiles), Encrypted: password != "", Type: "incremental", SnapshotAt: snapshotAt,
 				Files: incrementalFileRecords(currentFiles, incrementalFiles), BaseBackup: base.Name, BaseSHA256: baseManifest.SHA256, Deleted: deleted}
 			manifest.SHA256 = manifestFilesDigest(manifest.Files)
 			if password != "" {
@@ -1029,7 +1052,7 @@ func (m *Manager) backupDailyAt(ctx context.Context, password, createdBy string,
 		}
 	}
 	fullManifest := Manifest{Version: "1.0.0", CreatedAt: snapshotAt, CreatedBy: createdBy, AppVersion: m.appVersion,
-		Contents: archiveFileNames(archiveFiles), Encrypted: password != "", Type: "full", SnapshotAt: snapshotAt, Files: currentFiles}
+		SourceDriver: m.backupSourceDriver(), Contents: archiveFileNames(archiveFiles), Encrypted: password != "", Type: "full", SnapshotAt: snapshotAt, Files: currentFiles}
 	fullManifest.SHA256 = manifestFilesDigest(currentFiles)
 	if password != "" {
 		fullManifest.EncryptionMethod = "AES-256-GCM"
@@ -1173,11 +1196,26 @@ func manifestFilesDigest(files []ManifestFile) string {
 	return hex.EncodeToString(hash.Sum(nil))
 }
 
+func manifestSourceDriver(manifest Manifest) string {
+	if strings.TrimSpace(manifest.SourceDriver) != "" {
+		return normalizedBackupDriver(manifest.SourceDriver)
+	}
+	for _, name := range manifest.Contents {
+		if name == "server.db" || name == "data/db/server.db" {
+			return "sqlite"
+		}
+	}
+	return "unknown"
+}
+
 // collectBackupFiles returns list of files to backup.
 func (m *Manager) collectBackupFiles() ([]string, error) {
 	var files []string
 	seen := make(map[string]bool)
 	add := func(path string) {
+		if m.remoteDatabase && m.isRemoteDatabaseArtifact(path) {
+			return
+		}
 		clean, err := filepath.Abs(path)
 		if err == nil && !seen[clean] {
 			seen[clean] = true
@@ -1249,7 +1287,7 @@ func (m *Manager) collectBackupFiles() ([]string, error) {
 	}
 	sort.Strings(registeredPaths)
 	for _, path := range registeredPaths {
-		if fileExists(path) {
+		if fileExists(path) && (!m.remoteDatabase || m.snapshotters[path].archiveName != "data/db/server.db") {
 			add(path)
 		}
 	}
@@ -1287,6 +1325,29 @@ func (m *Manager) collectBackupFiles() ([]string, error) {
 	}
 
 	return files, nil
+}
+
+func (m *Manager) isRemoteDatabaseArtifact(path string) bool {
+	absolute, err := filepath.Abs(path)
+	if err != nil {
+		return false
+	}
+	absolute = filepath.Clean(absolute)
+	paths := []string{filepath.Join(m.dataDir, "db", "server.db"), m.remoteCachePath}
+	for _, base := range paths {
+		if base == "" {
+			continue
+		}
+		if resolved, resolveErr := filepath.Abs(base); resolveErr == nil {
+			base = filepath.Clean(resolved)
+		}
+		for _, candidate := range []string{base, base + "-wal", base + "-shm", base + "-journal"} {
+			if absolute == candidate {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func addRegularFiles(root string, add func(string)) error {
@@ -1396,6 +1457,9 @@ func (m *Manager) snapshotFiles(ctx context.Context, files []string) ([]archiveF
 }
 
 func (m *Manager) appendAppSecretsSnapshot(ctx context.Context, files []archiveFile) ([]archiveFile, func(), error) {
+	if m.remoteDatabase {
+		log.Printf("INFO: remote database driver %s is provider-managed; database contents are not included in this backup", m.backupSourceDriver())
+	}
 	if m.exportAppSecrets != nil {
 		contents, err := m.exportAppSecrets(ctx)
 		if err != nil {
@@ -2143,6 +2207,7 @@ func (m *Manager) Restore(ctx context.Context, backupPath, password string) (res
 		path string
 		data []byte
 	}{{backupPath, data}}
+	effectiveSourceDriver := manifestSourceDriver(manifest)
 	if manifest.Type == "incremental" {
 		if manifest.BaseBackup == "" || filepath.Base(manifest.BaseBackup) != manifest.BaseBackup || strings.ContainsAny(manifest.BaseBackup, "/\\") {
 			return fmt.Errorf("invalid incremental base name")
@@ -2162,6 +2227,7 @@ func (m *Manager) Restore(ctx context.Context, backupPath, password string) (res
 			path string
 			data []byte
 		}{{basePath, baseData}, {backupPath, data}}
+		effectiveSourceDriver = manifestSourceDriver(baseManifest)
 	}
 	for _, archive := range archives {
 		if err := m.verifyBackup(archive.path, password); err != nil {
@@ -2222,7 +2288,7 @@ func (m *Manager) Restore(ctx context.Context, backupPath, password string) (res
 	m.configDir, m.dataDir = stagedRoots.configRoot, stagedRoots.dataRoot
 	defer func() { m.configDir, m.dataDir = originalConfigDir, originalDataDir }()
 	remoteSeedPath := ""
-	if m.remoteDatabase {
+	if m.remoteDatabase && effectiveSourceDriver == "sqlite" {
 		stagingDir, err := createProjectTempDir("remote-restore")
 		if err != nil {
 			return fmt.Errorf("create remote restore staging directory: %w", err)
@@ -2683,7 +2749,13 @@ func (m *Manager) restoreArchiveData(ctx context.Context, data []byte, deleted [
 		if preserveRemoteKeys && strings.HasPrefix(header.Name, "config/security/pgp.") {
 			continue
 		}
-		if m.remoteDatabase && header.Name == "data/db/server.db" && remoteSeedPath != "" {
+		if m.remoteDatabase && isServerDatabaseArchiveMember(header.Name) {
+			if remoteSeedPath == "" {
+				if _, err := io.Copy(io.Discard, tr); err != nil {
+					return fmt.Errorf("discard remote database mirror from archive: %w", err)
+				}
+				continue
+			}
 			if err := os.MkdirAll(filepath.Dir(remoteSeedPath), 0o700); err != nil {
 				return fmt.Errorf("prepare SQLite backup staging file: %w", err)
 			}
@@ -2776,6 +2848,10 @@ func (m *Manager) restoreArchiveData(ctx context.Context, data []byte, deleted [
 		}
 	}
 	return nil
+}
+
+func isServerDatabaseArchiveMember(name string) bool {
+	return name == "server.db" || name == "data/db/server.db"
 }
 
 func validateAppSecretsArchive(data []byte) error {

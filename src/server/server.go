@@ -344,6 +344,7 @@ func NewWithStartup(cfg *config.Config, version, commitID, buildDate string, sta
 	}
 	if manager, ok := cfg.RuntimeOverrides["logging.manager"].(*serverlogging.Manager); ok {
 		s.logManager = manager
+		s.logManager.SetRemoteHTTPClient(s.OutboundHTTPClientNoRedirect(5 * time.Second))
 	}
 	if debugEndpointsEnabled(cfg) {
 		s.debugLogger = slog.New(slog.NewTextHandler(log.Writer(), &slog.HandlerOptions{Level: slog.LevelDebug}))
@@ -548,16 +549,12 @@ func NewWithStartup(cfg *config.Config, version, commitID, buildDate string, sta
 		geoipCfg.DenyCountries = cfg.Server.GeoIP.DenyCountries
 		geoipCfg.AllowCountries = cfg.Server.GeoIP.AllowCountries
 	}
+	geoipCfg.HTTPClient = s.OutboundHTTPClient(5 * time.Minute)
 	s.geoip = geoip.New(geoipCfg)
-
-	// Initialize GeoIP (downloads databases if needed)
-	if err := s.geoip.Init(context.Background()); err != nil {
-		log.Printf("GeoIP: initialization failed: %v", err)
-	}
-	log.Print("INFO: GeoIP initialized")
 
 	// Create backup manager (PART 22)
 	backupCfg := backup.DefaultConfig()
+	backupCfg.DiskThreshold = float64(cfg.Server.Maintenance.Cleanup.DiskThreshold)
 	backupCfg.Compliance = cfg.Server.Compliance.Enabled()
 	backupCfg.Restore = backup.RestoreLimitsFromConfig(cfg.Server.Restore)
 	if cfg.Server.Backup != nil {
@@ -808,11 +805,12 @@ func NewWithStartup(cfg *config.Config, version, commitID, buildDate string, sta
 	// Initialize Tor hidden service (PART 32). Built unconditionally; will
 	// silently no-op at Start() time if no tor binary is reachable.
 	s.initTor()
+	s.handlers.SetContactCaptchaHTTPClient(s.OutboundHTTPClientNoRedirect(5 * time.Second))
 	handler.SetTorBackend(s)
 	s.initI2P()
 	s.handlers.SetI2PHealthBackend(s)
 	s.handlers.SetGeoIPHealthBackend(s.geoip)
-	s.blocklists = blocklist.NewManager(blocklistRuntimeConfig(cfg, s.trustedProxies))
+	s.blocklists = blocklist.NewManager(blocklistRuntimeConfig(cfg, s.trustedProxies, s.OutboundTorHTTPClient(blocklist.SourceFetchTimeout)))
 	if err := s.blocklists.Initialize(context.Background()); err != nil {
 		log.Printf("WARNING: blocklist initialization degraded: %v", err)
 	}
@@ -1021,6 +1019,7 @@ func (s *Server) applyConfigReload(change config.ConfigChange) {
 	s.ensureWebhookSecrets(change.Config)
 	if s.backup != nil {
 		s.backup.SetCompliance(change.Config.Server.Compliance.Enabled())
+		s.backup.SetDiskThreshold(float64(change.Config.Server.Maintenance.Cleanup.DiskThreshold))
 		if hasLogConfigChange(change.Changed) || hasBackupTLSConfigChange(change.Changed) {
 			s.backup.ConfigureTLSFiles(change.Config)
 		}
@@ -1092,7 +1091,7 @@ func (s *Server) applyConfigReload(change config.ConfigChange) {
 		}
 	}
 	if s.blocklists != nil && (hasBlocklistConfigChange(change.Changed) || hasTrustedProxyConfigChange(change.Changed)) {
-		if err := s.blocklists.Reconfigure(blocklistRuntimeConfig(change.Config, s.trustedProxies)); err != nil {
+		if err := s.blocklists.Reconfigure(blocklistRuntimeConfig(change.Config, s.trustedProxies, s.OutboundTorHTTPClient(blocklist.SourceFetchTimeout))); err != nil {
 			log.Printf("WARNING: could not apply blocklist configuration reload: %v", err)
 		}
 	}
@@ -1403,7 +1402,7 @@ func hasTrustedProxyConfigChange(keys []string) bool {
 	return false
 }
 
-func blocklistRuntimeConfig(cfg *config.Config, proxies *TrustedProxyManager) blocklist.Config {
+func blocklistRuntimeConfig(cfg *config.Config, proxies *TrustedProxyManager, outboundClient *http.Client) blocklist.Config {
 	if cfg == nil {
 		return blocklist.Config{}
 	}
@@ -1414,7 +1413,7 @@ func blocklistRuntimeConfig(cfg *config.Config, proxies *TrustedProxyManager) bl
 		}
 		sources = append(sources, blocklist.Source{ID: source.ID, Type: blocklist.SourceType(source.Type), URL: source.URL, Format: blocklist.Format(source.Format), Enabled: true})
 	}
-	return blocklist.Config{
+	result := blocklist.Config{
 		Directory:  filepath.Join(cfg.Paths.DataDir, "security", "blocklists"),
 		Enabled:    cfg.Server.Security.Blocklists.Enabled,
 		AutoUpdate: cfg.Server.Security.Blocklists.AutoUpdate,
@@ -1426,6 +1425,10 @@ func blocklistRuntimeConfig(cfg *config.Config, proxies *TrustedProxyManager) bl
 			return proxies.TrustedPrefixes()
 		}(),
 	}
+	if cfg.Server.Tor != nil && cfg.Server.Tor.UseNetwork {
+		result.HTTPClient = outboundClient
+	}
+	return result
 }
 
 func hasIPAllowlistChange(keys []string) bool {
@@ -1977,23 +1980,65 @@ func (s *Server) TorOnionAddress() string {
 	return s.tor.OnionAddress()
 }
 
-// OutboundHTTPClient is the canonical HTTP client for server-initiated
-// outbound requests (GeoIP downloads, updater, future ACME). Per AI.md
-// PART 32 it routes through the bundled Tor SOCKS5 proxy when
-// `cfg.Server.Tor.UseNetwork` is true and the hidden service is running;
-// otherwise it returns the standard http.DefaultTransport-based client.
-//
-// Existing callers (src/geoip, src/updater) keep their own clients today;
-// new callers should prefer this helper. Wiring those legacy callers
-// through this helper is tracked in TODO.AI.md as a P3 follow-up.
+// OutboundHTTPClient is the canonical client for app-determined outbound
+// requests. It consults the active Tor setting for each request and never
+// falls back to clearnet when Tor routing is enabled but unavailable.
 func (s *Server) OutboundHTTPClient(timeout time.Duration) *http.Client {
-	if s != nil && s.tor != nil && s.tor.IsRunning() &&
-		s.cfg != nil && s.cfg.Server.Tor != nil && s.cfg.Server.Tor.UseNetwork {
-		if c, err := s.tor.HTTPClient(timeout); err == nil {
-			return c
+	return s.outboundHTTPClient(timeout, false, false)
+}
+
+// OutboundTorHTTPClient always uses Tor and fails if its SOCKS listener is unavailable.
+func (s *Server) OutboundTorHTTPClient(timeout time.Duration) *http.Client {
+	return s.outboundHTTPClient(timeout, true, true)
+}
+
+// OutboundHTTPClientNoRedirect rejects redirects for destinations with fixed endpoints.
+func (s *Server) OutboundHTTPClientNoRedirect(timeout time.Duration) *http.Client {
+	return s.outboundHTTPClient(timeout, false, true)
+}
+
+func (s *Server) outboundHTTPClient(timeout time.Duration, forceTor, noRedirect bool) *http.Client {
+	client := &http.Client{
+		Timeout:   timeout,
+		Transport: serverOutboundRoundTripper{server: s, forceTor: forceTor},
+	}
+	if noRedirect {
+		client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	}
+	return client
+}
+
+type serverOutboundRoundTripper struct {
+	server   *Server
+	forceTor bool
+}
+
+func (r serverOutboundRoundTripper) RoundTrip(request *http.Request) (*http.Response, error) {
+	if r.server == nil || (!r.forceTor && !r.server.outboundTorEnabled()) {
+		return http.DefaultTransport.RoundTrip(request)
+	}
+	if r.server.tor == nil || !r.server.tor.IsRunning() {
+		return nil, errors.New("outbound Tor routing is enabled but the Tor SOCKS listener is unavailable")
+	}
+	transport, err := r.server.tor.HTTPTransport()
+	if err != nil {
+		return nil, fmt.Errorf("create Tor outbound transport: %w", err)
+	}
+	defer transport.CloseIdleConnections()
+	return transport.RoundTrip(request)
+}
+
+func (s *Server) outboundTorEnabled() bool {
+	if s == nil {
+		return false
+	}
+	cfg := s.cfg
+	if s.handlers != nil {
+		if snapshot := s.handlers.ConfigSnapshot(); snapshot != nil {
+			cfg = snapshot
 		}
 	}
-	return &http.Client{Timeout: timeout}
+	return cfg != nil && cfg.Server.Tor != nil && cfg.Server.Tor.UseNetwork
 }
 
 // sslDNSProvider returns the configured DNS-01 provider name. The current
@@ -2142,7 +2187,7 @@ func (s *Server) registerScheduledTasks() {
 		return s.runUpdateCheck(ctx, true)
 	})
 	s.scheduler.AddTask("public_ip_refresh", "@every 12h", true, func(ctx context.Context) error {
-		return ssl.RefreshPublicIPs(ctx)
+		return s.refreshPublicIPs(ctx)
 	})
 	s.scheduler.AddTask("database_check", "@every 1m", true, func(ctx context.Context) error {
 		if s.handlers == nil {
@@ -2235,6 +2280,7 @@ func (s *Server) registerScheduledTasks() {
 		return nil
 	})
 	s.scheduler.AddTask("security_cleanup", "30 3 * * *", true, func(ctx context.Context) error {
+		now := time.Now().UTC()
 		if s.securityDB != nil {
 			retentionDays := s.cfg.Server.Security.Reports.RetentionDays
 			if retentionDays <= 0 {
@@ -2243,11 +2289,20 @@ func (s *Server) registerScheduledTasks() {
 			if _, err := s.securityDB.CleanupClosed(time.Duration(retentionDays) * 24 * time.Hour); err != nil {
 				return err
 			}
-			if err := s.securityDB.CleanupExpiredSecrets(time.Now().UTC()); err != nil {
+			if err := s.securityDB.CleanupExpiredSecrets(now); err != nil {
 				return err
 			}
 		}
-		return securityreport.CleanupRetiredPrivateKey(s.cfg.Paths.ConfigDir, time.Now().UTC())
+		if database := s.handlers.Database(); database != nil {
+			cfg := s.handlers.ConfigSnapshot()
+			if cfg == nil {
+				cfg = s.cfg
+			}
+			if _, err := database.CleanupAuditMirror(now, auditMirrorKeepPolicy(cfg)); err != nil {
+				return err
+			}
+		}
+		return securityreport.CleanupRetiredPrivateKey(s.cfg.Paths.ConfigDir, now)
 	})
 	s.scheduler.AddTask("keyserver_retry", "@every 15m", true, func(ctx context.Context) error {
 		keyPath := filepath.Join(s.cfg.Paths.ConfigDir, "security", "pgp.pub.asc")
@@ -2262,7 +2317,7 @@ func (s *Server) registerScheduledTasks() {
 		if err != nil {
 			return fmt.Errorf("parse project PGP public key: %w", err)
 		}
-		return securityreport.PublishKey(s.cfg.Paths.ConfigDir, s.cfg.Web.Security.Keyservers, publicKey, fingerprint, time.Now().UTC())
+		return securityreport.PublishKeyWithClient(s.cfg.Paths.ConfigDir, s.cfg.Web.Security.Keyservers, publicKey, fingerprint, time.Now().UTC(), s.OutboundHTTPClientNoRedirect(20*time.Second))
 	})
 	s.scheduler.AddTask("audit_log_rotation", "@every 1m", true, func(ctx context.Context) error {
 		if strings.TrimSpace(s.cfg.Paths.LogDir) == "" {
@@ -2467,7 +2522,7 @@ func (s *Server) registerScheduledTasks() {
 		var blocklistErr error
 		if s.blocklists != nil && !sameTrustedPrefixes(previous, current) {
 			if active := s.handlers.ConfigSnapshot(); active != nil {
-				blocklistErr = s.blocklists.Reconfigure(blocklistRuntimeConfig(active, s.trustedProxies))
+				blocklistErr = s.blocklists.Reconfigure(blocklistRuntimeConfig(active, s.trustedProxies, s.OutboundTorHTTPClient(blocklist.SourceFetchTimeout)))
 			}
 		}
 		return errors.Join(refreshErr, blocklistErr)
@@ -2518,6 +2573,20 @@ func (s *Server) auditLogConfig() config.LogKindConfig {
 	s.logsMu.RLock()
 	defer s.logsMu.RUnlock()
 	return s.cfg.Server.Logs.Audit
+}
+
+func auditMirrorKeepPolicy(cfg *config.Config) string {
+	if cfg == nil {
+		return "none"
+	}
+	keep := strings.TrimSpace(cfg.Server.Logs.Audit.Keep)
+	if keep == "" {
+		keep = strings.TrimSpace(cfg.Server.Logs.Defaults.Keep)
+	}
+	if keep == "" {
+		keep = "none"
+	}
+	return config.EffectiveAuditRetention(keep, cfg.Server.Compliance)
 }
 
 func (s *Server) auditLogCompression() bool {
@@ -3762,13 +3831,6 @@ func (s *Server) RunContextReady(ctx context.Context, listener net.Listener, rea
 	if s.scheduler != nil {
 		s.scheduler.Start()
 	}
-	go func() {
-		refreshContext, cancel := context.WithTimeout(ctx, 30*time.Second)
-		defer cancel()
-		if err := ssl.RefreshPublicIPs(refreshContext); err != nil {
-			log.Printf("WARNING: startup public IP refresh failed: %v", err)
-		}
-	}()
 	var systemCollector *metrics.SystemCollector
 	if s.metrics != nil && s.metrics.CollectionEnabled() {
 		systemCollector = metrics.NewSystemCollector(s.metrics, s.cfg.Paths.DataDir, 30*time.Second)
@@ -3803,6 +3865,23 @@ func (s *Server) RunContextReady(ctx context.Context, listener net.Listener, rea
 	}
 
 	s.startTorBackend()
+	go func() {
+		refreshContext, cancel := context.WithTimeout(ctx, 30*time.Second)
+		defer cancel()
+		if err := s.refreshPublicIPs(refreshContext); err != nil {
+			log.Printf("WARNING: startup public IP refresh failed: %v", err)
+		}
+	}()
+	if s.geoip != nil {
+		go func() {
+			initContext, cancel := context.WithTimeout(ctx, 5*time.Minute)
+			defer cancel()
+			if err := s.geoip.Init(initContext); err != nil {
+				log.Printf("GeoIP: initialization failed: %v", err)
+			}
+			log.Print("INFO: GeoIP initialized")
+		}()
+	}
 	s.startI2PBackend(ctx)
 	s.printStartupBanner(ctx, "http", listenAddr)
 	log.Printf("Listening on %s", listenAddr)
@@ -3861,6 +3940,13 @@ func (s *Server) RunContextReady(ctx context.Context, listener net.Listener, rea
 		return ErrUpdateRestart
 	}
 	return nil
+}
+
+func (s *Server) refreshPublicIPs(ctx context.Context) error {
+	if s.outboundTorEnabled() {
+		return ssl.RefreshPublicIPsWithClient(ctx, s.OutboundHTTPClientNoRedirect(5*time.Second))
+	}
+	return ssl.RefreshPublicIPs(ctx)
 }
 
 func (s *Server) printStartupBanner(ctx context.Context, proto, listenAddr string, additionalListeners ...string) {

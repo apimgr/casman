@@ -2,9 +2,11 @@ package template
 
 import (
 	"bytes"
+	"encoding/json"
 	"strings"
 	"testing"
 
+	"github.com/casapps/casman/src/common/i18n"
 	"github.com/casapps/casman/src/server/model"
 )
 
@@ -15,6 +17,25 @@ func TestNew(t *testing.T) {
 	}
 	if tmpl == nil || tmpl.templates == nil {
 		t.Fatal("New returned nil templates")
+	}
+}
+
+func TestFrontendMessagesIncludesLocalizedBookmarkBundleErrors(t *testing.T) {
+	keys := []string{"bookmarks_bundle_page_not_cached", "bookmarks_bundle_page_unavailable", "translation_unavailable"}
+	for _, locale := range i18n.Languages() {
+		var messages map[string]string
+		if err := json.Unmarshal([]byte(FrontendMessages(locale.Code)), &messages); err != nil {
+			t.Fatalf("decode %s frontend messages: %v", locale.Code, err)
+		}
+		for _, key := range keys {
+			got := messages[key]
+			if got == "" || got == key {
+				t.Errorf("%s frontend message %q is empty or leaked its key: %q", locale.Code, key, got)
+			}
+			if want := i18n.Translate(locale.Code, "frontend."+key); got != want {
+				t.Errorf("%s frontend message %q = %q, want %q", locale.Code, key, got, want)
+			}
+		}
 	}
 }
 
@@ -61,6 +82,22 @@ func TestPageScopedScriptsLoadOnlyForTheirPage(t *testing.T) {
 			data:     BookmarkData{},
 			want:     []string{"js/components/bookmarks.js", "js/pages/bookmarks.js"},
 			unwanted: []string{"js/pages/manpage.js", "js/components/search.js", "js/components/comparison.js"},
+		},
+		{
+			name:     "contact.html",
+			data:     ContactData{Fields: []ContactField{{Name: "email", Label: "Email", Type: "email"}}},
+			want:     []string{"js/components/contact-form.js"},
+			unwanted: []string{"js/components/search.js", "js/components/comparison.js", "js/pages/bookmarks.js"},
+		},
+		{
+			name:     "contact.html",
+			data:     ContactData{Step: "review"},
+			unwanted: []string{"js/components/contact-form.js"},
+		},
+		{
+			name:     "contact.html",
+			data:     ContactData{ChooseType: true},
+			unwanted: []string{"js/components/contact-form.js"},
 		},
 	} {
 		t.Run(test.name, func(t *testing.T) {

@@ -38,6 +38,7 @@ type Config struct {
 	LogDirectory      DirectoryConfig        `yaml:"log" json:"-"`
 	CacheDirectory    DirectoryConfig        `yaml:"cache" json:"-"`
 	BackupDirectory   DirectoryConfig        `yaml:"backup" json:"-"`
+	Database          DatabaseConfig         `yaml:"db" json:"-"`
 	Server            ServerConfig           `yaml:"server"`
 	Web               WebConfig              `yaml:"web"`
 	CLI               *CLIConfig             `yaml:"cli"`
@@ -212,7 +213,7 @@ type ServerConfig struct {
 	Daemonize        bool                 `yaml:"daemonize"`
 	PIDFile          bool                 `yaml:"pidfile"`
 	APIVersion       string               `yaml:"api_version"`
-	Database         DatabaseConfig       `yaml:"database"`
+	Database         DatabaseConfig       `yaml:"-" json:"-"`
 	Healthz          HealthzConfig        `yaml:"healthz"`
 	Update           *UpdateConfig        `yaml:"update"`
 	Maintenance      MaintenanceConfig    `yaml:"maintenance"`
@@ -1090,12 +1091,21 @@ type LetsEncryptConfig struct {
 
 // DatabaseConfig holds database settings.
 type DatabaseConfig struct {
-	Driver string              `yaml:"driver"`
-	URL    string              `yaml:"url"`
-	Token  string              `yaml:"token"`
-	Pool   DatabasePoolConfig  `yaml:"pool"`
-	Cache  DatabaseCacheConfig `yaml:"cache"`
-	Path   string              `yaml:"-"`
+	Driver   string              `yaml:"driver"`
+	URL      string              `yaml:"url"`
+	Token    string              `yaml:"token"`
+	Host     string              `yaml:"host"`
+	Port     string              `yaml:"port"`
+	Name     string              `yaml:"name"`
+	Username string              `yaml:"username"`
+	Password string              `yaml:"password"`
+	SSLMode  string              `yaml:"sslmode"`
+	SSLCA    string              `yaml:"ssl_ca"`
+	SSLCert  string              `yaml:"ssl_cert"`
+	SSLKey   string              `yaml:"ssl_key"`
+	Pool     DatabasePoolConfig  `yaml:"pool"`
+	Cache    DatabaseCacheConfig `yaml:"cache"`
+	Path     string              `yaml:"-"`
 }
 
 // DatabaseCacheConfig controls the SQLite mirror for remote libSQL.
@@ -1130,15 +1140,19 @@ func (c *Config) Save() error {
 		return fmt.Errorf("config: empty ConfigDir")
 	}
 	configFile := filepath.Join(c.Paths.ConfigDir, "server.yml")
-	values, err := configMap(c)
+	serializable := *c
+	serializable.Database = c.Server.Database
+	values, err := configMap(&serializable)
 	if err != nil {
 		return fmt.Errorf("marshal config: %w", err)
 	}
 	serverValues, _ := values["server"].(map[string]interface{})
-	if database, ok := serverValues["database"].(map[string]interface{}); ok {
-		if raw, ok := database["url"].(string); ok && configURLHasCredential(raw) {
-			delete(database, "url")
-		}
+	databaseValues, _ := values["db"].(map[string]interface{})
+	for _, key := range []string{"password", "token"} {
+		delete(databaseValues, key)
+	}
+	if raw, ok := databaseValues["url"].(string); ok && configURLHasCredential(raw) {
+		delete(databaseValues, "url")
 	}
 	if cache, ok := serverValues["cache"].(map[string]interface{}); ok {
 		if raw, ok := cache["url"].(string); ok && configURLHasCredential(raw) {
@@ -1146,12 +1160,12 @@ func (c *Config) Save() error {
 		}
 	}
 	serverOnly := make(map[string]interface{})
-	for _, key := range []string{"port", "address", "fqdn", "mode", "baseurl", "daemonize", "pidfile", "api_version", "debug", "database", "cache", "ssl"} {
+	for _, key := range []string{"port", "address", "fqdn", "mode", "baseurl", "daemonize", "pidfile", "api_version", "debug", "cache", "ssl"} {
 		if value, ok := serverValues[key]; ok {
 			serverOnly[key] = value
 		}
 	}
-	values = map[string]interface{}{"server": serverOnly}
+	values = map[string]interface{}{"server": serverOnly, "db": databaseValues}
 	removeNullConfigValues(values)
 	data, err := yaml.Marshal(values)
 	if err != nil {
@@ -1268,6 +1282,7 @@ func loadWithSnapshots(overrides PathConfig, previous *FileSnapshots, migrate bo
 		log.Printf("WARNING: invalid merged config; using defaults: %v", err)
 		cfg = defaults
 	}
+	cfg.Server.Database = cfg.Database
 	if secret, ok := getConfigPath(merged, "server.pages.contact.captcha_secret_key"); ok {
 		if value, isString := secret.(string); isString {
 			cfg.Server.Pages.Contact.CaptchaSecretKey = value
@@ -1344,7 +1359,7 @@ func loadWithSnapshots(overrides PathConfig, previous *FileSnapshots, migrate bo
 	validateLogsConfig(&cfg.Server.Logs, cfg.Server.Mode, configSource(sources, "server.logs", configFile))
 
 	// Resolve path variables in config
-	if _, configured := sources["server.database.url"]; !configured && cfg.Server.Database.URL == "{data_dir}/db/server.db" {
+	if _, configured := sources["db.url"]; !configured && cfg.Server.Database.URL == "{data_dir}/db/server.db" {
 		cfg.Server.Database.URL = filepath.Join(paths.DatabaseDir, "server.db")
 	}
 	cfg.Server.Database.URL = resolvePlaceholders(cfg.Server.Database.URL, paths)
@@ -1358,7 +1373,8 @@ func loadWithSnapshots(overrides PathConfig, previous *FileSnapshots, migrate bo
 		cfg.Server.Database.Cache.Path = resolvePlaceholders(cfg.Server.Database.Cache.Path, paths)
 	}
 	cfg.Server.Database.Driver = normalizeDatabaseDriver(cfg.Server.Database.Driver, cfg.Server.Database.URL)
-	validateDatabaseConfig(&cfg.Server.Database, configSource(sources, "server.database", configFile), paths.DatabaseDir)
+	validateDatabaseConfig(&cfg.Server.Database, configSource(sources, "db", configFile), paths.DatabaseDir)
+	cfg.Database = cfg.Server.Database
 	cfg.Server.Database.Path = cfg.Server.Database.URL
 
 	if migrate {
@@ -1908,8 +1924,19 @@ func setBlocklistSourceEnabled(source *BlocklistSourceConfig, enabled bool) {
 func validateDatabaseConfig(cfg *DatabaseConfig, configFile, databaseDir string) {
 	defaults := DatabasePoolConfig{MaxOpen: 25, MaxIdle: 5, MaxLifetime: "5m", MaxIdleTime: "1m"}
 	cfg.Driver = normalizeDatabaseDriver(cfg.Driver, cfg.URL)
-	if cfg.Driver != "sqlite" && cfg.Driver != "libsql" {
-		log.Printf("WARNING: invalid config value in %s for server.database.driver; using sqlite", configFile)
+	if cfg.Host == "" {
+		cfg.Host = "localhost"
+	}
+	if cfg.Name == "" {
+		cfg.Name = ProjectName
+	}
+	if cfg.Username == "" {
+		cfg.Username = ProjectName
+	}
+	switch cfg.Driver {
+	case "sqlite", "libsql", "postgres", "mysql", "mssql":
+	default:
+		log.Printf("WARNING: invalid config value in %s for db.driver; using sqlite", configFile)
 		cfg.Driver = "sqlite"
 	}
 	if cfg.Driver == "libsql" {
@@ -1917,11 +1944,11 @@ func validateDatabaseConfig(cfg *DatabaseConfig, configFile, databaseDir string)
 		validScheme := err == nil && (parsed.Scheme == "libsql" || parsed.Scheme == "https" || parsed.Scheme == "http")
 		validURL := validScheme && parsed.Hostname() != ""
 		if !validURL {
-			log.Printf("WARNING: invalid config value in %s for server.database.url; the database will remain unavailable until the URL is corrected", configFile)
+			log.Printf("WARNING: invalid config value in %s for db.url; the database will remain unavailable until the URL is corrected", configFile)
 		}
 	}
 	if cfg.Pool.MaxOpen < 1 || cfg.Pool.MaxOpen > 1000 {
-		log.Printf("WARNING: invalid config value in %s for server.database.pool.max_open; using default %d", configFile, defaults.MaxOpen)
+		log.Printf("WARNING: invalid config value in %s for db.pool.max_open; using default %d", configFile, defaults.MaxOpen)
 		cfg.Pool.MaxOpen = defaults.MaxOpen
 	}
 	if cfg.Pool.MaxIdle < 0 || cfg.Pool.MaxIdle > cfg.Pool.MaxOpen {
@@ -1929,15 +1956,15 @@ func validateDatabaseConfig(cfg *DatabaseConfig, configFile, databaseDir string)
 		if maxIdle > cfg.Pool.MaxOpen {
 			maxIdle = cfg.Pool.MaxOpen
 		}
-		log.Printf("WARNING: invalid config value in %s for server.database.pool.max_idle; using default %d", configFile, maxIdle)
+		log.Printf("WARNING: invalid config value in %s for db.pool.max_idle; using default %d", configFile, maxIdle)
 		cfg.Pool.MaxIdle = maxIdle
 	}
 	if duration, err := time.ParseDuration(strings.TrimSpace(cfg.Pool.MaxLifetime)); err != nil || duration <= 0 {
-		log.Printf("WARNING: invalid config value in %s for server.database.pool.max_lifetime; using default %s", configFile, defaults.MaxLifetime)
+		log.Printf("WARNING: invalid config value in %s for db.pool.max_lifetime; using default %s", configFile, defaults.MaxLifetime)
 		cfg.Pool.MaxLifetime = defaults.MaxLifetime
 	}
 	if duration, err := time.ParseDuration(strings.TrimSpace(cfg.Pool.MaxIdleTime)); err != nil || duration <= 0 {
-		log.Printf("WARNING: invalid config value in %s for server.database.pool.max_idle_time; using default %s", configFile, defaults.MaxIdleTime)
+		log.Printf("WARNING: invalid config value in %s for db.pool.max_idle_time; using default %s", configFile, defaults.MaxIdleTime)
 		cfg.Pool.MaxIdleTime = defaults.MaxIdleTime
 	}
 	if cfg.Cache.Path == "" {
@@ -2414,13 +2441,15 @@ func validateI2PConfig(cfg *I2PConfig, configFile string) {
 		return
 	}
 	defaults := &I2PConfig{
-		Enabled: isApplicationContainer(), SAMAddress: "127.0.0.1:7656", VirtualPort: 80,
+		Enabled: isApplicationContainer(), VirtualPort: 80,
 		InboundLength: 3, OutboundLength: 3, InboundQuantity: 5, OutboundQuantity: 5,
 		SignatureType: 7, BootstrapTimeout: "300s",
 	}
-	if host, port, err := net.SplitHostPort(cfg.SAMAddress); err != nil || host == "" || !validPort(port) {
-		log.Printf("WARNING: invalid config value in %s for server.i2p.sam_address; using default %s", configFile, defaults.SAMAddress)
-		cfg.SAMAddress = defaults.SAMAddress
+	if cfg.SAMAddress != "" {
+		if host, port, err := net.SplitHostPort(cfg.SAMAddress); err != nil || host == "" || !validPort(port) {
+			log.Printf("WARNING: invalid config value in %s for server.i2p.sam_address; using default %s", configFile, defaults.SAMAddress)
+			cfg.SAMAddress = defaults.SAMAddress
+		}
 	}
 	if cfg.VirtualPort < 1 || cfg.VirtualPort > 65535 {
 		log.Printf("WARNING: invalid config value in %s for server.i2p.virtual_port; using default %d", configFile, defaults.VirtualPort)
@@ -3372,13 +3401,19 @@ func defaultConfig(paths PathConfig) *Config {
 		hostname = ""
 	}
 
-	return &Config{
+	cfg := &Config{
 		ConfigDirectory: DirectoryConfig{Dir: paths.ConfigDir},
 		DataDirectory:   DirectoryConfig{Dir: paths.DataDir},
 		LogDirectory:    DirectoryConfig{Dir: paths.LogDir},
 		CacheDirectory:  DirectoryConfig{Dir: paths.CacheDir},
 		BackupDirectory: DirectoryConfig{Dir: paths.BackupDir},
-		CLI:             &CLIConfig{},
+		Database: DatabaseConfig{
+			Driver: "sqlite", URL: "{data_dir}/db/server.db", Path: "{data_dir}/db/server.db",
+			Host: "localhost", Name: ProjectName, Username: ProjectName,
+			Pool:  DatabasePoolConfig{MaxOpen: 25, MaxIdle: 5, MaxLifetime: "5m", MaxIdleTime: "1m"},
+			Cache: DatabaseCacheConfig{Path: "{data_dir}/db/cache.db", SyncInterval: "30s", MaxAge: "1h"},
+		},
+		CLI: &CLIConfig{},
 		Web: WebConfig{
 			UI:      WebUIConfig{Theme: "dark"},
 			Robots:  RobotsConfig{Allow: []string{"/", "/api"}, Deny: []string{}},
@@ -3460,7 +3495,6 @@ func defaultConfig(paths PathConfig) *Config {
 			},
 			I2P: &I2PConfig{
 				Enabled:          isApplicationContainer(),
-				SAMAddress:       "127.0.0.1:7656",
 				VirtualPort:      80,
 				InboundLength:    3,
 				OutboundLength:   3,
@@ -3474,13 +3508,8 @@ func defaultConfig(paths PathConfig) *Config {
 			Backup:     &BackupConfig{Retention: BackupRetentionConfig{MaxBackups: 1, MaxTotalSize: "10%"}},
 			APIVersion: "v1",
 			BaseURL:    "/",
-			Database: DatabaseConfig{
-				Driver: "sqlite", URL: "{data_dir}/db/server.db", Path: "{data_dir}/db/server.db",
-				Pool:  DatabasePoolConfig{MaxOpen: 25, MaxIdle: 5, MaxLifetime: "5m", MaxIdleTime: "1m"},
-				Cache: DatabaseCacheConfig{Path: "{data_dir}/db/cache.db", SyncInterval: "30s", MaxAge: "1h"},
-			},
-			Healthz: HealthzConfig{Root: HealthzRootConfig{Enabled: false}},
-			Update:  &UpdateConfig{Branch: "stable"},
+			Healthz:    HealthzConfig{Root: HealthzRootConfig{Enabled: false}},
+			Update:     &UpdateConfig{Branch: "stable"},
 			Maintenance: MaintenanceConfig{
 				SelfHealing: SelfHealingConfig{RetryInterval: "30s", MaxAttempts: 0},
 				Cleanup:     MaintenanceCleanupConfig{DiskThreshold: 90, LogRetentionDays: 7},
@@ -3569,6 +3598,8 @@ func defaultConfig(paths PathConfig) *Config {
 		},
 		Paths: paths,
 	}
+	cfg.Server.Database = cfg.Database
+	return cfg
 }
 
 func boolPointer(value bool) *bool { return &value }

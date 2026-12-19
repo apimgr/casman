@@ -381,14 +381,14 @@ server:
     block_profile_rate: 1
     mutex_profile_fraction: 1
     runtime_endpoints: true
-  database:
-    driver: sqlite
-    url: "{data_dir}/db/server.db"
-    pool:
-      max_open: 25
-      max_idle: 5
-      max_lifetime: 5m
-      max_idle_time: 1m
+db:
+  driver: sqlite
+  url: "{data_dir}/db/server.db"
+  pool:
+    max_open: 25
+    max_idle: 5
+    max_lifetime: 5m
+    max_idle_time: 1m
   cache:
     type: memory
     url: ""
@@ -994,11 +994,12 @@ every-start flag.
 | Variable | Purpose |
 |----------|---------|
 | `DATABASE_URL` | Full database connection string; takes precedence over the separate database variables below |
-| `DB_TYPE` | First-run database driver: `sqlite` (`sqlite3`) or `libsql` (`turso`), case-insensitive |
+| `DB_TYPE` | First-run database driver: `sqlite` (`sqlite3`), `libsql` (`turso`), `postgres` (`pgsql`, `postgresql`), `mysql` (`mariadb`), or `mssql`; case-insensitive |
 | `DATABASE_DRIVER` | Deprecated alias for `DB_TYPE`; `DB_TYPE` wins when both differ |
-| `DB_HOST` | First-run database host for libSQL, or an absolute path / `file:` URL for SQLite |
+| `DB_HOST` | First-run host for a remote database, libSQL hostname, Unix socket, or an absolute path / `file:` URL for SQLite |
+| `DB_PORT`, `DB_NAME`, `DB_USER` | First-run database port, name, and username |
+| `DB_PASSWORD` | First-run database password; stored only in `secrets.yml` |
 | `DB_TOKEN` | First-run libSQL token; stored only in `secrets.yml` |
-| `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD` | Unsupported by SQLite and libSQL; ignored with one warning |
 | `CACHE_URL` | Full `redis://`, `rediss://`, `valkey://`, `valkeys://`, or Unix-socket `unix://` connection string; takes precedence over separate cache variables |
 | `CACHE_TYPE` | First-run cache type: `valkey`, `redis`, `memory`, or `none` |
 | `CACHE_HOST` | First-run cache host or Unix socket |
@@ -1008,9 +1009,10 @@ every-start flag.
 | `CACHE_PASSWORD` | First-run cache password; stored only in `secrets.yml` |
 | `APPLICATION_NAME`, `APPLICATION_TAGLINE` | First-run branding title and tagline |
 
-SQLite is the default database. For a remote libSQL/Turso database, set
-`server.database.driver: libsql`, provide a `libsql://` or `https://` URL, and
-store its token as `server.database.token` in `secrets.yml`. A self-hosted
+SQLite is the default database. Database settings live under the root `db:`
+key. For a remote libSQL/Turso database, set `db.driver: libsql`, provide a
+`libsql://` or `https://` URL, and store its token as `db.token` in
+`secrets.yml`. A self-hosted
 `http://` URL is accepted only for loopback or private-network addresses.
 Legacy URL tokens (`authToken`, `auth_token`, or `jwt`) are moved to the
 separate token field during configuration loading; the saved URL no longer
@@ -1030,14 +1032,13 @@ application secrets remain encrypted in the mirror. Its directory is mode
 `0700` and the database file is mode `0600`.
 
 ```yaml
-server:
-  database:
-    driver: libsql
-    url: ${DATABASE_URL}
-    cache:
-      path: "{data_dir}/db/cache.db"
-      sync_interval: 30s
-      max_age: 1h
+db:
+  driver: libsql
+  url: ${DATABASE_URL}
+  cache:
+    path: "{data_dir}/db/cache.db"
+    sync_interval: 30s
+    max_age: 1h
 ```
 
 The mirror keeps every mirrored table synchronized in the background. While
@@ -1134,7 +1135,7 @@ server:
     enabled: false
     expose: false
     binary: ""
-    sam_address: 127.0.0.1:7656
+    sam_address: ""
     virtual_port: 80
     inbound_length: 3
     outbound_length: 3

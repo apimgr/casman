@@ -32,6 +32,18 @@ var publicIPServices = []string{
 // RefreshPublicIPs updates the public IPv4 and IPv6 addresses used when no
 // configured host name or machine name resolves.
 func RefreshPublicIPs(ctx context.Context) error {
+	return refreshPublicIPs(ctx, nil)
+}
+
+// RefreshPublicIPsWithClient resolves the public addresses through client.
+func RefreshPublicIPsWithClient(ctx context.Context, client *http.Client) error {
+	if client == nil {
+		return fmt.Errorf("public IP HTTP client is required")
+	}
+	return refreshPublicIPs(ctx, client)
+}
+
+func refreshPublicIPs(ctx context.Context, client *http.Client) error {
 	publicIPState.refresh.Lock()
 	defer publicIPState.refresh.Unlock()
 	publicIPState.mu.RLock()
@@ -47,11 +59,11 @@ func RefreshPublicIPs(ctx context.Context) error {
 	}
 	results := make(chan result, 2)
 	go func() {
-		ip, err := lookupPublicIP(ctx, 6, publicIPServices)
+		ip, err := lookupPublicIPWithClient(ctx, 6, publicIPServices, client)
 		results <- result{family: 6, ip: ip, err: err}
 	}()
 	go func() {
-		ip, err := lookupPublicIP(ctx, 4, publicIPServices)
+		ip, err := lookupPublicIPWithClient(ctx, 4, publicIPServices, client)
 		results <- result{family: 4, ip: ip, err: err}
 	}()
 	first, second := <-results, <-results
@@ -85,6 +97,10 @@ func RefreshPublicIPs(ctx context.Context) error {
 }
 
 func lookupPublicIP(ctx context.Context, family int, services []string) (string, error) {
+	return lookupPublicIPWithClient(ctx, family, services, nil)
+}
+
+func lookupPublicIPWithClient(ctx context.Context, family int, services []string, client *http.Client) (string, error) {
 	network := "tcp4"
 	if family == 6 {
 		network = "tcp6"
@@ -98,20 +114,28 @@ func lookupPublicIP(ctx context.Context, family int, services []string) (string,
 			failures = append(failures, err.Error())
 			continue
 		}
-		transport := &http.Transport{DialContext: func(ctx context.Context, _, address string) (net.Conn, error) {
-			return (&net.Dialer{Timeout: 3 * time.Second}).DialContext(ctx, network, address)
-		}}
-		client := &http.Client{Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-		response, err := client.Do(request)
+		activeClient := client
+		var transport *http.Transport
+		if activeClient == nil {
+			transport = &http.Transport{DialContext: func(ctx context.Context, _, address string) (net.Conn, error) {
+				return (&net.Dialer{Timeout: 3 * time.Second}).DialContext(ctx, network, address)
+			}}
+			activeClient = &http.Client{Transport: transport, Timeout: 4 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+		}
+		response, err := activeClient.Do(request)
 		if err != nil {
 			cancel()
-			transport.CloseIdleConnections()
+			if transport != nil {
+				transport.CloseIdleConnections()
+			}
 			failures = append(failures, err.Error())
 			continue
 		}
 		body, readErr := io.ReadAll(io.LimitReader(response.Body, 65))
 		closeErr := response.Body.Close()
-		transport.CloseIdleConnections()
+		if transport != nil {
+			transport.CloseIdleConnections()
+		}
 		cancel()
 		if response.StatusCode != http.StatusOK {
 			failures = append(failures, fmt.Sprintf("%s returned HTTP %d", service, response.StatusCode))

@@ -34,7 +34,7 @@ func (s *Server) runUpdateCheck(ctx context.Context, scheduled bool) error {
 	if updateConfig == nil {
 		updateConfig = &config.UpdateConfig{Branch: "stable"}
 	}
-	client := updater.NewServerReleaseClient(nil)
+	client := updater.NewServerReleaseClient(s.OutboundHTTPClient(30 * time.Second))
 	releases, err := client.Fetch(ctx)
 	if err != nil {
 		return fmt.Errorf("check server release catalog: %w", err)
@@ -94,7 +94,7 @@ func (s *Server) runUpdateCheck(ctx context.Context, scheduled bool) error {
 		log.Printf("INFO: server update %s already failed; waiting for the next release", latest)
 		return nil
 	}
-	if err := updater.StageServerRelease(ctx, selected, active.Paths.DataDir, nil); err != nil {
+	if err := updater.StageServerRelease(ctx, selected, active.Paths.DataDir, s.OutboundHTTPClient(5*time.Minute)); err != nil {
 		s.recordUpdateFailure(latest, err)
 		return fmt.Errorf("stage server update %s: %w", latest, err)
 	}

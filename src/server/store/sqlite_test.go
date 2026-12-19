@@ -81,6 +81,23 @@ func TestSQLiteReadTimeoutsFollowQueryClass(t *testing.T) {
 	}
 }
 
+func TestDatabaseWriteTimeoutMatchesTransactionContract(t *testing.T) {
+	for _, test := range []struct {
+		name   string
+		remote bool
+		want   time.Duration
+	}{
+		{name: "SQLite", want: sqliteWriteTimeout},
+		{name: "remote SQL", remote: true, want: remoteTransactionTimeout},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			if got := databaseWriteTimeout(&DB{remote: test.remote}); got != test.want {
+				t.Fatalf("databaseWriteTimeout() = %s, want %s", got, test.want)
+			}
+		})
+	}
+}
+
 func TestSQLiteConcurrentReadersAndWriters(t *testing.T) {
 	db := newTestDB(t)
 	if err := db.Write(context.Background(), func(tx *sql.Tx) error {

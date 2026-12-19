@@ -30,20 +30,21 @@ var (
 
 // Manager routes standard application log records to their configured files.
 type Manager struct {
-	mu             sync.Mutex
-	dir            string
-	level          string
-	configs        map[string]filePolicy
-	files          map[string]*os.File
-	opened         map[string]time.Time
-	pruned         map[string]time.Time
-	previous       io.Writer
-	console        io.Writer
-	previousFlags  int
-	previousPrefix string
-	closed         bool
-	remoteSyslog   *remoteSyslogSink
-	remoteLoki     *remoteLokiSink
+	mu               sync.Mutex
+	dir              string
+	level            string
+	configs          map[string]filePolicy
+	files            map[string]*os.File
+	opened           map[string]time.Time
+	pruned           map[string]time.Time
+	previous         io.Writer
+	console          io.Writer
+	previousFlags    int
+	previousPrefix   string
+	closed           bool
+	remoteSyslog     *remoteSyslogSink
+	remoteLoki       *remoteLokiSink
+	remoteHTTPClient *http.Client
 }
 
 type filePolicy struct {
@@ -130,6 +131,9 @@ func (m *Manager) Apply(cfg *config.Config) error {
 		remoteSyslog.Close()
 		return fmt.Errorf("configure remote Loki: %w", err)
 	}
+	if m.remoteHTTPClient != nil {
+		remoteLoki.setHTTPClient(m.remoteHTTPClient)
+	}
 	policies := map[string]filePolicy{
 		"access":   {format: cfg.Server.Logs.Access.Format, custom: cfg.Server.Logs.Defaults.Custom, rotate: choose(cfg.Server.Logs.Access.Rotate, cfg.Server.Logs.Defaults.Rotate), keep: choose(cfg.Server.Logs.Access.Keep, cfg.Server.Logs.Defaults.Keep), compress: cfg.Server.Logs.Defaults.Compress, enabled: true},
 		"server":   {format: cfg.Server.Logs.Server.Format, rotate: choose(cfg.Server.Logs.Server.Rotate, cfg.Server.Logs.Defaults.Rotate), keep: choose(cfg.Server.Logs.Server.Keep, cfg.Server.Logs.Defaults.Keep), compress: cfg.Server.Logs.Defaults.Compress, enabled: true},
@@ -175,6 +179,19 @@ func (m *Manager) Apply(cfg *config.Config) error {
 	previousRemote.Close()
 	previousLoki.Close()
 	return nil
+}
+
+// SetRemoteHTTPClient configures the client used by app-owned remote log sinks.
+func (m *Manager) SetRemoteHTTPClient(client *http.Client) {
+	if m == nil || client == nil {
+		return
+	}
+	m.mu.Lock()
+	m.remoteHTTPClient = client
+	if m.remoteLoki != nil {
+		m.remoteLoki.setHTTPClient(client)
+	}
+	m.mu.Unlock()
 }
 
 // LogAccess records one HTTP request, suppressing successful health checks.

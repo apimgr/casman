@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"testing"
@@ -548,6 +549,114 @@ func TestContactPageAndSecurityAPIResponses(t *testing.T) {
 	}
 	if !strings.Contains(securityText.Body.String(), "Policy: http://disclosure.example.test/server/security/policy") || !strings.Contains(securityText.Body.String(), "Canonical: http://disclosure.example.test/.well-known/security.txt") {
 		t.Fatalf("security.txt URLs were not resolved from the request host: %q", securityText.Body.String())
+	}
+}
+
+func TestContactHTMLFormsExposeOnlyTheSelectedTypeFields(t *testing.T) {
+	h := newContactTestHandlers(t)
+	h.contact.contacts.Admin.Email = "admin@example.test"
+	mainContent := func(path string) string {
+		t.Helper()
+		response := httptest.NewRecorder()
+		h.Contact(response, httptest.NewRequest(http.MethodGet, path, nil))
+		if response.Code != http.StatusOK {
+			t.Fatalf("GET %s = %d: %s", path, response.Code, response.Body.String())
+		}
+		body := response.Body.String()
+		start := strings.Index(body, "<main")
+		if start < 0 {
+			t.Fatalf("GET %s has no main element", path)
+		}
+		end := strings.Index(body[start:], "</main>")
+		if end < 0 {
+			t.Fatalf("GET %s has an unterminated main element", path)
+		}
+		return body[start : start+end+len("</main>")]
+	}
+
+	chooser := mainContent("/server/contact")
+	if strings.Contains(chooser, "<input") || strings.Contains(chooser, "<select") || strings.Contains(chooser, "<textarea") {
+		t.Fatalf("contact chooser contains form controls: %s", chooser)
+	}
+	if strings.Count(chooser, "<section") != 3 || !strings.Contains(chooser, "This form is only for security reports") || !strings.Contains(chooser, "href=\"/server/contact?type=abuse\"") || !strings.Contains(chooser, "href=\"/server/contact?type=dmca\"") || !strings.Contains(chooser, "href=\"/server/contact?type=privacy\"") {
+		t.Fatalf("contact chooser does not have its exact sections and offered types: %s", chooser)
+	}
+	if strings.Contains(chooser, "admin@example.test") {
+		t.Fatalf("contact chooser exposes an administrator address: %s", chooser)
+	}
+	unknownType := mainContent("/server/contact?type=support")
+	if unknownType != chooser {
+		t.Fatalf("unknown contact type did not render the chooser; got %s", unknownType)
+	}
+
+	securityID := h.contact.securityID(time.Now().UTC().Unix() / securityWindowSeconds)
+	forms := []struct {
+		name     string
+		path     string
+		fields   []string
+		required []string
+		noFields []string
+	}{
+		{
+			name: "abuse", path: "/server/contact?type=abuse",
+			fields:   []string{"csrf_token", "form_token", "captcha_id", "step", "type", "website", "name", "email", "reported_url", "reason", "subject", "message", "captcha"},
+			required: []string{"name", "email", "reported_url", "reason", "subject", "message", "captcha"},
+			noFields: []string{"copyrighted_work", "request_kind", "summary", "steps_to_reproduce"},
+		},
+		{
+			name: "dmca", path: "/server/contact?type=dmca",
+			fields:   []string{"csrf_token", "form_token", "captcha_id", "step", "type", "website", "name", "email", "reported_url", "copyrighted_work", "good_faith", "accuracy", "signature", "subject", "message", "captcha"},
+			required: []string{"name", "email", "reported_url", "copyrighted_work", "good_faith", "accuracy", "signature", "subject", "message", "captcha"},
+			noFields: []string{"reason", "request_kind", "summary", "steps_to_reproduce"},
+		},
+		{
+			name: "privacy", path: "/server/contact?type=privacy",
+			fields:   []string{"csrf_token", "form_token", "captcha_id", "step", "type", "website", "name", "email", "request_kind", "subject", "message", "captcha"},
+			required: []string{"name", "email", "request_kind", "subject", "message", "captcha"},
+			noFields: []string{"reported_url", "reason", "copyrighted_work", "summary", "steps_to_reproduce"},
+		},
+		{
+			name: "security", path: "/server/contact?security_id=" + url.QueryEscape(securityID),
+			fields:   []string{"csrf_token", "form_token", "captcha_id", "step", "security_id", "website", "name", "email", "researcher_gpg", "component", "component_other", "reported_url", "severity", "summary", "steps_to_reproduce", "impact", "suggested_fix", "cve_requested", "disclosure_days", "credit_preference", "credit_handle", "coordinated_agreement", "captcha"},
+			required: []string{"name", "email", "component", "severity", "summary", "steps_to_reproduce", "impact", "credit_preference", "coordinated_agreement", "captcha"},
+			noFields: []string{"type", "reason", "request_kind", "subject", "message", "copyrighted_work"},
+		},
+	}
+	fieldPattern := regexp.MustCompile(`(?s)<(?:input|select|textarea)\b[^>]*\bname="([^"]+)"[^>]*>`)
+	for _, test := range forms {
+		t.Run(test.name, func(t *testing.T) {
+			main := mainContent(test.path)
+			matches := fieldPattern.FindAllStringSubmatch(main, -1)
+			gotFields := make([]string, 0, len(matches))
+			for _, match := range matches {
+				gotFields = append(gotFields, match[1])
+			}
+			if strings.Join(gotFields, ",") != strings.Join(test.fields, ",") {
+				t.Fatalf("rendered field names = %v, want %v", gotFields, test.fields)
+			}
+			for _, name := range test.noFields {
+				if strings.Contains(main, `name="`+name+`"`) {
+					t.Errorf("%s form contains field %q from another type", test.name, name)
+				}
+			}
+			for _, name := range test.required {
+				found := false
+				for _, match := range matches {
+					if match[1] == name {
+						found = strings.Contains(match[0], " required")
+						break
+					}
+				}
+				if !found {
+					t.Errorf("required visible field %q lacks required attribute", name)
+				}
+			}
+			for _, match := range matches {
+				if strings.Contains(match[0], `type="hidden"`) && strings.Contains(match[0], " required") {
+					t.Errorf("hidden field %q has a required attribute", match[1])
+				}
+			}
+		})
 	}
 }
 

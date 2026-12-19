@@ -117,7 +117,7 @@
 
 
     function tr(key, values) {
-        let message = frontendMessages[key] || key;
+        let message = frontendMessages[key] || frontendMessages.translation_unavailable || '';
         Object.keys(values || {}).forEach(name => {
             message = message.split('{' + name + '}').join(String(values[name]));
         });
