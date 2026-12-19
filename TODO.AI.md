@@ -678,7 +678,9 @@ coverage before synchronizing the sitemap and user documentation.
   AI.md's SSL-expiry and Tor-address-regeneration events now have production
   emitters with sanitized details and event tests. Additional event-specific
   regressions now cover self-healing exhaustion audit and notification, backup disk-space skipping
-  and archive-verification failure, and scheduler-task disable. The focused
+  and archive-verification failure, and scheduler-task disable. Remote database
+  degradation, journal conflicts, and recovery now emit the canonical `db.*`
+  event names from AI.md; focused store/server tests verify all three. The focused
   Docker server, Tor, backup, and CLI package tests pass. The full prescribed
   `make test` gate also passes, including vet, staticcheck, govulncheck,
   license/script checks, all packages at 64.8% total coverage, and Docker

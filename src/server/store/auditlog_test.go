@@ -32,6 +32,24 @@ func TestOpenAuditLogWithModeRejectsOtherPermissions(t *testing.T) {
 	}
 }
 
+func TestRemoteDegradedUsesCanonicalAuditEvent(t *testing.T) {
+	db := newTestDB(t)
+	auditPath := filepath.Join(t.TempDir(), "audit.log")
+	if err := db.SetAuditLog(auditPath); err != nil {
+		t.Fatal(err)
+	}
+	db.remote = true
+	db.cache = &remoteSQLiteCache{readConn: db.readConn, writeConn: db.writeConn, wake: make(chan struct{}, 1)}
+	db.markRemoteDegraded("remote connection failed")
+	content, err := os.ReadFile(auditPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(content), `"event":"db.degraded"`) {
+		t.Fatalf("audit log omitted canonical degraded event: %s", content)
+	}
+}
+
 func TestAuditLogWritesChainedJSONL(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "audit.log")
 	writer, err := OpenAuditLog(path)

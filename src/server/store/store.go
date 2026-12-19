@@ -317,7 +317,7 @@ func (db *DB) markRemoteDegraded(reason string) {
 		reason = "remote connection probe failed"
 	}
 	log.Printf("ERROR: Database degraded: the remote database is unreachable (%s); running from the local SQLite mirror. Fix the remote database now: writes are kept locally and synced when it returns.", reason)
-	_ = db.LogAudit(AuditEvent{Level: "error", Category: "system", Action: "database.degraded", ActorType: "system", Details: fmt.Sprintf(`{"error":%q,"since":%q}`, reason, since.Format(time.RFC3339)), Success: false})
+	_ = db.LogAudit(AuditEvent{Level: "error", Category: "system", Action: "db.degraded", ActorType: "system", Details: fmt.Sprintf(`{"error":%q,"since":%q}`, reason, since.Format(time.RFC3339)), Success: false})
 	db.remoteRecoveryMu.RLock()
 	offlineObserver := db.remoteOfflineObserver
 	db.remoteRecoveryMu.RUnlock()

@@ -930,6 +930,68 @@ func TestRemoteRecoveryWaitsForObserverSuccess(t *testing.T) {
 	}
 }
 
+func TestRemoteRecoveryConflictUsesCanonicalAuditEvent(t *testing.T) {
+	root := t.TempDir()
+	remote, err := sql.Open("sqlite", filepath.Join(root, "remote.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = remote.Close() }()
+	if _, err := remote.Exec(`CREATE TABLE srv_items (id INTEGER PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT NOT NULL);
+		INSERT INTO srv_items(id,value,updated_at) VALUES(1,'before','2026-01-01T00:00:00Z')`); err != nil {
+		t.Fatal(err)
+	}
+	cache, err := openRemoteSQLiteCache(DatabaseCacheConfig{Path: filepath.Join(root, "cache", "cache.db")}, configuredConnectionPool(0, 0, "", ""))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		_ = cache.readConn.Close()
+		_ = cache.writeConn.Close()
+	}()
+	if _, err := cache.writeConn.Exec(`CREATE TABLE items (id INTEGER PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT NOT NULL)`); err != nil {
+		t.Fatal(err)
+	}
+	if err := installMirrorJournalTriggers(cache); err != nil {
+		t.Fatal(err)
+	}
+	db := &DB{conn: remote, readConn: remote, writeConn: remote, remote: true, cache: cache}
+	auditPath := filepath.Join(root, "audit.log")
+	if err := db.SetAuditLog(auditPath); err != nil {
+		t.Fatal(err)
+	}
+	if err := cache.sync(context.Background(), db); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := cache.writeConn.Exec(`UPDATE mirror_state SET degraded=1 WHERE id=1`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.writeMirrorOffline(context.Background(), func(tx *sql.Tx) error {
+		_, err := tx.Exec(`UPDATE items SET value='offline',updated_at='2026-01-02T00:00:00Z' WHERE id=1`)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := remote.Exec(`UPDATE srv_items SET value='remote',updated_at='2026-01-03T00:00:00Z' WHERE id=1`); err != nil {
+		t.Fatal(err)
+	}
+	db.remoteRecoveryPending.Store(true)
+	if err := cache.replayJournal(context.Background(), db); err != nil {
+		t.Fatalf("replay conflicting offline write: %v", err)
+	}
+	content, err := os.ReadFile(auditPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(content), `"event":"db.sync_conflict"`) {
+		t.Fatalf("audit log omitted canonical conflict event: %s", content)
+	}
+	var value string
+	if err := remote.QueryRow(`SELECT value FROM srv_items WHERE id=1`).Scan(&value); err != nil || value != "remote" {
+		t.Fatalf("conflicting remote value = %q, %v; want remote", value, err)
+	}
+}
+
 func TestRemoteRecoveryObserverWritesToRecoveredPrimary(t *testing.T) {
 	root := t.TempDir()
 	remote, err := sql.Open("sqlite", filepath.Join(root, "remote.db"))

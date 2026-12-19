@@ -392,7 +392,7 @@ func (cache *remoteSQLiteCache) replayJournal(ctx context.Context, db *DB) error
 				return fmt.Errorf("encode journal conflict details: %w", err)
 			}
 			if err := db.LogAudit(AuditEvent{
-				Level: "warning", Category: "system", Action: "database.sync_conflict",
+				Level: "warning", Category: "system", Action: "db.sync_conflict",
 				ActorType: "system", TargetType: entry.table, TargetID: entry.rowKey,
 				Details: string(details), Success: false,
 			}); err != nil {

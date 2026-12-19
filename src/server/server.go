@@ -2692,7 +2692,7 @@ func (s *Server) recordRemoteDatabaseRecovery(database *store.DB) {
 		"duration": duration, "replayed_writes": replayed, "conflicts": conflicts,
 	})
 	s.logAudit(store.AuditEvent{
-		Level: "info", Category: "system", Action: "database.recovered",
+		Level: "info", Category: "system", Action: "db.recovered",
 		ActorType: "system", Details: string(details), Success: true,
 	})
 	if s.notifier != nil {

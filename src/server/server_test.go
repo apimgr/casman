@@ -104,6 +104,30 @@ func TestDatabaseMaintenanceAuditEventsUseSystemIdentity(t *testing.T) {
 	}
 }
 
+func TestRemoteDatabaseRecoveryUsesCanonicalAuditEvent(t *testing.T) {
+	directory := t.TempDir()
+	cfg := &config.Config{}
+	handlers := handler.New(cfg, "1.0.0", "commit", "date")
+	if err := handlers.Init(filepath.Join(directory, "server.db")); err != nil {
+		t.Fatalf("initialize handlers: %v", err)
+	}
+	t.Cleanup(func() { _ = handlers.Close() })
+	database := handlers.Database()
+	auditPath := filepath.Join(directory, "logs", "audit.log")
+	if err := database.SetAuditLog(auditPath); err != nil {
+		t.Fatal(err)
+	}
+	server := &Server{handlers: handlers}
+	server.recordRemoteDatabaseRecovery(database)
+	content, err := os.ReadFile(auditPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(content), `"event":"db.recovered"`) {
+		t.Fatalf("audit log omitted canonical recovery event: %s", content)
+	}
+}
+
 func TestDatabaseMaintenanceTransitionsReachAuthoritativeAuditLog(t *testing.T) {
 	dir := t.TempDir()
 	cfg := &config.Config{}
