@@ -85,9 +85,13 @@ func TestParseClientShellErrorsUseSelectedLanguage(t *testing.T) {
 }
 
 func TestParseClientFlagsRejectsUndocumentedOutputFlags(t *testing.T) {
-	for _, args := range [][]string{{"--format", "json"}, {"--verbose"}, {"--quiet"}, {"--pager"}, {"--no-pager"}} {
+	for _, args := range [][]string{{"--output", "json"}, {"--verbose"}, {"--quiet"}, {"--pager"}, {"--no-pager"}} {
 		if _, err := parseClientFlags(args); err == nil {
 			t.Errorf("parseClientFlags(%q) accepted an undocumented flag", args)
 		}
+	}
+	parsed, err := parseClientFlags([]string{"--format", "json", "health"})
+	if err != nil || parsed.format != "json" {
+		t.Fatalf("parse canonical --format flag = %+v, %v", parsed, err)
 	}
 }

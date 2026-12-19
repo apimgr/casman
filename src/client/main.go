@@ -318,6 +318,9 @@ func resolveClientConfig(flags clientFlags) (*cmd.Config, []string, error) {
 	}
 	config, err := loadClientConfig(path)
 	if errors.Is(err, os.ErrNotExist) {
+		if !isDefaultClientConfigDirectory(filepath.Dir(path)) {
+			return nil, nil, fmt.Errorf("read CLI config %s: %w", path, err)
+		}
 		config = defaultClientConfig()
 	} else if err != nil {
 		return nil, nil, err
@@ -342,7 +345,7 @@ func resolveClientConfig(flags clientFlags) (*cmd.Config, []string, error) {
 	if !validOutputFormat(format) {
 		message := i18n.TranslateFormat(language, "cli.client_config.invalid_output_format", map[string]string{"setting": "output.format", "format": format})
 		if formatFlag != "" {
-			message = i18n.TranslateFormat(language, "cli.client_config.invalid_output_format", map[string]string{"setting": "--output", "format": format})
+			message = i18n.TranslateFormat(language, "cli.client_config.invalid_output_format", map[string]string{"setting": "--format", "format": format})
 			return nil, nil, usageError(message)
 		}
 		return nil, nil, errors.New(message)
@@ -443,28 +446,28 @@ func resolveClientConfig(flags clientFlags) (*cmd.Config, []string, error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	logLevel := strings.ToLower(strings.TrimSpace(configValue(config, "logging", "level")))
+	logLevel := strings.ToLower(strings.TrimSpace(configValue(config, "log", "level")))
 	if logLevel == "" {
 		logLevel = "warn"
 	}
 	if logLevel != "debug" && logLevel != "info" && logLevel != "warn" && logLevel != "error" {
-		return nil, nil, errors.New(i18n.TranslateFormat(language, "cli.client_config.invalid_choice", map[string]string{"setting": "logging.level", "choices": "debug, info, warn, or error"}))
+		return nil, nil, errors.New(i18n.TranslateFormat(language, "cli.client_config.invalid_choice", map[string]string{"setting": "log.level", "choices": "debug, info, warn, or error"}))
 	}
 	if verbose || debug {
 		logLevel = "debug"
 	}
-	logRotate := strings.TrimSpace(configValue(config, "logging", "rotate"))
+	logRotate := strings.TrimSpace(configValue(config, "log", "rotate"))
 	if logRotate == "" {
 		logRotate = "weekly,50MB"
 	}
-	logKeep := strings.TrimSpace(configValue(config, "logging", "keep"))
+	logKeep := strings.TrimSpace(configValue(config, "log", "keep"))
 	if logKeep == "" {
 		logKeep = "none"
 	}
 	if err := logging.Validate(logRotate, logKeep); err != nil {
 		return nil, nil, err
 	}
-	logFile := strings.TrimSpace(configValue(config, "logging", "file"))
+	logFile := strings.TrimSpace(configValue(config, "log", "file"))
 	if logFile == "~" || hasClientHomePrefix(logFile, runtime.GOOS == "windows") {
 		home, homeErr := os.UserHomeDir()
 		if homeErr != nil {
@@ -582,7 +585,7 @@ func resolveClientConfig(flags clientFlags) (*cmd.Config, []string, error) {
 }
 
 func persistValidatedTokenFlag(flags clientFlags, cfg *cmd.Config) error {
-	if !flags.tokenSet || cfg == nil || cfg.ServerURL == "" || !validClientTokenSyntax(cfg.Token) {
+	if !flags.tokenSet || cfg == nil || cfg.ServerURL == "" || !validClientTokenSyntax(cfg.Token) || !isDefaultClientConfigDirectory(filepath.Dir(cfg.ConfigPath)) {
 		return nil
 	}
 	stored, err := loadClientConfig(cfg.ConfigPath)
@@ -718,7 +721,7 @@ func saveClientSetupConfigDefault(path, serverURL, token string) error {
 }
 
 func saveClientSetupChoices(path, serverURL, token string, saveConfig, setAsDefault bool) error {
-	if !saveConfig {
+	if !saveConfig || !isDefaultClientConfigDirectory(filepath.Dir(path)) {
 		return nil
 	}
 	if err := saveClientSetupConfig(path, serverURL, token); err != nil {
@@ -848,10 +851,10 @@ func detectMode(args []string) string {
 
 func selectDisplayMode(args []string, configured string, env display.DisplayEnv, guiBuilt bool) (string, error) {
 	configFlags := map[string]bool{
-		"--config": true, "--server": true, "--token": true, "--token-file": true, "--debug": true, "--output": true, "--limit": true,
+		"--config": true, "--server": true, "--token": true, "--token-file": true, "--debug": true, "--format": true, "--limit": true,
 		"--color": true, "--lang": true,
 	}
-	valueFlags := map[string]bool{"--config": true, "--server": true, "--token": true, "--token-file": true, "--output": true, "--color": true, "--lang": true, "--limit": true}
+	valueFlags := map[string]bool{"--config": true, "--server": true, "--token": true, "--token-file": true, "--format": true, "--color": true, "--lang": true, "--limit": true}
 	for i := 0; i < len(args); i++ {
 		arg := args[i]
 		if !strings.HasPrefix(arg, "-") {
@@ -903,9 +906,6 @@ func selectDisplayMode(args []string, configured string, env display.DisplayEnv,
 	}
 	if env.IsTerminal {
 		return modeTUI, nil
-	}
-	if env.TerminalType != "" {
-		return modePlain, nil
 	}
 	return "", errors.New("headless: the CLI requires an interactive terminal or supported local display")
 }

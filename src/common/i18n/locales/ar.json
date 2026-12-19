@@ -1027,7 +1027,10 @@
     "whatis_title": "Whatis: {name}",
     "bookmarks_bundle_document_title": "صفحات casman المحفوظة",
     "bookmarks_bundle_document_heading": "صفحات الدليل المحفوظة",
-    "bookmarks_bundle_contents": "المحتويات"
+    "bookmarks_bundle_contents": "المحتويات",
+    "remove_bookmark": "إزالة الإشارة المرجعية {name}",
+    "bookmark_page_link": "{name}({section}) · {platform}",
+    "whatis_preview": "وصف {name}({section}): {title}"
   },
   "catalog": {
     "taxonomy": {
@@ -3338,6 +3341,9 @@
     "sections": "الأقسام",
     "last_checked": "آخر فحص",
     "auto_refreshing": "تحديث تلقائي خلال {seconds} ثانية",
+    "refresh": "تحديث",
+    "pause": "إيقاف مؤقت",
+    "resume": "استئناف",
     "preferences_title": "التفضيلات",
     "preferences_lead": "اختر إعدادات العرض واللغة والخصوصية.",
     "appearance": "المظهر",

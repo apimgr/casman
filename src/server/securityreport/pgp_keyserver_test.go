@@ -131,6 +131,52 @@ func TestPublishKeyDoesNotRetryPermanentClientErrors(t *testing.T) {
 	}
 }
 
+func TestPublishKeyStopsAfterEightTransientAttemptsAndResetsForNewKey(t *testing.T) {
+	configDir := t.TempDir()
+	host := "keyserver.example.test"
+	fingerprint := "0123456789ABCDEF0123456789ABCDEF01234567"
+	calls := 0
+	client := &http.Client{Transport: keyserverRoundTripFunc(func(*http.Request) (*http.Response, error) {
+		calls++
+		return keyserverResponse(http.StatusServiceUnavailable, ""), nil
+	})}
+	start := time.Date(2026, 12, 5, 12, 0, 0, 0, time.UTC)
+	for attempt := 0; attempt < 8; attempt++ {
+		now := start.Add(time.Duration(attempt) * 7 * time.Hour)
+		if err := publishKey(configDir, []string{host}, []byte("key"), fingerprint, now, client); err == nil {
+			t.Fatalf("transient failure %d was accepted", attempt+1)
+		}
+	}
+	if calls != 8 {
+		t.Fatalf("transient attempts = %d, want 8", calls)
+	}
+	if err := publishKey(configDir, []string{host}, []byte("key"), fingerprint, start.Add(60*time.Hour), client); err != nil {
+		t.Fatalf("exhausted retry state: %v", err)
+	}
+	if calls != 8 {
+		t.Fatalf("exhausted key retried: requests = %d", calls)
+	}
+	newFingerprint := "1123456789ABCDEF0123456789ABCDEF01234567"
+	if err := publishKey(configDir, []string{host}, []byte("new-key"), newFingerprint, start.Add(61*time.Hour), client); err == nil {
+		t.Fatal("new key transient failure was accepted")
+	}
+	if calls != 9 {
+		t.Fatalf("new fingerprint did not start a fresh retry sequence: requests = %d", calls)
+	}
+	data, err := os.ReadFile(filepath.Join(configDir, "security", "keyservers.state"))
+	if err != nil {
+		t.Fatalf("read retry state: %v", err)
+	}
+	state := map[string]keyserverStatus{}
+	if err := json.Unmarshal(data, &state); err != nil {
+		t.Fatalf("decode retry state: %v", err)
+	}
+	entry := state[host]
+	if entry.Fingerprint != newFingerprint || entry.Attempts != 1 || entry.NextAttempt == "" {
+		t.Fatalf("new fingerprint retry state = %+v", entry)
+	}
+}
+
 func TestPublishKeyValidatesOpenPGPOrgConfirmation(t *testing.T) {
 	fingerprint := "0123456789ABCDEF0123456789ABCDEF01234567"
 	var received string

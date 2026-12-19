@@ -334,6 +334,7 @@ func NewWithStartup(cfg *config.Config, version, commitID, buildDate string, sta
 	s.filesystemMaintenance = newFilesystemMaintenance(cfg.Paths, cfg.Server.Maintenance.SelfHealing.RetryInterval, cfg.Server.Maintenance.SelfHealing.MaxAttempts, cfg.Server.Maintenance.Cleanup)
 	s.filesystemMaintenance.setCleanup(s.cleanupDiskPressure)
 	s.startedElevated, _ = cfg.RuntimeOverrides["startup.started_elevated"].(bool)
+	enforceAuditGroupMode(cfg, s.startedElevated)
 	s.reportHMACKey = make([]byte, 32)
 	if _, err := cryptorand.Read(s.reportHMACKey); err != nil {
 		return nil, fmt.Errorf("initialize browser report rate-limit key: %w", err)
@@ -366,6 +367,7 @@ func NewWithStartup(cfg *config.Config, version, commitID, buildDate string, sta
 		finishStartupCacheUpdate = db.BeginBulkCacheUpdate()
 		auditEnabled := cfg.Server.Logs.Audit.Enabled == nil || *cfg.Server.Logs.Audit.Enabled
 		db.SetAuditEventPolicy(cfg.Server.Logs.Audit.Events, cfg.Server.Logs.Audit.TokenUsage, auditEnabled)
+		db.SetAuditIncludeUserAgent(cfg.Server.Logs.Audit.IncludeUserAgent == nil || *cfg.Server.Logs.Audit.IncludeUserAgent)
 	}
 	defer finishStartupCacheUpdate()
 	if db := s.handlers.Database(); db != nil && strings.TrimSpace(cfg.Paths.LogDir) != "" && (cfg.Server.Logs.Audit.Enabled == nil || *cfg.Server.Logs.Audit.Enabled) {
@@ -556,7 +558,7 @@ func NewWithStartup(cfg *config.Config, version, commitID, buildDate string, sta
 	backupCfg.Compliance = cfg.Server.Compliance.Enabled()
 	backupCfg.Restore = backup.RestoreLimitsFromConfig(cfg.Server.Restore)
 	if cfg.Server.Backup != nil {
-		backupCfg.EncryptionPassword = cfg.Server.Backup.EncryptionPassword
+		backupCfg.EncryptionPassword = cfg.Server.Backup.Encryption.Password
 		if cfg.Server.Backup.Dir != "" {
 			backupCfg.Dir = cfg.Server.Backup.Dir
 		} else {
@@ -1006,6 +1008,7 @@ func (s *Server) applyConfigReload(change config.ConfigChange) {
 	if s == nil || change.Config == nil {
 		return
 	}
+	enforceAuditGroupMode(change.Config, s.startedElevated)
 	if s.handlers != nil && s.handlers.DatabaseUnavailable() {
 		s.recoverUnavailableDatabase(change.Config)
 	}
@@ -1049,6 +1052,7 @@ func (s *Server) applyConfigReload(change config.ConfigChange) {
 			}
 		}
 		database.SetAuditEventPolicy(change.Config.Server.Logs.Audit.Events, change.Config.Server.Logs.Audit.TokenUsage, auditEnabled)
+		database.SetAuditIncludeUserAgent(change.Config.Server.Logs.Audit.IncludeUserAgent == nil || *change.Config.Server.Logs.Audit.IncludeUserAgent)
 	}
 	if s.logManager != nil && hasLogConfigChange(change.Changed) {
 		if err := s.logManager.Apply(change.Config); err != nil {
@@ -1295,6 +1299,7 @@ func (s *Server) recoverUnavailableDatabase(cfg *config.Config) {
 	}
 	auditEnabled := cfg.Server.Logs.Audit.Enabled == nil || *cfg.Server.Logs.Audit.Enabled
 	database.SetAuditEventPolicy(cfg.Server.Logs.Audit.Events, cfg.Server.Logs.Audit.TokenUsage, auditEnabled)
+	database.SetAuditIncludeUserAgent(cfg.Server.Logs.Audit.IncludeUserAgent == nil || *cfg.Server.Logs.Audit.IncludeUserAgent)
 	if auditEnabled && strings.TrimSpace(cfg.Paths.LogDir) != "" && !database.HasAuditLog() {
 		if err := database.SetAuditLogWithMode(cfg.AuditLogPath(), auditLogFileMode(cfg)); err != nil {
 			log.Printf("ERROR: could not restore authoritative audit logging after database recovery: %v", err)
@@ -2273,7 +2278,7 @@ func (s *Server) registerScheduledTasks() {
 			return nil
 		}
 		if database := s.handlers.Database(); database != nil {
-			return database.RotateAuditLog(now, auditConfig.Keep, auditConfig.Compress)
+			return database.RotateAuditLog(now, auditConfig.Keep, s.auditLogCompression())
 		}
 		return nil
 	})
@@ -2482,6 +2487,16 @@ func (s *Server) auditLogConfig() config.LogKindConfig {
 	s.logsMu.RLock()
 	defer s.logsMu.RUnlock()
 	return s.cfg.Server.Logs.Audit
+}
+
+func (s *Server) auditLogCompression() bool {
+	s.logsMu.RLock()
+	defer s.logsMu.RUnlock()
+	logs := s.cfg.Server.Logs
+	if logs.Audit.Compress != nil {
+		return *logs.Audit.Compress
+	}
+	return logs.Defaults.Compress
 }
 
 func auditLogRotationDue(path string, now time.Time) (bool, error) {

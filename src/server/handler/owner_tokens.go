@@ -38,7 +38,7 @@ func auditRequestSource(r *http.Request) string {
 }
 
 func auditOwnerRequest(r *http.Request, ownerID string) store.AuditMetadata {
-	return store.AuditMetadata{Source: auditRequestSource(r), ActorType: "owner", ActorID: ownerID, ActorIP: auditRequestIP(r)}
+	return store.AuditMetadata{Source: auditRequestSource(r), ActorType: "owner", ActorID: ownerID, ActorIP: auditRequestIP(r), UserAgent: r.UserAgent()}
 }
 
 func recordAuditBestEffort(db *store.DB, event store.AuditEvent) {
@@ -199,7 +199,7 @@ func (h *Handlers) RestoreOwnerToken(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	h.setOwnerTokenCookie(w, value, now, r)
-	recordAuditBestEffort(h.Database(), store.AuditEvent{Level: "info", Category: "auth", Action: "token.restored", Source: auditRequestSource(r), ActorType: "owner", ActorID: token.OwnerID, ActorIP: auditRequestIP(r), TargetType: "owner_token", TargetID: token.Prefix, Success: true})
+	recordAuditBestEffort(h.Database(), store.AuditEvent{Level: "info", Category: "auth", Action: "token.restored", Source: auditRequestSource(r), ActorType: "owner", ActorID: token.OwnerID, ActorIP: auditRequestIP(r), UserAgent: r.UserAgent(), TargetType: "owner_token", TargetID: token.Prefix, Success: true})
 	redirectTokenAnchor(w, r, h.ConfigSnapshot(), "primary")
 }
 
@@ -211,7 +211,7 @@ func (h *Handlers) RevealOwnerToken(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.setOwnerTokenViewCookie(w, r, "primary")
-	recordAuditBestEffort(h.Database(), store.AuditEvent{Level: "info", Category: "auth", Action: "token.revealed", Source: auditRequestSource(r), ActorType: "owner", ActorID: primary.OwnerID, ActorIP: auditRequestIP(r), TargetType: "owner_token", TargetID: primary.Prefix, Success: true})
+	recordAuditBestEffort(h.Database(), store.AuditEvent{Level: "info", Category: "auth", Action: "token.revealed", Source: auditRequestSource(r), ActorType: "owner", ActorID: primary.OwnerID, ActorIP: auditRequestIP(r), UserAgent: r.UserAgent(), TargetType: "owner_token", TargetID: primary.Prefix, Success: true})
 	redirectTokenAnchor(w, r, h.ConfigSnapshot(), "primary")
 }
 
@@ -261,7 +261,7 @@ func (h *Handlers) APIRevealOwnerToken(w http.ResponseWriter, r *http.Request) {
 		h.apiError(w, r, http.StatusInternalServerError, "INTERNAL_ERROR")
 		return
 	}
-	recordAuditBestEffort(h.Database(), store.AuditEvent{Level: "info", Category: "auth", Action: "token.revealed", Source: auditRequestSource(r), ActorType: "owner", ActorID: primary.OwnerID, ActorIP: auditRequestIP(r), TargetType: "owner_token", TargetID: primary.Prefix, Success: true})
+	recordAuditBestEffort(h.Database(), store.AuditEvent{Level: "info", Category: "auth", Action: "token.revealed", Source: auditRequestSource(r), ActorType: "owner", ActorID: primary.OwnerID, ActorIP: auditRequestIP(r), UserAgent: r.UserAgent(), TargetType: "owner_token", TargetID: primary.Prefix, Success: true})
 	data := tokenJSON(*primary, time.Now().UTC())
 	data["owner_token"] = raw
 	h.jsonResponse(w, map[string]interface{}{"ok": true, "data": data}, http.StatusOK)
@@ -374,6 +374,7 @@ func (h *Handlers) auditCLIRejectedToken(r *http.Request) {
 		Action:    "cli.token_rejected",
 		Source:    "cli",
 		ActorType: "anonymous",
+		UserAgent: r.UserAgent(),
 		Details:   details,
 		Success:   false,
 	})
@@ -525,7 +526,7 @@ func (h *Handlers) issueOwnerToken(w http.ResponseWriter, r *http.Request, api b
 		h.apiError(w, r, http.StatusInternalServerError, "INTERNAL_ERROR")
 		return
 	}
-	if err := h.Database().CreateTokenOwnerWithAudit(owner, store.AuditMetadata{Source: auditRequestSource(r), ActorType: "anonymous", ActorIP: auditRequestIP(r)}); err != nil {
+	if err := h.Database().CreateTokenOwnerWithAudit(owner, store.AuditMetadata{Source: auditRequestSource(r), ActorType: "anonymous", ActorIP: auditRequestIP(r), UserAgent: r.UserAgent()}); err != nil {
 		h.apiError(w, r, http.StatusInternalServerError, "INTERNAL_ERROR")
 		return
 	}

@@ -20,7 +20,7 @@ func printClientShellCompletions(shellType, binaryName string, languages ...stri
 	language := clientShellLanguage(languages)
 	shellType = detectClientShell(shellType)
 	commands := "man search whatis apropos stats sections platforms health"
-	options := "--help --version --shell --server --token --token-file --config --update --debug --lang --output --limit --color"
+	options := "--help --version --shell --server --token --token-file --config --update --debug --lang --format --limit --color"
 	commandName := shellIdentifierPattern.ReplaceAllString(binaryName, "_")
 	if commandName == "" || commandName[0] < 'A' || commandName[0] > 'z' {
 		commandName = "_" + commandName

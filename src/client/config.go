@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 
 	"github.com/casapps/casman/src/client/permissions"
 	"gopkg.in/yaml.v3"
@@ -16,20 +17,22 @@ import (
 
 type clientConfigFile map[string]any
 
+var clientConfigWarningPaths sync.Map
+
 func defaultClientConfig() clientConfigFile {
 	return clientConfigFile{
 		"server":  map[string]any{"primary": "", "api_version": "v1", "timeout": "30s", "retry": 3, "retry_delay": "1s"},
 		"auth":    map[string]any{"token": "", "token_file": ""},
 		"output":  map[string]any{"format": "table", "color": "auto", "pager": "auto", "quiet": false, "verbose": false},
-		"tui":     map[string]any{"enabled": true, "theme": "dark", "mouse": true, "unicode": true, "accessible": false},
+		"tui":     map[string]any{"enabled": true, "theme": "dark", "mouse": true, "unicode": true},
 		"display": map[string]any{"mode": "auto"},
-		"logging": map[string]any{
+		"log": map[string]any{
 			"level": "warn", "file": "", "rotate": "weekly,50MB", "keep": "none",
 		},
 		"cache":    map[string]any{"enabled": true, "ttl": "5m", "max_size": "100MB"},
 		"debug":    false,
 		"defaults": map[string]any{"lang": "auto", "limit": 20},
-		"update":   map[string]any{"auto": false, "check_interval": "per_invocation"},
+		"update":   map[string]any{"auto": false},
 	}
 }
 
@@ -214,10 +217,16 @@ func loadClientConfig(path string) (clientConfigFile, error) {
 	if !os.SameFile(info, openedInfo) {
 		return clientConfigFile{}, fmt.Errorf("CLI config %s changed while opening", path)
 	}
-	if err := file.Chmod(0o600); err != nil {
-		return clientConfigFile{}, fmt.Errorf("secure CLI config %s: %w", path, err)
+	managed := isDefaultClientConfigDirectory(filepath.Dir(path))
+	if !managed && runtime.GOOS != "windows" && info.Mode().Perm()&0o022 != 0 {
+		return clientConfigFile{}, fmt.Errorf("CLI config %s is writable by group or others", path)
 	}
-	if runtime.GOOS != "windows" && isDefaultClientConfigDirectory(filepath.Dir(path)) {
+	if managed {
+		if err := file.Chmod(0o600); err != nil {
+			return clientConfigFile{}, fmt.Errorf("secure CLI config %s: %w", path, err)
+		}
+	}
+	if runtime.GOOS != "windows" && managed {
 		if err := os.Chmod(filepath.Dir(path), 0o700); err != nil {
 			return clientConfigFile{}, fmt.Errorf("secure CLI config directory: %w", err)
 		}
@@ -233,7 +242,17 @@ func loadClientConfig(path string) (clientConfigFile, error) {
 	if config == nil {
 		config = clientConfigFile{}
 	}
+	if !managed && runtime.GOOS != "windows" && info.Mode().Perm()&0o044 != 0 && containsSensitiveClientConfig(data) {
+		if _, warned := clientConfigWarningPaths.LoadOrStore(path, struct{}{}); !warned {
+			fmt.Fprintf(os.Stderr, "warning: CLI config %s contains credentials and is readable by group or others\n", path)
+		}
+	}
 	return config, nil
+}
+
+func containsSensitiveClientConfig(data []byte) bool {
+	text := strings.ToLower(string(data))
+	return strings.Contains(text, "token:") || strings.Contains(text, "password:") || strings.Contains(text, "secret:")
 }
 
 func configValue(config clientConfigFile, section, key string) string {

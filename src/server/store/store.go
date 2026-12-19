@@ -46,6 +46,8 @@ type DB struct {
 	auditEventPolicy             map[string]bool
 	auditTokenUsage              bool
 	auditDisabled                bool
+	auditIncludeUserAgent        bool
+	auditUserAgentPolicySet      bool
 	writeObserverMu              sync.RWMutex
 	writeObserver                func(time.Duration, int)
 	hotMu                        sync.Mutex
@@ -1450,6 +1452,7 @@ func (db *DB) initSchema() error {
 		actor_ip    TEXT,
 		target_type TEXT,
 		target_id   TEXT,
+		user_agent  TEXT,
 		details     TEXT,
 		success     INTEGER NOT NULL DEFAULT 1
 	);
@@ -1562,6 +1565,7 @@ func (db *DB) initSchema() error {
 		{statement: "ALTER TABLE api_tokens ADD COLUMN scope TEXT NOT NULL DEFAULT 'read-write' CHECK (scope IN ('read', 'read-write', 'global'))", run: ensureTokenScopeColumn},
 		{statement: "ALTER TABLE manpages ADD COLUMN source provenance columns", run: ensureManPageProvenanceColumns},
 		{statement: "ALTER TABLE rate_limits ADD COLUMN prev_count INTEGER NOT NULL DEFAULT 0", run: ensureRateLimitPreviousCountColumn},
+		{statement: "ALTER TABLE audit_log ADD COLUMN user_agent TEXT", run: ensureAuditUserAgentColumn},
 		{statement: "CREATE TABLE webhook_outbox", run: ensureWebhookOutboxTable},
 	}
 	db.applySchemaMigrations(migrations)
@@ -1611,6 +1615,39 @@ func ensureRateLimitPreviousCountColumn(tx *sql.Tx) error {
 	if !hasPreviousCount {
 		if _, err := tx.Exec(`ALTER TABLE rate_limits ADD COLUMN prev_count INTEGER NOT NULL DEFAULT 0`); err != nil {
 			return fmt.Errorf("adding rate_limits.prev_count: %w", err)
+		}
+	}
+	return nil
+}
+
+func ensureAuditUserAgentColumn(tx *sql.Tx) error {
+	rows, err := tx.Query(`PRAGMA table_info(audit_log)`)
+	if err != nil {
+		return err
+	}
+	hasUserAgent := false
+	for rows.Next() {
+		var cid, notNull, primaryKey int
+		var name, columnType string
+		var defaultValue sql.NullString
+		if err := rows.Scan(&cid, &name, &columnType, &notNull, &defaultValue, &primaryKey); err != nil {
+			_ = rows.Close()
+			return err
+		}
+		if name == "user_agent" {
+			hasUserAgent = true
+		}
+	}
+	if err := rows.Err(); err != nil {
+		_ = rows.Close()
+		return err
+	}
+	if err := rows.Close(); err != nil {
+		return err
+	}
+	if !hasUserAgent {
+		if _, err := tx.Exec(`ALTER TABLE audit_log ADD COLUMN user_agent TEXT`); err != nil {
+			return fmt.Errorf("adding audit_log.user_agent: %w", err)
 		}
 	}
 	return nil
@@ -1709,10 +1746,18 @@ func (db *DB) finishRemoteRecovery() error {
 		return fmt.Errorf("remote database recovery initialization is already running")
 	}
 	defer db.remoteRecoveryRunning.Store(false)
+	if db.cache != nil {
+		// The remote mirror is synchronized before initialization observers run.
+		// Route their schema writes to the recovered primary, not the offline mirror.
+		db.cache.remoteDown.Store(false)
+	}
 	if err := observer(); err != nil {
 		return err
 	}
 	if db.cache != nil {
+		if db.cache.remoteDown.Load() {
+			return fmt.Errorf("remote database became unavailable during recovery initialization")
+		}
 		if _, err := db.cache.writeConn.Exec(`UPDATE mirror_state SET degraded=0,syncing=0 WHERE id=1`); err != nil {
 			return fmt.Errorf("finish remote mirror recovery state: %w", err)
 		}
@@ -3166,6 +3211,7 @@ type AuditEvent struct {
 	ActorType  string // owner, operator, anonymous, system
 	ActorID    string
 	ActorIP    string
+	UserAgent  string
 	TargetType string // user, config, api_key, etc.
 	TargetID   string
 	Details    string // JSON with additional context
@@ -3178,6 +3224,7 @@ type AuditMetadata struct {
 	ActorType string
 	ActorID   string
 	ActorIP   string
+	UserAgent string
 }
 
 func applyAuditMetadata(event AuditEvent, metadata AuditMetadata) AuditEvent {
@@ -3190,6 +3237,9 @@ func applyAuditMetadata(event AuditEvent, metadata AuditMetadata) AuditEvent {
 	}
 	if metadata.ActorIP != "" {
 		event.ActorIP = metadata.ActorIP
+	}
+	if metadata.UserAgent != "" {
+		event.UserAgent = metadata.UserAgent
 	}
 	return event
 }
@@ -3243,6 +3293,17 @@ func (db *DB) SetAuditEventPolicy(events map[string]bool, tokenUsage, enabled bo
 	db.auditLogMu.Unlock()
 }
 
+// SetAuditIncludeUserAgent applies the configured request metadata policy.
+func (db *DB) SetAuditIncludeUserAgent(enabled bool) {
+	if db == nil {
+		return
+	}
+	db.auditLogMu.Lock()
+	db.auditIncludeUserAgent = enabled
+	db.auditUserAgentPolicySet = true
+	db.auditLogMu.Unlock()
+}
+
 // SetAuditDelivery installs a nonblocking delivery callback for authoritative entries.
 func (db *DB) SetAuditDelivery(deliver func(AuditEntry)) {
 	if db == nil {
@@ -3272,10 +3333,16 @@ func (db *DB) LogAudit(event AuditEvent) error {
 	policy := db.auditEventPolicy
 	tokenUsage := db.auditTokenUsage
 	auditDisabled := db.auditDisabled
+	includeUserAgent := !db.auditUserAgentPolicySet || db.auditIncludeUserAgent
 	enabled, hasPolicy := policy[auditEventCategory(event)]
 	db.auditLogMu.RUnlock()
 	if auditDisabled || hasPolicy && !enabled || isTokenUsageAuditEvent(event) && !tokenUsage {
 		return nil
+	}
+	if !includeUserAgent || auditActorType(event.ActorType) == "system" {
+		event.UserAgent = ""
+	} else {
+		event.UserAgent = sanitizeAuditUserAgent(event.UserAgent)
 	}
 	details, err := auditDetails(event.Details)
 	if err != nil {
@@ -3339,12 +3406,16 @@ func (db *DB) insertAuditMirror(event AuditEvent, details string) error {
 	if !event.Success {
 		successVal = 0
 	}
+	var userAgent interface{}
+	if event.UserAgent != "" {
+		userAgent = event.UserAgent
+	}
 
 	_, err := db.exec(`
-		INSERT INTO audit_log (level, category, action, actor_type, actor_id, actor_ip, target_type, target_id, details, success)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		INSERT INTO audit_log (level, category, action, actor_type, actor_id, actor_ip, target_type, target_id, user_agent, details, success)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 	`, event.Level, event.Category, event.Action, event.ActorType, event.ActorID,
-		event.ActorIP, event.TargetType, event.TargetID, details, successVal)
+		event.ActorIP, event.TargetType, event.TargetID, userAgent, details, successVal)
 	return err
 }
 
@@ -3359,7 +3430,7 @@ func (db *DB) GetAuditLogs(limit, offset int) ([]map[string]interface{}, error) 
 
 	rows, err := db.Query(`
 		SELECT id, timestamp, level, category, action, actor_type, actor_id, actor_ip,
-		       target_type, target_id, details, success
+		       target_type, target_id, user_agent, details, success
 		FROM audit_log
 		ORDER BY timestamp DESC
 		LIMIT ? OFFSET ?
@@ -3373,10 +3444,10 @@ func (db *DB) GetAuditLogs(limit, offset int) ([]map[string]interface{}, error) 
 	for rows.Next() {
 		var id, timestamp, success int64
 		var level, category, action string
-		var actorType, actorID, actorIP, targetType, targetID, details sql.NullString
+		var actorType, actorID, actorIP, targetType, targetID, userAgent, details sql.NullString
 
 		err := rows.Scan(&id, &timestamp, &level, &category, &action,
-			&actorType, &actorID, &actorIP, &targetType, &targetID, &details, &success)
+			&actorType, &actorID, &actorIP, &targetType, &targetID, &userAgent, &details, &success)
 		if err != nil {
 			continue
 		}
@@ -3390,14 +3461,21 @@ func (db *DB) GetAuditLogs(limit, offset int) ([]map[string]interface{}, error) 
 			"success":   success == 1,
 		}
 
-		if actorType.Valid {
-			entry["actor_type"] = actorType.String
+		actor := make(map[string]interface{})
+		if actorType.Valid && actorType.String != "" {
+			actor["type"] = actorType.String
 		}
-		if actorID.Valid {
-			entry["actor_id"] = actorID.String
+		if actorID.Valid && actorID.String != "" {
+			actor["id"] = actorID.String
 		}
-		if actorIP.Valid {
-			entry["actor_ip"] = actorIP.String
+		if actorIP.Valid && actorIP.String != "" {
+			actor["ip"] = actorIP.String
+		}
+		if userAgent.Valid && userAgent.String != "" {
+			actor["user_agent"] = userAgent.String
+		}
+		if len(actor) > 0 {
+			entry["actor"] = actor
 		}
 		if targetType.Valid {
 			entry["target_type"] = targetType.String

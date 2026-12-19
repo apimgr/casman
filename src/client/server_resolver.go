@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -151,6 +152,9 @@ func serverAutodiscoverMatches(serverURL string, timeout time.Duration) (bool, e
 }
 
 func saveServerFlagIfUnset(path, serverURL string) error {
+	if !isDefaultClientConfigDirectory(filepath.Dir(path)) {
+		return nil
+	}
 	config, err := loadClientConfig(path)
 	if errors.Is(err, os.ErrNotExist) {
 		config, err = defaultClientConfig(), nil

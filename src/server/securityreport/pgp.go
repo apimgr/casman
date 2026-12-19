@@ -283,9 +283,11 @@ func RecoverPGPRotation(configDir string, reports *Store) error {
 		return err
 	}
 	if committed != fingerprint {
-		_ = os.Remove(stagedPublic)
-		_ = os.Remove(stagedPrivate)
-		_ = os.Remove(stagedPublic + ".sig.new")
+		for _, path := range []string{stagedPublic, stagedPrivate, stagedPublic + ".sig.new"} {
+			if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+				return fmt.Errorf("discard uncommitted OpenPGP rotation file %q: %w", path, err)
+			}
+		}
 		return nil
 	}
 	return installStagedPair(securityDir)

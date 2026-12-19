@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -89,6 +90,7 @@ func TestSelectDisplayMode(t *testing.T) {
 		{"forced TUI needs terminal", nil, "tui", display.DisplayEnv{}, false, "", "tui_unavailable"},
 		{"dumb terminal wins", nil, "auto", dumb, true, modePlain, ""},
 		{"container uses command mode", nil, "auto", container, false, modePlain, ""},
+		{"non-interactive TERM without command is headless", nil, "auto", display.DisplayEnv{TerminalType: "xterm-256color"}, false, "", "headless"},
 		{"config flags keep interface mode", []string{"--server", "https://man.example"}, "auto", terminal, false, modeTUI, ""},
 	}
 	for _, tc := range cases {
@@ -292,8 +294,12 @@ func TestResolveClientLanguagePrecedence(t *testing.T) {
 
 func TestInvalidServerFlagErrorUsesSelectedLanguage(t *testing.T) {
 	t.Setenv("CASMAN_SERVER_PRIMARY", "")
+	path := filepath.Join(t.TempDir(), "cli.yml")
+	if err := os.WriteFile(path, []byte("server: {}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	_, _, err := resolveClientConfig(clientFlags{
-		configPath: filepath.Join(t.TempDir(), "cli.yml"),
+		configPath: path,
 		serverURL:  "not a URL",
 		language:   "es",
 		serverSet:  true,
@@ -315,7 +321,7 @@ func TestPrintVersion_NoPanic(t *testing.T) {
 }
 
 func TestSaveClientSetupConfigReplacesValuesFromSetup(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "cli.yml")
+	path := testClientConfigProfile(t, "selected")
 	if err := saveClientSetupConfig(path, "https://first.example", "first-token"); err != nil {
 		t.Fatal(err)
 	}
@@ -362,7 +368,7 @@ func TestSaveClientSetupConfigReplacesValuesFromSetup(t *testing.T) {
 }
 
 func TestSaveClientSetupConfigDefaultReplacesServerAndToken(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "cli.yml")
+	path := testClientConfigProfile(t, "cli")
 	if err := saveClientSetupConfig(path, "https://first.example", "first-token"); err != nil {
 		t.Fatal(err)
 	}
@@ -382,9 +388,7 @@ func TestSaveClientSetupConfigDefaultReplacesServerAndToken(t *testing.T) {
 }
 
 func TestSaveClientSetupChoicesHonorsPersistenceOptions(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("HOME", home)
-	profilePath := filepath.Join(t.TempDir(), "named", "profile.yml")
+	profilePath := testClientConfigProfile(t, "profile")
 	if err := saveClientSetupChoices(profilePath, "https://session.example", "session-token", false, true); err != nil {
 		t.Fatal(err)
 	}
@@ -412,6 +416,32 @@ func TestSaveClientSetupChoicesHonorsPersistenceOptions(t *testing.T) {
 		if got := configValue(config, "auth", "token"); got != "profile-token" {
 			t.Errorf("auth.token in %q = %q", path, got)
 		}
+	}
+}
+
+func TestSaveClientSetupChoicesLeavesExternalConfigUnchanged(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "external.yml")
+	contents := []byte("server:\n  primary: https://existing.example\nauth:\n  token: existing-token\n")
+	if err := os.WriteFile(path, contents, 0o640); err != nil {
+		t.Fatal(err)
+	}
+	before, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := saveClientSetupChoices(path, "https://setup.example", "setup-token", true, true); err != nil {
+		t.Fatalf("save external setup choices: %v", err)
+	}
+	after, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(got, contents) || before.Mode() != after.Mode() || !reflect.DeepEqual(testFileOwnership(before), testFileOwnership(after)) {
+		t.Fatalf("external config changed: bytesSame=%t modeSame=%t ownerSame=%t", reflect.DeepEqual(got, contents), before.Mode() == after.Mode(), reflect.DeepEqual(testFileOwnership(before), testFileOwnership(after)))
 	}
 }
 

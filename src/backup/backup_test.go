@@ -76,6 +76,154 @@ func TestDefaultConfig(t *testing.T) {
 	}
 }
 
+func TestCreateProjectTempDirUsesProjectScopedRunsDirectory(t *testing.T) {
+	base := t.TempDir()
+	t.Setenv("PROJECT_TMP_DIR", "")
+	t.Setenv("TMPDIR", base)
+	t.Setenv("TEMP", "")
+	t.Setenv("TMP", "")
+	directory, err := createProjectTempDir("backup-test")
+	if err != nil {
+		t.Fatalf("createProjectTempDir: %v", err)
+	}
+	if !strings.HasPrefix(directory, filepath.Join(base, config.ProjectOrg, config.ProjectName, "runs", config.ProjectName+"-backup-test-")) {
+		t.Fatalf("temporary directory = %q, outside project-scoped runs directory", directory)
+	}
+	info, err := os.Stat(directory)
+	if err != nil {
+		t.Fatalf("stat temporary directory: %v", err)
+	}
+	if info.Mode().Perm() != 0o700 {
+		t.Fatalf("temporary directory mode = %04o, want 0700", info.Mode().Perm())
+	}
+}
+
+func TestValidateProjectTempRootRequiresProjectScopedDirectory(t *testing.T) {
+	base := t.TempDir()
+	validRoot := filepath.Join(base, config.ProjectOrg, config.ProjectName)
+	if err := validateProjectTempRoot(validRoot); err != nil {
+		t.Fatalf("validate project-scoped temp root: %v", err)
+	}
+
+	sharedRoot := filepath.Join(base, "shared")
+	if err := os.Mkdir(sharedRoot, 0o755); err != nil {
+		t.Fatalf("create shared temp root: %v", err)
+	}
+	if err := validateProjectTempRoot(sharedRoot); err == nil {
+		t.Fatal("unscoped shared temp root was accepted")
+	}
+	info, err := os.Stat(sharedRoot)
+	if err != nil {
+		t.Fatalf("stat shared temp root: %v", err)
+	}
+	if info.Mode().Perm() != 0o755 {
+		t.Fatalf("shared temp root mode = %04o, want 0755", info.Mode().Perm())
+	}
+}
+
+func TestResolveProjectTempRootPreservesScopedPathThroughSymlinkAncestor(t *testing.T) {
+	base := t.TempDir()
+	actualTempRoot := filepath.Join(base, "actual-temp")
+	if err := os.Mkdir(actualTempRoot, 0o700); err != nil {
+		t.Fatalf("create actual temp root: %v", err)
+	}
+	aliasedTempRoot := filepath.Join(base, "temp-alias")
+	if err := os.Symlink(actualTempRoot, aliasedTempRoot); err != nil {
+		t.Skipf("create temp-root symlink: %v", err)
+	}
+	projectRoot := filepath.Join(aliasedTempRoot, config.ProjectOrg, config.ProjectName)
+	resolved, err := resolveProjectTempRoot(projectRoot)
+	if err != nil {
+		t.Fatalf("resolve valid project temp root: %v", err)
+	}
+	want := filepath.Join(actualTempRoot, config.ProjectOrg, config.ProjectName)
+	if resolved != want {
+		t.Fatalf("resolved project temp root = %q, want %q", resolved, want)
+	}
+	if _, err := os.Stat(want); !os.IsNotExist(err) {
+		t.Fatalf("resolver created project temp root, stat error = %v", err)
+	}
+}
+
+func TestResolveProjectTempRootRejectsSymlinkAlias(t *testing.T) {
+	base := t.TempDir()
+	sharedRoot := filepath.Join(base, "shared")
+	if err := os.Mkdir(sharedRoot, 0o751); err != nil {
+		t.Fatalf("create shared temp root: %v", err)
+	}
+	aliasParent := filepath.Join(base, config.ProjectOrg)
+	if err := os.Mkdir(aliasParent, 0o700); err != nil {
+		t.Fatalf("create project alias parent: %v", err)
+	}
+	alias := filepath.Join(aliasParent, config.ProjectName)
+	if err := os.Symlink(sharedRoot, alias); err != nil {
+		t.Skipf("create symlink alias: %v", err)
+	}
+	if resolved, err := resolveProjectTempRoot(alias); err == nil {
+		t.Fatalf("symlink alias resolved to unscoped shared root %q", resolved)
+	}
+	info, err := os.Stat(sharedRoot)
+	if err != nil {
+		t.Fatalf("stat shared temp root: %v", err)
+	}
+	if info.Mode().Perm() != 0o751 {
+		t.Fatalf("shared temp root mode = %04o, want 0751", info.Mode().Perm())
+	}
+}
+
+func TestCreateProjectTempDirRejectsUnscopedRootBeforeChangingIt(t *testing.T) {
+	sharedRoot := filepath.Join(t.TempDir(), "shared")
+	if err := os.Mkdir(sharedRoot, 0o755); err != nil {
+		t.Fatalf("create shared temp root: %v", err)
+	}
+	t.Setenv("PROJECT_TMP_DIR", sharedRoot)
+
+	if _, err := createProjectTempDir("backup-test"); err == nil {
+		t.Fatal("unscoped PROJECT_TMP_DIR was accepted")
+	}
+	info, err := os.Stat(sharedRoot)
+	if err != nil {
+		t.Fatalf("stat shared temp root: %v", err)
+	}
+	if info.Mode().Perm() != 0o755 {
+		t.Fatalf("shared temp root mode = %04o, want 0755", info.Mode().Perm())
+	}
+	if _, err := os.Stat(filepath.Join(sharedRoot, "runs")); !os.IsNotExist(err) {
+		t.Fatalf("runs directory exists after rejecting shared root, stat error = %v", err)
+	}
+}
+
+func TestCreateProjectTempDirRejectsSymlinkAliasBeforeChangingTarget(t *testing.T) {
+	base := t.TempDir()
+	sharedRoot := filepath.Join(base, "shared")
+	if err := os.Mkdir(sharedRoot, 0o751); err != nil {
+		t.Fatalf("create shared temp root: %v", err)
+	}
+	aliasParent := filepath.Join(base, config.ProjectOrg)
+	if err := os.Mkdir(aliasParent, 0o700); err != nil {
+		t.Fatalf("create project alias parent: %v", err)
+	}
+	alias := filepath.Join(aliasParent, config.ProjectName)
+	if err := os.Symlink(sharedRoot, alias); err != nil {
+		t.Skipf("create symlink alias: %v", err)
+	}
+	t.Setenv("PROJECT_TMP_DIR", alias)
+
+	if _, err := createProjectTempDir("backup-test"); err == nil {
+		t.Fatal("symlink alias to an unscoped shared root was accepted")
+	}
+	info, err := os.Stat(sharedRoot)
+	if err != nil {
+		t.Fatalf("stat shared temp root: %v", err)
+	}
+	if info.Mode().Perm() != 0o751 {
+		t.Fatalf("shared temp root mode = %04o, want 0751", info.Mode().Perm())
+	}
+	if _, err := os.Stat(filepath.Join(sharedRoot, "runs")); !os.IsNotExist(err) {
+		t.Fatalf("runs directory exists after rejecting symlink alias, stat error = %v", err)
+	}
+}
+
 func TestRetentionConfigRejectsNonFiniteSizePercentages(t *testing.T) {
 	for _, value := range []string{"NaN%", "+Inf%", "-Inf%"} {
 		retention := RetentionConfigFromConfig(config.BackupRetentionConfig{MaxBackups: 1, MaxTotalSize: value})
@@ -99,7 +247,7 @@ func TestCollectBackupFilesIncludesConfigDropsAndAssets(t *testing.T) {
 	configDir, dataDir, _ := setupDirs(t)
 	for name, content := range map[string]string{
 		"server.d/limits.yml": "server:\n  limit: 5\n",
-		"secrets.yml":       "server:\n  token: secret-token\n  backup:\n    encryption_password: secret-password\n",
+		"secrets.yml":         "server:\n  token: secret-token\n  backup:\n    encryption:\n      password: secret-password\n",
 	} {
 		path := filepath.Join(configDir, name)
 		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
@@ -136,15 +284,15 @@ func TestCollectBackupFilesIncludesConfigDropsAndAssets(t *testing.T) {
 }
 
 func TestRedactBackupSecrets(t *testing.T) {
-	input := []byte("server:\n  token: secret-token\n  backup:\n    encryption_password: secret-password\n  port: 8080\n")
+	input := []byte("server:\n  token: secret-token\n  backup:\n    encryption_password: legacy-secret-password\n    encryption:\n      password: secret-password\n  port: 8080\n")
 	got, err := redactBackupSecrets(input)
 	if err != nil {
 		t.Fatalf("redactBackupSecrets: %v", err)
 	}
-	if strings.Contains(string(got), "secret-token") || strings.Contains(string(got), "secret-password") {
+	if strings.Contains(string(got), "secret-token") || strings.Contains(string(got), "secret-password") || strings.Contains(string(got), "legacy-secret-password") {
 		t.Fatalf("backup secrets were not redacted: %s", got)
 	}
-	if !strings.Contains(string(got), "port: 8080") || !strings.Contains(string(got), "token: \"\"") || !strings.Contains(string(got), "encryption_password: \"\"") {
+	if !strings.Contains(string(got), "port: 8080") || !strings.Contains(string(got), "token: \"\"") || !strings.Contains(string(got), "encryption_password: \"\"") || !strings.Contains(string(got), "password: \"\"") {
 		t.Fatalf("redacted config lost data or blank values: %s", got)
 	}
 	if _, err := redactBackupSecrets([]byte("server: [")); err == nil {
@@ -156,7 +304,7 @@ func TestBackupArchivesBrandingAssetsWithRedactedSecrets(t *testing.T) {
 	configDir, dataDir, backupDir := setupDirs(t)
 	for name, content := range map[string]string{
 		"server.d/limits.yml": "server:\n  limit: 5\n",
-		"secrets.yml":       "server:\n  token: secret-token\n  backup:\n    encryption_password: secret-password\n",
+		"secrets.yml":         "server:\n  token: secret-token\n  backup:\n    encryption:\n      password: secret-password\n",
 	} {
 		path := filepath.Join(configDir, name)
 		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
@@ -265,6 +413,42 @@ func TestBackup_Unencrypted_RoundTrip(t *testing.T) {
 	}
 	if err := restoredDB.Close(); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestBackupRejectsFilenamePathTraversal(t *testing.T) {
+	configDir, dataDir, backupDir := setupDirs(t)
+	manager := New(DefaultConfig(), "1.0.0", configDir, dataDir)
+	manager.config.Dir = backupDir
+	manager.backupDir = backupDir
+	for _, filename := range []string{"../outside.tar.gz", `..\outside.tar.gz`, ".", ".."} {
+		if _, err := manager.Backup(context.Background(), filename, "", "tester"); err == nil {
+			t.Errorf("Backup(%q) succeeded, want path rejection", filename)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(filepath.Dir(backupDir), "outside.tar.gz")); !os.IsNotExist(err) {
+		t.Errorf("path traversal created an outside backup: %v", err)
+	}
+}
+
+func TestManualBackupAppliesRetentionAfterVerification(t *testing.T) {
+	configDir, dataDir, backupDir := setupDirs(t)
+	cfg := DefaultConfig()
+	cfg.Dir = backupDir
+	manager := New(cfg, "1.0.0", configDir, dataDir)
+	manager.config.Retention = RetentionConfig{MaxBackups: 1, MaxTotalSize: "0"}
+	first := filepath.Join(backupDir, "casman_backup_2026-06-04.tar.gz")
+	second := filepath.Join(backupDir, "casman_backup_2026-06-05.tar.gz")
+	for _, path := range []string{first, second} {
+		if _, err := manager.Backup(context.Background(), filepath.Base(path), "", "tester"); err != nil {
+			t.Fatalf("Backup(%s): %v", filepath.Base(path), err)
+		}
+	}
+	if _, err := os.Stat(first); !os.IsNotExist(err) {
+		t.Errorf("old manual backup remains after retention: %v", err)
+	}
+	if _, err := os.Stat(second); err != nil {
+		t.Errorf("new manual backup was removed by retention: %v", err)
 	}
 }
 
@@ -449,6 +633,37 @@ func TestBackupRetentionKeepsExclusiveDateCategories(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(backupDir, names[3])); !os.IsNotExist(err) {
 		t.Errorf("extra daily backup still exists, stat error = %v", err)
+	}
+}
+
+func TestBackupRetentionUsesDailySlotWhenSpecialCategoryIsDisabled(t *testing.T) {
+	_, _, backupDir := setupDirs(t)
+	manager := New(DefaultConfig(), "1.0.0", t.TempDir(), t.TempDir())
+	manager.config.Dir = backupDir
+	manager.backupDir = backupDir
+	manager.config.Retention = RetentionConfig{MaxBackups: 3, MaxTotalSize: "0"}
+	if err := os.MkdirAll(backupDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{
+		"casman_backup_2026-01-01.tar.gz",
+		"casman_backup_2026-06-01.tar.gz",
+		"casman_backup_2026-06-07.tar.gz",
+	} {
+		if err := os.WriteFile(filepath.Join(backupDir, name), []byte("backup"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if err := manager.ApplyRetention(); err != nil {
+		t.Fatalf("ApplyRetention: %v", err)
+	}
+	remaining, err := manager.ListBackups()
+	if err != nil {
+		t.Fatalf("ListBackups: %v", err)
+	}
+	if len(remaining) != 3 {
+		t.Fatalf("remaining backups = %d, want all 3 dates in the daily category", len(remaining))
 	}
 }
 
@@ -1184,7 +1399,7 @@ func TestRestoreStoresNewScheduledBackupPasswordEncrypted(t *testing.T) {
 	configDir, dataDir, backupDir := setupDirs(t)
 	key := bytes.Repeat([]byte{0x42}, 32)
 	secretsPath := filepath.Join(configDir, "secrets.yml")
-	secrets := fmt.Sprintf("server:\n  security:\n    encryption_key: \"%s\"\n  backup:\n    encryption_password: old-password\n", hex.EncodeToString(key))
+	secrets := fmt.Sprintf("server:\n  security:\n    encryption_key: \"%s\"\n  backup:\n    encryption:\n      password: old-password\n", hex.EncodeToString(key))
 	if err := os.WriteFile(secretsPath, []byte(secrets), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -1218,9 +1433,10 @@ func TestRestoreStoresNewScheduledBackupPasswordEncrypted(t *testing.T) {
 	}
 	serverValues := values["server"].(map[string]any)
 	backupValues := serverValues["backup"].(map[string]any)
-	encrypted, ok := backupValues["encryption_password"].(string)
+	encryptionValues := backupValues["encryption"].(map[string]any)
+	encrypted, ok := encryptionValues["password"].(string)
 	if !ok || !strings.HasPrefix(encrypted, "enc:v1:") {
-		t.Fatalf("restored encryption_password = %q, want enc:v1 value", encrypted)
+		t.Fatalf("restored backup.encryption.password = %q, want enc:v1 value", encrypted)
 	}
 	activeKey, err := secret.ReadEncryptionKey(restoredConfigDir)
 	if err != nil {
@@ -1403,7 +1619,7 @@ func TestBackupIncludesConfiguredTLSAndOptionalSSLData(t *testing.T) {
 func TestBackupRestoresRemoteSyslogTLSFilesAtConfiguredPaths(t *testing.T) {
 	configDir, dataDir, backupDir := setupDirs(t)
 	for name, content := range map[string]string{
-		"syslog/ca.pem": "collector CA",
+		"syslog/ca.pem":     "collector CA",
 		"syslog/client.pem": "client certificate",
 		"syslog/client.key": "client private key",
 	} {
@@ -1435,7 +1651,7 @@ func TestBackupRestoresRemoteSyslogTLSFilesAtConfiguredPaths(t *testing.T) {
 		t.Fatalf("restore backup: %v", err)
 	}
 	for name, want := range map[string]string{
-		"syslog/ca.pem": "collector CA",
+		"syslog/ca.pem":     "collector CA",
 		"syslog/client.pem": "client certificate",
 		"syslog/client.key": "client private key",
 	} {

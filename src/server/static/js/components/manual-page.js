@@ -31,17 +31,24 @@
 
         function showTip(text, target) {
             const t = ensureTip();
+            t.id = 'whatis-tooltip';
             t.textContent = text;
             target.appendChild(t);
+            target.setAttribute('aria-describedby', t.id);
             t.hidden = false;
         }
         function hideTip() {
-            if (tip) { tip.hidden = true; tip.remove(); }
+            if (tip) {
+                const target = tip.parentElement;
+                if (target) target.removeAttribute('aria-describedby');
+                tip.hidden = true;
+                tip.remove();
+            }
         }
 
-        seeAlso.addEventListener('mouseover', function(e) {
+        function preview(e) {
             const a = e.target.closest('a');
-            if (!a || !a.href) return;
+            if (!a || !a.href || (e.type === 'mouseover' && a.contains(e.relatedTarget))) return;
             // SEE ALSO links look like /man/{platform}/{section}/{name} or /man/{section}/{name}
             const parts = a.getAttribute('href').split('/');
             const name = parts[parts.length - 1];
@@ -56,17 +63,25 @@
                 .then(data => {
                     if (!data || !data.length) return;
                     const first = data[0];
-                    const text = (first.name || name) + '(' + (first.section || '?') + ') — ' + (first.title || '');
+                    const text = tr('whatis_preview', {
+                        name: first.name || name,
+                        section: first.section || '?',
+                        title: first.title || ''
+                    });
                     cache.set(name, text);
-                    if (a.matches(':hover')) showTip(text, a);
+                    if (a.matches(':hover') || a === document.activeElement) showTip(text, a);
                 })
                 .catch(() => {});
-        });
-        seeAlso.addEventListener('mouseout', function(e) {
+        }
+        function dismiss(e) {
             const a = e.target.closest('a');
-            if (!a) return;
+            if (!a || (e.type === 'mouseout' && a.contains(e.relatedTarget))) return;
             hideTimer = setTimeout(hideTip, 200);
-        });
+        }
+        seeAlso.addEventListener('mouseover', preview);
+        seeAlso.addEventListener('focusin', preview);
+        seeAlso.addEventListener('mouseout', dismiss);
+        seeAlso.addEventListener('focusout', dismiss);
     }
 
     initI18nStaleWarning();

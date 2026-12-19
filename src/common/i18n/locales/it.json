@@ -1004,7 +1004,10 @@
     "whatis_title": "Whatis: {name}",
     "bookmarks_bundle_document_title": "Pagine salvate di casman",
     "bookmarks_bundle_document_heading": "Pagine man salvate",
-    "bookmarks_bundle_contents": "Indice"
+    "bookmarks_bundle_contents": "Indice",
+    "remove_bookmark": "Rimuovi il segnalibro {name}",
+    "bookmark_page_link": "{name}({section}) · {platform}",
+    "whatis_preview": "Descrizione di {name}({section}): {title}"
   },
   "catalog": {
     "taxonomy": {
@@ -3315,6 +3318,9 @@
     "sections": "Sezioni",
     "last_checked": "Ultimo controllo",
     "auto_refreshing": "Aggiornamento automatico in {seconds}s",
+    "refresh": "Aggiorna",
+    "pause": "Sospendi",
+    "resume": "Riprendi",
     "preferences_title": "Preferenze",
     "preferences_lead": "Scegli le impostazioni di visualizzazione, lingua e privacy.",
     "appearance": "Aspetto",

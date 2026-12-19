@@ -78,6 +78,16 @@ All catalog reads are public and return JSON on `/api/` routes. The browser pref
 | GET | `/api/v1/tldr/{name}` | Public | Short page summary and examples. |
 | GET | `/api/v1/export/formats` | Public | Supported page export formats. |
 | GET | `/api/v1/server/preferences/bookmarks` | Public | Describe browser-local bookmark storage and its native import/export controls; normal-use saved records remain in the browser. |
+| GET | `/api/v1/server/preferences/tokens` | Primary owner token | List masked primary and linked-token metadata. |
+| POST | `/api/v1/server/preferences/tokens/primary` | Public; rejects a valid existing token | Issue a new anonymous owner and primary token on request. |
+| POST | `/api/v1/server/preferences/tokens/primary/reveal` | Primary owner token | Reveal the primary token for recovery. |
+| POST | `/api/v1/server/preferences/tokens/primary/rotate` | Primary owner token | Rotate the primary token. |
+| DELETE | `/api/v1/server/preferences/tokens/primary` | Primary owner token | Revoke the owner and its tokens and resources. |
+| POST | `/api/v1/server/preferences/tokens` | Primary owner token | Create a linked token for the same owner's resources. |
+| POST | `/api/v1/server/preferences/tokens/{token_id}/reveal` | Primary owner token | Reveal a linked token. |
+| POST | `/api/v1/server/preferences/tokens/{token_id}/rotate` | Primary owner token | Rotate a linked token. |
+| PATCH | `/api/v1/server/preferences/tokens/{token_id}` | Primary owner token | Rename a linked token or change its expiration. |
+| DELETE | `/api/v1/server/preferences/tokens/{token_id}` | Primary owner token | Revoke a linked token. |
 
 ### Page routes
 
@@ -99,6 +109,18 @@ forms are inventoried in AI.md.
 | `/compare/{section}/{name}` | GET | Compare a manual page within one section. |
 | `/whatis/{name}` | GET | Show a one-line manual page description. |
 | `/apropos` | GET | Search manual page descriptions. |
+| `/server/preferences/tokens` | GET | Manage anonymous owner and linked API tokens without an account or profile. |
+| `/server/preferences/token/create` | POST | Issue an anonymous owner token on request. |
+| `/server/preferences/token/reveal` | POST | Reveal the primary token for recovery. |
+| `/server/preferences/token/rotate` | POST | Rotate the primary token. |
+| `/server/preferences/token/revoke` | POST | Revoke the primary token and its owner's resources. |
+| `/server/preferences/token/restore` | POST | Restore owner resources from a token backup. |
+| `/server/preferences/token/forget` | POST | Forget the owner token saved in this browser. |
+| `/server/preferences/tokens` | POST | Create a linked token. |
+| `/server/preferences/tokens/{token_id}/reveal` | POST | Reveal a linked token. |
+| `/server/preferences/tokens/{token_id}/rotate` | POST | Rotate a linked token. |
+| `/server/preferences/tokens/{token_id}/update` | POST | Rename a linked token or change its expiration. |
+| `/server/preferences/tokens/{token_id}/revoke` | POST | Revoke a linked token. |
 | `/server/preferences/bookmarks` | GET | Explain browser-local bookmarks and import/export controls. |
 | `/server/preferences/bookmarks/import` | POST | Import a browser-owned bookmark document. |
 | `/server/preferences/bookmarks/manage` | POST | Apply a browser-owned bookmark action. |

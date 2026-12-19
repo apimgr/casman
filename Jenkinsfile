@@ -489,7 +489,7 @@ pipeline {
                     steps {
                         sh '''
                             docker run --rm -v ${WORKSPACE}:/repo -w /repo docker.io/trufflesecurity/trufflehog@sha256:9c7a8325d43a4af2960d3f21d61a08981d8a1bf0542e007efa2e47097e386452 \
-                                git file://. --results=verified --fail
+                                git file://. --results=verified --exclude-paths=.github/trufflehog-exclude.txt --fail
                         '''
                     }
                 }
@@ -507,10 +507,10 @@ pipeline {
                         sh '''
                             if git rev-parse --verify HEAD~1 >/dev/null 2>&1; then
                                 docker run --rm -v ${WORKSPACE}:/repo -w /repo docker.io/trufflesecurity/trufflehog@sha256:9c7a8325d43a4af2960d3f21d61a08981d8a1bf0542e007efa2e47097e386452 \
-                                    git file://. --since-commit HEAD~1 --results=verified,unknown --fail
+                                    git file://. --since-commit HEAD~1 --results=verified,unknown --exclude-paths=.github/trufflehog-exclude.txt --fail
                             else
                                 docker run --rm -v ${WORKSPACE}:/repo -w /repo docker.io/trufflesecurity/trufflehog@sha256:9c7a8325d43a4af2960d3f21d61a08981d8a1bf0542e007efa2e47097e386452 \
-                                    git file://. --results=verified --fail
+                                    git file://. --results=verified --exclude-paths=.github/trufflehog-exclude.txt --fail
                             fi
                         '''
                     }
@@ -711,6 +711,12 @@ pipeline {
         // Docker - matches docker.yml (main, version tags and *-beta tags)
         stage('Docker') {
             agent { label 'amd64' }
+            when {
+                anyOf {
+                    branch 'main'
+                    buildingTag()
+                }
+            }
             steps {
                 script {
                     def tags = "-t ${REGISTRY}:${COMMIT_ID}"

@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -51,7 +52,7 @@ func TestPersistValidatedTokenFlag(t *testing.T) {
 			}))
 			defer server.Close()
 
-			path := filepath.Join(t.TempDir(), "cli.yml")
+			path := testClientConfigProfile(t, "selected")
 			if test.stored != "" {
 				if err := saveClientConfig(path, clientConfigFile{"auth": map[string]any{"token": test.stored}}); err != nil {
 					t.Fatal(err)
@@ -76,5 +77,35 @@ func TestPersistValidatedTokenFlag(t *testing.T) {
 				t.Fatalf("stored token = %q, want %q", got, test.wantStored)
 			}
 		})
+	}
+}
+
+func TestPersistValidatedTokenFlagDoesNotWriteExternalConfig(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "external.yml")
+	contents := []byte("server:\n  primary: https://configured.example\nauth:\n  token: existing-token\n")
+	if err := os.WriteFile(path, contents, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	before, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := &cmd.Config{
+		ServerURL: "https://configured.example", ConfigPath: path,
+		Token: "adm_" + strings.Repeat("b", 32), APIVersion: "v1", Timeout: time.Second,
+	}
+	if err := persistValidatedTokenFlag(clientFlags{tokenSet: true}, cfg); err != nil {
+		t.Fatalf("persist external token flag: %v", err)
+	}
+	after, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != string(contents) || before.Mode() != after.Mode() || !reflect.DeepEqual(testFileOwnership(before), testFileOwnership(after)) {
+		t.Fatalf("external config changed: bytesSame=%t modeSame=%t ownerSame=%t", string(got) == string(contents), before.Mode() == after.Mode(), reflect.DeepEqual(testFileOwnership(before), testFileOwnership(after)))
 	}
 }

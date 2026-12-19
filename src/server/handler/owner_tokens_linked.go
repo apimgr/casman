@@ -124,7 +124,7 @@ func (h *Handlers) RevealLinkedToken(w http.ResponseWriter, r *http.Request) {
 	}
 	if token, found := h.ownerTokenByID(primary.OwnerID, chi.URLParam(r, "id")); found && token.Kind == "linked" {
 		h.setOwnerTokenViewCookie(w, r, token.ID)
-		recordAuditBestEffort(h.Database(), store.AuditEvent{Level: "info", Category: "auth", Action: "token.revealed", Source: auditRequestSource(r), ActorType: "owner", ActorID: primary.OwnerID, ActorIP: auditRequestIP(r), TargetType: "owner_token", TargetID: token.Prefix, Success: true})
+		recordAuditBestEffort(h.Database(), store.AuditEvent{Level: "info", Category: "auth", Action: "token.revealed", Source: auditRequestSource(r), ActorType: "owner", ActorID: primary.OwnerID, ActorIP: auditRequestIP(r), UserAgent: r.UserAgent(), TargetType: "owner_token", TargetID: token.Prefix, Success: true})
 		redirectTokenAnchor(w, r, h.ConfigSnapshot(), "token-"+token.ID)
 		return
 	}
@@ -371,7 +371,7 @@ func (h *Handlers) revealAPI(w http.ResponseWriter, r *http.Request, primaryOwne
 		h.tokenError(w, r, http.StatusInternalServerError, "Unable to reveal token")
 		return
 	}
-	recordAuditBestEffort(h.Database(), store.AuditEvent{Level: "info", Category: "auth", Action: "token.revealed", Source: auditRequestSource(r), ActorType: "owner", ActorID: primaryOwnerID, ActorIP: auditRequestIP(r), TargetType: "owner_token", TargetID: token.Prefix, Success: true})
+	recordAuditBestEffort(h.Database(), store.AuditEvent{Level: "info", Category: "auth", Action: "token.revealed", Source: auditRequestSource(r), ActorType: "owner", ActorID: primaryOwnerID, ActorIP: auditRequestIP(r), UserAgent: r.UserAgent(), TargetType: "owner_token", TargetID: token.Prefix, Success: true})
 	data := tokenJSON(token, time.Now().UTC())
 	data["linked_token"] = raw
 	h.jsonResponse(w, map[string]interface{}{"ok": true, "data": data}, http.StatusOK)

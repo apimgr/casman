@@ -206,10 +206,8 @@ func hasLegacyEncryptedDNSValue(values map[string]interface{}) bool {
 }
 
 func migrateLegacyConfigKeys(values map[string]interface{}) bool {
-	changed := false
+	changed := migrateLegacyBackupEncryptionPassword(values)
 	for _, item := range []struct{ old, new string }{
-		{"server.logging.level", "server.logs.level"},
-		{"server.logging.access_format", "server.logs.access.format"},
 		{"server.title", "server.branding.title"},
 		{"server.description", "server.branding.description"},
 		{"server.admin.email", "server.contact.admin.email"},
@@ -266,7 +264,7 @@ func migrateLegacyConfigKeys(values map[string]interface{}) bool {
 			changed = true
 		}
 	}
-	if migrateLegacyPrefix(values, "server.logging", "server.logs", true) {
+	if migrateLegacyLogConfigPaths(values) {
 		changed = true
 	}
 	if migrateLegacySchedulerSchedules(values) {
@@ -354,6 +352,10 @@ func migrateLegacyConfigKeys(values map[string]interface{}) bool {
 	}
 	pruneEmptyConfigMaps(values)
 	return changed
+}
+
+func migrateLegacyBackupEncryptionPassword(values map[string]interface{}) bool {
+	return moveConfigPath(values, "server.backup.encryption_password", "server.backup.encryption.password", nil)
 }
 
 func migrateLegacySchedulerSchedules(values map[string]interface{}) bool {
@@ -767,10 +769,14 @@ func migrateSecretValues(configDir string) error {
 	}
 	combined := make(map[string]interface{})
 	existingToken := ""
+	existingSecrets := make(map[string]interface{})
+	existingSecretsChanged := false
 	secretsPath := filepath.Join(configDir, "secrets.yml")
 	if data, readErr := os.ReadFile(secretsPath); readErr == nil {
 		current, _, decodeErr := decodeConfigYAML(data)
 		if decodeErr == nil {
+			existingSecretsChanged = migrateLegacyBackupEncryptionPassword(current)
+			existingSecrets = current
 			if value, exists := getConfigPath(current, "server.database.token"); exists {
 				existingToken = strings.TrimSpace(fmt.Sprint(value))
 			}
@@ -812,17 +818,10 @@ func migrateSecretValues(configDir string) error {
 			files = append(files, sourceFile{path: path, values: values})
 		}
 	}
-	if len(combined) == 0 && len(files) == 0 {
+	if len(combined) == 0 && len(files) == 0 && !existingSecretsChanged {
 		return nil
 	}
-	if data, readErr := os.ReadFile(secretsPath); readErr == nil {
-		current, _, decodeErr := decodeConfigYAML(data)
-		if decodeErr == nil {
-			mergeConfigMaps(combined, current)
-		}
-	} else if !os.IsNotExist(readErr) {
-		return readErr
-	}
+	mergeConfigMaps(combined, existingSecrets)
 	encoded, err := yaml.Marshal(combined)
 	if err != nil {
 		return err
@@ -939,10 +938,14 @@ func isConfigSecret(path string, value interface{}) bool {
 	case "server.token", "server.security.encryption_key", "server.security.encryption_key_version",
 		"server.notifications.email.smtp.password", "server.cache.password", "server.database.token",
 		"server.pages.contact.captcha_secret_key", "server.ssl.letsencrypt.dns_credentials",
-		"data.cve.api_key", "server.backup.encryption_password":
+		"data.cve.api_key", "server.backup.encryption.password", "server.backup.encryption_password",
+		"metrics.loki.token.push", "metrics.loki.token.pull", "metrics.loki.username", "metrics.loki.password":
 		return true
 	}
 	if strings.HasPrefix(path, "server.metrics.auth.tokens.") {
+		return true
+	}
+	if strings.HasPrefix(path, "server.logs.remote.loki.auth.") {
 		return true
 	}
 	if strings.HasPrefix(path, "server.ssl.letsencrypt.dns_credentials.") {
@@ -1663,8 +1666,16 @@ func applyConfigFile(path string, current, defaults map[string]interface{}, secr
 		}
 	}
 	normalizeLegacyDatabase(values)
-	moveConfigPath(values, "log.syslog.forward_debug", "server.logs.remote.syslog.forward_debug", nil)
-	moveConfigPath(values, "metrics.loki.debug", "server.logs.remote.loki.forward_debug", nil)
+	migrateLegacyBackupEncryptionPassword(values)
+	migrateLegacyLogConfigPaths(values)
+	for _, key := range removeLegacyRemoteLogConfig(values) {
+		warnUnknownConfigKeyOnce(unknownWarnings, key, path)
+	}
+	for _, key := range removeUndocumentedLegacyLogConfig(values) {
+		warnUnknownConfigKeyOnce(unknownWarnings, key, path)
+	}
+	normalizeRemoteLogConfig(values)
+	pruneEmptyConfigMaps(values)
 	for _, key := range removeUnsupportedWebhookTransports(values) {
 		warnUnknownConfigKeyOnce(unknownWarnings, key, path)
 	}
@@ -1712,6 +1723,153 @@ func applyConfigFile(path string, current, defaults map[string]interface{}, secr
 		log.Printf("INFO: loaded config file %s", path)
 	}
 	return current
+}
+
+func removeLegacyRemoteLogConfig(values map[string]interface{}) []string {
+	legacy, exists := getConfigPath(values, "server.logs.remote")
+	if !exists {
+		return nil
+	}
+	keys := []string{"server.logs.remote"}
+	if nested, ok := legacy.(map[string]interface{}); ok {
+		keys = configLeafPaths(nested, "server.logs.remote")
+	}
+	deleteConfigPath(values, "server.logs.remote")
+	sort.Strings(keys)
+	return keys
+}
+
+func removeUndocumentedLegacyLogConfig(values map[string]interface{}) []string {
+	var keys []string
+	for _, prefix := range []string{"server.logs", "server.logging"} {
+		legacy, exists := getConfigPath(values, prefix)
+		if !exists {
+			continue
+		}
+		current := []string{prefix}
+		if nested, ok := legacy.(map[string]interface{}); ok {
+			if leaves := configLeafPaths(nested, prefix); len(leaves) > 0 {
+				current = leaves
+			}
+		}
+		keys = append(keys, current...)
+		deleteConfigPath(values, prefix)
+	}
+	sort.Strings(keys)
+	return keys
+}
+
+func migrateLegacyLogConfigPaths(values map[string]interface{}) bool {
+	changed := false
+	for _, prefix := range []string{"server.logs", "server.logging"} {
+		for _, item := range []struct{ old, new string }{
+			{"level", "log.level"},
+			{"access_format", "log.access.type"},
+			{"defaults.custom", "log.custom"},
+			{"defaults.rotate", "log.rotate"},
+			{"defaults.keep", "log.keep"},
+			{"defaults.compress", "log.compress"},
+			{"access.format", "log.access.type"},
+			{"access.filename", "log.access.file"},
+			{"access.rotate", "log.access.rotate"},
+			{"access.keep", "log.access.keep"},
+			{"access.custom", "log.access.custom"},
+			{"server.format", "log.server.type"},
+			{"server.rotate", "log.server.rotate"},
+			{"server.keep", "log.server.keep"},
+			{"error.format", "log.error.type"},
+			{"error.filename", "log.error.file"},
+			{"error.rotate", "log.error.rotate"},
+			{"error.keep", "log.error.keep"},
+			{"audit.enabled", "log.audit.enabled"},
+			{"audit.format", "log.audit.type"},
+			{"audit.filename", "log.audit.file"},
+			{"audit.rotate", "log.audit.rotate"},
+			{"audit.keep", "log.audit.keep"},
+			{"audit.compress", "log.audit.compress"},
+			{"audit.group", "log.audit.group"},
+			{"security.format", "log.security.type"},
+			{"security.rotate", "log.security.rotate"},
+			{"security.keep", "log.security.keep"},
+			{"debug.enabled", "log.debug.enabled"},
+			{"debug.format", "log.debug.type"},
+			{"debug.rotate", "log.debug.rotate"},
+			{"debug.keep", "log.debug.keep"},
+		} {
+			if moveConfigPath(values, prefix+"."+item.old, item.new, nil) {
+				changed = true
+			}
+		}
+	}
+	return changed
+}
+
+func normalizeRemoteLogConfig(values map[string]interface{}) {
+	accessCustom, hasAccessCustom := getConfigPath(values, "log.access.custom")
+	deleteConfigPath(values, "log.access.custom")
+	if auditCompress, exists := getConfigPath(values, "log.audit.compress"); exists {
+		if value, ok := auditCompress.(string); ok && strings.TrimSpace(value) == "" {
+			deleteConfigPath(values, "log.audit.compress")
+		}
+	}
+	for _, item := range []struct{ old, new string }{
+		{"log.level", "server.logs.level"},
+		{"log.access.type", "server.logs.access.format"},
+		{"log.access.file", "server.logs.access.filename"},
+		{"log.access.rotate", "server.logs.access.rotate"},
+		{"log.error.type", "server.logs.error.format"},
+		{"log.error.file", "server.logs.error.filename"},
+		{"log.server.type", "server.logs.server.format"},
+		{"log.audit.enabled", "server.logs.audit.enabled"},
+		{"log.audit.type", "server.logs.audit.format"},
+		{"log.audit.file", "server.logs.audit.filename"},
+		{"log.audit.rotate", "server.logs.audit.rotate"},
+		{"log.audit.keep", "server.logs.audit.keep"},
+		{"log.audit.group", "server.logs.audit.group"},
+		{"log.security.type", "server.logs.security.format"},
+		{"log.debug.enabled", "server.logs.debug.enabled"},
+		{"log.debug.type", "server.logs.debug.format"},
+		{"log.custom", "server.logs.defaults.custom"},
+		{"log.rotate", "server.logs.defaults.rotate"},
+		{"log.keep", "server.logs.defaults.keep"},
+		{"log.compress", "server.logs.defaults.compress"},
+		{"log.audit.compress", "server.logs.audit.compress"},
+		{"log.audit.include_user_agent", "server.logs.audit.include_user_agent"},
+		{"log.syslog.enabled", "server.logs.remote.syslog.enabled"},
+		{"log.syslog.forward_debug", "server.logs.remote.syslog.forward_debug"},
+		{"log.syslog.address", "server.logs.remote.syslog.address"},
+		{"log.syslog.transport", "server.logs.remote.syslog.transport"},
+		{"log.syslog.app_name", "server.logs.remote.syslog.app_name"},
+		{"log.syslog.facility", "server.logs.remote.syslog.facility"},
+		{"log.syslog.tls_verify_peer", "server.logs.remote.syslog.tls.verify_peer"},
+		{"log.syslog.tls_ca_file", "server.logs.remote.syslog.tls.ca_file"},
+		{"log.syslog.tls_client_cert_file", "server.logs.remote.syslog.tls.client_cert_file"},
+		{"log.syslog.tls_client_key_file", "server.logs.remote.syslog.tls.client_key_file"},
+		{"metrics.loki.enabled", "server.logs.remote.loki.enabled"},
+		{"metrics.loki.debug", "server.logs.remote.loki.forward_debug"},
+		{"metrics.loki.url", "server.logs.remote.loki.push_url"},
+		{"metrics.loki.tenant", "server.logs.remote.loki.tenant_id"},
+		{"metrics.loki.token.push", "server.logs.remote.loki.auth.bearer_token"},
+		{"metrics.loki.token.pull", "server.metrics.auth.tokens.loki"},
+		{"metrics.loki.username", "server.logs.remote.loki.auth.username"},
+		{"metrics.loki.password", "server.logs.remote.loki.auth.password"},
+		{"metrics.loki.environment", "server.logs.remote.loki.labels.environment"},
+	} {
+		moveCanonicalConfigPath(values, item.old, item.new)
+	}
+	if hasAccessCustom && strings.TrimSpace(fmt.Sprint(accessCustom)) != "" {
+		setConfigPath(values, "server.logs.defaults.custom", accessCustom)
+	}
+}
+
+func moveCanonicalConfigPath(values map[string]interface{}, canonical, internal string) bool {
+	value, exists := getConfigPath(values, canonical)
+	if !exists {
+		return false
+	}
+	setConfigPath(values, internal, value)
+	deleteConfigPath(values, canonical)
+	return true
 }
 
 func warnUnknownConfigKeyOnce(warnings map[string]struct{}, key, path string) {

@@ -91,8 +91,23 @@ func TestHealthPageRendersLocalizedTimestamp(t *testing.T) {
 	if !strings.Contains(output.String(), ">01.01.2025 00:30</time>") {
 		t.Fatal("health page did not render the locale-formatted timestamp")
 	}
-	if !strings.Contains(output.String(), `<meta http-equiv="refresh" content="30">`) {
-		t.Fatal("health page does not refresh through its server-rendered no-JavaScript path")
+	rendered := output.String()
+	if strings.Contains(rendered, `<meta http-equiv="refresh"`) {
+		t.Fatal("health page must not use meta refresh")
+	}
+	for _, required := range []string{
+		`server/healthz`,
+		`>Aktualisieren</a>`,
+		`class="auto-refresh"`,
+		`data-js-health-auto-refresh`,
+		`__COUNTDOWN__`,
+		`data-js-health-auto-refresh-pause`,
+		`aria-pressed="false"`,
+		">Pausieren</button>",
+	} {
+		if !strings.Contains(rendered, required) {
+			t.Errorf("health page is missing refresh contract %q", required)
+		}
 	}
 }
 

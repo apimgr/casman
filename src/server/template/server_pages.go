@@ -646,23 +646,44 @@ func shiftPageHeadings(source string) string {
 	if err != nil {
 		return ""
 	}
-	var shift func(*html.Node)
-	shift = func(node *html.Node) {
+	var headings []*html.Node
+	var collect func(*html.Node)
+	collect = func(node *html.Node) {
 		if node.Type == html.ElementNode && len(node.Data) == 2 && node.Data[0] == 'h' && node.Data[1] >= '1' && node.Data[1] <= '6' {
-			level := int(node.Data[1]-'0') + 2
-			if level > 6 {
-				level = 6
-			}
-			node.Data = fmt.Sprintf("h%d", level)
-			node.DataAtom = atom.Lookup([]byte(node.Data))
+			headings = append(headings, node)
 		}
 		for child := node.FirstChild; child != nil; child = child.NextSibling {
-			shift(child)
+			collect(child)
 		}
+	}
+	for _, node := range nodes {
+		collect(node)
+	}
+	if len(headings) == 0 {
+		return source
+	}
+	shallowest := 6
+	for _, heading := range headings {
+		level := int(heading.Data[1] - '0')
+		if level < shallowest {
+			shallowest = level
+		}
+	}
+	previous := 0
+	for _, heading := range headings {
+		level := int(heading.Data[1]-'0') - shallowest + 3
+		if level > 6 {
+			level = 6
+		}
+		if previous > 0 && level > previous+1 {
+			level = previous + 1
+		}
+		heading.Data = fmt.Sprintf("h%d", level)
+		heading.DataAtom = atom.Lookup([]byte(heading.Data))
+		previous = level
 	}
 	var out strings.Builder
 	for _, node := range nodes {
-		shift(node)
 		if err := html.Render(&out, node); err != nil {
 			return ""
 		}

@@ -111,7 +111,7 @@ func (e *contactEngine) securityAudit(r *http.Request, action, level string, suc
 		log.Printf("WARN: authoritative audit log is unavailable for %s", action)
 		return
 	}
-	event := store.AuditEvent{Level: level, Category: "security", Action: action, Source: auditRequestSource(r), ActorType: "anonymous", ActorIP: auditRequestIP(r), Details: string(encoded), Success: success}
+	event := store.AuditEvent{Level: level, Category: "security", Action: action, Source: auditRequestSource(r), ActorType: "anonymous", ActorIP: auditRequestIP(r), UserAgent: r.UserAgent(), Details: string(encoded), Success: success}
 	if err := e.audit(event); err != nil {
 		log.Printf("WARN: write security audit event %s: %v", action, err)
 	}

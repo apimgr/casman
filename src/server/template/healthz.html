@@ -308,7 +308,11 @@
     <section class="section-card" aria-labelledby="health-updated-heading">
         <h2 id="health-updated-heading">{{t .Lang "server_ui.last_checked"}}</h2>
         <p>{{t .Lang "server_ui.last_checked"}}: <time datetime="{{.Health.Timestamp.Format "2006-01-02T15:04:05Z07:00"}}">{{.TimestampText}}</time></p>
-        <p>{{tf .Lang "server_ui.auto_refreshing" "seconds" 30}}</p>
+        <p class="auto-refresh" data-js-health-auto-refresh data-message="{{tf .Lang "server_ui.auto_refreshing" "seconds" "__COUNTDOWN__"}}" hidden></p>
+        <div class="form-actions">
+            <a class="btn btn-sm" href="{{path "/server/healthz"}}">{{t .Lang "server_ui.refresh"}}</a>
+            <button class="btn btn-sm" type="button" data-js-health-auto-refresh-pause data-pause-label="{{t .Lang "server_ui.pause"}}" data-resume-label="{{t .Lang "server_ui.resume"}}" aria-pressed="false" hidden>{{t .Lang "server_ui.pause"}}</button>
+        </div>
     </section>
 </div>
 

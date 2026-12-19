@@ -1003,7 +1003,10 @@
     "whatis_title": "Whatis: {name}",
     "bookmarks_bundle_document_title": "casman-Lesezeichen",
     "bookmarks_bundle_document_heading": "Lesezeichen für Handbuchseiten",
-    "bookmarks_bundle_contents": "Inhalt"
+    "bookmarks_bundle_contents": "Inhalt",
+    "remove_bookmark": "Lesezeichen {name} entfernen",
+    "bookmark_page_link": "{name}({section}) · {platform}",
+    "whatis_preview": "Beschreibung zu {name}({section}): {title}"
   },
   "catalog": {
     "taxonomy": {
@@ -3314,6 +3317,9 @@
     "sections": "Abschnitte",
     "last_checked": "Zuletzt geprüft",
     "auto_refreshing": "Automatische Aktualisierung in {seconds}s",
+    "refresh": "Aktualisieren",
+    "pause": "Pausieren",
+    "resume": "Fortsetzen",
     "preferences_title": "Einstellungen",
     "preferences_lead": "Legen Sie Anzeige-, Sprach- und Datenschutzeinstellungen fest.",
     "appearance": "Darstellung",

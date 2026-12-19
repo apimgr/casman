@@ -910,6 +910,7 @@ func (h *Handlers) renderTemplate(w http.ResponseWriter, r *http.Request, name s
 		body.Reset()
 		body.Write(bodyBytes)
 	}
+	h.versionPurge(w, r, status)
 	digest := sha256.Sum256(body.Bytes())
 	etag := `"` + hex.EncodeToString(digest[:]) + `"`
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
@@ -930,7 +931,7 @@ func offlineCacheEligible(r *http.Request) bool {
 	}
 	for _, cookie := range r.Cookies() {
 		switch cookie.Name {
-		case "csrf_token", "theme", "lang", "cookie_consent", "ccpa_opt_out":
+		case "csrf_token", "theme", "lang", "cookie_consent", "ccpa_opt_out", config.ProjectName + "_build":
 		default:
 			return false
 		}

@@ -192,7 +192,7 @@ func (h *Handlers) Consent(w http.ResponseWriter, r *http.Request) {
 		actorType, actorID := h.consentAuditActor(r)
 		recordAuditBestEffort(h.Database(), store.AuditEvent{
 			Level: "info", Category: "compliance", Action: "compliance.consent_updated", Source: auditRequestSource(r),
-			ActorType: actorType, ActorID: actorID, ActorIP: consentAuditIP(r), TargetType: "cookie_consent", Details: string(encoded), Success: true,
+			ActorType: actorType, ActorID: actorID, ActorIP: consentAuditIP(r), UserAgent: r.UserAgent(), TargetType: "cookie_consent", Details: string(encoded), Success: true,
 		})
 	}
 	h.redirect(w, r, preferenceRedirect(r, "/"), http.StatusSeeOther)
@@ -610,21 +610,37 @@ func parsePreferenceCode(input string) url.Values {
 }
 
 func preferenceCookie(r *http.Request, name, value string) *http.Cookie {
-	return &http.Cookie{Name: name, Value: value, Path: "/", MaxAge: preferenceCookieAge, SameSite: http.SameSiteLaxMode, Secure: secureCookieRequest(r)}
+	return &http.Cookie{Name: name, Value: value, Path: "/", MaxAge: preferenceCookieAge, HttpOnly: true, SameSite: http.SameSiteLaxMode, Secure: secureCookieRequest(r)}
 }
 
 func secureCookieRequest(r *http.Request) bool {
 	if r == nil || i2p.IsI2PRequest(r) {
 		return false
 	}
-	return r.TLS != nil || r.Header.Get("X-Internal-Request-Secure") == "true" || isTorRequest(r)
+	if r.TLS != nil || r.Header.Get("X-Internal-Request-Secure") == "true" || isTorRequest(r) {
+		return true
+	}
+	if !requestUsesTrustedProxy(r) {
+		return false
+	}
+	for _, candidate := range []string{r.Header.Get("X-Forwarded-Proto"), r.Header.Get("X-Url-Scheme")} {
+		candidate = strings.ToLower(strings.TrimSpace(strings.Split(candidate, ",")[0]))
+		if candidate == "http" || candidate == "https" {
+			return candidate == "https"
+		}
+	}
+	return strings.EqualFold(strings.TrimSpace(r.Header.Get("X-Forwarded-Ssl")), "on") ||
+		strings.EqualFold(strings.TrimSpace(r.Header.Get("Front-End-Https")), "on")
 }
 
 func (h *Handlers) resetPreferences(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Clear-Site-Data", `"storage"`)
-	clear := map[string]bool{"theme": true, "lang": true, "cookie_consent": true, "ccpa_opt_out": true}
+	clear := map[string]bool{
+		"theme": true, "lang": true, "cookie_consent": true, "ccpa_opt_out": true,
+		config.ProjectName + "_build": true, announcementCookie: true,
+	}
 	for _, cookie := range r.Cookies() {
-		if strings.HasSuffix(cookie.Name, "_build") || strings.Contains(cookie.Name, "_pref_") {
+		if strings.HasPrefix(cookie.Name, config.ProjectName+"_pref_") {
 			clear[cookie.Name] = true
 		}
 	}

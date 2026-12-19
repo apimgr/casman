@@ -13,8 +13,6 @@
         const importForm = document.querySelector('[data-js-bookmarks-import]');
         if (importForm) importForm.closest('section').hidden = false;
         const status = document.querySelector('[data-js-bookmarks-status]');
-        const removeLabel = manager.dataset.removeLabel || tr('remove');
-
         function render() {
             if (!list) return;
             list.replaceChildren();
@@ -24,12 +22,16 @@
                 const item = document.createElement('li');
                 const link = document.createElement('a');
                 link.href = appPath('/man/' + encodeURIComponent(bookmark.platform) + '/' + encodeURIComponent(bookmark.section) + '/' + encodeURIComponent(bookmark.name));
-                link.textContent = bookmark.name + '(' + bookmark.section + ') · ' + bookmark.platform;
+                link.textContent = tr('bookmark_page_link', {
+                    name: bookmark.name,
+                    section: bookmark.section,
+                    platform: bookmark.platform
+                });
                 const remove = document.createElement('button');
                 remove.type = 'button';
                 remove.className = 'btn btn-sm';
                 remove.textContent = '×';
-                remove.setAttribute('aria-label', removeLabel + ': ' + bookmark.name);
+                remove.setAttribute('aria-label', tr('remove_bookmark', { name: bookmark.name }));
                 remove.addEventListener('click', function() {
                     const current = getBookmarks();
                     delete current[bookmarkKey(bookmark.platform, bookmark.section, bookmark.name)];
@@ -84,7 +86,10 @@
                 try {
                     const records = bookmarkRecords(getBookmarks()).sort((a, b) =>
                         a.platform.localeCompare(b.platform) || a.section.localeCompare(b.section) || a.name.localeCompare(b.name));
-                    if (!records.length) throw new Error(tr('bookmarks_empty'));
+                    if (!records.length) {
+                        if (status) status.textContent = manager.dataset.emptyMessage || '';
+                        return;
+                    }
                     const pages = new Array(records.length);
                     let nextPage = 0;
                     await Promise.all(Array.from({ length: Math.min(4, records.length) }, async function() {
@@ -174,7 +179,7 @@
                     setTimeout(() => URL.revokeObjectURL(url), 0);
                     if (status) status.textContent = manager.dataset.bundleReady || '';
                 } catch (error) {
-                    if (status) status.textContent = (manager.dataset.bundleError || '') + ': ' + error.message;
+                    if (status) status.textContent = manager.dataset.bundleError || '';
                 } finally {
                     bundleButton.disabled = false;
                 }
@@ -185,7 +190,7 @@
             if (status) status.textContent = '';
             try {
                 const response = await fetch(importForm.action, { method: 'POST', body: new FormData(importForm), credentials: 'same-origin' });
-                if (!response.ok) throw new Error('Import failed');
+                if (!response.ok) throw new Error();
                 const imported = decodeBookmarkRecords(await response.json());
                 const merged = getBookmarks();
                 imported.forEach(function(bookmark) {
@@ -196,8 +201,10 @@
                 if (status) status.textContent = manager.dataset.importedMessage || '';
                 importForm.reset();
                 setSubmitBusy(importForm, false);
-            } catch (_) {
-                if (status) status.textContent = tr('parse_bookmarks_error');
+            } catch (error) {
+                if (status) status.textContent = error instanceof SyntaxError
+                    ? manager.dataset.importInvalid || ''
+                    : manager.dataset.importError || '';
                 prepareSubmitRetry(importForm);
             }
         });

@@ -930,6 +930,48 @@ func TestRemoteRecoveryWaitsForObserverSuccess(t *testing.T) {
 	}
 }
 
+func TestRemoteRecoveryObserverWritesToRecoveredPrimary(t *testing.T) {
+	root := t.TempDir()
+	remote, err := sql.Open("sqlite", filepath.Join(root, "remote.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = remote.Close() }()
+	if _, err := remote.Exec(`CREATE TABLE recovery_probe (value TEXT NOT NULL)`); err != nil {
+		t.Fatal(err)
+	}
+	cache, err := openRemoteSQLiteCache(DatabaseCacheConfig{Path: filepath.Join(root, "cache", "cache.db")}, configuredConnectionPool(0, 0, "", ""))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		_ = cache.readConn.Close()
+		_ = cache.writeConn.Close()
+	}()
+	cache.remoteDown.Store(true)
+	db := &DB{conn: remote, readConn: remote, writeConn: remote, remote: true, cache: cache}
+	db.remoteRecoveryPending.Store(true)
+	db.SetRemoteRecoveryObserver(func() error {
+		if cache.remoteDown.Load() || !db.RemoteRecoveryRunning() {
+			return errors.New("recovery observer did not run against the available primary")
+		}
+		return db.Write(context.Background(), func(tx *sql.Tx) error {
+			_, err := tx.Exec(`INSERT INTO recovery_probe(value) VALUES('initialized')`)
+			return err
+		})
+	})
+	if err := db.finishRemoteRecovery(); err != nil {
+		t.Fatalf("finish remote recovery: %v", err)
+	}
+	var count int
+	if err := remote.QueryRow(`SELECT COUNT(*) FROM recovery_probe WHERE value='initialized'`).Scan(&count); err != nil || count != 1 {
+		t.Fatalf("recovery observer primary write count = %d, %v", count, err)
+	}
+	if db.remoteRecoveryPending.Load() || cache.remoteDown.Load() {
+		t.Fatal("successful recovery left the remote database degraded")
+	}
+}
+
 func TestRemoteCacheDoesNotClearConcurrentInvalidation(t *testing.T) {
 	root := t.TempDir()
 	cache, err := openRemoteSQLiteCache(DatabaseCacheConfig{

@@ -23,8 +23,12 @@ type StartupSettings struct {
 
 // PeekStartupSettings reads only server.yml and ordered server.d drop-ins. It
 // may rename the legacy yaml.d directory before reading and never reads secrets.yml.
-func PeekStartupSettings(overrides PathConfig) StartupSettings {
+func PeekStartupSettings(overrides PathConfig, systemMode ...bool) StartupSettings {
 	settings := StartupSettings{UpdateBranch: "stable"}
+	isSystemMode := isPrivilegedContext()
+	if len(systemMode) > 0 {
+		isSystemMode = systemMode[0]
+	}
 	paths := resolvePaths(overrides)
 	areaDir, err := prepareConfigAreaDir(paths.ConfigDir)
 	if err != nil {
@@ -48,17 +52,24 @@ func PeekStartupSettings(overrides PathConfig) StartupSettings {
 		if err != nil {
 			continue
 		}
-		for _, key := range []string{
+		keys := []string{
 			"server.port", "server.address", "server.daemonize", "server.pidfile",
 			"server.update.branch",
-			"server.logs.audit.group", "server.logs.audit.filename",
-		} {
+		}
+		if isSystemMode {
+			keys = append(keys, "log.audit.group", "log.audit.file")
+		}
+		for _, key := range keys {
 			value, exists := getConfigPath(values, key)
 			if !exists {
 				continue
 			}
 			fallback, _ := getConfigPath(defaultMap, key)
-			if key == "server.port" && isIntegerConfigValue(value) {
+			if key == "log.audit.group" || key == "log.audit.file" {
+				if text, ok := value.(string); ok {
+					setConfigPath(merged, key, text)
+				}
+			} else if key == "server.port" && isIntegerConfigValue(value) {
 				setConfigPath(merged, key, fmt.Sprint(value))
 			} else if sameConfigType(value, fallback) {
 				setConfigPath(merged, key, value)
@@ -69,9 +80,12 @@ func PeekStartupSettings(overrides PathConfig) StartupSettings {
 		for _, item := range invalid {
 			switch item.key {
 			case "server.port", "server.address", "server.daemonize", "server.pidfile",
-				"server.update.branch",
-				"server.logs.audit.group", "server.logs.audit.filename":
+				"server.update.branch":
 				resetConfigPath(merged, defaultMap, item.key)
+			case "log.audit.group", "log.audit.file":
+				if isSystemMode {
+					resetConfigPath(merged, defaultMap, item.key)
+				}
 			}
 		}
 	}
@@ -79,8 +93,6 @@ func PeekStartupSettings(overrides PathConfig) StartupSettings {
 	address, _ := getConfigPath(merged, "server.address")
 	daemonize, _ := getConfigPath(merged, "server.daemonize")
 	pidfile, _ := getConfigPath(merged, "server.pidfile")
-	auditGroup, _ := getConfigPath(merged, "server.logs.audit.group")
-	auditFilename, _ := getConfigPath(merged, "server.logs.audit.filename")
 	if value, ok := port.(string); ok {
 		settings.Port = value
 	} else if isIntegerConfigValue(port) {
@@ -98,11 +110,15 @@ func PeekStartupSettings(overrides PathConfig) StartupSettings {
 			}
 		}
 	}
-	settings.AuditGroup, _ = auditGroup.(string)
-	settings.AuditFilename, _ = auditFilename.(string)
-	settings.AuditFilename = strings.TrimSpace(settings.AuditFilename)
-	if settings.AuditFilename == "" || settings.AuditFilename == "." || settings.AuditFilename == ".." || strings.ContainsAny(settings.AuditFilename, `/\\`) || strings.IndexFunc(settings.AuditFilename, func(char rune) bool { return char < 0x20 || char == 0x7f }) >= 0 {
-		settings.AuditFilename = "audit.log"
+	if isSystemMode {
+		auditGroup, _ := getConfigPath(merged, "log.audit.group")
+		auditFilename, _ := getConfigPath(merged, "log.audit.file")
+		settings.AuditGroup, _ = auditGroup.(string)
+		settings.AuditFilename, _ = auditFilename.(string)
+		settings.AuditFilename = strings.TrimSpace(settings.AuditFilename)
+		if settings.AuditFilename == "" || settings.AuditFilename == "." || settings.AuditFilename == ".." || strings.ContainsAny(settings.AuditFilename, `/\\`) || strings.IndexFunc(settings.AuditFilename, func(char rune) bool { return char < 0x20 || char == 0x7f }) >= 0 {
+			settings.AuditFilename = "audit.log"
+		}
 	}
 	if settings.Port != "" && strings.TrimSpace(settings.Port) != "0" {
 		if _, err := ParsePortSpec(settings.Port); err != nil {
@@ -110,6 +126,33 @@ func PeekStartupSettings(overrides PathConfig) StartupSettings {
 		}
 	}
 	return settings
+}
+
+func readStartupDirectoryValues(configDir string) map[string]string {
+	values := map[string]string{}
+	files := []string{filepath.Join(configDir, "server.yml")}
+	files = append(files, earlyAreaFiles(ConfigAreaDir(configDir))...)
+	for _, path := range files {
+		data, err := readEarlyConfigFile(path)
+		if err != nil {
+			continue
+		}
+		parsed, _, err := decodeConfigYAML(data)
+		if err != nil {
+			continue
+		}
+		expandConfigEnvironment(parsed)
+		for _, key := range []string{"data.dir", "log.dir", "cache.dir", "backup.dir"} {
+			value, exists := getConfigPath(parsed, key)
+			if !exists {
+				continue
+			}
+			if directory, ok := value.(string); ok && strings.TrimSpace(directory) != "" {
+				values[key] = directory
+			}
+		}
+	}
+	return values
 }
 
 func readEarlyConfigFile(path string) ([]byte, error) {

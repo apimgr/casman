@@ -146,13 +146,97 @@ func TestAuditEntryUsesOnlySupportedTopLevelSources(t *testing.T) {
 
 func TestAuditEntryOmitsIPForSystemActors(t *testing.T) {
 	entry, err := auditEntry(AuditEvent{
-		Action: "scheduler.task_failed", ActorType: "system", ActorIP: "192.0.2.4", Success: false,
+		Action: "scheduler.task_failed", ActorType: "system", ActorIP: "192.0.2.4", UserAgent: "scheduler-agent", Success: false,
 	}, auditZeroHash, time.Now().UTC())
 	if err != nil {
 		t.Fatal(err)
 	}
 	if entry.Actor.IP != "" {
 		t.Fatalf("system actor IP = %q, want omitted", entry.Actor.IP)
+	}
+	if entry.Actor.UserAgent != "" {
+		t.Fatalf("system actor user agent = %q, want omitted", entry.Actor.UserAgent)
+	}
+}
+
+func TestAuditEntrySanitizesRequestUserAgent(t *testing.T) {
+	entry, err := auditEntry(AuditEvent{
+		Action: "token.revealed", ActorType: "owner", UserAgent: "Browser/1\r\nBearer secret-value", Success: true,
+	}, auditZeroHash, time.Now().UTC())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if entry.Actor.UserAgent != "Browser/1 [redacted]" {
+		t.Fatalf("audit actor user agent = %q, want sanitized value", entry.Actor.UserAgent)
+	}
+}
+
+func TestAuditEntryOmitsEmptyRequestUserAgent(t *testing.T) {
+	entry, err := auditEntry(AuditEvent{
+		Action: "token.revealed", ActorType: "owner", Success: true,
+	}, auditZeroHash, time.Now().UTC())
+	if err != nil {
+		t.Fatal(err)
+	}
+	encoded, err := json.Marshal(entry)
+	if err != nil {
+		t.Fatalf("marshal audit entry: %v", err)
+	}
+	var decoded map[string]any
+	if err := json.Unmarshal(encoded, &decoded); err != nil {
+		t.Fatalf("decode audit entry: %v", err)
+	}
+	actor, ok := decoded["actor"].(map[string]any)
+	if !ok {
+		t.Fatalf("audit actor = %#v, want object", decoded["actor"])
+	}
+	if _, exists := actor["user_agent"]; exists {
+		t.Fatalf("empty request user agent was included in actor: %#v", actor)
+	}
+	if _, exists := decoded["user_agent"]; exists {
+		t.Fatalf("user agent was serialized at top level: %#v", decoded)
+	}
+}
+
+func TestAuditEntryCapsRequestUserAgentAtUTF8Boundary(t *testing.T) {
+	const maxUserAgentBytes = 256
+	tests := []struct {
+		name  string
+		input string
+		want  string
+	}{
+		{
+			name:  "ASCII is capped",
+			input: strings.Repeat("a", maxUserAgentBytes+1),
+			want:  strings.Repeat("a", maxUserAgentBytes),
+		},
+		{
+			name:  "multibyte rune is not split",
+			input: strings.Repeat("a", 255) + "é",
+			want:  strings.Repeat("a", 255),
+		},
+		{
+			name:  "controls are sanitized before capping",
+			input: strings.Repeat("a", 127) + "\r\n" + strings.Repeat("é", 65),
+			want:  strings.Repeat("a", 127) + " " + strings.Repeat("é", 64),
+		},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			entry, err := auditEntry(AuditEvent{
+				Action: "token.revealed", ActorType: "owner", UserAgent: test.input, Success: true,
+			}, auditZeroHash, time.Now().UTC())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := len(entry.Actor.UserAgent); got > maxUserAgentBytes {
+				t.Fatalf("audit user agent length = %d bytes, want at most %d", got, maxUserAgentBytes)
+			}
+			if entry.Actor.UserAgent != test.want {
+				t.Fatalf("audit user agent length = %d bytes, want %d", len(entry.Actor.UserAgent), len(test.want))
+			}
+		})
 	}
 }
 
@@ -239,7 +323,7 @@ func TestTokenCreationAuditKeepsRequestActorMetadata(t *testing.T) {
 		ID: "token-1", OwnerID: "owner-1", Hash: "token-hash", Prefix: "own_abcdefgh",
 		Last4: "abcd", Encrypted: "encrypted-token", CreatedAt: now,
 	}}
-	metadata := AuditMetadata{Source: "api", ActorType: "anonymous", ActorIP: "192.0.2.10"}
+	metadata := AuditMetadata{Source: "api", ActorType: "anonymous", ActorIP: "192.0.2.10", UserAgent: "casman-test-agent/1"}
 	if err := db.CreateTokenOwnerWithAudit(owner, metadata); err != nil {
 		t.Fatal(err)
 	}
@@ -252,7 +336,7 @@ func TestTokenCreationAuditKeepsRequestActorMetadata(t *testing.T) {
 	if err := json.Unmarshal([]byte(lines[len(lines)-1]), &entry); err != nil {
 		t.Fatal(err)
 	}
-	if entry.Event != "token.created" || entry.Source != "api" || entry.Actor.Type != "anonymous" || entry.Actor.ID != "" || entry.Actor.IP != metadata.ActorIP {
+	if entry.Event != "token.created" || entry.Source != "api" || entry.Actor.Type != "anonymous" || entry.Actor.ID != "" || entry.Actor.IP != metadata.ActorIP || entry.Actor.UserAgent != metadata.UserAgent {
 		t.Fatalf("token creation audit = %#v, want API anonymous request metadata", entry)
 	}
 }
@@ -546,6 +630,68 @@ func TestLogAuditUsesFileAsAuthorityAndMirrorsAuditID(t *testing.T) {
 	}
 	if len(entries) != 1 || entries[0].ID != auditID {
 		t.Fatalf("file entries = %#v, mirror audit_id = %q", entries, auditID)
+	}
+}
+
+func TestLogAuditIncludesUserAgentByDefaultAndCanDisable(t *testing.T) {
+	for _, test := range []struct {
+		name          string
+		disable       bool
+		wantUserAgent bool
+	}{
+		{name: "default enabled", wantUserAgent: true},
+		{name: "configured disabled", disable: true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			db := newTestDB(t)
+			path := filepath.Join(t.TempDir(), "audit.log")
+			if err := db.SetAuditLog(path); err != nil {
+				t.Fatal(err)
+			}
+			if test.disable {
+				db.SetAuditIncludeUserAgent(false)
+			}
+			if err := db.LogAudit(AuditEvent{
+				Level: "info", Category: "auth", Action: "token.revealed", ActorType: "anonymous",
+				UserAgent: "Browser/1", Success: true,
+			}); err != nil {
+				t.Fatalf("LogAudit: %v", err)
+			}
+			contents, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var entry map[string]any
+			if err := json.Unmarshal(contents, &entry); err != nil {
+				t.Fatalf("decode audit entry: %v", err)
+			}
+			actor, ok := entry["actor"].(map[string]any)
+			if !ok {
+				t.Fatalf("JSONL audit actor = %#v, want object", entry["actor"])
+			}
+			userAgent, exists := actor["user_agent"]
+			if exists != test.wantUserAgent || test.wantUserAgent && userAgent != "Browser/1" {
+				t.Fatalf("audit actor.user_agent = %#v, exists %t, want presence %t", userAgent, exists, test.wantUserAgent)
+			}
+			if _, exists := entry["user_agent"]; exists {
+				t.Fatalf("JSONL audit user agent was serialized at top level: %#v", entry)
+			}
+			logs, err := db.GetAuditLogs(10, 0)
+			if err != nil || len(logs) != 1 {
+				t.Fatalf("GetAuditLogs returned %d rows, %v", len(logs), err)
+			}
+			mirrorActor, ok := logs[0]["actor"].(map[string]interface{})
+			if !ok {
+				t.Fatalf("SQLite mirror actor = %#v, want object", logs[0]["actor"])
+			}
+			mirroredUserAgent, exists := mirrorActor["user_agent"]
+			if exists != test.wantUserAgent || test.wantUserAgent && mirroredUserAgent != "Browser/1" {
+				t.Fatalf("mirrored actor.user_agent = %#v, exists %t, want presence %t", mirroredUserAgent, exists, test.wantUserAgent)
+			}
+			if _, exists := logs[0]["user_agent"]; exists {
+				t.Fatalf("SQLite mirror user agent was exposed at top level: %#v", logs[0])
+			}
+		})
 	}
 }
 

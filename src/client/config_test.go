@@ -4,10 +4,13 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/casapps/casman/src/client/cmd"
 )
 
 func TestResolveClientConfigPath(t *testing.T) {
@@ -127,7 +130,11 @@ func TestResolveCLIConfigDefersOfficialSiteUntilVerification(t *testing.T) {
 }
 
 func TestResolveCLIConfigEnvironmentAndUnsetValues(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "cli.yml")
+	t.Setenv("HOME", t.TempDir())
+	path, err := defaultClientConfigPath()
+	if err != nil {
+		t.Fatal(err)
+	}
 	t.Setenv("CASMAN_SERVER_PRIMARY", "https://environment.example")
 	t.Setenv("CASMAN_TOKEN", "environment-token")
 	cfg, _, err := resolveCLIConfig([]string{"--config", path})
@@ -202,7 +209,7 @@ func TestResolveCLIConfigOutputPreferencesAndPrecedence(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("CASMAN_OUTPUT_FORMAT", "plain")
-	cfg, _, err := resolveCLIConfig([]string{"--config", configPath, "--output", "table", "health"})
+	cfg, _, err := resolveCLIConfig([]string{"--config", configPath, "--format", "table", "health"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -470,7 +477,7 @@ func TestClientBooleanConfigErrorsUseSelectedLanguage(t *testing.T) {
 
 func TestResolveCLIConfigLoggingSettings(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "cli.yml")
-	if err := os.WriteFile(path, []byte("server:\n  primary: https://configured.example\nlogging:\n  level: debug\n  file: logs/cli.log\n  rotate: daily,2MB\n  keep: 3\n"), 0o600); err != nil {
+	if err := os.WriteFile(path, []byte("server:\n  primary: https://configured.example\nlog:\n  level: debug\n  file: logs/cli.log\n  rotate: daily,2MB\n  keep: 3\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("CASMAN_LOGGING_LEVEL", "info")
@@ -490,7 +497,7 @@ func TestResolveCLIConfigLoggingSettings(t *testing.T) {
 
 func TestResolveCLIConfigLanguageAndDebug(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "cli.yml")
-	if err := os.WriteFile(path, []byte("server:\n  primary: https://configured.example\ndebug: false\ndefaults:\n  lang: de\nlogging:\n  level: warn\n"), 0o600); err != nil {
+	if err := os.WriteFile(path, []byte("server:\n  primary: https://configured.example\ndebug: false\ndefaults:\n  lang: de\nlog:\n  level: warn\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("LANG", "fr_FR.UTF-8")
@@ -572,9 +579,9 @@ func TestResolveCLIConfigRejectsInvalidOutputFormat(t *testing.T) {
 	if err := os.WriteFile(path, []byte("server:\n  primary: https://configured.example\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := resolveCLIConfig([]string{"--config", path, "--lang", "es", "--output", "xml", "health"}); err == nil {
+	if _, _, err := resolveCLIConfig([]string{"--config", path, "--lang", "es", "--format", "xml", "health"}); err == nil {
 		t.Fatal("invalid output format was accepted")
-	} else if !strings.Contains(err.Error(), "El valor de --output no es válido") {
+	} else if !strings.Contains(err.Error(), "El valor de --format no es válido") {
 		t.Fatalf("invalid output format did not use the selected language: %v", err)
 	}
 }
@@ -611,6 +618,109 @@ func TestLoadClientConfigRejectsSymlink(t *testing.T) {
 	}
 	if info.Mode().Perm() != 0o644 {
 		t.Fatalf("target permissions = %04o, want 0644", info.Mode().Perm())
+	}
+}
+
+func TestExternalClientConfigIsReadOnly(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Unix file ownership and permission bits are unavailable on Windows")
+	}
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	externalDir := t.TempDir()
+	path := filepath.Join(externalDir, "external.yml")
+	contents := []byte("server:\n  primary: https://configured.example\nauth:\n  token: existing-token\n")
+	if err := os.WriteFile(path, contents, 0o640); err != nil {
+		t.Fatal(err)
+	}
+	before, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := loadClientConfig(path); err != nil {
+		t.Fatal(err)
+	}
+	after, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	beforeStat := reflect.ValueOf(before.Sys()).Elem()
+	afterStat := reflect.ValueOf(after.Sys()).Elem()
+	ownerSame := true
+	for _, field := range []string{"Uid", "Gid"} {
+		beforeValue, afterValue := beforeStat.FieldByName(field), afterStat.FieldByName(field)
+		if beforeValue.IsValid() && afterValue.IsValid() {
+			ownerSame = ownerSame && reflect.DeepEqual(beforeValue.Interface(), afterValue.Interface())
+		}
+	}
+	if !reflect.DeepEqual(got, contents) || before.Mode() != after.Mode() || !ownerSame {
+		t.Fatalf("external config changed during load: bytes=%t mode=%04o->%04o ownerSame=%t", reflect.DeepEqual(got, contents), before.Mode().Perm(), after.Mode().Perm(), ownerSame)
+	}
+}
+
+func TestExternalClientConfigIsNeverPersistedByFlagsOrSetup(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "external.yml")
+	contents := []byte("server:\n  primary: https://configured.example\nauth:\n  token: existing-token\n")
+	if err := os.WriteFile(path, contents, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := saveServerFlagIfUnset(path, "https://flag.example"); err != nil {
+		t.Fatalf("save external server flag: %v", err)
+	}
+	if err := persistValidatedTokenFlag(clientFlags{tokenSet: true}, &cmd.Config{
+		ConfigPath: path, ServerURL: "https://configured.example", Token: "own_12345678901234567890123456789012",
+	}); err != nil {
+		t.Fatalf("persist external token flag: %v", err)
+	}
+	if err := saveClientSetupChoices(path, "https://setup.example", "setup-token", true, true); err != nil {
+		t.Fatalf("save external setup choices: %v", err)
+	}
+	got, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(got, contents) {
+		t.Fatalf("external config changed after persistence attempts: %q", got)
+	}
+}
+
+func TestExternalClientConfigRejectsGroupWritableFile(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Unix permission bits are unavailable on Windows")
+	}
+	path := filepath.Join(t.TempDir(), "external.yml")
+	if err := os.WriteFile(path, []byte("server: {}\n"), 0o660); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(path, 0o660); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := loadClientConfig(path); err == nil || !strings.Contains(err.Error(), "writable by group or others") {
+		t.Fatalf("load external group-writable config error = %v", err)
+	}
+}
+
+func TestExternalClientConfigMustExist(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "missing.yml")
+	if _, _, err := resolveCLIConfig([]string{"--config", path}); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("missing external config error = %v, want os.ErrNotExist", err)
+	}
+}
+
+func TestDefaultClientConfigUsesOnlyCanonicalKeys(t *testing.T) {
+	config := defaultClientConfig()
+	if configSection(config, "log") == nil || configSection(config, "logging") != nil {
+		t.Fatalf("default logging sections = %#v", config)
+	}
+	if _, exists := configSection(config, "tui")["accessible"]; exists {
+		t.Fatal("default config contains unsupported tui.accessible")
+	}
+	if _, exists := configSection(config, "update")["check_interval"]; exists {
+		t.Fatal("default config contains unsupported update.check_interval")
 	}
 }
 

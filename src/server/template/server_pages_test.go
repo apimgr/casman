@@ -123,6 +123,20 @@ func TestMCPHelpPageUsesResolvedURLsAndProjectContent(t *testing.T) {
 	}
 }
 
+func TestMCPDefaultProjectContentStartsAtThirdLevelHeading(t *testing.T) {
+	page, ok := ServerPageContentFor("help/mcp", "1.2.3", "https://man.example", "en", nil)
+	if !ok {
+		t.Fatal("MCP help page was not found")
+	}
+	rendered := renderServerPage(t, page)
+	if !strings.Contains(rendered, "<h3>casman manual-page catalog</h3>") {
+		t.Fatalf("MCP project content must start at h3 within its card: %s", rendered)
+	}
+	if strings.Contains(rendered, "<h5>casman manual-page catalog</h5>") {
+		t.Fatal("MCP project content skipped heading levels")
+	}
+}
+
 func TestMCPHelpToolDescriptionsRenderSanitizedMarkdown(t *testing.T) {
 	page := ServerPageData{
 		Lang:    "en",
@@ -500,13 +514,22 @@ func TestServerPageMarkdownSupportsTablesAndSanitizesRawHTML(t *testing.T) {
 
 func TestPageSectionContentShiftsHeadingsAndSanitizes(t *testing.T) {
 	got := string(renderPageSectionBody("# One\n\n## Two\n\n#### Four\n\n<h1>Raw heading</h1><script>alert(1)</script>", "markdown", "1.2.3"))
-	for _, heading := range []string{"<h3>One</h3>", "<h4>Two</h4>", "<h6>Four</h6>", "<h3>Raw heading</h3>"} {
+	for _, heading := range []string{"<h3>One</h3>", "<h4>Two</h4>", "<h5>Four</h5>", "<h3>Raw heading</h3>"} {
 		if !strings.Contains(got, heading) {
 			t.Errorf("section content missing shifted heading %q: %s", heading, got)
 		}
 	}
 	if strings.Contains(got, "<h1") || strings.Contains(got, "<script") || strings.Contains(got, "alert(1)") {
 		t.Errorf("section content retained unsafe heading or script: %s", got)
+	}
+}
+
+func TestPageSectionContentRelevelsShallowestHeadingAndClampsSkippedLevels(t *testing.T) {
+	got := string(renderPageSectionBody("### First\n\n##### Skipped\n\n## Back", "markdown", "1.2.3"))
+	for _, heading := range []string{"<h4>First</h4>", "<h5>Skipped</h5>", "<h3>Back</h3>"} {
+		if !strings.Contains(got, heading) {
+			t.Errorf("section content is missing normalized heading %q: %s", heading, got)
+		}
 	}
 }
 

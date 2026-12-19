@@ -162,7 +162,7 @@ func TestRemoteLokiPushBatchUsesBoundedLabelsAndRedacts(t *testing.T) {
 	sink := &remoteLokiSink{
 		config: config.RemoteLokiConfig{
 			PushURL: server.URL + "/loki/api/v1/push", TenantID: "tenant-a",
-			Auth: config.RemoteLokiAuthConfig{Type: "bearer", BearerToken: "test-token"},
+			Auth:   config.RemoteLokiAuthConfig{Type: "bearer", BearerToken: "test-token"},
 			Labels: map[string]string{"service": "casman", "environment": "test"},
 		},
 		client: server.Client(), queue: make(chan remoteSyslogMessage, 1),
@@ -377,7 +377,7 @@ func TestManagerRotatesOversizedLogAndKeepsConfiguredArchive(t *testing.T) {
 	cfg := loggingTestConfig(dir)
 	cfg.Server.Logs.Server.Rotate = "1MB"
 	cfg.Server.Logs.Server.Keep = "1"
-	cfg.Server.Logs.Server.Compress = true
+	cfg.Server.Logs.Defaults.Compress = true
 	manager, err := New(cfg)
 	if err != nil {
 		t.Fatalf("create manager: %v", err)
@@ -417,6 +417,28 @@ func TestManagerRotatesOversizedLogAndKeepsConfiguredArchive(t *testing.T) {
 	}
 	if len(content) != 1<<20 {
 		t.Errorf("archive size = %d, want %d", len(content), 1<<20)
+	}
+}
+
+func TestEffectiveCompressionUsesOnlyTheAuditOverride(t *testing.T) {
+	trueValue := true
+	falseValue := false
+	for _, test := range []struct {
+		name     string
+		global   bool
+		override *bool
+		want     bool
+	}{
+		{name: "unset follows global false", global: false, want: false},
+		{name: "unset follows global true", global: true, want: true},
+		{name: "audit true overrides global false", global: false, override: &trueValue, want: true},
+		{name: "audit false overrides global true", global: true, override: &falseValue, want: false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			if got := effectiveCompression(test.global, test.override); got != test.want {
+				t.Fatalf("effectiveCompression(%t, %v) = %t, want %t", test.global, test.override, got, test.want)
+			}
+		})
 	}
 }
 

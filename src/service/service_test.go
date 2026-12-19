@@ -1,6 +1,7 @@
 package service
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -28,6 +29,115 @@ func TestSystemdUnitUsesPrivilegedStartupAndPaths(t *testing.T) {
 	}
 	if strings.Contains(unit, "%!") {
 		t.Fatalf("systemd unit contains a formatting error:\n%s", unit)
+	}
+}
+
+func TestRefreshInstalledServiceDefinitionReloadsAndRewritesOnlyWhenChanged(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("installed service definition refresh is supported on Unix")
+	}
+	path := filepath.Join(t.TempDir(), "casman.service")
+	initial := []byte("old definition\n")
+	if err := os.WriteFile(path, initial, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	before, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reloadCalls := 0
+	reload := func() error {
+		reloadCalls++
+		return nil
+	}
+	if err := refreshExistingServiceDefinition(path, initial, 0o644, reload); err != nil {
+		t.Fatalf("refresh unchanged definition: %v", err)
+	}
+	afterUnchanged, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !os.SameFile(before, afterUnchanged) {
+		t.Fatal("unchanged service definition was rewritten")
+	}
+	if reloadCalls != 0 {
+		t.Fatalf("manager reload calls after unchanged definition = %d, want 0", reloadCalls)
+	}
+	updated := []byte("new definition\n")
+	if err := refreshExistingServiceDefinition(path, updated, 0o644, reload); err != nil {
+		t.Fatalf("refresh changed definition: %v", err)
+	}
+	contents, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(contents) != string(updated) {
+		t.Fatalf("installed definition = %q, want %q", contents, updated)
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Mode().Perm() != 0o644 {
+		t.Fatalf("installed definition mode = %04o, want 0644", info.Mode().Perm())
+	}
+	if os.SameFile(before, info) {
+		t.Fatal("changed service definition was not replaced")
+	}
+	if reloadCalls != 1 {
+		t.Fatalf("manager reload calls after changed definition = %d, want 1", reloadCalls)
+	}
+}
+
+func TestRewriteInstalledServiceDefinitionDoesNotInstallMissingFile(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("installed service definition refresh is supported on Unix")
+	}
+	path := filepath.Join(t.TempDir(), "missing.service")
+	reloadCalled := false
+	err := refreshExistingServiceDefinition(path, []byte("definition"), 0o644, func() error {
+		reloadCalled = true
+		return nil
+	})
+	if err != nil || reloadCalled {
+		t.Fatalf("missing definition refresh = %v, reload called = %t; want no-op", err, reloadCalled)
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatalf("missing service definition was installed: stat error = %v", err)
+	}
+}
+
+func TestPrepareSystemServiceStartupPreparesThenRefreshes(t *testing.T) {
+	var calls []string
+	err := prepareSystemServiceStartup(
+		func() error {
+			calls = append(calls, "identity")
+			return nil
+		},
+		func() error {
+			calls = append(calls, "refresh")
+			return nil
+		},
+	)
+	if err != nil {
+		t.Fatalf("prepare system service startup: %v", err)
+	}
+	if strings.Join(calls, ",") != "identity,refresh" {
+		t.Fatalf("startup service calls = %v, want identity then refresh", calls)
+	}
+}
+
+func TestPrepareSystemServiceStartupKeepsRunningWhenRefreshFails(t *testing.T) {
+	identityPrepared := false
+	err := prepareSystemServiceStartup(
+		func() error {
+			identityPrepared = true
+			return nil
+		},
+		func() error { return errors.New("reload failed") },
+	)
+	if err != nil || !identityPrepared {
+		t.Fatalf("startup refresh failure = %v, identity prepared = %t; want continue", err, identityPrepared)
 	}
 }
 

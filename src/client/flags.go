@@ -61,7 +61,7 @@ func parseClientFlags(args []string) (clientFlags, error) {
 	flags.StringVar(&parsed.serverURL, "server", "", "Server URL")
 	flags.StringVar(&parsed.token, "token", "", "API token")
 	flags.StringVar(&parsed.tokenFile, "token-file", "", "Read the API token from a file")
-	flags.StringVar(&parsed.format, "output", "", "Output format")
+	flags.StringVar(&parsed.format, "format", "", "Output format")
 	flags.StringVar(&parsed.limit, "limit", "", "Maximum search results")
 	flags.StringVar(&parsed.color, "color", "", "Color output: auto, yes, or no")
 	flags.StringVar(&parsed.language, "lang", "", "Output language")
@@ -75,7 +75,7 @@ func parseClientFlags(args []string) (clientFlags, error) {
 	parsed.version = parsed.version || versionRequested
 	values := map[string]string{
 		"config": parsed.configPath, "server": parsed.serverURL, "token": parsed.token,
-		"token-file": parsed.tokenFile, "output": parsed.format,
+		"token-file": parsed.tokenFile, "format": parsed.format,
 		"limit": parsed.limit, "color": parsed.color, "lang": parsed.language,
 		"debug":  parsed.debug,
 		"update": parsed.update,

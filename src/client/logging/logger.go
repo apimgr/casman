@@ -46,10 +46,10 @@ type Logger struct {
 // Validate checks the CLI log rotation and retention settings.
 func Validate(rotate, keep string) error {
 	if _, err := parseRotation(rotate); err != nil {
-		return fmt.Errorf("logging.rotate: %w", err)
+		return fmt.Errorf("log.rotate: %w", err)
 	}
 	if _, err := parseRetention(keep); err != nil {
-		return fmt.Errorf("logging.keep: %w", err)
+		return fmt.Errorf("log.keep: %w", err)
 	}
 	return nil
 }
@@ -61,11 +61,11 @@ func New(path, level, rotate, keep string) (*Logger, error) {
 	}
 	policy, err := parseRotation(rotate)
 	if err != nil {
-		return nil, fmt.Errorf("logging.rotate: %w", err)
+		return nil, fmt.Errorf("log.rotate: %w", err)
 	}
 	retention, err := parseRetention(keep)
 	if err != nil {
-		return nil, fmt.Errorf("logging.keep: %w", err)
+		return nil, fmt.Errorf("log.keep: %w", err)
 	}
 	var slogLevel slog.Level
 	switch strings.ToLower(strings.TrimSpace(level)) {

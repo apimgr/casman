@@ -146,7 +146,9 @@
             items.push(createAutocompleteHeading(tr('popular_pages')));
             for (const p of popular) {
                 const url = appPath('/man/' + encodeURIComponent(p.platform || '') + '/' + encodeURIComponent(p.section || '') + '/' + encodeURIComponent(p.name || ''));
-                items.push(createAutocompleteOption(url, (p.name || '') + '(' + (p.section || '') + ')', p.platform || ''));
+                items.push(createAutocompleteOption(url, tr('bookmark_page_link', {
+                    name: p.name || '', section: p.section || '', platform: p.platform || ''
+                })));
             }
         }
         renderAutocompleteList(input, items);
@@ -166,7 +168,13 @@
     }
 
     function showSearchAllOnly(query, input) {
-        const option = createAutocompleteOption(appPath('/search?q=' + encodeURIComponent(query)), '🔎 ' + tr('search_all', { query: query }));
+        const option = createAutocompleteOption(appPath('/search?q=' + encodeURIComponent(query)), tr('search_all', { query: query }));
+        const label = option.querySelector('.autocomplete-name');
+        const icon = document.createElement('span');
+        icon.className = 'autocomplete-icon';
+        icon.setAttribute('aria-hidden', 'true');
+        icon.textContent = '🔎';
+        option.insertBefore(icon, label);
         option.classList.add('autocomplete-search-all');
         renderAutocompleteList(input || document.querySelector('[data-js-search]'), [option]);
     }
@@ -224,13 +232,21 @@
     // showAutocomplete renders the suggestions list and appends a
     // "Search all for X" affordance per IDEA.md.
     function showAutocomplete(suggestions, query, input) {
-        const items = suggestions.map(s => createAutocompleteOption(appPath(s.url), s.name + '(' + s.section + ')', s.platform));
+        const items = suggestions.map(s => createAutocompleteOption(appPath(s.url), tr('bookmark_page_link', {
+            name: s.name, section: s.section, platform: s.platform
+        })));
         if (query) {
-            const option = createAutocompleteOption(appPath('/search?q=' + encodeURIComponent(query)), '🔎 ' + tr('search_all', { query: query }));
+            const option = createAutocompleteOption(appPath('/search?q=' + encodeURIComponent(query)), tr('search_all', { query: query }));
+            const label = option.querySelector('.autocomplete-name');
+            const icon = document.createElement('span');
+            icon.className = 'autocomplete-icon';
+            icon.setAttribute('aria-hidden', 'true');
+            icon.textContent = '🔎';
+            option.insertBefore(icon, label);
             option.classList.add('autocomplete-search-all');
             items.push(option);
         }
-        renderAutocompleteList(input || document.querySelector('[data-js-search]'), items.join(''));
+        renderAutocompleteList(input || document.querySelector('[data-js-search]'), items);
     }
 
     function hideAutocomplete() {

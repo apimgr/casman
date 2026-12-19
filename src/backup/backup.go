@@ -99,6 +99,110 @@ func DefaultConfig() Config {
 	}
 }
 
+func createProjectTempDir(purpose string) (string, error) {
+	if strings.TrimSpace(purpose) == "" {
+		return "", fmt.Errorf("temporary directory purpose is required")
+	}
+	projectRoot := strings.TrimSpace(os.Getenv("PROJECT_TMP_DIR"))
+	if projectRoot == "" {
+		tempRoot := strings.TrimSpace(os.Getenv("TMPDIR"))
+		if tempRoot == "" {
+			tempRoot = strings.TrimSpace(os.Getenv("TEMP"))
+		}
+		if tempRoot == "" {
+			tempRoot = strings.TrimSpace(os.Getenv("TMP"))
+		}
+		if tempRoot == "" {
+			home, err := os.UserHomeDir()
+			if err != nil {
+				return "", fmt.Errorf("resolve user home for temporary storage: %w", err)
+			}
+			tempRoot = filepath.Join(home, ".local", "tmp")
+		}
+		projectRoot = filepath.Join(tempRoot, config.ProjectOrg, config.ProjectName)
+	}
+	projectRoot, err := filepath.Abs(projectRoot)
+	if err != nil {
+		return "", fmt.Errorf("resolve project temporary root: %w", err)
+	}
+	projectRoot, err = resolveProjectTempRoot(projectRoot)
+	if err != nil {
+		return "", err
+	}
+	if err := os.MkdirAll(projectRoot, 0o700); err != nil {
+		return "", fmt.Errorf("create project temporary root: %w", err)
+	}
+	projectRoot, err = filepath.EvalSymlinks(projectRoot)
+	if err != nil {
+		return "", fmt.Errorf("resolve project temporary root symlinks: %w", err)
+	}
+	if err := validateProjectTempRoot(projectRoot); err != nil {
+		return "", err
+	}
+	runsDir := filepath.Join(projectRoot, "runs")
+	if err := os.Mkdir(runsDir, 0o700); err != nil && !errors.Is(err, os.ErrExist) {
+		return "", fmt.Errorf("create project temporary runs directory: %w", err)
+	}
+	runsInfo, err := os.Lstat(runsDir)
+	if err != nil {
+		return "", fmt.Errorf("inspect project temporary runs directory: %w", err)
+	}
+	if runsInfo.Mode()&os.ModeSymlink != 0 || !runsInfo.IsDir() {
+		return "", fmt.Errorf("project temporary runs path is not a directory")
+	}
+	if err := os.Chmod(runsDir, 0o700); err != nil {
+		return "", fmt.Errorf("secure project temporary runs directory: %w", err)
+	}
+	directory, err := os.MkdirTemp(runsDir, config.ProjectName+"-"+purpose+"-")
+	if err != nil {
+		return "", err
+	}
+	return directory, nil
+}
+
+func validateProjectTempRoot(projectRoot string) error {
+	projectRoot = filepath.Clean(projectRoot)
+	if filepath.Base(filepath.Dir(projectRoot)) != config.ProjectOrg || filepath.Base(projectRoot) != config.ProjectName {
+		return fmt.Errorf("project temporary root must end in %s/%s", config.ProjectOrg, config.ProjectName)
+	}
+	return nil
+}
+
+func resolveProjectTempRoot(projectRoot string) (string, error) {
+	projectRoot = filepath.Clean(projectRoot)
+	if err := validateProjectTempRoot(projectRoot); err != nil {
+		return "", err
+	}
+
+	cursor := projectRoot
+	var missing []string
+	for {
+		resolved, err := filepath.EvalSymlinks(cursor)
+		if err == nil {
+			for index := len(missing) - 1; index >= 0; index-- {
+				resolved = filepath.Join(resolved, missing[index])
+			}
+			resolved, err = filepath.Abs(resolved)
+			if err != nil {
+				return "", fmt.Errorf("resolve project temporary root: %w", err)
+			}
+			if err := validateProjectTempRoot(resolved); err != nil {
+				return "", err
+			}
+			return resolved, nil
+		}
+		if !errors.Is(err, os.ErrNotExist) {
+			return "", fmt.Errorf("resolve project temporary root symlinks: %w", err)
+		}
+		parent := filepath.Dir(cursor)
+		if parent == cursor {
+			return "", fmt.Errorf("resolve project temporary root symlinks: %w", err)
+		}
+		missing = append(missing, filepath.Base(cursor))
+		cursor = parent
+	}
+}
+
 func RetentionConfigFromConfig(input config.BackupRetentionConfig) RetentionConfig {
 	retention := RetentionConfig{MaxBackups: input.MaxBackups, KeepWeekly: input.KeepWeekly, KeepMonthly: input.KeepMonthly, KeepYearly: input.KeepYearly, MaxTotalSize: strings.TrimSpace(input.MaxTotalSize)}
 	if retention.MaxBackups < 1 {
@@ -539,7 +643,7 @@ func (m *Manager) Backup(ctx context.Context, filename, password, createdBy stri
 		return "", fmt.Errorf("compliance mode requires encrypted backups - password required")
 	}
 	if m.config.Encryption.Enabled && password == "" {
-		return "", fmt.Errorf("backup encryption is enabled but server.backup.encryption_password is empty")
+		return "", fmt.Errorf("backup encryption is enabled but server.backup.encryption.password is empty")
 	}
 	snapshotAt := time.Now().UTC()
 
@@ -551,7 +655,10 @@ func (m *Manager) Backup(ctx context.Context, filename, password, createdBy stri
 	// Generate filename if not provided
 	if filename == "" {
 		timestamp := snapshotAt.Format("2006-01-02_150405")
-		filename = fmt.Sprintf("casman_backup_%s.tar.gz", timestamp)
+		filename = fmt.Sprintf("%s_backup_%s.tar.gz", config.ProjectName, timestamp)
+	}
+	if filename == "." || filename == ".." || filepath.Base(filename) != filename || strings.ContainsAny(filename, "/\\") {
+		return "", fmt.Errorf("backup filename must be a file name without path separators")
 	}
 
 	// Add encryption extension if needed
@@ -618,6 +725,9 @@ func (m *Manager) Backup(ctx context.Context, filename, password, createdBy stri
 		m.logAudit("backup.created", map[string]string{"filename": filename, "size": fmt.Sprint(info.Size()), "encrypted": fmt.Sprint(encrypt), "verification_status": "passed"}, true)
 	}
 	log.Printf("Backup: created %s (%d files)", filename, len(files))
+	if err := m.ApplyRetention(); err != nil {
+		log.Printf("Backup: retention cleanup failed after successful backup: %v", err)
+	}
 	return backupPath, nil
 }
 
@@ -641,7 +751,7 @@ func (m *Manager) BackupHourly(ctx context.Context, password, createdBy string) 
 		return "", fmt.Errorf("compliance mode requires encrypted backups - password required")
 	}
 	if m.config.Encryption.Enabled && password == "" {
-		return "", fmt.Errorf("backup encryption is enabled but server.backup.encryption_password is empty")
+		return "", fmt.Errorf("backup encryption is enabled but server.backup.encryption.password is empty")
 	}
 	if err := m.EnsureBackupDir(); err != nil {
 		return "", fmt.Errorf("creating backup directory: %w", err)
@@ -660,7 +770,14 @@ func (m *Manager) BackupHourly(ctx context.Context, password, createdBy string) 
 	if base.Name == "" {
 		return "", nil
 	}
-	return m.createRollingIncremental(ctx, password, createdBy, time.Now().UTC(), base, "hourly")
+	path, err := m.createRollingIncremental(ctx, password, createdBy, time.Now().UTC(), base, "hourly")
+	if err != nil || path == "" {
+		return path, err
+	}
+	if err := m.ApplyRetention(); err != nil {
+		log.Printf("Backup: retention cleanup failed after successful backup: %v", err)
+	}
+	return path, nil
 }
 
 func (m *Manager) createRollingIncremental(ctx context.Context, password, createdBy string, snapshotAt time.Time, base BackupInfo, slot string) (string, error) {
@@ -776,11 +893,11 @@ func (m *Manager) backupDailyAt(ctx context.Context, password, createdBy string,
 		password = m.config.EncryptionPassword
 	}
 	if m.complianceEnabled.Load() && password == "" {
-		err := fmt.Errorf("compliance mode requires encrypted backups - set server.backup.encryption_password")
+		err := fmt.Errorf("compliance mode requires encrypted backups - set server.backup.encryption.password")
 		return "", err
 	}
 	if m.config.Encryption.Enabled && password == "" {
-		err := fmt.Errorf("backup encryption is enabled but server.backup.encryption_password is empty")
+		err := fmt.Errorf("backup encryption is enabled but server.backup.encryption.password is empty")
 		return "", err
 	}
 	if err := m.EnsureBackupDir(); err != nil {
@@ -926,6 +1043,9 @@ func (m *Manager) backupDailyAt(ctx context.Context, password, createdBy string,
 		return "", err
 	}
 	m.logAudit("backup.created", map[string]string{"filename": fullName, "size": fmt.Sprint(info.Size()), "encrypted": fmt.Sprint(password != ""), "verification_status": "passed"}, true)
+	if err := m.ApplyRetention(); err != nil {
+		log.Printf("Backup: retention cleanup failed after successful backup: %v", err)
+	}
 	return fullPath, nil
 }
 
@@ -1192,23 +1312,21 @@ func (m *Manager) snapshotFiles(ctx context.Context, files []string) ([]archiveF
 	var snapshotDir string
 	cleanup := func() {
 		if snapshotDir != "" {
-			_ = os.RemoveAll(snapshotDir)
+			if err := os.RemoveAll(snapshotDir); err != nil {
+				log.Printf("Backup: could not remove snapshot directory %q: %v", snapshotDir, err)
+			}
 		}
 	}
 	ensureSnapshotDir := func() error {
 		if snapshotDir != "" {
 			return nil
 		}
-		tempBase := filepath.Join(os.TempDir(), config.ProjectOrg)
-		if err := os.MkdirAll(tempBase, 0o700); err != nil {
-			return err
-		}
 		var err error
-		snapshotDir, err = os.MkdirTemp(tempBase, config.ProjectName+"-")
+		snapshotDir, err = createProjectTempDir("snapshot")
 		if err != nil {
 			return err
 		}
-		return os.Chmod(snapshotDir, 0o700)
+		return nil
 	}
 	for index, file := range files {
 		originalPath, err := filepath.Abs(file)
@@ -1347,15 +1465,15 @@ func appendAppSecretsFile(files []archiveFile, contents []byte) ([]archiveFile, 
 	if err := json.Unmarshal(contents, &secrets); err != nil || len(secrets) == 0 {
 		return nil, func() {}, fmt.Errorf("application secret export is invalid")
 	}
-	tempRoot := filepath.Join(os.TempDir(), config.ProjectOrg)
-	if err := os.MkdirAll(tempRoot, 0o700); err != nil {
-		return nil, func() {}, err
-	}
-	dir, err := os.MkdirTemp(tempRoot, config.ProjectName+"-app-secrets-")
+	dir, err := createProjectTempDir("app-secrets")
 	if err != nil {
 		return nil, func() {}, err
 	}
-	cleanup := func() { _ = os.RemoveAll(dir) }
+	cleanup := func() {
+		if err := os.RemoveAll(dir); err != nil {
+			log.Printf("Backup: could not remove application-secret snapshot directory %q: %v", dir, err)
+		}
+	}
 	path := filepath.Join(dir, "app_secrets.json")
 	if err := os.WriteFile(path, contents, 0o600); err != nil {
 		cleanup()
@@ -1395,6 +1513,11 @@ func redactBackupSecrets(data []byte) ([]byte, error) {
 	if backup := mappingValue(root, "backup"); backup != nil {
 		if node := mappingValue(backup, "encryption_password"); node != nil {
 			node.Tag, node.Value = "!!str", ""
+		}
+		if encryption := mappingValue(backup, "encryption"); encryption != nil {
+			if node := mappingValue(encryption, "password"); node != nil {
+				node.Tag, node.Value = "!!str", ""
+			}
 		}
 	}
 	redacted, err := yaml.Marshal(&document)
@@ -1904,16 +2027,8 @@ func verifySQLiteFiles(data []byte) (resultErr error) {
 			resultErr = closeErr
 		}
 	}()
-	tempRoot := filepath.Join(os.TempDir(), config.ProjectOrg)
-	if err := os.MkdirAll(tempRoot, 0o700); err != nil {
-		return err
-	}
-	tempDir, err := os.MkdirTemp(tempRoot, config.ProjectName+"-verify-")
+	tempDir, err := createProjectTempDir("verify")
 	if err != nil {
-		return err
-	}
-	if err := os.Chmod(tempDir, 0o700); err != nil {
-		_ = os.RemoveAll(tempDir)
 		return err
 	}
 	defer func() {
@@ -2108,15 +2223,15 @@ func (m *Manager) Restore(ctx context.Context, backupPath, password string) (res
 	defer func() { m.configDir, m.dataDir = originalConfigDir, originalDataDir }()
 	remoteSeedPath := ""
 	if m.remoteDatabase {
-		tempRoot := filepath.Join(os.TempDir(), config.ProjectOrg)
-		if err := os.MkdirAll(tempRoot, 0o700); err != nil {
-			return fmt.Errorf("prepare remote restore staging directory: %w", err)
-		}
-		stagingDir, err := os.MkdirTemp(tempRoot, config.ProjectName+"-remote-restore-")
+		stagingDir, err := createProjectTempDir("remote-restore")
 		if err != nil {
 			return fmt.Errorf("create remote restore staging directory: %w", err)
 		}
-		defer func() { _ = os.RemoveAll(stagingDir) }()
+		defer func() {
+			if err := os.RemoveAll(stagingDir); err != nil {
+				log.Printf("Backup: could not remove remote restore staging directory %q: %v", stagingDir, err)
+			}
+		}()
 		remoteSeedPath = filepath.Join(stagingDir, "server.db")
 	}
 	for index, archive := range archives {
@@ -2197,7 +2312,11 @@ func (m *Manager) storeRestoredBackupPassword(password string) error {
 	if backup == nil {
 		return fmt.Errorf("restored secrets.yml backup value is not a mapping")
 	}
-	if err := setMappingNodeValue(backup, "encryption_password", &yaml.Node{
+	encryption := ensureMappingNode(backup, "encryption")
+	if encryption == nil {
+		return fmt.Errorf("restored secrets.yml backup encryption value is not a mapping")
+	}
+	if err := setMappingNodeValue(encryption, "password", &yaml.Node{
 		Kind:  yaml.ScalarNode,
 		Tag:   "!!str",
 		Value: "enc:v1:" + base64.StdEncoding.EncodeToString(ciphertext),
@@ -2993,11 +3112,11 @@ func (m *Manager) ApplyRetention() error {
 	for _, item := range fullBackups {
 		date := backupDate(item)
 		switch {
-		case date.Month() == time.January && date.Day() == 1:
+		case m.config.Retention.KeepYearly > 0 && date.Month() == time.January && date.Day() == 1:
 			yearly = append(yearly, item)
-		case date.Day() == 1:
+		case m.config.Retention.KeepMonthly > 0 && date.Day() == 1:
 			monthly = append(monthly, item)
-		case date.Weekday() == time.Sunday:
+		case m.config.Retention.KeepWeekly > 0 && date.Weekday() == time.Sunday:
 			weekly = append(weekly, item)
 		default:
 			daily = append(daily, item)
@@ -3019,13 +3138,13 @@ func (m *Manager) ApplyRetention() error {
 	keepNewest(daily, maxDaily)
 	deleted := make([]string, 0)
 	cleanupReason := "retention_policy"
-	remove := func(item BackupInfo, reason string) {
+	remove := func(item BackupInfo, reason string) (bool, error) {
 		if protectedBases[item.Name] {
-			return
+			return false, nil
 		}
 		if err := os.Remove(item.Path); err != nil {
 			log.Printf("WARN: backup retention could not delete %s: %v", item.Path, err)
-			return
+			return false, err
 		}
 		deleted = append(deleted, item.Name)
 		if reason == "size_limit" {
@@ -3037,10 +3156,11 @@ func (m *Manager) ApplyRetention() error {
 		}
 		m.logAudit("backup.deleted", map[string]string{"filename": item.Name}, true)
 		log.Printf("Backup: deleted %s (%s)", item.Name, reason)
+		return true, nil
 	}
 	for _, item := range fullBackups {
 		if !kept[item.Name] {
-			remove(item, "retention_policy")
+			_, _ = remove(item, "retention_policy")
 		}
 	}
 	if target, targetErr := m.retentionSizeTarget(); targetErr != nil {
@@ -3054,16 +3174,27 @@ func (m *Manager) ApplyRetention() error {
 		for _, item := range remaining {
 			total += item.Size
 		}
+		deletionFailed := false
 		for i := len(remaining) - 1; total > target && i >= 0; i-- {
 			item := remaining[i]
 			if isIncrementalName(item.Name) || protectedBases[item.Name] {
 				continue
 			}
-			remove(item, "size_limit")
-			total -= item.Size
+			removed, removeErr := remove(item, "size_limit")
+			if removeErr != nil {
+				deletionFailed = true
+				continue
+			}
+			if removed {
+				total -= item.Size
+			}
 		}
 		if total > target {
-			log.Printf("WARN: backup.cap_exceeded_protected_restore_set: protected restore sets exceed %d bytes", target)
+			if deletionFailed {
+				log.Printf("WARN: backup size retention could not reach the %d-byte target because an archive could not be deleted", target)
+			} else {
+				log.Printf("WARN: backup.cap_exceeded_protected_restore_set: protected restore sets exceed %d bytes", target)
+			}
 		}
 	}
 	if len(deleted) > 0 {

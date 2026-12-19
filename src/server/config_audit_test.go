@@ -43,8 +43,18 @@ func TestExpiredSSLCertificateAuditIsRecordedOnceUntilRenewed(t *testing.T) {
 		t.Fatalf("SSL expiry audit entries = %d, want one event per expired-certificate period", len(entries))
 	}
 	for _, entry := range entries {
-		if entry["action"] != "config.ssl_expired" || entry["category"] != "config" || entry["actor_type"] != "system" || entry["actor_ip"] != "" || entry["target_id"] != "docs.example.test" {
+		actor, ok := entry["actor"].(map[string]interface{})
+		if !ok {
+			t.Fatalf("SSL expiry audit actor = %#v, want object", entry["actor"])
+		}
+		if entry["action"] != "config.ssl_expired" || entry["category"] != "config" || actor["type"] != "system" || entry["target_id"] != "docs.example.test" {
 			t.Errorf("SSL expiry audit entry = %#v", entry)
+		}
+		if _, exists := actor["ip"]; exists {
+			t.Errorf("system SSL expiry actor includes IP: %#v", actor)
+		}
+		if _, exists := actor["user_agent"]; exists {
+			t.Errorf("system SSL expiry actor includes user agent: %#v", actor)
 		}
 		var details map[string]string
 		if err := json.Unmarshal([]byte(entry["details"].(string)), &details); err != nil {
@@ -71,8 +81,18 @@ func TestTorAddressRegenerationAuditStoresOnlyPrefixes(t *testing.T) {
 		t.Fatalf("Tor address audit entries = %d, want one changed address", len(entries))
 	}
 	entry := entries[0]
-	if entry["action"] != "config.tor_address_regenerated" || entry["category"] != "config" || entry["actor_type"] != "system" || entry["actor_ip"] != "" || entry["target_id"] != "" {
+	actor, ok := entry["actor"].(map[string]interface{})
+	if !ok {
+		t.Fatalf("Tor address audit actor = %#v, want object", entry["actor"])
+	}
+	if entry["action"] != "config.tor_address_regenerated" || entry["category"] != "config" || actor["type"] != "system" || entry["target_id"] != "" {
 		t.Fatalf("Tor address audit metadata = %#v", entry)
+	}
+	if _, exists := actor["ip"]; exists {
+		t.Fatalf("system Tor address actor includes IP: %#v", actor)
+	}
+	if _, exists := actor["user_agent"]; exists {
+		t.Fatalf("system Tor address actor includes user agent: %#v", actor)
 	}
 	details := entry["details"].(string)
 	if strings.Contains(details, oldAddress) || strings.Contains(details, newAddress) {

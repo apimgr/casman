@@ -1003,7 +1003,10 @@
     "whatis_title": "Whatis: {name}",
     "bookmarks_bundle_document_title": "casman bookmarked pages",
     "bookmarks_bundle_document_heading": "Bookmarked manual pages",
-    "bookmarks_bundle_contents": "Contents"
+    "bookmarks_bundle_contents": "Contents",
+    "remove_bookmark": "Remove bookmark {name}",
+    "bookmark_page_link": "{name}({section}) · {platform}",
+    "whatis_preview": "Description for {name}({section}): {title}"
   },
   "catalog": {
     "taxonomy": {
@@ -3314,6 +3317,9 @@
     "sections": "Sections",
     "last_checked": "Last checked",
     "auto_refreshing": "Auto-refreshing in {seconds}s",
+    "refresh": "Refresh",
+    "pause": "Pause",
+    "resume": "Resume",
     "preferences_title": "Preferences",
     "preferences_lead": "Choose your display, language and privacy settings.",
     "appearance": "Appearance",

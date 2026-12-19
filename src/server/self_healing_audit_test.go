@@ -15,8 +15,15 @@ func TestSelfHealingExhaustionWritesAuditEvent(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read self-healing audit event: %v", err)
 	}
-	if len(entries) != 1 || entries[0]["action"] != "server.self_healing_exhausted" || entries[0]["category"] != "system" || entries[0]["actor_type"] != "system" {
+	if len(entries) != 1 || entries[0]["action"] != "server.self_healing_exhausted" || entries[0]["category"] != "system" {
 		t.Fatalf("self-healing audit entries = %#v", entries)
+	}
+	actor, ok := entries[0]["actor"].(map[string]interface{})
+	if !ok || actor["type"] != "system" {
+		t.Fatalf("self-healing audit actor = %#v, want system actor object", entries[0]["actor"])
+	}
+	if _, exists := actor["user_agent"]; exists {
+		t.Fatalf("system self-healing actor includes user agent: %#v", actor)
 	}
 	var details map[string]any
 	if err := json.Unmarshal([]byte(entries[0]["details"].(string)), &details); err != nil {

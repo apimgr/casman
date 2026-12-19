@@ -1237,6 +1237,7 @@ func TestOfflineCacheEligibility(t *testing.T) {
 		{"theme preference cookie", http.MethodGet, "/server/help/mcp", "theme", false, true},
 		{"language preference cookie", http.MethodGet, "/server/help/mcp", "lang", false, true},
 		{"consent preference cookie", http.MethodGet, "/server/help/mcp", "cookie_consent", false, true},
+		{"build-stamp cookie", http.MethodGet, "/server/help/mcp", config.ProjectName + "_build", false, true},
 		{"visitor cookie", http.MethodGet, "/man/linux/1/ls", "visitor_id", false, false},
 		{"owner token cookie", http.MethodGet, "/man/linux/1/ls", "casman_owner_token", false, false},
 		{"shared CSRF cookie", http.MethodGet, "/server/help/mcp", "csrf_token", false, true},

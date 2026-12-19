@@ -19,6 +19,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
+	"unicode/utf8"
 )
 
 const auditZeroHash = "0000000000000000000000000000000000000000000000000000000000000000"
@@ -54,9 +56,10 @@ type AuditEntry struct {
 
 // AuditActor identifies the actor without storing credentials or personal names.
 type AuditActor struct {
-	Type string `json:"type"`
-	ID   string `json:"id,omitempty"`
-	IP   string `json:"ip,omitempty"`
+	Type      string `json:"type"`
+	ID        string `json:"id,omitempty"`
+	IP        string `json:"ip,omitempty"`
+	UserAgent string `json:"user_agent,omitempty"`
 }
 
 // AuditTarget identifies the resource affected by an event.
@@ -619,6 +622,9 @@ func auditEntry(event AuditEvent, previous string, now time.Time) (AuditEntry, e
 		entry.Reason = reason
 	}
 	entry.Source = event.Source
+	if entry.Actor.Type != "system" {
+		entry.Actor.UserAgent = sanitizeAuditUserAgent(event.UserAgent)
+	}
 	if !validAuditSource(entry.Source) {
 		entry.Source = ""
 		if source, ok := details["source"].(string); ok && validAuditSource(source) {
@@ -626,6 +632,24 @@ func auditEntry(event AuditEvent, previous string, now time.Time) (AuditEntry, e
 		}
 	}
 	return entry, nil
+}
+
+func sanitizeAuditUserAgent(value string) string {
+	value = strings.Map(func(char rune) rune {
+		if unicode.IsControl(char) {
+			return ' '
+		}
+		return char
+	}, value)
+	value = sanitizeAuditText(strings.Join(strings.Fields(value), " "))
+	if len(value) > 256 {
+		limit := 256
+		for limit > 0 && !utf8.ValidString(value[:limit]) {
+			limit--
+		}
+		value = value[:limit]
+	}
+	return value
 }
 
 func sanitizeAuditDetails(details map[string]any, event string) map[string]any {

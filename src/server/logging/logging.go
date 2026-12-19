@@ -21,11 +21,11 @@ import (
 )
 
 var (
-	ansiCodes       = regexp.MustCompile(`\x1b\[[0-?]*[ -/]*[@-~]`)
-	credentialToken = regexp.MustCompile(`(?i)\b(?:adm|mtr|own)_[a-z0-9_-]{16,}\b`)
-	credentialField = regexp.MustCompile(`(?i)(\b(?:authorization|cookie|token|secret|password|credential|private|api[_-]?key|apikey|auth|session|code|key|bookmarks?)\b\s*[:=]\s*)(?:"[^"]*"|'[^']*'|[^,\s;&]+)`)
+	ansiCodes           = regexp.MustCompile(`\x1b\[[0-?]*[ -/]*[@-~]`)
+	credentialToken     = regexp.MustCompile(`(?i)\b(?:adm|mtr|own)_[a-z0-9_-]{16,}\b`)
+	credentialField     = regexp.MustCompile(`(?i)(\b(?:authorization|cookie|token|secret|password|credential|private|api[_-]?key|apikey|auth|session|code|key|bookmarks?)\b\s*[:=]\s*)(?:"[^"]*"|'[^']*'|[^,\s;&]+)`)
 	credentialJSONField = regexp.MustCompile(`(?i)(["']?(?:authorization|cookie|token|secret|password|credential|private|api[_-]?key|apikey|auth|session|code|key|bookmarks?)["']?\s*:\s*)("[^"]*"|'[^']*'|[^,\s;&}]+)`)
-	urlUserInfo     = regexp.MustCompile(`(?i)(://[^/\s:@]+:)[^@\s]+@`)
+	urlUserInfo         = regexp.MustCompile(`(?i)(://[^/\s:@]+:)[^@\s]+@`)
 )
 
 // Manager routes standard application log records to their configured files.
@@ -53,6 +53,13 @@ type filePolicy struct {
 	keep     string
 	compress bool
 	enabled  bool
+}
+
+func effectiveCompression(global bool, override *bool) bool {
+	if override != nil {
+		return *override
+	}
+	return global
 }
 
 // AccessEvent contains the request fields allowed in access logs.
@@ -124,12 +131,12 @@ func (m *Manager) Apply(cfg *config.Config) error {
 		return fmt.Errorf("configure remote Loki: %w", err)
 	}
 	policies := map[string]filePolicy{
-		"access":   {format: cfg.Server.Logs.Access.Format, custom: cfg.Server.Logs.Defaults.Custom, rotate: choose(cfg.Server.Logs.Access.Rotate, cfg.Server.Logs.Defaults.Rotate), keep: choose(cfg.Server.Logs.Access.Keep, cfg.Server.Logs.Defaults.Keep), compress: cfg.Server.Logs.Access.Compress, enabled: true},
-		"server":   {format: cfg.Server.Logs.Server.Format, rotate: choose(cfg.Server.Logs.Server.Rotate, cfg.Server.Logs.Defaults.Rotate), keep: choose(cfg.Server.Logs.Server.Keep, cfg.Server.Logs.Defaults.Keep), compress: cfg.Server.Logs.Server.Compress, enabled: true},
-		"error":    {format: cfg.Server.Logs.Error.Format, rotate: choose(cfg.Server.Logs.Error.Rotate, cfg.Server.Logs.Defaults.Rotate), keep: choose(cfg.Server.Logs.Error.Keep, cfg.Server.Logs.Defaults.Keep), compress: cfg.Server.Logs.Error.Compress, enabled: true},
-		"security": {format: cfg.Server.Logs.Security.Format, rotate: choose(cfg.Server.Logs.Security.Rotate, cfg.Server.Logs.Defaults.Rotate), keep: choose(cfg.Server.Logs.Security.Keep, cfg.Server.Logs.Defaults.Keep), compress: cfg.Server.Logs.Security.Compress, enabled: true},
-		"debug":    {format: cfg.Server.Logs.DebugLog.Format, rotate: choose(cfg.Server.Logs.DebugLog.Rotate, cfg.Server.Logs.Defaults.Rotate), keep: choose(cfg.Server.Logs.DebugLog.Keep, cfg.Server.Logs.Defaults.Keep), compress: cfg.Server.Logs.DebugLog.Compress, enabled: cfg.Server.Logs.DebugLog.Enabled != nil && *cfg.Server.Logs.DebugLog.Enabled},
-		"audit":    {format: cfg.Server.Logs.Audit.Format, rotate: choose(cfg.Server.Logs.Audit.Rotate, cfg.Server.Logs.Defaults.Rotate), keep: choose(cfg.Server.Logs.Audit.Keep, cfg.Server.Logs.Defaults.Keep), compress: cfg.Server.Logs.Audit.Compress, enabled: false},
+		"access":   {format: cfg.Server.Logs.Access.Format, custom: cfg.Server.Logs.Defaults.Custom, rotate: choose(cfg.Server.Logs.Access.Rotate, cfg.Server.Logs.Defaults.Rotate), keep: choose(cfg.Server.Logs.Access.Keep, cfg.Server.Logs.Defaults.Keep), compress: cfg.Server.Logs.Defaults.Compress, enabled: true},
+		"server":   {format: cfg.Server.Logs.Server.Format, rotate: choose(cfg.Server.Logs.Server.Rotate, cfg.Server.Logs.Defaults.Rotate), keep: choose(cfg.Server.Logs.Server.Keep, cfg.Server.Logs.Defaults.Keep), compress: cfg.Server.Logs.Defaults.Compress, enabled: true},
+		"error":    {format: cfg.Server.Logs.Error.Format, rotate: choose(cfg.Server.Logs.Error.Rotate, cfg.Server.Logs.Defaults.Rotate), keep: choose(cfg.Server.Logs.Error.Keep, cfg.Server.Logs.Defaults.Keep), compress: cfg.Server.Logs.Defaults.Compress, enabled: true},
+		"security": {format: cfg.Server.Logs.Security.Format, rotate: choose(cfg.Server.Logs.Security.Rotate, cfg.Server.Logs.Defaults.Rotate), keep: choose(cfg.Server.Logs.Security.Keep, cfg.Server.Logs.Defaults.Keep), compress: cfg.Server.Logs.Defaults.Compress, enabled: true},
+		"debug":    {format: cfg.Server.Logs.DebugLog.Format, rotate: choose(cfg.Server.Logs.DebugLog.Rotate, cfg.Server.Logs.Defaults.Rotate), keep: choose(cfg.Server.Logs.DebugLog.Keep, cfg.Server.Logs.Defaults.Keep), compress: cfg.Server.Logs.Defaults.Compress, enabled: cfg.Server.Logs.DebugLog.Enabled != nil && *cfg.Server.Logs.DebugLog.Enabled},
+		"audit":    {format: cfg.Server.Logs.Audit.Format, rotate: choose(cfg.Server.Logs.Audit.Rotate, cfg.Server.Logs.Defaults.Rotate), keep: choose(cfg.Server.Logs.Audit.Keep, cfg.Server.Logs.Defaults.Keep), compress: effectiveCompression(cfg.Server.Logs.Defaults.Compress, cfg.Server.Logs.Audit.Compress), enabled: false},
 	}
 	opened := make(map[string]*os.File)
 	started := make(map[string]time.Time)

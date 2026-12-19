@@ -137,6 +137,9 @@ required, and its toolkit does not yet provide a native screen-reader bridge.
 See the
 [CLI guide](docs/cli.md#interactive-ui-mode).
 
+CLI settings are stored separately from server settings in a user-scoped
+`cli.yml`. See the [CLI configuration reference](docs/cli.md#configuration).
+
 ## Configuration
 
 Configuration file: `/etc/casapps/casman/server.yml` when running as root,

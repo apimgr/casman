@@ -6,7 +6,7 @@
         <p class="page-lead">{{t .Lang "server_ui.bookmarks_lead"}}</p>
     </header>
     {{if .StatusKey}}<p class="notice" role="alert">{{t .Lang .StatusKey}}</p>{{end}}
-    <section class="section-card" aria-labelledby="bookmarks-list-heading" data-js-bookmark-manager data-imported-message="{{t .Lang "server_ui.bookmarks_imported"}}" data-remove-label="{{t .Lang "server_ui.bookmarks_remove"}}" data-bundle-ready="{{t .Lang "server_ui.bookmarks_bundle_ready"}}" data-bundle-error="{{t .Lang "server_ui.bookmarks_bundle_error"}}">
+    <section class="section-card" aria-labelledby="bookmarks-list-heading" data-js-bookmark-manager data-imported-message="{{t .Lang "server_ui.bookmarks_imported"}}" data-empty-message="{{t .Lang "server_ui.bookmarks_empty"}}" data-import-error="{{t .Lang "server_ui.bookmarks_invalid"}}" data-import-invalid="{{t .Lang "frontend.parse_bookmarks_error"}}" data-bundle-ready="{{t .Lang "server_ui.bookmarks_bundle_ready"}}" data-bundle-error="{{t .Lang "server_ui.bookmarks_bundle_error"}}">
         <h2 id="bookmarks-list-heading">{{t .Lang "server_ui.bookmarks_list"}}</h2>
         <div data-bookmark-list-region>
             <div class="empty-state" data-js-bookmarks-empty>

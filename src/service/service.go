@@ -3,6 +3,7 @@
 package service
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"log"
@@ -65,7 +66,7 @@ func (s *ServiceManager) PrepareForStartup() (RuntimeIdentity, error) {
 	if !supportsPrivilegeDrop(runtime.GOOS) || !isElevated() {
 		return RuntimeIdentity{}, nil
 	}
-	if err := s.prepareSystemIdentity(); err != nil {
+	if err := prepareSystemServiceStartup(s.prepareSystemIdentity, s.refreshInstalledServiceDefinition); err != nil {
 		return RuntimeIdentity{}, fmt.Errorf("prepare system service identity: %w", err)
 	}
 	serviceUser, err := lookupPlatformAccount(runtime.GOOS, s.accountName())
@@ -81,6 +82,114 @@ func (s *ServiceManager) PrepareForStartup() (RuntimeIdentity, error) {
 		return RuntimeIdentity{}, err
 	}
 	return RuntimeIdentity{UID: uid, GID: gid, DropPrivileges: true}, nil
+}
+
+func prepareSystemServiceStartup(prepareIdentity, refreshDefinition func() error) error {
+	if err := prepareIdentity(); err != nil {
+		return err
+	}
+	if err := refreshDefinition(); err != nil {
+		log.Printf("WARNING: installed service definition refresh failed: %v", err)
+	}
+	return nil
+}
+
+func (s *ServiceManager) refreshInstalledServiceDefinition() error {
+	if s == nil || s.name == "" {
+		return errors.New("service name is required")
+	}
+	binaryPath, err := os.Executable()
+	if err != nil {
+		return fmt.Errorf("resolve service binary path: %w", err)
+	}
+	switch runtime.GOOS {
+	case "linux":
+		if systemdUnitExists(s.systemdUnitPath()) {
+			return refreshExistingServiceDefinition(s.systemdUnitPath(), []byte(s.systemdUnit(binaryPath)), 0o644, func() error {
+				return s.runCommand("systemctl", "daemon-reload")
+			})
+		}
+		if openRCServiceExists(s.openRCPath()) {
+			return refreshExistingServiceDefinition(s.openRCPath(), []byte(s.openRCInitScript(binaryPath)), 0o755, nil)
+		}
+	case "darwin":
+		if !isElevated() {
+			return nil
+		}
+		path := filepath.Join("/Library/LaunchDaemons", s.launchLabel()+".plist")
+		return refreshExistingServiceDefinition(path, []byte(s.launchdPlist(binaryPath, false)), 0o644, nil)
+	}
+	return nil
+}
+
+func refreshExistingServiceDefinition(path string, contents []byte, mode os.FileMode, reloadManager func() error) error {
+	info, err := os.Lstat(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("inspect installed service definition %s: %w", path, err)
+	}
+	if !info.Mode().IsRegular() {
+		return fmt.Errorf("installed service definition is not a regular file: %s", path)
+	}
+	changed, err := rewriteInstalledServiceDefinition(path, contents, mode)
+	if err != nil {
+		return err
+	}
+	if changed && reloadManager != nil {
+		return reloadManager()
+	}
+	return nil
+}
+
+func rewriteInstalledServiceDefinition(path string, contents []byte, mode os.FileMode) (bool, error) {
+	info, err := os.Lstat(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("inspect installed service definition %s: %w", path, err)
+	}
+	if !info.Mode().IsRegular() {
+		return false, fmt.Errorf("installed service definition is not a regular file: %s", path)
+	}
+	current, err := os.ReadFile(path)
+	if err != nil {
+		return false, fmt.Errorf("read installed service definition %s: %w", path, err)
+	}
+	if bytes.Equal(current, contents) {
+		return false, nil
+	}
+	temporary, err := os.CreateTemp(filepath.Dir(path), ".service-definition-*.tmp")
+	if err != nil {
+		return false, fmt.Errorf("create temporary service definition beside %s: %w", path, err)
+	}
+	temporaryPath := temporary.Name()
+	defer func() { _ = os.Remove(temporaryPath) }()
+	if _, err := temporary.Write(contents); err != nil {
+		_ = temporary.Close()
+		return false, fmt.Errorf("write temporary service definition: %w", err)
+	}
+	if err := temporary.Sync(); err != nil {
+		_ = temporary.Close()
+		return false, fmt.Errorf("sync temporary service definition: %w", err)
+	}
+	if err := temporary.Chmod(mode); err != nil {
+		_ = temporary.Close()
+		return false, fmt.Errorf("set temporary service definition mode: %w", err)
+	}
+	if err := temporary.Sync(); err != nil {
+		_ = temporary.Close()
+		return false, fmt.Errorf("sync temporary service definition mode: %w", err)
+	}
+	if err := temporary.Close(); err != nil {
+		return false, fmt.Errorf("close temporary service definition: %w", err)
+	}
+	if err := os.Rename(temporaryPath, path); err != nil {
+		return false, fmt.Errorf("replace installed service definition %s: %w", path, err)
+	}
+	return true, nil
 }
 
 // Install installs and enables a system service when elevated, or the

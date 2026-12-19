@@ -36,7 +36,12 @@ coverage before synchronizing the sitemap and user documentation.
   latest hosted GitHub CI run passed test, lint, vulnerability, and policy jobs
   but failed image scanning on three HIGH BusyBox-family findings. The runtime
   Dockerfile now upgrades Alpine packages; a local Trivy scan reports zero
-  HIGH/CRITICAL findings. Hosted confirmation remains pending. The remaining
+  HIGH/CRITICAL findings. Hosted confirmation remains pending. The current
+  wrapped Docker `make test` and full browser E2E suite both pass, including
+  backup temp-path and nested audit-actor coverage; golangci-lint reports zero
+  issues. `act --list --strict` parsed every GitHub workflow, and GitLab YAML
+  plus Jenkinsfile Groovy syntax validation pass. Hosted CI for this change
+  must be checked after push. The remaining
   inventory includes per-driver adoption coverage and GitLab scheduled-run
   verification. Canonical `log.syslog.forward_debug` and `metrics.loki.debug`
   now load into independent sink switches, and debug events are no longer
@@ -53,9 +58,13 @@ coverage before synchronizing the sitemap and user documentation.
   clear. Other remaining items include per-driver database adoption coverage
   and GitLab scheduled-run verification. Canonical logging keys now map to
   runtime paths for levels, formats, file names, rotation, retention, audit
-  enablement, and audit group/file settings. Remaining PART 11 logging work
-  includes global and per-audit compression semantics, `log.audit.include_user_agent`,
-  and rejecting undocumented legacy `server.logs.*` configuration paths.
+  enablement, and audit group/file settings. Global and per-audit compression
+  inheritance, the `log.audit.include_user_agent` policy, sanitized User-Agent
+  values nested in `actor.user_agent` and capped at 256 UTF-8 bytes, and
+  warnings for unsupported legacy `server.logs.*` keys are implemented and
+  covered. Remaining PART 11 logging
+  work includes IDEA-driven policy tightening and the full audit-event
+  integration matrix.
   Relevant AI.md checklist sections:
   PARTS 5, 8, 10–12, 16–17,
   22, 27, and 32; relevant files include `src/config/`, `src/server/`,
@@ -407,7 +416,14 @@ coverage before synchronizing the sitemap and user documentation.
   Review each provider's full build/test, security, release, and coverage
   behavior, then confirm on the
   respective hosted/self-hosted runners. Keep provider-specific limitations
-  documented and resolve any drift.
+  documented and resolve any drift. On 2026-12-18, the CI static review also
+  corrected GitLab and Jenkins truffleHog exclusions, aligned Jenkins stage
+  order with AI.md, and aligned the GitHub beta release action pin with the
+  AI.md v3.0.3 pin used by the other release workflows. `act --list --strict`
+  parses all GitHub workflows; the full wrapped Docker `make test` gate passes
+  at 64.5% coverage, and the full browser E2E suite passes, including the
+  Part 16 matrix. GitHub hosted CI remains pending a push; GitLab and Jenkins
+  hosted execution is unavailable from this GitHub remote.
 - [ ] Finish verification of the AI.md contact and security-report flows.
   `/server/contact` now renders configured abuse, DMCA, privacy, and security
   forms with field descriptors, CAPTCHA/form tokens, validation, antispam,

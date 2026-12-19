@@ -61,7 +61,7 @@ func TestLanguageQueryPersistsOnlyConfiguredConsentedLanguage(t *testing.T) {
 	for _, test := range []struct {
 		name          string
 		available     []string
-		preferences    bool
+		preferences   bool
 		privacySignal string
 		query         string
 		consent       bool
@@ -492,8 +492,11 @@ func TestPreferencesResetPreservesCredentials(t *testing.T) {
 	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	r.AddCookie(&http.Cookie{Name: "session", Value: "credential"})
 	r.AddCookie(&http.Cookie{Name: "csrf_token", Value: "credential"})
+	r.AddCookie(&http.Cookie{Name: OwnerTokenCookieName, Value: "credential"})
 	r.AddCookie(&http.Cookie{Name: "theme", Value: "light"})
 	r.AddCookie(&http.Cookie{Name: "casman_build", Value: "old"})
+	r.AddCookie(&http.Cookie{Name: announcementCookie, Value: "dismissed"})
+	r.AddCookie(&http.Cookie{Name: "casman_pref_density", Value: "compact"})
 	w := httptest.NewRecorder()
 	h.Preferences(w, r)
 	if w.Code != http.StatusSeeOther || w.Header().Get("Clear-Site-Data") != `"storage"` {
@@ -505,11 +508,28 @@ func TestPreferencesResetPreservesCredentials(t *testing.T) {
 			cleared[cookie.Name] = true
 		}
 	}
-	if !cleared["theme"] || !cleared["casman_build"] {
+	if !cleared["theme"] || !cleared["casman_build"] || !cleared[announcementCookie] || !cleared["casman_pref_density"] {
 		t.Fatalf("reset did not clear preferences: %v", cleared)
 	}
-	if cleared["session"] || cleared["csrf_token"] {
+	if cleared["session"] || cleared["csrf_token"] || cleared[OwnerTokenCookieName] {
 		t.Fatalf("reset cleared credentials: %v", cleared)
+	}
+}
+
+func TestPreferenceCookieAttributesUseResolvedRequestScheme(t *testing.T) {
+	proxied := httptest.NewRequest(http.MethodPost, "http://example.test/server/preferences", nil)
+	proxied = proxied.WithContext(requestinfo.WithTrustedProxy(proxied.Context(), true))
+	proxied.Header.Set("X-Forwarded-Proto", "https")
+	secure := preferenceCookie(proxied, "theme", "dark")
+	if !secure.HttpOnly || !secure.Secure || secure.Path != "/" || secure.MaxAge != preferenceCookieAge || secure.SameSite != http.SameSiteLaxMode {
+		t.Fatalf("secure preference cookie attributes = %#v", secure)
+	}
+
+	untrusted := httptest.NewRequest(http.MethodPost, "http://example.test/server/preferences", nil)
+	untrusted = untrusted.WithContext(requestinfo.WithTrustedProxy(untrusted.Context(), false))
+	untrusted.Header.Set("X-Forwarded-Proto", "https")
+	if cookie := preferenceCookie(untrusted, "theme", "dark"); cookie.Secure {
+		t.Fatalf("untrusted forwarded scheme made cookie Secure: %#v", cookie)
 	}
 }
 

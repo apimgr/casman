@@ -135,9 +135,50 @@
         initAnnouncements();
         initThemeToggle();
         initPrintButton();
+        initHealthAutoRefresh();
     }
 
     document.addEventListener('DOMContentLoaded', init, { once: true });
+
+    function initHealthAutoRefresh() {
+        const message = document.querySelector('[data-js-health-auto-refresh]');
+        const pauseButton = document.querySelector('[data-js-health-auto-refresh-pause]');
+        const marker = '__COUNTDOWN__';
+        const text = message && message.dataset.message || '';
+        const markerIndex = text.indexOf(marker);
+        if (!message || !pauseButton || markerIndex < 0) return;
+
+        let remaining = 30;
+        let paused = false;
+        const countdown = document.createElement('span');
+        countdown.id = 'countdown';
+        countdown.textContent = String(remaining);
+        message.append(
+            document.createTextNode(text.slice(0, markerIndex)),
+            countdown,
+            document.createTextNode(text.slice(markerIndex + marker.length))
+        );
+        message.hidden = false;
+        pauseButton.hidden = false;
+        pauseButton.addEventListener('click', function() {
+            paused = !paused;
+            pauseButton.setAttribute('aria-pressed', String(paused));
+            pauseButton.textContent = paused ? pauseButton.dataset.resumeLabel : pauseButton.dataset.pauseLabel;
+        });
+
+        function tick() {
+            if (!paused) {
+                if (remaining <= 1) {
+                    window.location.reload();
+                    return;
+                }
+                remaining -= 1;
+                countdown.textContent = String(remaining);
+            }
+            window.setTimeout(tick, 1000);
+        }
+        window.setTimeout(tick, 1000);
+    }
 
     function initThemeToggle() {
         document.querySelectorAll('.theme-toggle-form').forEach(function(form) {
@@ -249,8 +290,10 @@
             const toast = document.createElement('div');
             toast.className = 'toast toast-' + item.type;
             toast.dataset.toastId = item.id;
-            toast.setAttribute('role', 'alert');
-            toast.setAttribute('aria-live', 'polite');
+            const urgent = item.type === 'error';
+            toast.setAttribute('role', urgent ? 'alert' : 'status');
+            toast.setAttribute('aria-live', urgent ? 'assertive' : 'polite');
+            toast.setAttribute('aria-atomic', 'true');
             const icon = document.createElement('span');
             icon.className = 'toast-icon';
             icon.setAttribute('aria-hidden', 'true');
@@ -261,7 +304,7 @@
             const close = document.createElement('button');
             close.className = 'toast-close';
             close.type = 'button';
-            close.setAttribute('aria-label', tr('server_ui.dismiss', {}));
+            close.setAttribute('aria-label', appConfig.dataset.toastCloseLabel || tr('close'));
             close.textContent = '×';
             const state = { element: toast, timer: 0, started: 0, remaining: item.duration };
             activeToasts.set(item.id, state);

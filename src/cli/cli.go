@@ -107,7 +107,7 @@ func run(binaryName string, args []string, metadata BuildMetadata, serviceContex
 		startedElevated := service.IsElevated()
 		cfg.ResolvedPaths = config.ResolvePaths(pathOverrides(cfg))
 		cfg.PathsResolved = true
-		startup := config.PeekStartupSettings(pathOverrides(cfg))
+		startup := config.PeekStartupSettings(pathOverrides(cfg), startedElevated)
 		windowsUpdateAttempt := false
 		if runtime.GOOS == "windows" {
 			executable, executableErr := os.Executable()
@@ -3147,7 +3147,7 @@ func loadBackupManager(appCfg *config.Config, language string) (*backup.Manager,
 	backupCfg.Compliance = appCfg.Server.Compliance.Enabled()
 	backupCfg.Restore = backup.RestoreLimitsFromConfig(appCfg.Server.Restore)
 	if appCfg.Server.Backup != nil {
-		backupCfg.EncryptionPassword = appCfg.Server.Backup.EncryptionPassword
+		backupCfg.EncryptionPassword = appCfg.Server.Backup.Encryption.Password
 		if appCfg.Server.Backup.Dir != "" {
 			backupCfg.Dir = appCfg.Server.Backup.Dir
 		} else {

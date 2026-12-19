@@ -100,6 +100,20 @@ func captchaAnswerFromHTML(content string) (int, bool) {
 	return left + right, true
 }
 
+func browserCookie(ctx context.Context, name string) (*network.Cookie, error) {
+	target := chromedp.FromContext(ctx).Target
+	result, err := cdp.Call(ctx, target, network.GetCookies, network.GetCookiesParams{URLs: []string{browserURL}})
+	if err != nil {
+		return nil, err
+	}
+	for _, cookie := range result.Cookies {
+		if cookie.Name == name {
+			return cookie, nil
+		}
+	}
+	return nil, nil
+}
+
 //go:embed vendor/axe.min.js
 var axeCoreScript string
 
@@ -776,24 +790,28 @@ func TestConsentManageDialogSavesGranularChoices(t *testing.T) {
 	); err != nil {
 		t.Fatalf("save granular consent choices: %v", err)
 	}
-	consent, err := chromedp.Run(ctx, chromedp.Evaluate[map[string]bool](`(() => {
-		const match = document.cookie.match(/(?:^|;\s*)cookie_consent=([^;]+)/);
-		if (!match) return {};
-		try {
-			const value = JSON.parse(decodeURIComponent(match[1]));
-			return {
-				essential: value.essential === true,
-				preferences: value.preferences === true,
-				analytics: value.analytics === true,
-				timestamp: Number(value.timestamp) > 0
-			};
-		} catch (_) { return {}; }
-	})()`))
+	consentCookie, err := browserCookie(ctx, "cookie_consent")
 	if err != nil {
 		t.Fatalf("read saved granular consent: %v", err)
 	}
-	if !consent["essential"] || !consent["preferences"] || consent["analytics"] || !consent["timestamp"] {
-		t.Fatalf("saved consent = %v, want essential+preferences only", consent)
+	if consentCookie == nil {
+		t.Fatal("saved granular consent cookie is missing")
+	}
+	encodedConsent, err := url.PathUnescape(consentCookie.Value)
+	if err != nil {
+		t.Fatalf("decode saved granular consent cookie: %v", err)
+	}
+	var consent struct {
+		Essential   bool  `json:"essential"`
+		Preferences bool  `json:"preferences"`
+		Analytics   bool  `json:"analytics"`
+		Timestamp   int64 `json:"timestamp"`
+	}
+	if err := json.Unmarshal([]byte(encodedConsent), &consent); err != nil {
+		t.Fatalf("parse saved granular consent cookie: %v", err)
+	}
+	if !consent.Essential || !consent.Preferences || consent.Analytics || consent.Timestamp <= 0 {
+		t.Fatalf("saved consent = %+v, want essential+preferences only", consent)
 	}
 }
 
@@ -2322,7 +2340,7 @@ func TestOfflineWorkerServesCachedPageAndSynthesizesFallback(t *testing.T) {
 		time.Sleep(100 * time.Millisecond)
 	}
 	if err != nil || !cacheReady {
-		cacheState, stateErr := chromedp.Run(ctx, chromedp.Evaluate[map[string]any](`(async () => ({variant:document.querySelector('meta[name="offline-variant"]')?.content, marker:(await fetch(location.href, {cache:'no-store'})).headers.get('X-Offline-Cache'), names:await caches.keys()}))()`, chromedp.EvalAwaitPromise))
+		cacheState, stateErr := chromedp.Run(ctx, chromedp.Evaluate[map[string]any](`(async () => { const response = await fetch(location.href, {cache:'no-store'}); return {path:location.pathname, title:document.title, variant:document.querySelector('meta[name="offline-variant"]')?.content, marker:response.headers.get('X-Offline-Cache'), responseVariant:response.headers.get('X-Offline-Variant'), status:response.status, visibleCookieNames:document.cookie.split(';').map(cookie => cookie.trim().split('=')[0]).filter(Boolean), names:await caches.keys()}; })()`, chromedp.EvalAwaitPromise))
 		t.Fatalf("eligible public page was not stored under its synthetic variant key: cached=%t err=%v state=%v stateErr=%v", cacheReady, err, cacheState, stateErr)
 	}
 	offlineStrings, err := chromedp.Run(ctx, chromedp.Evaluate[map[string]string](`(async () => {
@@ -2925,10 +2943,8 @@ func TestFullBrowserAssetsThemeAndResponsiveLayout(t *testing.T) {
 		{name: "wait for consent banner dismissal", action: chromedp.WaitNotPresent("#cookie-consent")},
 		{name: "wait for search form", action: chromedp.WaitVisible("[data-js-search-form]")},
 		{name: "wait for JavaScript search control", action: chromedp.WaitVisible("[data-js-search]")},
-		{name: "enter query", action: chromedp.SetValue(`[data-js-search-form] input[name="q"]`, "ls")},
-		{name: "wait for autocomplete", action: chromedp.WaitVisible("[data-js-autocomplete-item]")},
-		{name: "submit query", action: chromedp.Click(`[data-js-search-form] button[type="submit"]`)},
-		{name: "wait for results", action: chromedp.WaitVisible(".result-list")},
+		{name: "focus search input", action: chromedp.Focus(`[data-js-search-form] input[name="q"]`)},
+		{name: "type query", action: chromedp.SendKeys(`[data-js-search-form] input[name="q"]`, "ls")},
 	} {
 		stepCtx, stepCancel := context.WithTimeout(ctx, 25*time.Second)
 		_, err := chromedp.Run(stepCtx, step.action)
@@ -2936,6 +2952,19 @@ func TestFullBrowserAssetsThemeAndResponsiveLayout(t *testing.T) {
 		if err != nil {
 			t.Fatalf("full-browser search %s: %v", step.name, err)
 		}
+	}
+	waitCtx, waitCancel := context.WithTimeout(ctx, 25*time.Second)
+	_, waitErr := chromedp.Run(waitCtx, chromedp.WaitVisible("[data-js-autocomplete-item]"))
+	waitCancel()
+	if waitErr != nil {
+		state, stateErr := chromedp.Run(ctx, chromedp.Evaluate[string](`JSON.stringify({value:document.querySelector('[data-js-search]')?.value,searchScript:[...document.scripts].map(s=>s.src).filter(src=>src.includes('/static/js/')),dropdown:document.querySelector('[data-js-autocomplete-list]')?.outerHTML,apiRequests:performance.getEntriesByType('resource').map(e=>e.name).filter(n=>n.includes('/autocomplete'))})`))
+		t.Fatalf("full-browser search wait for autocomplete: %v (state: %s, inspect: %v)", waitErr, state, stateErr)
+	}
+	if err := chromedp.Do(ctx,
+		chromedp.Click(`[data-js-search-form] button[type="submit"]`),
+		chromedp.WaitVisible(".result-list"),
+	); err != nil {
+		t.Fatalf("full-browser search submit query: %v", err)
 	}
 	if err := chromedp.Do(ctx,
 		chromedp.EmulateViewport(375, 812),
@@ -2980,8 +3009,27 @@ func TestFullBrowserAssetsThemeAndResponsiveLayout(t *testing.T) {
 			}
 			time.Sleep(50 * time.Millisecond)
 		}
-		state, _ := chromedp.Run(ctx, chromedp.Evaluate[string](`JSON.stringify({className: document.documentElement.className, themeCookie: document.cookie.split(';').map(cookie => cookie.trim()).find(cookie => cookie.startsWith('theme=')) || '', consentCookiePresent: document.cookie.split(';').some(cookie => cookie.trim().startsWith('cookie_consent=')), themeTarget: document.querySelector('.theme-toggle-form input[name="theme"]')?.value || ''})`))
+		state, _ := chromedp.Run(ctx, chromedp.Evaluate[string](`JSON.stringify({className: document.documentElement.className, themeTarget: document.querySelector('.theme-toggle-form input[name="theme"]')?.value || ''})`))
 		t.Fatalf("browser control %q did not reach its expected state: %v; state=%s", name, lastErr, state)
+	}
+	waitForThemeCookie := func(value string) {
+		t.Helper()
+		deadline := time.Now().Add(5 * time.Second)
+		for time.Now().Before(deadline) {
+			cookie, err := browserCookie(ctx, "theme")
+			if err == nil && cookie != nil && cookie.Value == value && cookie.HTTPOnly {
+				return
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+		cookie, err := browserCookie(ctx, "theme")
+		if err != nil {
+			t.Fatalf("read HttpOnly theme preference cookie: %v", err)
+		}
+		if cookie == nil {
+			t.Fatalf("theme preference cookie is missing; want %q", value)
+		}
+		t.Fatalf("theme preference cookie = %q (HttpOnly=%t), want %q and HttpOnly", cookie.Value, cookie.HTTPOnly, value)
 	}
 	for _, control := range []struct {
 		name     string
@@ -3024,7 +3072,8 @@ func TestFullBrowserAssetsThemeAndResponsiveLayout(t *testing.T) {
 	if _, err := chromedp.Run(ctx, chromedp.Click(`.theme-toggle-form button[type="submit"]`)); err != nil {
 		t.Fatalf("activate shared-header theme toggle: %v", err)
 	}
-	waitForBrowserState("theme toggle persistence", fmt.Sprintf(`document.documentElement.classList.contains('theme-%s') && document.cookie.split(';').some(cookie => cookie.trim() === 'theme=%s') && document.querySelector('.theme-toggle-form input[name="theme"]').value !== ''`, nextTheme, nextTheme))
+	waitForBrowserState("theme toggle persistence", fmt.Sprintf(`document.documentElement.classList.contains('theme-%s') && document.querySelector('.theme-toggle-form input[name="theme"]').value !== ''`, nextTheme))
+	waitForThemeCookie(nextTheme)
 	for cycle := 1; cycle < 3; cycle++ {
 		currentTheme := nextTheme
 		nextTheme, err = chromedp.Run(ctx, chromedp.Evaluate[string](`document.querySelector('.theme-toggle-form input[name="theme"]')?.value || ''`))
@@ -3034,7 +3083,8 @@ func TestFullBrowserAssetsThemeAndResponsiveLayout(t *testing.T) {
 		if _, err := chromedp.Run(ctx, chromedp.Click(`.theme-toggle-form button[type="submit"]`)); err != nil {
 			t.Fatalf("activate theme-toggle cycle %d: %v", cycle+1, err)
 		}
-		waitForBrowserState(fmt.Sprintf("theme toggle cycle %d", cycle+1), fmt.Sprintf(`document.documentElement.classList.contains('theme-%s') && document.cookie.split(';').some(cookie => cookie.trim() === 'theme=%s')`, nextTheme, nextTheme))
+		waitForBrowserState(fmt.Sprintf("theme toggle cycle %d", cycle+1), fmt.Sprintf(`document.documentElement.classList.contains('theme-%s')`, nextTheme))
+		waitForThemeCookie(nextTheme)
 		if currentTheme == nextTheme {
 			t.Fatalf("theme cycle %d did not advance: %q", cycle+1, currentTheme)
 		}
@@ -3123,10 +3173,13 @@ func TestBookmarkClearRemovesBrowserLocalData(t *testing.T) {
 	); err != nil {
 		t.Fatalf("open bookmark manager with seeded bookmark: %v", err)
 	}
-	if _, err := chromedp.Run(ctx, chromedp.Evaluate[any](`window.confirm = () => true`)); err != nil {
-		t.Fatalf("enable bookmark-clear confirmation: %v", err)
+	if err := chromedp.Do(ctx,
+		chromedp.Click(`[data-js-bookmarks-clear]`),
+		chromedp.WaitVisible(`[data-js-bookmark-clear-confirm][open]`),
+	); err != nil {
+		t.Fatalf("open bookmark-clear confirmation: %v", err)
 	}
-	if _, err := chromedp.Run(ctx, chromedp.Click(`[data-js-bookmarks-clear]`)); err != nil {
+	if _, err := chromedp.Run(ctx, chromedp.Click(`[data-js-bookmark-clear-confirm] button[value="clear"]`)); err != nil {
 		t.Fatalf("confirm clearing browser-local bookmarks: %v", err)
 	}
 	deadline := time.Now().Add(5 * time.Second)
@@ -4327,6 +4380,30 @@ const part16LayoutAuditScript = `(() => {
 		if (scrollContainer(element) && element !== scrollContainer(element)) continue;
 		const rect = element.getBoundingClientRect();
 		if (rect.left < -1 || rect.right > innerWidth + 1) failures.push('element exceeds viewport: ' + element.tagName.toLowerCase() + (element.id ? '#' + element.id : '') + '.' + String(element.className || '').split(/\s+/).join('.'));
+	}
+	const main = document.querySelector('main');
+	const skipLink = document.querySelector('body > a.skip-link');
+	if (!main || main.id !== 'main-content') failures.push('main landmark is missing or has no main-content target');
+	if (!document.querySelector('nav')) failures.push('navigation landmark is missing');
+	if (!skipLink || skipLink.getAttribute('href') !== '#main-content' || !main) {
+		failures.push('skip link is missing or does not target the main landmark');
+	} else {
+		const firstFocusable = Array.from(document.body.querySelectorAll('a[href], button, input:not([type="hidden"]), select, textarea, summary, [tabindex]:not([tabindex="-1"]), [contenteditable="true"]'))
+			.find(element => !element.disabled && visible(element));
+		if (firstFocusable !== skipLink) failures.push('skip link is not the first focusable element');
+	}
+	for (const image of document.querySelectorAll('img')) {
+		if (!image.hasAttribute('alt')) failures.push('image has no alt attribute: ' + image.outerHTML.slice(0, 100));
+	}
+	const headings = Array.from(document.querySelectorAll('h1, h2, h3, h4, h5, h6')).filter(visible);
+	if (headings.filter(heading => heading.tagName === 'H1').length !== 1) failures.push('page must have exactly one visible h1');
+	let previousHeadingLevel = 0;
+	for (const heading of headings) {
+		const level = Number(heading.tagName.slice(1));
+		if (previousHeadingLevel && level > previousHeadingLevel + 1) {
+			failures.push('heading hierarchy skips a level: ' + heading.outerHTML.slice(0, 100));
+		}
+		previousHeadingLevel = level;
 	}
 	for (const select of document.querySelectorAll('select')) if (!select.options.length) failures.push('select has no options');
 	for (const control of document.querySelectorAll('input:not([type="hidden"]), select, textarea, button, [role="switch"], [role="radio"], [role="tab"]')) {

@@ -2,6 +2,7 @@
 package config
 
 import (
+	"context"
 	"encoding/base64"
 	"fmt"
 	"log"
@@ -32,6 +33,11 @@ const (
 
 // Config holds the application configuration.
 type Config struct {
+	ConfigDirectory   DirectoryConfig        `yaml:"config" json:"-"`
+	DataDirectory     DirectoryConfig        `yaml:"data" json:"-"`
+	LogDirectory      DirectoryConfig        `yaml:"log" json:"-"`
+	CacheDirectory    DirectoryConfig        `yaml:"cache" json:"-"`
+	BackupDirectory   DirectoryConfig        `yaml:"backup" json:"-"`
 	Server            ServerConfig           `yaml:"server"`
 	Web               WebConfig              `yaml:"web"`
 	CLI               *CLIConfig             `yaml:"cli"`
@@ -41,6 +47,10 @@ type Config struct {
 	LegacyAppSecrets  map[string]string      `yaml:"-"`
 	RuntimeOverrides  map[string]interface{} `yaml:"-"`
 	MigrationDegraded bool                   `yaml:"-"`
+}
+
+type DirectoryConfig struct {
+	Dir string `yaml:"dir" json:"-"`
 }
 
 // BuildInfo carries linker-provided metadata without persisting it to config files.
@@ -390,8 +400,8 @@ type LogsConfig struct {
 }
 
 type RemoteLogsConfig struct {
-	Loki         RemoteLokiConfig   `yaml:"loki"`
-	Syslog       RemoteSyslogConfig `yaml:"syslog"`
+	Loki   RemoteLokiConfig   `yaml:"loki"`
+	Syslog RemoteSyslogConfig `yaml:"syslog"`
 }
 
 type RemoteLokiConfig struct {
@@ -431,21 +441,23 @@ type RemoteSyslogTLSConfig struct {
 }
 
 type LogDefaults struct {
-	Custom string `yaml:"custom"`
-	Rotate string `yaml:"rotate"`
-	Keep   string `yaml:"keep"`
+	Custom   string `yaml:"custom"`
+	Rotate   string `yaml:"rotate"`
+	Keep     string `yaml:"keep"`
+	Compress bool   `yaml:"compress"`
 }
 
 type LogKindConfig struct {
-	Enabled    *bool           `yaml:"enabled"`
-	Filename   string          `yaml:"filename"`
-	Format     string          `yaml:"format"`
-	Rotate     string          `yaml:"rotate"`
-	Keep       string          `yaml:"keep"`
-	Compress   bool            `yaml:"compress"`
-	Group      string          `yaml:"group"`
-	Events     map[string]bool `yaml:"events"`
-	TokenUsage bool            `yaml:"token_usage"`
+	Enabled          *bool           `yaml:"enabled"`
+	Filename         string          `yaml:"filename"`
+	Format           string          `yaml:"format"`
+	Rotate           string          `yaml:"rotate"`
+	Keep             string          `yaml:"keep"`
+	Compress         *bool           `yaml:"compress"`
+	IncludeUserAgent *bool           `yaml:"include_user_agent"`
+	Group            string          `yaml:"group"`
+	Events           map[string]bool `yaml:"events"`
+	TokenUsage       bool            `yaml:"token_usage"`
 }
 
 // AuditLogPath resolves the configured audit filename inside the log directory.
@@ -1019,11 +1031,11 @@ type GeoIPConfig struct {
 
 // BackupConfig holds backup configuration per PART 22.
 type BackupConfig struct {
-	Dir                string                `yaml:"dir"`
-	EncryptionPassword string                `yaml:"encryption_password"`
-	Retention          BackupRetentionConfig `yaml:"retention"`
-	Encryption         struct {
+	Dir        string                `yaml:"dir"`
+	Retention  BackupRetentionConfig `yaml:"retention"`
+	Encryption struct {
 		Enabled      bool   `yaml:"enabled"`
+		Password     string `yaml:"password"`
 		PasswordHint string `yaml:"password_hint"`
 	} `yaml:"encryption"`
 }
@@ -1266,6 +1278,14 @@ func loadWithSnapshots(overrides PathConfig, previous *FileSnapshots, migrate bo
 	cfg.Paths = paths
 	cfg.Sources = sources
 	loadRemoteLokiAuthSecrets(cfg, merged, sources, paths.ConfigDir)
+	if sources["server.logs.remote.loki.auth.type"] == "" {
+		switch {
+		case cfg.Server.Logs.Remote.Loki.Auth.BearerToken != "":
+			cfg.Server.Logs.Remote.Loki.Auth.Type = "bearer"
+		case cfg.Server.Logs.Remote.Loki.Auth.Username != "" || cfg.Server.Logs.Remote.Loki.Auth.Password != "":
+			cfg.Server.Logs.Remote.Loki.Auth.Type = "basic"
+		}
+	}
 	cfg.LegacyAppSecrets = collectLegacyAppSecrets(merged)
 	seedInitialEnvironment(cfg, sources)
 	if cfg.Server.Port != "" {
@@ -1280,6 +1300,9 @@ func loadWithSnapshots(overrides PathConfig, previous *FileSnapshots, migrate bo
 	validateTrustedProxiesConfig(&cfg.Server.TrustedProxies, configSource(sources, "server.trusted_proxies", configFile))
 	validateCORSConfig(&cfg.Server.CORS, configSource(sources, "server.cors", configFile))
 	validateTokensConfig(&cfg.Server.Tokens, configSource(sources, "server.tokens", configFile))
+	if cfg.Server.Backup != nil {
+		cfg.Server.Backup.Encryption.Enabled = cfg.Server.Backup.Encryption.Password != ""
+	}
 	validateCSRFConfig(&cfg.Server.CSRF, configSource(sources, "server.csrf", configFile))
 	validateSecurityReportsConfig(&cfg.Server.Security, configSource(sources, "server.security.reports", configFile))
 	validateBlocklistsConfig(&cfg.Server.Security.Blocklists, configSource(sources, "server.security.blocklists", configFile))
@@ -2676,7 +2699,7 @@ func validateLogsConfig(cfg *LogsConfig, mode, configFile string) {
 	validLevel := map[string]bool{"debug": true, "info": true, "warn": true, "error": true}
 	cfg.Level = strings.ToLower(strings.TrimSpace(cfg.Level))
 	if cfg.Level != "" && !validLevel[cfg.Level] {
-		log.Printf("WARNING: invalid config value in %s for server.logs.level; using mode default", configFile)
+		log.Printf("WARNING: invalid config value in %s for log.level; using mode default", configFile)
 		cfg.Level = ""
 	}
 	if cfg.Level == "" && (mode == "development" || mode == "debug") {
@@ -2692,11 +2715,11 @@ func validateLogsConfig(cfg *LogsConfig, mode, configFile string) {
 		cfg.Defaults.Keep = defaults.Defaults.Keep
 	}
 	if !validLogRotation(cfg.Defaults.Rotate) {
-		log.Printf("WARNING: invalid config value in %s for server.logs.defaults.rotate; using %s", configFile, defaults.Defaults.Rotate)
+		log.Printf("WARNING: invalid config value in %s for log.rotate; using %s", configFile, defaults.Defaults.Rotate)
 		cfg.Defaults.Rotate = defaults.Defaults.Rotate
 	}
 	if !validLogRetention(cfg.Defaults.Keep) {
-		log.Printf("WARNING: invalid config value in %s for server.logs.defaults.keep; using none", configFile)
+		log.Printf("WARNING: invalid config value in %s for log.keep; using none", configFile)
 		cfg.Defaults.Keep = "none"
 	}
 	kinds := []struct {
@@ -2714,13 +2737,11 @@ func validateLogsConfig(cfg *LogsConfig, mode, configFile string) {
 	}
 	for _, kind := range kinds {
 		if kind.name == "audit" {
-			cfg.Audit.Filename = strings.TrimSpace(cfg.Audit.Filename)
 			if cfg.Audit.Filename == "" {
 				cfg.Audit.Filename = "audit.log"
 			}
-			unsafeFilename := cfg.Audit.Filename == "." || cfg.Audit.Filename == ".." || strings.ContainsAny(cfg.Audit.Filename, `/\\`) || strings.IndexFunc(cfg.Audit.Filename, func(char rune) bool { return char < 0x20 || char == 0x7f }) >= 0
-			if unsafeFilename {
-				log.Printf("WARNING: invalid config value in %s for server.logs.audit.filename; using audit.log", configFile)
+			if !validAuditLogFilename(cfg.Audit.Filename) {
+				log.Printf("WARNING: invalid config value in %s for log.audit.file; using audit.log", configFile)
 				cfg.Audit.Filename = "audit.log"
 			}
 		}
@@ -2729,26 +2750,38 @@ func validateLogsConfig(cfg *LogsConfig, mode, configFile string) {
 			kind.value.Format = kind.fallback.Format
 		}
 		if !kind.formats[kind.value.Format] {
-			log.Printf("WARNING: invalid config value in %s for server.logs.%s.format; using %s", configFile, kind.name, kind.fallback.Format)
+			log.Printf("WARNING: invalid config value in %s for log.%s.type; using %s", configFile, kind.name, kind.fallback.Format)
 			kind.value.Format = kind.fallback.Format
 		}
+		fallbackRotate := kind.fallback.Rotate
+		if fallbackRotate == "" {
+			fallbackRotate = cfg.Defaults.Rotate
+		}
 		if kind.value.Rotate == "" {
-			kind.value.Rotate = kind.fallback.Rotate
+			kind.value.Rotate = fallbackRotate
 		}
 		if kind.value.Keep == "" {
 			kind.value.Keep = cfg.Defaults.Keep
 		}
 		if !validLogRotation(kind.value.Rotate) {
-			log.Printf("WARNING: invalid config value in %s for server.logs.%s.rotate; using %s", configFile, kind.name, kind.fallback.Rotate)
-			kind.value.Rotate = kind.fallback.Rotate
+			rotationKey := "log.rotate"
+			if kind.name == "access" || kind.name == "audit" {
+				rotationKey = "log." + kind.name + ".rotate"
+			}
+			log.Printf("WARNING: invalid config value in %s for %s; using %s", configFile, rotationKey, fallbackRotate)
+			kind.value.Rotate = fallbackRotate
 		}
 		if !validLogRetention(kind.value.Keep) {
-			log.Printf("WARNING: invalid config value in %s for server.logs.%s.keep; using %s", configFile, kind.name, cfg.Defaults.Keep)
+			retentionKey := "log.keep"
+			if kind.name == "audit" {
+				retentionKey = "log.audit.keep"
+			}
+			log.Printf("WARNING: invalid config value in %s for %s; using %s", configFile, retentionKey, cfg.Defaults.Keep)
 			kind.value.Keep = cfg.Defaults.Keep
 		}
 	}
 	if cfg.Access.Format == "custom" && strings.TrimSpace(cfg.Defaults.Custom) == "" {
-		log.Printf("WARNING: invalid config value in %s for server.logs.defaults.custom; using the apache access format", configFile)
+		log.Printf("WARNING: invalid config value in %s for log.custom; using the apache access format", configFile)
 		cfg.Access.Format = defaults.Access.Format
 	}
 	if cfg.Audit.Enabled == nil {
@@ -2764,6 +2797,24 @@ func validateLogsConfig(cfg *LogsConfig, mode, configFile string) {
 	validateRemoteSyslog(&cfg.Remote.Syslog, configFile)
 }
 
+func validAuditLogFilename(filename string) bool {
+	if len(filename) < 1 || len(filename) > 64 || filename == "." || filename == ".." || strings.HasSuffix(strings.ToLower(filename), ".anchor") {
+		return false
+	}
+	for _, reserved := range []string{"server.log", "access.log", "error.log", "security.log", "debug.log"} {
+		if strings.EqualFold(filename, reserved) {
+			return false
+		}
+	}
+	for _, char := range filename {
+		if (char >= 'a' && char <= 'z') || (char >= 'A' && char <= 'Z') || (char >= '0' && char <= '9') || char == '.' || char == '_' || char == '-' {
+			continue
+		}
+		return false
+	}
+	return true
+}
+
 func validateRemoteLoki(cfg *RemoteLokiConfig, configFile string) {
 	if cfg == nil {
 		return
@@ -2776,8 +2827,14 @@ func validateRemoteLoki(cfg *RemoteLokiConfig, configFile string) {
 	parsedURL, err := url.ParseRequestURI(cfg.PushURL)
 	if err != nil || (parsedURL.Scheme != "http" && parsedURL.Scheme != "https") || parsedURL.Host == "" || parsedURL.User != nil || parsedURL.RawQuery != "" || parsedURL.Fragment != "" || !strings.HasSuffix(parsedURL.Path, "/loki/api/v1/push") {
 		if cfg.Enabled {
-			log.Printf("WARNING: server.logs.remote.loki.enabled requires a credential-free HTTP(S) push_url ending in /loki/api/v1/push in %s; disabling Loki delivery", configFile)
+			log.Printf("WARNING: metrics.loki.url requires a credential-free HTTP(S) push URL ending in /loki/api/v1/push in %s; disabling Loki delivery", configFile)
 		}
+		cfg.Enabled = false
+	}
+	if cfg.Enabled && parsedURL.Scheme == "http" && !remoteLokiHTTPHostAllowed(parsedURL.Hostname(), func(ctx context.Context, host string) ([]netip.Addr, error) {
+		return net.DefaultResolver.LookupNetIP(ctx, "ip", host)
+	}) {
+		log.Printf("WARNING: metrics.loki.url permits plain HTTP only for loopback or private-network hosts in %s; disabling Loki delivery", configFile)
 		cfg.Enabled = false
 	}
 	cfg.Auth.Type = strings.ToLower(strings.TrimSpace(cfg.Auth.Type))
@@ -2785,7 +2842,7 @@ func validateRemoteLoki(cfg *RemoteLokiConfig, configFile string) {
 		cfg.Auth.Type = "none"
 	}
 	if cfg.Auth.Type != "none" && cfg.Auth.Type != "bearer" && cfg.Auth.Type != "basic" {
-		log.Printf("WARNING: invalid config value in %s for server.logs.remote.loki.auth.type; using none", configFile)
+		log.Printf("WARNING: invalid config value in %s for metrics.loki authentication; using none", configFile)
 		cfg.Auth = RemoteLokiAuthConfig{Type: "none"}
 	}
 	if cfg.Enabled && (cfg.Auth.Type == "bearer" && cfg.Auth.BearerToken == "" || cfg.Auth.Type == "basic" && (cfg.Auth.Username == "" || cfg.Auth.Password == "")) {
@@ -2819,6 +2876,26 @@ func validateRemoteLoki(cfg *RemoteLokiConfig, configFile string) {
 	cfg.Labels = labels
 }
 
+func remoteLokiHTTPHostAllowed(host string, lookup func(context.Context, string) ([]netip.Addr, error)) bool {
+	if address, err := netip.ParseAddr(host); err == nil {
+		address = address.Unmap()
+		return address.IsLoopback() || address.IsPrivate()
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	addresses, err := lookup(ctx, host)
+	if err != nil || len(addresses) == 0 {
+		return false
+	}
+	for _, address := range addresses {
+		address = address.Unmap()
+		if !address.IsLoopback() && !address.IsPrivate() {
+			return false
+		}
+	}
+	return true
+}
+
 func validateRemoteSyslog(cfg *RemoteSyslogConfig, configFile string) {
 	if cfg == nil {
 		return
@@ -2828,7 +2905,7 @@ func validateRemoteSyslog(cfg *RemoteSyslogConfig, configFile string) {
 		cfg.Transport = "udp"
 	}
 	if cfg.Transport != "udp" && cfg.Transport != "tcp" && cfg.Transport != "tls" {
-		log.Printf("WARNING: invalid config value in %s for server.logs.remote.syslog.transport; disabling remote syslog", configFile)
+		log.Printf("WARNING: invalid config value in %s for log.syslog.transport; disabling remote syslog", configFile)
 		cfg.Enabled = false
 		cfg.Transport = "udp"
 	}
@@ -2837,7 +2914,7 @@ func validateRemoteSyslog(cfg *RemoteSyslogConfig, configFile string) {
 		cfg.AppName = ProjectName
 	}
 	if !validSyslogToken(cfg.AppName, 48) {
-		log.Printf("WARNING: invalid config value in %s for server.logs.remote.syslog.app_name; using %s", configFile, ProjectName)
+		log.Printf("WARNING: invalid config value in %s for log.syslog.app_name; using %s", configFile, ProjectName)
 		cfg.AppName = ProjectName
 	}
 	cfg.Facility = strings.ToLower(strings.TrimSpace(cfg.Facility))
@@ -2845,7 +2922,7 @@ func validateRemoteSyslog(cfg *RemoteSyslogConfig, configFile string) {
 		cfg.Facility = "user"
 	}
 	if _, ok := syslogFacilities[cfg.Facility]; !ok {
-		log.Printf("WARNING: invalid config value in %s for server.logs.remote.syslog.facility; using user", configFile)
+		log.Printf("WARNING: invalid config value in %s for log.syslog.facility; using user", configFile)
 		cfg.Facility = "user"
 	}
 	if cfg.TLS.VerifyPeer == nil {
@@ -2854,7 +2931,7 @@ func validateRemoteSyslog(cfg *RemoteSyslogConfig, configFile string) {
 	for _, file := range []*string{&cfg.TLS.CAFile, &cfg.TLS.ClientCertFile, &cfg.TLS.ClientKeyFile} {
 		cleaned, ok := cleanRemoteTLSPath(*file)
 		if !ok {
-			log.Printf("WARNING: invalid config value in %s for server.logs.remote.syslog.tls file path; ignoring unsafe path", configFile)
+			log.Printf("WARNING: invalid config value in %s for log.syslog TLS file path; ignoring unsafe path", configFile)
 			*file = ""
 		} else {
 			*file = cleaned
@@ -2868,14 +2945,14 @@ func validateRemoteSyslog(cfg *RemoteSyslogConfig, configFile string) {
 	if cfg.Address != "" {
 		address, ok := normalizeSyslogAddress(cfg.Address, cfg.Transport)
 		if !ok {
-			log.Printf("WARNING: invalid config value in %s for server.logs.remote.syslog.address; disabling remote syslog", configFile)
+			log.Printf("WARNING: invalid config value in %s for log.syslog.address; disabling remote syslog", configFile)
 			cfg.Enabled = false
 		} else {
 			cfg.Address = address
 		}
 	}
 	if cfg.Enabled && cfg.Address == "" {
-		log.Printf("WARNING: server.logs.remote.syslog.enabled requires an address in %s; disabling remote syslog", configFile)
+		log.Printf("WARNING: log.syslog.enabled requires an address in %s; disabling remote syslog", configFile)
 		cfg.Enabled = false
 	}
 }
@@ -3242,18 +3319,19 @@ func resolvePaths(overrides PathConfig) PathConfig {
 		}
 	}
 	paths.ConfigDir = choose(overrides.ConfigDir, "CONFIG_DIR", configDefault)
+	directoryValues := readStartupDirectoryValues(paths.ConfigDir)
 
 	// Data directory
-	paths.DataDir = choose(overrides.DataDir, "DATA_DIR", dataDefault)
+	paths.DataDir = choose(overrides.DataDir, "DATA_DIR", choose(directoryValues["data.dir"], "", dataDefault))
 
 	// Cache directory
-	paths.CacheDir = choose(overrides.CacheDir, "CACHE_DIR", cacheDefault)
+	paths.CacheDir = choose(overrides.CacheDir, "CACHE_DIR", choose(directoryValues["cache.dir"], "", cacheDefault))
 
 	// Log directory
-	paths.LogDir = choose(overrides.LogDir, "LOG_DIR", logDefault)
+	paths.LogDir = choose(overrides.LogDir, "LOG_DIR", choose(directoryValues["log.dir"], "", logDefault))
 
 	// Backup directory
-	paths.BackupDir = choose(overrides.BackupDir, "BACKUP_DIR", backupDefault)
+	paths.BackupDir = choose(overrides.BackupDir, "BACKUP_DIR", choose(directoryValues["backup.dir"], "", backupDefault))
 	if !isRunningInContainer() && runtime.GOOS != "windows" {
 		pidDefault := filepath.Join(paths.DataDir, ProjectName+".pid")
 		if isRoot {
@@ -3295,7 +3373,12 @@ func defaultConfig(paths PathConfig) *Config {
 	}
 
 	return &Config{
-		CLI: &CLIConfig{},
+		ConfigDirectory: DirectoryConfig{Dir: paths.ConfigDir},
+		DataDirectory:   DirectoryConfig{Dir: paths.DataDir},
+		LogDirectory:    DirectoryConfig{Dir: paths.LogDir},
+		CacheDirectory:  DirectoryConfig{Dir: paths.CacheDir},
+		BackupDirectory: DirectoryConfig{Dir: paths.BackupDir},
+		CLI:             &CLIConfig{},
 		Web: WebConfig{
 			UI:      WebUIConfig{Theme: "dark"},
 			Robots:  RobotsConfig{Allow: []string{"/", "/api"}, Deny: []string{}},
@@ -3343,7 +3426,7 @@ func defaultConfig(paths PathConfig) *Config {
 				AvailableLanguages: i18n.LanguageCodes(),
 			},
 			Logs: LogsConfig{
-				Defaults: LogDefaults{Rotate: "weekly,50MB", Keep: "none"},
+				Defaults: LogDefaults{Rotate: "weekly,50MB", Keep: "none", Compress: false},
 				Remote: RemoteLogsConfig{
 					Loki: RemoteLokiConfig{
 						Auth:      RemoteLokiAuthConfig{Type: "none"},
@@ -3358,7 +3441,7 @@ func defaultConfig(paths PathConfig) *Config {
 				Access: LogKindConfig{Format: "apache", Rotate: "monthly"},
 				Server: LogKindConfig{Format: "text"}, Error: LogKindConfig{Format: "text"},
 				Audit: LogKindConfig{
-					Enabled: boolPointer(true), Filename: "audit.log", Format: "json", Rotate: "daily",
+					Enabled: boolPointer(true), Filename: "audit.log", Format: "json", Rotate: "daily", IncludeUserAgent: boolPointer(true),
 					Events: map[string]bool{
 						"configuration": true, "security": true, "backup": true, "server": true,
 					},

@@ -5,6 +5,8 @@ import (
 	htmltemplate "html/template"
 	"strings"
 	"testing"
+
+	"github.com/casapps/casman/src/server/model"
 )
 
 func TestManPageTOCIsServerRenderedAndNative(t *testing.T) {
@@ -41,5 +43,23 @@ func TestManPageTOCIsServerRenderedAndNative(t *testing.T) {
 	}
 	if !strings.Contains(output.String(), `data-js-bookmark hidden`) {
 		t.Fatal("JavaScript-only bookmark control is visible without its handler")
+	}
+}
+
+func TestManPageCommonUsageIsASecondLevelHeading(t *testing.T) {
+	templates, err := New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	data := ManPageData{
+		Name: "ls", Section: "1", Platform: "linux",
+		TLDR: &model.TLDR{CommonExamples: []model.TLDRExample{{Command: "ls -la"}}},
+	}
+	var output bytes.Buffer
+	if err := templates.Render(&output, "manpage.html", data); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(output.String(), `<h2>Common usage</h2>`) {
+		t.Fatal("common usage must be a second-level heading under the page title")
 	}
 }

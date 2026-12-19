@@ -7,6 +7,8 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -15,8 +17,38 @@ import (
 	"github.com/casapps/casman/src/paths"
 )
 
+func testClientConfigProfile(t *testing.T, name string) string {
+	t.Helper()
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("APPDATA", filepath.Join(home, "AppData", "Roaming"))
+	t.Setenv("LOCALAPPDATA", filepath.Join(home, "AppData", "Local"))
+	defaultPath, err := defaultClientConfigPath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	directory := filepath.Dir(defaultPath)
+	if err := os.MkdirAll(directory, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	return filepath.Join(directory, name+".yml")
+}
+
+func testFileOwnership(info os.FileInfo) []any {
+	stat := reflect.ValueOf(info.Sys()).Elem()
+	ownership := make([]any, 0, 2)
+	for _, field := range []string{"Uid", "Gid"} {
+		value := stat.FieldByName(field)
+		if value.IsValid() {
+			ownership = append(ownership, value.Interface())
+		}
+	}
+	return ownership
+}
+
 func TestResolveServerAddressAcceptsMissingInitialConfig(t *testing.T) {
-	configPath := filepath.Join(t.TempDir(), "cli.yml")
+	configPath := testClientConfigProfile(t, "selected")
 	t.Setenv("CASMAN_SERVER_PRIMARY", "")
 	t.Setenv("DOMAIN", "")
 	t.Setenv("PORT", "")
@@ -92,7 +124,7 @@ func TestResolveServerAddressExplicitEnvironmentFailureStopsFallback(t *testing.
 
 func TestResolveServerAddressValidatesThenPersistsServerFlag(t *testing.T) {
 	server := newAutodiscoverServer(t, fmt.Sprintf(`{"ok":true,"data":{"name":%q}}`, paths.ProjectName), http.StatusOK)
-	configPath := filepath.Join(t.TempDir(), "cli.yml")
+	configPath := testClientConfigProfile(t, "selected")
 	if err := os.WriteFile(configPath, []byte("server:\n  primary: \"\"\noutput:\n  format: json\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -123,7 +155,7 @@ func TestResolveServerAddressValidatesThenPersistsServerFlag(t *testing.T) {
 func TestResolveServerAddressDoesNotOverwriteValidSavedServer(t *testing.T) {
 	flagServer := newAutodiscoverServer(t, fmt.Sprintf(`{"ok":true,"data":{"name":%q}}`, paths.ProjectName), http.StatusOK)
 	savedServer := "https://saved.example"
-	configPath := filepath.Join(t.TempDir(), "cli.yml")
+	configPath := testClientConfigProfile(t, "selected")
 	if err := os.WriteFile(configPath, []byte("server:\n  primary: "+savedServer+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -139,6 +171,40 @@ func TestResolveServerAddressDoesNotOverwriteValidSavedServer(t *testing.T) {
 	}
 	if got := configValue(stored, "server", "primary"); got != savedServer {
 		t.Fatalf("valid saved server was replaced: %q", got)
+	}
+}
+
+func TestResolveServerAddressDoesNotPersistToExternalConfig(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Unix mode bits are unavailable on Windows")
+	}
+	server := newAutodiscoverServer(t, fmt.Sprintf(`{"ok":true,"data":{"name":%q}}`, paths.ProjectName), http.StatusOK)
+	path := filepath.Join(t.TempDir(), "external.yml")
+	contents := []byte("server:\n  primary: \"\"\n")
+	if err := os.WriteFile(path, contents, 0o640); err != nil {
+		t.Fatal(err)
+	}
+	before, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("CASMAN_SERVER_PRIMARY", "")
+	t.Setenv("DOMAIN", "")
+	t.Setenv("PORT", "")
+	cfg := &cmd.Config{ConfigPath: path, Timeout: time.Second}
+	if _, err := resolveServerAddress(cfg, clientFlags{serverURL: server.URL, serverSet: true}); err != nil {
+		t.Fatalf("resolve external --server: %v", err)
+	}
+	after, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(got, contents) || before.Mode() != after.Mode() || !reflect.DeepEqual(testFileOwnership(before), testFileOwnership(after)) {
+		t.Fatalf("external config changed: bytesSame=%t modeSame=%t ownerSame=%t", reflect.DeepEqual(got, contents), before.Mode() == after.Mode(), reflect.DeepEqual(testFileOwnership(before), testFileOwnership(after)))
 	}
 }
 

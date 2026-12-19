@@ -181,6 +181,15 @@ func TestAuditRequestIPPreservesTorCircuitOrSentinel(t *testing.T) {
 	}
 }
 
+func TestAuditOwnerRequestCarriesUserAgent(t *testing.T) {
+	request := httptest.NewRequest(http.MethodPost, "/server/preferences/tokens", nil)
+	request.Header.Set("User-Agent", "casman-test-agent/1")
+	metadata := auditOwnerRequest(request, "owner-1")
+	if metadata.UserAgent != "casman-test-agent/1" {
+		t.Fatalf("audit metadata user agent = %q, want request user agent", metadata.UserAgent)
+	}
+}
+
 func TestOwnerTokenIssueAPIBearerAndBrowserCookieScopes(t *testing.T) {
 	h := newTestHandlers(t)
 	db, err := store.New(filepath.Join(t.TempDir(), "tokens.db"))
@@ -966,8 +975,17 @@ func TestCLIRejectedTokenAuditIsCauseFree(t *testing.T) {
 		wantHashes[ownertoken.Hash(prefix)[:8]] = true
 	}
 	for _, entry := range rejected {
-		if entry["category"] != "auth" || entry["actor_type"] != "anonymous" || entry["success"] != false {
+		actor, ok := entry["actor"].(map[string]interface{})
+		if !ok {
+			t.Fatalf("CLI rejection audit actor = %#v, want object", entry["actor"])
+		}
+		if entry["category"] != "auth" || actor["type"] != "anonymous" || entry["success"] != false {
 			t.Errorf("CLI rejection audit metadata = %#v", entry)
+		}
+		for _, field := range []string{"id", "ip"} {
+			if _, exists := actor[field]; exists {
+				t.Errorf("anonymous CLI rejection actor includes %q: %#v", field, actor)
+			}
 		}
 		var details map[string]string
 		if err := json.Unmarshal([]byte(entry["details"].(string)), &details); err != nil {

@@ -46,6 +46,7 @@ func TestInvalidSecurityIDUsesStructuredAuditEvent(t *testing.T) {
 	h := newContactTestHandlers(t)
 	request := httptest.NewRequest(http.MethodGet, "/server/contact?security_id=invalid", nil)
 	request.RemoteAddr = "192.0.2.5:1234"
+	request.Header.Set("User-Agent", "contact-test-agent/1")
 	var event store.AuditEvent
 	var securityEvent serverlogging.SecurityEvent
 	h.SetSecurityLogger(func(value serverlogging.SecurityEvent) error {
@@ -62,6 +63,9 @@ func TestInvalidSecurityIDUsesStructuredAuditEvent(t *testing.T) {
 	}
 	if event.Source != "web" || event.ActorType != "anonymous" || event.ActorIP != "192.0.2.5" {
 		t.Fatalf("security ID audit actor = %#v", event)
+	}
+	if event.UserAgent != "contact-test-agent/1" {
+		t.Fatalf("security ID audit user agent = %q, want request user agent", event.UserAgent)
 	}
 	var details map[string]string
 	if err := json.Unmarshal([]byte(event.Details), &details); err != nil {

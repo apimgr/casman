@@ -83,7 +83,8 @@
                 </form>
             </details>
             <button class="btn btn-sm bookmark-btn" data-js-bookmark hidden aria-pressed="{{if .Bookmarked}}true{{else}}false{{end}}" data-name="{{.Name}}" data-section="{{.Section}}" data-platform="{{.Platform}}">
-                {{if .Bookmarked}}★ {{t .Lang "manpage.bookmarked"}}{{else}}☆ {{t .Lang "manpage.bookmark"}}{{end}}
+                <span class="bookmark-icon" aria-hidden="true">{{if .Bookmarked}}★{{else}}☆{{end}}</span>
+                <span class="bookmark-label">{{if .Bookmarked}}{{t .Lang "manpage.bookmarked"}}{{else}}{{t .Lang "manpage.bookmark"}}{{end}}</span>
             </button>
             <noscript>
                 <p>{{t .Lang "server_ui.bookmarks_javascript_required"}}</p>
@@ -116,7 +117,7 @@
         {{if .TLDR.OneLiner}}<p class="tldr-one-liner">{{.TLDR.OneLiner}}</p>{{end}}
         {{if .TLDR.CommonExamples}}
         <div class="tldr-examples">
-            <h3>{{t .Lang "server_ui.common_usage"}}</h3>
+            <h2>{{t .Lang "server_ui.common_usage"}}</h2>
             <pre>{{range .TLDR.CommonExamples}}{{.Command}}{{if .Description}}    # {{.Description}}{{end}}
 {{end}}</pre>
         </div>

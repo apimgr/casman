@@ -41,7 +41,7 @@
             if (!map[k]) return;
             map[k].tags = inp.value.split(',').map(s => s.trim()).filter(Boolean);
             saveBookmarks(map);
-            save.textContent = '✓ ' + tr('saved');
+            save.textContent = tr('saved');
             setTimeout(() => { save.textContent = tr('save_tags'); }, 1200);
         });
     }
@@ -66,11 +66,13 @@
 
         if (bookmarks[key]) {
             delete bookmarks[key];
-            btn.textContent = '☆ ' + tr('bookmark');
+            btn.querySelector('.bookmark-icon').textContent = '☆';
+            btn.querySelector('.bookmark-label').textContent = tr('bookmark');
             btn.setAttribute('aria-pressed', 'false');
         } else {
             bookmarks[key] = { name, section, platform, added: new Date().toISOString(), tags: [] };
-            btn.textContent = '★ ' + tr('bookmarked');
+            btn.querySelector('.bookmark-icon').textContent = '★';
+            btn.querySelector('.bookmark-label').textContent = tr('bookmarked');
             btn.setAttribute('aria-pressed', 'true');
         }
 
