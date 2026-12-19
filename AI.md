@@ -14998,7 +14998,7 @@ Error with structured context (validation, etc.):
 | `UNSUPPORTED_MEDIA_TYPE` | 415 | "Unsupported media type" |
 | `CONFLICT` | 409 | "Resource already exists" |
 | `REQUEST_TIMEOUT` | 408 | "Request timeout" |
-| `PAYLOAD_TOO_LARGE` | 413 | "Request body too large" |
+| `CONTENT_TOO_LARGE` | 413 | "Request body exceeds the maximum allowed size" |
 | `RATE_LIMITED` | 429 | "Too many requests" |
 | `SERVER_ERROR` | 500 | "Internal server error" |
 | `MAINTENANCE` | 503 | "Service unavailable" |
@@ -28275,7 +28275,6 @@ Screenshots are optional. Include screenshot files only when `manifest.json` ref
 | `UNSUPPORTED_MEDIA_TYPE` | 415 | "Unsupported media type" | Use a supported Content-Type |
 | `CONFLICT` | 409 | "Resource already exists" | Already exists |
 | `REQUEST_TIMEOUT` | 408 | "Request timeout" | The request took too long |
-| `PAYLOAD_TOO_LARGE` | 413 | "Request body too large" | Too much data in one request |
 | `RATE_LIMITED` | 429 | "Too many requests" | Slow down, try later |
 | `SERVER_ERROR` | 500 | "Internal server error" | Something went wrong |
 | `MAINTENANCE` | 503 | "Service unavailable" | Maintenance, try later |
