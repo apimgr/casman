@@ -8410,7 +8410,7 @@ metrics:
 | `log.audit.file` | `audit.log` | Audit log file name inside `log.dir`: 1–64 characters of `[A-Za-z0-9._-]`; a name that ends in `.anchor` or equals another log file of the server (`server.log`, `access.log`, `error.log`, `security.log`, `debug.log`) is invalid, because the anchor `{stem}.anchor` or the other stream would share the file |
 | `log.audit.keep` | `none` | none, N, Nd, Nw, Nm, or `forever` (never deleted) ("Audit Log Retention") |
 | `log.audit.group` | `""` | System mode: an existing group that may read the audit log; empty = none |
-| `log.audit.include_user_agent` | `true` | Add the User-Agent to audit entries |
+| `log.audit.include_user_agent` | `true` | Add `actor.user_agent` to audit entries that come from a request ("Audit Log Format") |
 
 #### `output.*`: Terminal output
 
@@ -17617,7 +17617,7 @@ metrics:
 | `event` | String | Event type (e.g., `config.updated`) |
 | `category` | String | Event category (e.g., `authentication`) |
 | `severity` | String | `info`, `warn`, `error`, `critical` |
-| `actor` | Object | Who performed the action: `type` (`owner`, `operator`, `anonymous` or `system`), `id` (the owner id; omitted for `system` and `anonymous` actors, never a placeholder such as `server` or `scheduler`) and `ip` when the event arrived over the network. Autonomous events (startup, shutdown, backups, scheduler tasks) have `type: system` and no `ip` |
+| `actor` | Object | Who performed the action: `type` (`owner`, `operator`, `anonymous` or `system`), `id` (the owner id; omitted for `system` and `anonymous` actors, never a placeholder such as `server` or `scheduler`) and `ip` when the event arrived over the network, plus `user_agent` (the request's User-Agent header) only when `log.audit.include_user_agent` is `true` and the request carried a non-empty one: control characters are removed and the value is cut to 256 bytes at a UTF-8 boundary, and it is never written for `system` actors or for events with no request. Autonomous events (startup, shutdown, backups, scheduler tasks) have `type: system` and no `ip` |
 | `result` | String | `success` or `failure` |
 | `prev` | String | Lowercase hex SHA-256 of the previous entry's line (hash chain, see "Audit Log Integrity") |
 
@@ -18433,7 +18433,7 @@ All of these headers are supported regardless of proxy vendor (Nginx, Caddy, HAP
 | `169.254.0.0/16`, `fe80::/10` | Link-local |
 | Same `/24` (IPv4) or `/64` (IPv6) as the configured listen address (containerized deployments) | Reverse-proxy sidecar pattern |
 
-**`additional` allow-list:** add public IPs / CIDRs of upstream proxies hosted on routable networks (CDN edge, cloud load balancer, public reverse proxy). Format is mixed `IP` / `CIDR` / DNS name (resolved at startup and refreshed every 5 minutes). Example:
+**`additional` allow-list:** add public IPs / CIDRs of upstream proxies hosted on routable networks (CDN edge, cloud load balancer, public reverse proxy). Format is one single IP address or one CIDR per entry; a DNS name is invalid (see "Terms" above). Example:
 
 ```yaml
 proxy:
@@ -18442,8 +18442,8 @@ proxy:
     - 203.0.113.10
     # CDN PoP block
     - 198.51.100.0/24
-    # DNS name, resolved every 5min
-    - lb.internal.example
+    # upstream load balancer
+    - 192.0.2.77
 ```
 
 **On a public-facing direct deployment (no proxy in front)** leave `additional: []`. The X-Forwarded headers from random internet peers are then dropped, falling back to `r.Host` and `r.RemoteAddr` for URL construction — exactly the behavior we want.
@@ -52943,7 +52943,7 @@ func resolveYamlExtension(path string) string {
 | `server.timeout` | `30s` | - | `{PROJECT_NAME}_SERVER_TIMEOUT` | Request timeout |
 | `server.retry` | `3` | - | - | Retry attempts for a transient failure (network error, timeout, `429`, `502`, `503`, `504`) of an idempotent request ("Retry scope", PART 9); never a non-idempotent `POST` |
 | `server.retry_delay` | `1s` | - | - | Base of the exponential backoff: the wait doubles each attempt (`1s`, `2s`, `4s`, …) up to 30 seconds, with jitter; a `Retry-After` header wins |
-| `auth.token` | `""` | `--token` | `{PROJECT_NAME}_TOKEN`, `TOKEN` | API token; the flag saves it only under the token validity rule ("Authentication"), and an environment token is never saved |
+| `auth.token` | `""` | `--token` | `{PROJECT_NAME}_TOKEN`, `TOKEN` | API token; the flag saves it only under "Token validity and replacement" ("Authentication"), and an environment token is never saved |
 | `auth.token_file` | `""` | `--token-file` | - | File holding the token; a relative path resolves under `{config_dir}` |
 | `output.format` | `table` | `--format` | `{PROJECT_NAME}_OUTPUT_FORMAT` | `table`, `json` or `plain` |
 | `output.color` | `auto` | `--color` | `{PROJECT_NAME}_OUTPUT_COLOR` | `auto`, or any truthy or falsey value |
@@ -53291,7 +53291,7 @@ update:
 | `--shell completions [SHELL]` | - | - | Prints the completion script |
 | `--shell init [SHELL]` | - | - | Prints the eval-ready wrapper |
 | `--server URL` | - | `server.primary` | One run; saved only while the key is empty |
-| `--token TOKEN` | - | `auth.token` | One run; saved only under the token validity rule ("Authentication") |
+| `--token TOKEN` | - | `auth.token` | One run; saved only under "Token validity and replacement" ("Authentication") |
 | `--token-file FILE` | - | `auth.token_file` | One run; never saved |
 | `--config NAME` | - | - | A config PROFILE (a name or a path, "--config Flag (Config File Selection)"); the server and agent `--config DIR` is a directory, a different meaning on purpose |
 | `--format FORMAT` | - | `output.format` | `table`, `json` or `plain`; the one canonical format flag |

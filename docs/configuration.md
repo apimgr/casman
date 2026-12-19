@@ -168,7 +168,7 @@ is shorter or count-based. The strictest enabled minimum applies: one year for
 GDPR, CCPA, SOC 2, and PCI-DSS; three years for ISO 27001; and six years for
 HIPAA. A longer age-based retention or `forever` remains in effect. Compliance
 mode also requires encrypted backups, so configure
-`server.backup.encryption_password` before enabling a standard.
+`server.backup.encryption.password` in `secrets.yml` before enabling a standard.
 
 Operators can run `casman --maintenance compliance report` to inspect enabled
 standards, effective audit retention, aggregate data counts, recent compliance

@@ -748,7 +748,9 @@ coverage before synchronizing the sitemap and user documentation.
   * util-linux 2.42.4 is pinned and its `README.licensing` default covers code,
     not manuals. The primary import examined 167 native manual candidates and
     found no page with a supported exact SPDX license, so it failed closed and
-    imported none. The importer requires each `.so`-included component to
+    imported none. The current raw corpus contains 161 source/metadata pairs;
+    reconcile the six candidates not represented there before closing this
+    family. The importer requires each `.so`-included component to
     carry the same established license as its parent and rejects unresolved,
     mixed-license, or out-of-archive includes. See the
     [pinned licensing policy](https://github.com/util-linux/util-linux/blob/v2.42.4/README.licensing).
@@ -861,7 +863,9 @@ coverage before synchronizing the sitemap and user documentation.
   and implementation status must remain in `scripts/catalog-sources.tsv`.
   Finish source-specific eligible imports, preserve exact upstream notices,
   keep `LICENSE.md` and runtime attribution synchronized, rebuild the DB from
-  only eligible records, and establish coverage for every IDEA.md source family.
+  only eligible records, and account for every IDEA.md source family with
+  eligible imports or a documented exclusion reason; unresolved redistribution
+  rights never permit importing a source.
   Relevant files: `src/server/data/manpages.db`, `src/data/man/`,
   `scripts/loader/`, `scripts/download_*.sh`, `scripts/catalog-sources.tsv`,
   `scripts/build_catalog.sh`, `LICENSE.md`, and `/server/about`.
