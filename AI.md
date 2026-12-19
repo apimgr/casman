@@ -1543,7 +1543,7 @@ For complete details, see AI.md PART 0, 1, 33
 - ✅ All pages fully functional - no "coming soon" or placeholder pages
 - ✅ All routes this specification or the project's IDEA.md defines are implemented - no 501 Not Implemented responses
 
-**Routes that only IDEA.md names.** This specification is the contract for every route it defines; an implementation never invents a request or response shape. A route or API that IDEA.md lists but this specification does not define is built only when IDEA.md states its complete contract: method and path, authentication and role, request fields and limits, response body and status codes, persistence, failure behavior and the audit event. A listed route without that contract is NOT built, NOT stubbed and NOT answered with `501`: it is left out of the route inventory, the OpenAPI document and the help pages, and the gap is reported to the user and recorded in `TODO.AI.md` so the contract is written first.
+**Routes that only IDEA.md names.** This specification is the contract for every route it defines; an implementation never invents a request or response shape. A route or API that IDEA.md lists but this specification does not define is built only when IDEA.md states its complete contract: method and path, authentication and role, request fields and limits, response body and status codes, persistence, failure behavior and the audit event. A listed route without that contract is NOT built, NOT stubbed and NOT answered with `501`: it is left out of the route inventory, the OpenAPI document and the help pages, and the gap is reported to the user and recorded in `TODO.AI.md` so the contract is written first. The contract also names the identity that owns what the route creates (an individual account, an organization or both) and how a request selects it. The same holds for a setting IDEA.md names without a key (a threshold, a limit, a default): it is a project-specific key, so IDEA.md declares its key, type, default and validation, and this specification never infers it.
 
 ## PAGE CONTENT SOURCING
 | Page | Content Source |
@@ -5856,7 +5856,7 @@ This software includes the following third-party libraries:
 | github.com/redis/go-redis/v9 | {version} | BSD-2-Clause | 2012-2024 The go-redis Authors |
 | modernc.org/sqlite | {version} | BSD-3-Clause | 2017 The Sqlite Authors |
 | golang.org/x/crypto | {version} | BSD-3-Clause | 2009 The Go Authors |
-| charm.land/bubbletea/v2 | {version} | MIT | 2020-2024 Charmbracelet Inc. |
+| charm.land/bubbletea/v2 | {version} | MIT | 2020-2026 Charmbracelet, Inc. |
 
 BSD-3-Clause: neither the names of the copyright holders nor the names of their contributors may be used to endorse or promote products derived from this software without specific prior written permission.
 
@@ -8272,7 +8272,7 @@ metrics:
 
 | Dotted key | Value | Meaning |
 |------------|-------|---------|
-| `server.fqdn` | `example.com` | The public host name |
+| `server.fqdn` | `{hostname}` | Host name detected at first run, informational: `DOMAIN` fixes the public host (PART 8) |
 | `config.dir` | `{config_dir}` | The configuration directory |
 | `log.dir` | `{log_dir}` | The log directory |
 | `log.access.type` | `apache`, `nginx`, `json`, `custom` | The access log layout |
@@ -10779,7 +10779,7 @@ security:
 | Platform | Display Check | Notes |
 |----------|---------------|-------|
 | **Linux/BSD** | `WAYLAND_DISPLAY` or `DISPLAY` | Wayland preferred over X11 |
-| **macOS** | Always (unless SSH) | Native Cocoa display |
+| **macOS** | Always, unless SSH or a process outside the user's GUI session (a LaunchDaemon) | Native Cocoa display |
 | **Windows** | Always (unless service) | Native Win32 display |
 | **SSH/Mosh** | `SSH_CLIENT`, `SSH_TTY`, `MOSH` | No GUI, TUI or CLI only |
 
@@ -11276,7 +11276,7 @@ func (l Line) fancy() string {
     return l.Plain
 }
 
-// Banner is the startup banner of ANY binary: Groups in order (the box draws a divider between groups),
+// Banner is the startup banner of ANY binary: Groups in order (the lines of all groups are drawn in ONE box with no divider between groups; the server and the agent each pass one group),
 // Micro for the small layout, After for the lines printed after the banner in EVERY layout, never boxed
 type Banner struct {
     Groups [][]Line
@@ -14997,6 +14997,9 @@ Error with structured context (validation, etc.):
 | `NOT_ACCEPTABLE` | 406 | "No representation matches the Accept header" |
 | `UNSUPPORTED_MEDIA_TYPE` | 415 | "Unsupported media type" |
 | `CONFLICT` | 409 | "Resource already exists" |
+| `REQUEST_TIMEOUT` | 408 | "Request timeout" |
+| `PAYLOAD_TOO_LARGE` | 413 | "Request body too large" |
+| `UNSUPPORTED_MEDIA_TYPE` | 415 | "Unsupported media type" |
 | `RATE_LIMITED` | 429 | "Too many requests" |
 | `SERVER_ERROR` | 500 | "Internal server error" |
 | `MAINTENANCE` | 503 | "Service unavailable" |
@@ -17543,7 +17546,7 @@ metrics:
 | `security.country_blocked` | Request blocked by GeoIP signal | IP, country code |
 | `security.suspicious_activity` | Unusual activity detected | IP, activity type, details |
 | `security.installation_secret_rotated` | Installation secret rotated | IP, operator reason |
-| `security.cookie_signing_key_rotated` | The `cookie_key_rotation` task rotated the cookie signing key | Actor `scheduler`, reason, `recovered` flag |
+| `security.cookie_signing_key_rotated` | The `cookie_key_rotation` task rotated the cookie signing key | Actor `system` with `source: scheduler`, reason, `recovered` flag |
 | `security.encryption_key_rotated` | At-rest encryption key rotated | IP, operator reason |
 | `security.csp_violation` | CSP violation report received | IP, sanitized `blocked-uri`, `violated-directive` |
 | `security.browser_report` | Non-CSP browser report received | IP, route name, media type, report count; no raw body or report URL |
@@ -18618,6 +18621,7 @@ limit:
 ```yaml
 i18n:
   default_language: en
+  # The six required languages, the minimum an operator may set; the runtime default is these six plus every extra locale the project embeds and registers
   available_languages: [en, es, fr, de, it, ar]
 ```
 
@@ -18763,6 +18767,8 @@ if !subtle.ConstantTimeCompare([]byte(got), []byte(want)) {
     return
 }
 ```
+
+**Inbound webhooks (only the receivers IDEA.md declares).** The template defines no inbound route; a receiver that IDEA.md names (a CI or git-host event, for example) follows this contract and its own request and response contract ("Routes that only IDEA.md names"). The route is `POST /hooks/{webhook_id}`, unauthenticated by session and exempt from CSRF like every machine route: `{webhook_id}` is an opaque random identifier that selects the webhook, its owning account and its secret, never anything read from the body. The secret is 32 random bytes generated by the server, shown once at creation and stored as an `enc:v1:` value with the webhook row, never in a log or a response afterwards. Verification runs on the RAW body bytes before any parsing and compares in constant time: GitHub `X-Hub-Signature-256` (`sha256=` plus the hex HMAC-SHA256 of the body), Gitea and Forgejo `X-Gitea-Signature` or `X-Forgejo-Signature` (the hex HMAC-SHA256 of the body), GitLab `X-Gitlab-Token` (equal to the secret); any other provider uses its documented scheme as declared in IDEA.md. The body is at most 1 MiB (`413`) and its type is `application/json` (`415`). A delivery id header (`X-GitHub-Delivery`, `X-Gitea-Delivery`, `X-Forgejo-Delivery` or `X-Gitlab-Event-UUID`) is remembered for 24 hours and a repeat answers `200` without being processed again. Answers: `404` for an unknown `{webhook_id}`, `401` with an empty body for a missing or wrong signature, `202` once the event is queued; the limits of the failed-authentication class apply per IP and per webhook. Rotation creates a new secret and keeps the previous one valid for 10 minutes; revoking deletes the webhook and later deliveries answer `404`. A rejected delivery is audited as `webhook.inbound_rejected` with the reason and the webhook id, never the body or the signature.
 
 **Failure handling:** a `2xx` answer is delivered. A timeout, a connection error, `408`, `429` and every `5xx` answer are retried with exponential backoff (1m, 5m, 15m, 1h, 6h, 24h — then drops); a `Retry-After` longer than the next step delays that attempt. Every other answer (`3xx` and the remaining `4xx`, for example `400`, `401`, `403`, `404`, `410`, `422`) is permanent: it is not retried and is logged at once as `notify.webhook_failed`. Retries reuse the same `X-Webhook-ID` so the receiver can dedupe. Permanent failures are logged as `notify.webhook_failed`, rate-limited per `{role}.{transport}` (at most one line per minute for each), because a background delivery has no request IP; a broken receiver therefore never floods the logs.
 
@@ -18974,7 +18980,7 @@ func jsString(v string) string {
     return string(b)
 }
 
-// trackerFor maps the server.tracking config to its tags and script body.
+// trackerFor maps the root `tracking` section (`tracking.type`, `tracking.id`, `tracking.url`) to its tags and script body.
 func trackerFor(cfg TrackingConfig) (tracker, bool) {
     id := html.EscapeString(cfg.ID)
     base := strings.TrimSuffix(cfg.URL, "/")
@@ -19045,7 +19051,7 @@ func trackerFor(cfg TrackingConfig) (tracker, bool) {
 // same-origin /server/tracking.js tag when the provider has a script body.
 // The caller renders it only when tracking is configured AND consent is given.
 func TrackingScript() template.HTML {
-    t, ok := trackerFor(config.Get().Server.Tracking)
+    t, ok := trackerFor(config.Get().Tracking)
     if !ok {
         return ""
     }
@@ -19061,7 +19067,7 @@ func TrackingScript() template.HTML {
 // this is empty, tracking is disabled, consent is missing, or the request came
 // through the onion or I2P address.
 func TrackingScriptBody() string {
-    t, ok := trackerFor(config.Get().Server.Tracking)
+    t, ok := trackerFor(config.Get().Tracking)
     if !ok {
         return ""
     }
@@ -19073,7 +19079,7 @@ func TrackingScriptBody() string {
 // "Body and Page-Chrome Conformance" rule 1 (after the toast region and the dialogs, before
 // the one closing <script>), under the same consent / non-overlay conditions as TrackingScript().
 func TrackingNoscript() template.HTML {
-    cfg := config.Get().Server.Tracking
+    cfg := config.Get().Tracking
     if cfg.Type != "simple" {
         return ""
     }
@@ -19512,7 +19518,7 @@ func (p *PrivacyConfig) IsCCPAApplicable() bool {
 // Template function for privacy page
 func privacyData(r *http.Request) PrivacyTemplateData {
     cfg := config.Get().Server.Privacy
-    tracking := config.Get().Server.Tracking
+    tracking := config.Get().Tracking
 
     // Check CCPA opt-out cookie
     ccpaOptedOut := false
@@ -19669,7 +19675,7 @@ func CanSetPreferenceCookie(r *http.Request) bool {
 // CanLoadAnalytics checks if analytics should be loaded
 func CanLoadAnalytics(r *http.Request) bool {
     consent := r.Context().Value(consentKey).(*ConsentState)
-    return consent != nil && consent.Analytics && config.Get().Server.Tracking.Type != ""
+    return consent != nil && consent.Analytics && config.Get().Tracking.Type != ""
 }
 ```
 
@@ -20619,7 +20625,7 @@ Same underlying health response as `/server/healthz`, but formatted using the st
 | Rule | Detail |
 |------|--------|
 | **Types** | Non-negative JSON integers, never strings, never omitted: a counter with nothing to count is `0` |
-| **Project counters** | Named `{noun}_total` (lifetime), `{noun}_24h` (rolling day) or `{noun}_active` (right now), snake_case (`pastes_total`, `searches_total`, `engines_healthy`). They register once, like checks: `health.RegisterStat(key, fn)`, and follow the core keys in registration order |
+| **Project counters** | Named `{noun}_total` (lifetime), `{noun}_24h` (rolling day), `{noun}_active` (right now) or `{noun}_healthy` (right now and currently `ok`), snake_case (`pastes_total`, `searches_total`, `engines_healthy`). They register once, like checks: `health.RegisterStat(key, fn)`, and follow the core keys in registration order |
 | **Aggregates only** | No per-user, per-IP, per-query or per-resource values (Security: Public Info Only) |
 | **Cost** | A request reads in-memory counters and cached values; it never runs a database query of its own. Database-backed counters are refreshed by the scheduler at most every 60 seconds |
 | **Labels** | i18n keys `health.stat.{key}`; a key with no translation uses the translated generic label `health.stat.unknown` ("Stat: {key}") with the stable key as the `{key}` value (`searches_total` → "Stat: searches_total"); no English label is built in code |
@@ -21909,7 +21915,7 @@ See the **"Themes (NON-NEGOTIABLE - PROJECT-WIDE)"** section for the complete th
 - Theme switching is synchronized across all components: the header toggle is a form POST that reloads the page without JavaScript, and `app.js` upgrades it to switch in place with no reload (one contract, "Theme Toggle")
 - BOTH light AND dark themes MUST be easy to read with no color conflicts
 - File locations: `src/swagger/theme.go` and `src/graphql/theme.go`
-- Every color below is the value of a `ThemePalette` role ("Unified Color Palette") or of a page-only role of `common.css` (hover, active, code and tint backgrounds, `on-error`, elevated surfaces; PART 16 → "CSS Variable Reference"), and the Go palette is the source of truth for the palette roles: `common.css` carries the same literal values (a unit test asserts that every palette role equals its `common.css` token in both themes), the page-only roles live only in `common.css`, and the generated theme files (`swagger-theme.css`, `graphql-theme.css`) read `theme.ThemePaletteDark` and `theme.ThemePaletteLight` instead of defining their own hex values
+- Every color below is the value of a `ThemePalette` role ("Unified Color Palette") or of a page-only role of `common.css` (hover, active, code and tint backgrounds, `on-error`; PART 16 → "CSS Variable Reference"; a card or secondary surface is the palette role `Surface` or `SurfaceAlt`), and the Go palette is the source of truth for the palette roles: `common.css` carries the same literal values (a unit test asserts that every palette role equals its `common.css` token in both themes), the page-only roles live only in `common.css`, and the generated theme files (`swagger-theme.css`, `graphql-theme.css`) read `theme.ThemePaletteDark` and `theme.ThemePaletteLight` instead of defining their own hex values
 - Any value in the examples below that is not exactly a palette role (for example `#959bad`, `#f1fa8c`, or a light-theme value that differs from `ThemePaletteLight`) is illustrative only: the real theme file takes the nearest role (`Border`, `Muted`, `Primary`, `Warning`) and never ships such a literal
 
 ---
@@ -23238,12 +23244,12 @@ func isDevTLD(host, projectName string) bool {
 | 1 | `{app_name}: {project_version}` | Always; the version is never replaced |
 | 2 | `mode: {app_mode}` | Always; `{app_mode}` is `GetAppModeString()`: `production`, `development` or `debug`, with ` [debugging]` appended when debugging is on, never a separate line |
 | 3 | `running as: {user} {group}` | Always; the effective user and group of the process AFTER the privilege drop (the numeric ID when a name does not resolve; on Windows the account name and no group) |
-| 4 | `listening on: {global_ip}:{port}` | The server's global (public) address ("Public IP" refresh) and the bound port, one line per listener (an IPv6 literal in brackets); omitted when no global address is known |
+| 4 | `listening on: {global_ip}:{port}` | The server's global (public) address ("Public IP" refresh) and the bound port of its HTTP listener, ONE line (an IPv6 literal in brackets); another protocol listener has its own row below, never a second `listening on` line; omitted when no global address is known |
 | 5 | `http://{onion_address}` | Only while the hidden service runs and its address is known |
 | 6 | `http://{i2p_address}` | Only while I2P runs and its address is known |
 | 7 | `smtp: {smtp_address}:{smtp_port}` | Only while the project's SMTP listener runs |
 | 8 | `{proto}://{fqdn}[:{port}]` | One line per clearnet URL, built like every other URL (the URL builder): the resolved `{fqdn}` (an IPv6 literal in brackets) with `:{port}` appended exactly when the active listener port is not the scheme's default (80 for `http`, 443 for `https`), never the raw bind address and never shortened to `:port` alone (the host is never dropped); with no resolved `{fqdn}` the line is omitted (the one startup WARN of the resolution order already says why) |
-| 9 | `token: {admin_token} (shown once)` | Only when THIS start generated `server.token` ("First-start disclosure"); inside the box, which is sized to its widest line, so the token is never wrapped or truncated |
+| 9 | `token: {admin_token} (shown once)` | Only when THIS start generated `server.token` ("First-start disclosure"); inside the box, which is sized to its widest line, so the token is never wrapped or truncated; in the layouts without a box the renderer still never inserts a line break inside the token value (a terminal narrower than the line applies its own soft wrap, which does not change the copied text) |
 | 10 | `started on {startup_datetime}` | Always, in the one user-facing timestamp format (`%B %d, %Y at %H:%M:%S %Z`, `December 04, 2026 at 18:19:15 EST`), never another layout |
 
 The banner is the LAST startup output: it prints after every initialization step (directories, files, permissions, the privilege drop, listeners, overlays), as one write. It is one box with no inner dividers; with color enabled each line carries its emoji and the box is colored, and under a non-empty `NO_COLOR` (or any Plain condition below) it is raw text, the same lines without emoji, color or box.
@@ -23262,7 +23268,7 @@ Nothing follows the banner. Labels come from the i18n keys `cli.running_in_mode_
 
 The box is drawn only when it fits, so a border never wraps; a long URL in the other layouts wraps instead of being cut. **Resize (SIGWINCH):** the width is read at the moment the banner prints, the value the resize watcher keeps current ("Resize Handling": `SIGWINCH` on Unix, polling on Windows), so a resize before the banner takes effect; the banner is printed once and is never redrawn after a later resize.
 
-**Every binary that prints a banner uses this contract.** The server is the only binary of this project with a startup banner (the CLI client prints none, "Banner Package"), and it uses the four widths, the Plain rule, the box, the single write and the resize handling defined here. No binary prints ASCII art or a logo anywhere: not in a banner, a TUI header, `--version` or `--help`. Icons: 🚀 and 📦 on line 1, 🔒 (production) or 🔧 (development) on line 2, 🧅 Tor, 🔗 I2P, 📧 SMTP, 📡 Listening on, ✅ Server started on. `--color` changes ANSI color only, never the layout.
+**Every binary that prints a banner uses this contract.** The server is the only binary of this project with a startup banner (the CLI client prints none, "Banner Package"), and it uses the four widths, the Plain rule, the box, the single write and the resize handling defined here. No binary prints ASCII art or a logo anywhere: not in a banner, a TUI header, `--version` or `--help`. Icons: 🚀 and 📦 on line 1, 🔒 (production) or 🔧 (development) on line 2, 🧅 Tor, 🔗 I2P, 📧 SMTP, 📡 Listening on, 👤 Running as, 🌐 each clearnet URL, 🔑 the admin token, ✅ Server started on. `--color` changes ANSI color only, never the layout.
 
 ```go
 // src/server/banner/banner.go
@@ -25743,7 +25749,7 @@ Use CSS custom properties for repeated or long strings. Never hardcode them inli
 
 ## CSS Variable Reference
 
-**CSS variable ownership:** The Go unified palette is authoritative for shared semantic role values used by the web, CLI and TUI. `common.css` declares the browser-facing variables for those roles and mirrors the palette values; a test compares every shared role. CSS alone owns page-only web roles (hover, active, code and tint backgrounds, `on-error`, and elevated surfaces), which are not palette fields:
+**CSS variable ownership:** The Go unified palette is authoritative for shared semantic role values used by the web, CLI and TUI. `common.css` declares the browser-facing variables for those roles and mirrors the palette values; a test compares every shared role. CSS alone owns page-only web roles (hover, active, code and tint backgrounds, and `on-error`), which are not palette fields. `Surface` and `SurfaceAlt` ARE palette fields: `--color-bg-card` equals `Surface` and `--color-bg-secondary` equals `SurfaceAlt` in both themes, and the same test compares them:
 
 ```css
 :root {
@@ -28269,6 +28275,9 @@ Screenshots are optional. Include screenshot files only when `manifest.json` ref
 | `NOT_ACCEPTABLE` | 406 | "No representation matches the Accept header" | No such format for this page |
 | `UNSUPPORTED_MEDIA_TYPE` | 415 | "Unsupported media type" | Use a supported Content-Type |
 | `CONFLICT` | 409 | "Resource already exists" | Already exists |
+| `REQUEST_TIMEOUT` | 408 | "Request timeout" | The request took too long |
+| `PAYLOAD_TOO_LARGE` | 413 | "Request body too large" | Too much data in one request |
+| `UNSUPPORTED_MEDIA_TYPE` | 415 | "Unsupported media type" | That kind of content is not accepted here |
 | `RATE_LIMITED` | 429 | "Too many requests" | Slow down, try later |
 | `SERVER_ERROR` | 500 | "Internal server error" | Something went wrong |
 | `MAINTENANCE` | 503 | "Service unavailable" | Maintenance, try later |
@@ -31465,14 +31474,14 @@ document.querySelectorAll('form[action="/server/ccpa"]').forEach(function(form) 
 ```go
 // CheckTrackingAllowed returns true only if:
 // 1. User has accepted cookies (analytics: true)
-// 2. server.tracking is configured
+// 2. the root `tracking` section is configured (`tracking.type` is set)
 func CheckTrackingAllowed(r *http.Request) bool {
     consent := getConsentFromRequest(r)
     if consent == nil || !consent.Analytics {
         // No consent or declined
         return false
     }
-    return config.Get().Server.Tracking.Type != ""
+    return config.Get().Tracking.Type != ""
 }
 
 // Template function - only inject tracking if allowed
@@ -33966,7 +33975,7 @@ GeoIP is always active and has no enabled/disabled setting. Its databases are ne
 | **VPN / proxy / Tor caveat** | Country data is trivially bypassed via VPN, residential proxy, or Tor. Treat any blocking decision based on country as advisory, not authoritative. |
 | **GeoIP-only auth is forbidden** | "Allow if country = US" is not authentication. The operator token and owner tokens are still required regardless of source country. |
 | **Failure mode** | If a GeoIP database is missing, stale, or the lookup fails, the request MUST be processed by the rest of the pipeline normally (fail-open for GeoIP, fail-closed for real auth). Never block a request because a GeoIP lookup errored. **Stale:** a database is stale when its own `{data_dir}/security/geoip/{database}.last_updated` marker is older than 21 days (three missed weekly runs); a stale database keeps being used and only its `geoip_{database}` health check is `degraded`. |
-| **Private/internal IPs** | RFC 1918 / RFC 4193 / loopback addresses are never looked up or country-blocked. |
+| **Private/internal IPs** | RFC 1918 / RFC 4193 / loopback addresses are never looked up or country-blocked, and are not `UNKNOWN`: no GeoIP rule, `unknown_behavior` and `content_restrictions.UNKNOWN` included, applies to them. |
 
 ## Database Sources (ip-location-db) — Canonical, Single Source Per Category
 
@@ -34065,7 +34074,7 @@ Default request policy is allow all: `allow_countries: []` means no exclusive al
 - Allowlisted IPs (`security.allowlist`) always bypass country blocking
 - Country blocking requires the Country database; if it is missing (not downloaded yet), country blocking is skipped with a logged warning (fail-open per the risk-signal rule above)
 - `TOR` uses the same detection rule as "Tor Request Detection": after trusted proxy resolution, the request Host must match the runtime `tor.onion_address` read from the active hidden service. If that address is unset, the request is not classified as Tor. Never infer Tor from an exit-node IP or untrusted forwarded header. Clearnet requests use the trusted client-IP GeoIP result or `UNKNOWN`.
-- Private/internal IPs (RFC 1918, RFC 4193, loopback) are never looked up or country-blocked
+- Private/internal IPs (RFC 1918, RFC 4193, loopback) are never looked up or country-blocked, and no GeoIP rule applies to them: not `unknown_behavior` and not `content_restrictions.UNKNOWN`, because they are not `UNKNOWN`
 
 ## Per-Country Content Restrictions (Operator-Defined, Never Visitor-Overridden)
 
@@ -42445,6 +42454,7 @@ test:
     - if [ "$PCT" -lt 60 ]; then echo "coverage ${PCT}% is below the 60% threshold"; exit 1; fi
   rules:
     - if: $CI_COMMIT_TAG =~ /^[vV]?\d+\.\d+\.\d+$/
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
     - if: $CI_COMMIT_BRANCH == "main"
     - if: $CI_COMMIT_TAG =~ /^(\d{14}|[vV]?\d+\.\d+\.\d+)-beta$/
     - if: $CI_PIPELINE_SOURCE == "schedule" && $SCHEDULE_TARGET == "binary"
@@ -43087,6 +43097,7 @@ Jenkins provides equivalent functionality to GitHub Actions, Gitea Actions, and 
 | Tag push | `when { buildingTag() }` | `release.yml` |
 | Beta tag | `when { tag '*-beta' }` | `beta.yml` |
 | Main | `when { branch 'main' }` | `devel.yml` rolling platform-binary release (not the container image) |
+| Change request (fork or bot) | The multibranch source discovers pull requests (`changeRequest()`); Setup and the build stages run with `BUILD_TYPE=dev`, and no stage that publishes or logs in to a registry runs (those need `main`, a tag or a release `BUILD_TYPE`) | `ci.yml` on `pull_request` |
 | Scheduled | `triggers { cron('0 3 * * *') }` | `devel.yml` rolling platform-binary release schedule (not the container image) |
 | Docker stages | `when { anyOf { branch 'main'; buildingTag() } }` | `docker.yml` (main pushes and version/beta tags; never other branches) |
 | Main + devel image | `when { branch 'main' }`; both global timers (`0 3 * * *` and `0 4 * * *`) trigger the one pipeline, so the stage also runs at 3am and 4am | `docker.yml` `build-devel` job (one 4am schedule; the extra 3am run is accepted because a Jenkins timer belongs to the whole job) |
@@ -44248,7 +44259,7 @@ Create run directories only under `project_temp_root(...).join("runs")`; never c
 
 | Language | Canonical project cache paths | Tool settings |
 |----------|-------------------------------|---------------|
-| Go | `$PROJECT_TMP_DIR/go/{mod,build,bin,release}` | Set `GOMODCACHE` and `GOCACHE` to `go/mod` and `go/build`; local binaries and release outputs go in `go/bin` and `go/release`. |
+| Go | `$PROJECT_TMP_DIR/go/{mod,build,bin,release}` | These are the HOST directories (`GO_CACHE` is `go/mod`, `GO_BUILD` is `go/build`): a container mounts them at `/usr/local/share/go/pkg/mod` and `/usr/local/share/go/cache` and sets `GOMODCACHE` and `GOCACHE` to those in-container paths, while a Go command run directly on a host sets them to the host directories; local binaries and release outputs go in `go/bin` and `go/release`. |
 | Rust | `$PROJECT_TMP_DIR/rust/{cargo,rustup,sccache,target,bin,release}` | Set `CARGO_HOME`, `RUSTUP_HOME`, `SCCACHE_DIR`, and `CARGO_TARGET_DIR` to their matching paths; local binaries and release outputs go in `rust/bin` and `rust/release`. |
 | Android/Kotlin/Java | `$PROJECT_TMP_DIR/android/gradle` and `$PROJECT_TMP_DIR/android/build` | Set `GRADLE_USER_HOME`; configure every module's Gradle build directory under `android/build`. |
 
@@ -45960,6 +45971,7 @@ The table is illustrative — the rule is universal: enumerate IDEA.md's feature
 ### Determinism & Hermeticity
 
 - Fixture data seeded into a fresh test database before the suite; never depends on prior runs
+- **Local adapters for project-named dependencies**: a dependency that IDEA.md names (database or resource provisioning, hosting or mail providers, workload engines, token-delivery providers) gets one local test adapter, an `httptest` server or an in-process fake that implements the same interface the code calls. The suite starts it on a loopback port of the 64000-64999 range inside the run directory, seeds it deterministically, resets it between scenarios and stops it in teardown; each scenario creates its resources under names that carry the run ID, so scenarios never share state, and a failure path is triggered by an input value the adapter documents, never by a real fault
 - **Zero external network**: every outbound dependency (webhooks, GeoIP downloads, update checks) is stubbed with local `httptest` servers — the whole suite MUST pass offline
 - Server under test starts once per suite on a port from the 64000–64999 range (PART 5), PID captured, killed and cleaned in teardown
 - Failure artifacts (screenshots, page HTML, server log) go to the tempdir structure (this PART → "Temporary Directory Structure") — never the project tree
@@ -46405,7 +46417,7 @@ Before running any `rm -rf`:
 
 ## Overview
 
-**Every project MUST publish its `docs/` on Read the Docs, on GitHub Pages, or on both.** Read the Docs is the default and works on every git host; GitHub Pages needs a GitHub repository and the `docs.yml` workflow below.
+**Every project MUST be ready to publish its `docs/` on Read the Docs, on GitHub Pages, or on both, and publishes there as soon as the owner configures a host; until then publishing is an owner follow-up (item 6), never a failed gate.** Read the Docs is the default and works on every git host; GitHub Pages needs a GitHub repository and the `docs.yml` workflow below.
 
 **CRITICAL:** The `docs/` directory is **ONLY** for ReadTheDocs files (MkDocs documentation). **NEVER** put other files in `docs/` - use `src/` for source code, `scripts/` for scripts, etc.
 
@@ -47294,7 +47306,7 @@ make test
 | **Fallback chain** | `?lang= query param (used for this response; it also writes the cookie only when the Preferences consent category is accepted) → lang cookie → best supported `Accept-Language` match → `i18n.default_language` (default `en`)` |
 | **100% coverage** | Every user-facing string uses a translation key - no hardcoded text |
 | **Missing key fallback** | If a key is missing in the active language, fall back to English (`en`). A key that is missing from `en.json` itself is a BUILD failure: a test scans every template (`t "key"`), Go or Rust source and JavaScript string for translation keys and fails on any key `en.json` does not define. At runtime the raw key is never rendered (a page showing `preferences.owner_tokens.description` is a defect) |
-| **Unsupported language fallback** | If `--lang` or `Accept-Language` specifies an unsupported language, silently fall back to the default language (`i18n.default_language`, `en` unless configured, and always a supported code) — never error or crash |
+| **Unsupported language fallback** | An unsupported EXPLICIT value (`--lang`, `?lang=`, the `lang` cookie, `LANG` or `LC_ALL`) resolves to English (`en`) for that request or run: no error, no crash and, for `?lang=`, no cookie. An `Accept-Language` header with no supported language counts as absent, and so does every absent input: resolution then continues to `i18n.default_language` (`en` unless configured, always a supported code) |
 | **Key validation** | Build-time check ensures all languages have the same keys as `en.json` |
 
 ### Supported Languages
@@ -47339,8 +47351,8 @@ GET /dashboard
 **Fallback chain (in order):**
 
 ```
-1. ?lang= query parameter (if present → use immediately; also set the cookie only when the Preferences consent category is accepted)
-2. lang cookie (persistent, 1 year)
+1. ?lang= query parameter (if present → use immediately; an unsupported value resolves to `en`; also set the cookie only when the Preferences consent category is accepted)
+2. lang cookie (persistent, 1 year; an unsupported value resolves to `en`)
 3. Accept-Language HTTP header (best supported match; a header with no supported language counts as absent)
 4. `i18n.default_language` (default `en`)
 5. `en`, only when that configured value is not a supported code
@@ -47376,8 +47388,12 @@ func LanguageMiddleware(next http.Handler) http.Handler {
 
         // 2. Cookie
         if lang == "" {
-            if c, err := r.Cookie("lang"); err == nil && isSupported(c.Value) {
-                lang = c.Value
+            if c, err := r.Cookie("lang"); err == nil && c.Value != "" {
+                // An unsupported cookie resolves to English, like an unsupported ?lang=
+                lang = "en"
+                if isSupported(c.Value) {
+                    lang = c.Value
+                }
             }
         }
 
@@ -48480,6 +48496,7 @@ func Pluralize(key string, count int, lang string) string {
 ```yaml
 i18n:
   default_language: en
+  # The six required languages, the minimum an operator may set; the runtime default is these six plus every extra locale the project embeds and registers
   available_languages:
     - en
     - es
@@ -51755,7 +51772,7 @@ Why CLI needs a setup wizard:
 | **Container** | Log output | Requires flags |
 | **Headless** | Daemon/service | Error |
 
-`TERM=dumb` is an explicit request for plain output and wins over a local display: the CLI binary then runs in CLI mode (PART 7), never GUI or TUI.
+`TERM=dumb` is an explicit request for plain output and wins over a local display: the CLI binary then runs in CLI mode (PART 7), never GUI or TUI; its first-run setup is the inline wizard ("Inline wizard").
 
 ### CLI First-Run Flow
 
@@ -51845,7 +51862,7 @@ func selectSetupMode() SetupMode {
 
 **Persistence.** `Save to configuration` writes the server URL to `server.primary` and the token to `auth.token` of the `cli.yml` in use: the default one, or the file named by `--config {file}` for a named profile (the wizard never asks for a profile name; the profile is the file). `Set as default server` matters only when the wizard runs with `--config {file}`: it also writes the same two values to the default `cli.yml`, so a run without `--config` uses that server; without `--config` both options write the same file and the second changes nothing. With `Save to configuration` unchecked nothing is written and the values apply to this run only.
 
-**Inline wizard.** Wherever the detection above returns TUI, the wizard runs inline instead when the terminal cannot draw a full-screen UI (`TERM=dumb`, or fewer than 40 columns). It asks the same things as sequential prompts: server URL, API token (hidden input, an empty answer is allowed), `Save to configuration [Y/n]` and `Set as default server [y/N]`, then runs the same connection test and applies the same persistence rules. With no terminal on stdin or stdout (a script, cron, a pipe) no wizard runs: the CLI exits with a usage error (exit `2`) that names `server.primary` of `cli.yml` as the way to configure it.
+**Inline wizard.** The wizard runs inline when the terminal cannot draw a full-screen UI: wherever the detection above returns TUI but the terminal has fewer than 40 columns, and under `TERM=dumb`, where the mode is CLI (never TUI) and a first run with no server configured on an interactive terminal still starts this inline wizard instead of failing (its prompts are plain lines with no escape sequences). It asks the same things as sequential prompts: server URL, API token (hidden input, an empty answer is allowed), `Save to configuration [Y/n]` and `Set as default server [y/N]`, then runs the same connection test and applies the same persistence rules. With no terminal on stdin or stdout (a script, cron, a pipe) no wizard runs: the CLI exits with a usage error (exit `2`) that names `server.primary` of `cli.yml` as the way to configure it.
 
 **Start automatically on login (GUI wizard only).** Supported platforms and entries, all per-user and needing no privileges: Linux `~/.config/autostart/{project_name}-cli.desktop` (XDG Autostart), macOS `~/Library/LaunchAgents/{project_org}.{project_name}-cli.plist`, Windows the value `{project_name}-cli` under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`. The entry launches the absolute path of the running binary with no arguments, so the normal display detection applies. The checkbox shows checked while the entry exists and unchecking it removes the entry; a failed write is one warning and leaves the option off; nothing is created without the checkbox. On any other platform the option is not shown.
 
@@ -53301,7 +53318,7 @@ update:
 | `--update [check\|yes]` | - | `update.auto` | `check` reports only; `yes` installs without prompting for this run |
 | project flags | - | `defaults.{flag}` | Added per project, one `defaults` key each |
 
-**The client has NO `--port`, `--address`, `--data`, `--log`, `--mode`, `--tui`, `--cli`, `--gui`, `--output`, `--verbose` or `--status` flag.** Only `-h` and `-v` have short forms.
+**The client has NO `--port`, `--address`, `--data`, `--log`, `--mode`, `--tui`, `--cli`, `--gui`, `--output`, `--verbose` or `--status` flag as a global flag; the one `--data` the client knows is the `--data FILE` option of an `--admin` command ("CLI Admin Command Mapping"), which names a JSON request body and never a directory.** Only `-h` and `-v` have short forms.
 
 ### Flag Defaults from Config
 
@@ -54897,7 +54914,7 @@ PROJECT_TMP_DIR := $(TMP_ROOT)/$(PROJECTORG)/$(INTERNAL_NAME)
 GO_CACHE ?= $(PROJECT_TMP_DIR)/go/mod
 GO_BUILD ?= $(PROJECT_TMP_DIR)/go/build
 ```
-Set `GOMODCACHE=$(GO_CACHE)` and `GOCACHE=$(GO_BUILD)` in every Go container. Local containers bind-mount these same two canonical paths. CI jobs use the same canonical container paths; provider-native cache persistence may restore/save only these paths, and cold builds must work. Never create `fresh`, `build`, or `test` copies of either cache.
+In every Go container set `GOMODCACHE=/usr/local/share/go/pkg/mod` and `GOCACHE=/usr/local/share/go/cache`, the in-container paths where `GO_CACHE` and `GO_BUILD` are bind-mounted. Local containers mount the host directories there. CI jobs use the same canonical container paths; provider-native cache persistence may restore/save only these paths, and cold builds must work. Never create `fresh`, `build`, or `test` copies of either cache.
 
 **Temp Directory Workflow:**
 ```bash
@@ -55086,7 +55103,7 @@ make docker
 - [ ] Private file/blob delivery uses authz + `private, no-store` (when applicable)
 - [ ] User content processing never executes untrusted content
 - [ ] HSTS enabled when SSL active
-- [ ] Rate limiting enabled and configurable
+- [ ] Rate limiting always on (no enable switch), its thresholds configurable
 - [ ] Audit logging to audit.log (JSON format)
 - [ ] Security events logged to security.log
 - [ ] No sensitive data in logs
@@ -55849,6 +55866,7 @@ make docker
 - [ ] 401 Unauthorized - themed
 - [ ] 403 Forbidden - themed
 - [ ] 404 Not Found - themed
+- [ ] 408 Request Timeout, 413 Payload Too Large and 415 Unsupported Media Type - themed for a negotiated frontend request, the envelope code of "Error Codes" for an API request
 - [ ] 500 Internal Server Error - themed
 - [ ] 502 Bad Gateway - themed
 - [ ] 503 Service Unavailable - themed
