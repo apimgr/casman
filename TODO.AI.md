@@ -6,124 +6,6 @@ coverage before synchronizing the sitemap and user documentation.
 
 ## High (P1)
 
-- [ ] Reconcile the December 16–18 AI.md acceptance additions against code,
-  tests, configuration, docs, and CI. The recent checklist adds explicit
-  criteria for declared webhook transports and unknown-key handling; all
-  required remote database drivers and per-driver adoption; undecorated log
-  records, debug-only `Server-Timing`,
-  cause-free `cli.token_rejected` events, and Loki/syslog debug routing;
-  listener profiles; scoped JavaScript and EventSource updates; label and tile
-  sizing; Tor/I2P external-link rendering; `Auto-Submitted` behavior; staged
-  update version-selector lifecycle; stable tag-prefix detection; GitLab
-  `SCHEDULE_TARGET`; and GUI-unavailable mode resolution. Record each criterion
-  as complete only after checking its full AI.md contract and the relevant
-  implementation and acceptance coverage. `Server-Timing` collects
-  request-scoped database and template-render durations and is gated by debug
-  mode, config, and production mode; the full Docker test gate passes. Stable
-  previous-tag selection now handles bare, `v`, and `V` stable tags and excludes
-  beta tags in the GitHub/Gitea/Forgejo release workflows; hosted GitHub release
-  and Docker workflows pass. The global `app.js` feature inventory is split
-  into scoped component and page scripts, declared in IDEA.md, and covered by
-  static asset and page-shell tests. GitLab's binary test/build/SBOM/release
-  jobs require `SCHEDULE_TARGET=binary`, and its devel image job skips schedules
-  unless `SCHEDULE_TARGET=image`; hosted schedule execution still needs
-  verification. Unknown configuration keys now produce a warning naming the
-  key once per load, including secret-migration reloads. Undeclared webhook
-  transports are removed with one warning; contact webhooks use AI.md's flat
-  `webhooks_*` keys and only Telegram, Discord, Slack, and generic adapters are
-  built in. The pre-bind peek now reads and normalizes `update.branch` (default
-  stable), and both staged updater implementations check the active channel;
-  regressions cover defaults, aliases, and mismatched staged channels. The
-  latest pushed GitHub CI run passed tests, lint, vulnerability, workflow
-  policy, and image scanning; the Devel Build run passed. The Docker Build's
-  standard image build was still running at last check. The previous image
-  scan findings were resolved by the runtime Dockerfile's Alpine package
-  upgrade. The earlier wrapped Docker `make test` and full browser E2E suite
-  passed, including backup temp-path and nested audit-actor coverage;
-  golangci-lint reported zero issues. The latest full gate passed unit
-  coverage at 65.1% and the binary/API/browser/CLI checks, but remote recovery
-  remained degraded after sqld returned. The recovery path now uses a dedicated
-  probe connection while sync is active. The current wrapped Docker `make test`
-  passes, including sqld recovery, journal replay, health, browser, CLI, Tor,
-  and I2P checks. Focused store, security-report, i18n, and template tests pass.
-  `act --list --strict` parsed every GitHub workflow, and GitLab YAML
-  plus Jenkinsfile Groovy syntax validation pass. Hosted CI for this follow-up
-  must be checked after push. The remaining
-  inventory includes canonical `db.*` configuration, PostgreSQL, MySQL/MariaDB,
-  and MSSQL connectivity, schema, backup/restore, and adoption coverage;
-  the canonical `db.*` root now loads, saves, and classifies restart-required
-  changes, and legacy root/nested database settings migrate to it. Driver alias
-  and URL-scheme normalization is unit-tested. First-run `DB_*` field seeding
-  now covers separate SQL fields, native PostgreSQL/SQL Server connection
-  strings, secret-safe password persistence, and AI.md's raw URL password
-  decoding rules. The store now opens PostgreSQL, MySQL/MariaDB and MSSQL
-  handles and has initial placeholder, type/timestamp, idempotent-DDL, typed
-  duplicate-column handling, and common MySQL/PostgreSQL/MSSQL upsert rewrites.
-  Live PostgreSQL/MySQL/MSSQL coverage now exercises schema initialization,
-  SQLite archive seeding, page read/upsert/search, mirror reads, and application
-  secret export/restore. SQL Server `MERGE` statements now use `HOLDLOCK`, and
-  the live matrix exercises concurrent same-key page writes. MySQL now preserves
-  the one-active-primary-token invariant with a generated nullable owner key
-  and unique index; SQLite archive seeding skips only the replaced partial
-  index, and live integration verifies duplicate rejection and replacement
-  after revocation. The latest wrapped full `make test` gate passes at 65.3%
-  coverage, including PostgreSQL/MySQL/MSSQL integrations and sqld recovery;
-  repository-wide `golangci-lint run` reports zero issues. Broad domain-query,
-  mirror recovery, and restore coverage remains incomplete. Complete this work
-  in dependency order: (1) finish per-driver SQL primitives, including
-  identifier, type and function rules and the remaining upsert cases; built-in
-  migration column discovery now uses PRAGMA for SQLite/libSQL and
-  information_schema for PostgreSQL, MySQL/MariaDB and MSSQL, with driver
-  placeholder rebinding for metadata lookups. Remote mirror
-  table discovery now uses information_schema for SQL drivers, and unit tests
-  cover MSSQL keyset and offset pagination. (2) Port schema creation, remaining
-  migrations and metadata inspection; security-report column-presence
-  migrations now use the shared dialect-aware metadata reader. Security-report
-  schemas now use the specified credit-name limits on all five dialects, and
-  the MSSQL schema step widens a legacy `VARCHAR(100)` column while preserving
-  its nullability, default, and rows; live migration acceptance is in tests.
-  The repository history has no legacy `credit_name NOT NULL` schema, so the
-  separate one-time adoption is not applicable to tracked database versions.
-  The `admins.id` adoption is not applicable because IDEA.md defines no
-  account or admin table. The `app_secrets.updated_at` now has PostgreSQL,
-  MySQL/MariaDB, and MSSQL
-  conversions with startup-safe normalization of legacy epoch strings; focused
-  migration tests pass. (3) port
-  application query paths and domain stores; (4) adapt remote mirror, journal,
-  replay and sync; then (5) complete backup/restore and server wiring. Main
-  seams: `src/server/store/`,
-  `src/server/securityreport/store.go`, `src/backup/` and
-  `src/server/server.go`. Extend the live PostgreSQL, MySQL/MariaDB and MSSQL
-  matrix to cover remaining domain operations and restore behavior before
-  marking support complete. GitLab scheduled-run verification is also pending. Canonical
-  `log.syslog.forward_debug` and `metrics.loki.debug`
-  now load into independent sink switches, and debug events are no longer
-  gated by a global setting. Canonical Loki and syslog settings, including
-  credential paths, are mapped to their runtime configuration and documented;
-  tests cover bearer and Basic authentication from `secrets.yml`. Loki plain
-  HTTP now accepts only loopback/private IPs or hostnames whose complete DNS
-  answer set is loopback/private; lookup failures fail closed. Focused Docker
-  tests cover mixed public/private DNS answers and URL validation. Canonical
-  syslog/Loki keys are now the only accepted config shape; legacy
-  `server.logs.remote` paths are ignored with the key-specific unknown-config
-  warning. The full Docker test gate passes remote recovery integration;
-  recovery observers now write to the recovered primary before maintenance can
-  clear. Broad cross-driver data operations, backup/restore and adoption
-  coverage remain unfinished; GitLab scheduled-run verification is also
-  pending. Canonical logging keys now map to
-  runtime paths for levels, formats, file names, rotation, retention, audit
-  enablement, and audit group/file settings. Global and per-audit compression
-  inheritance, the `log.audit.include_user_agent` policy, sanitized User-Agent
-  values nested in `actor.user_agent` and capped at 256 UTF-8 bytes, and
-  warnings for unsupported legacy `server.logs.*` keys are implemented and
-  covered. Remaining PART 11 logging
-  work includes IDEA-driven policy tightening and the full audit-event
-  integration matrix.
-  Relevant AI.md checklist sections:
-  PARTS 5, 8, 10–12, 16–17,
-  22, 27, and 32; relevant files include `src/config/`, `src/server/`,
-  `src/smtp/`, `src/client/`, `.gitlab-ci.yml`, and `IDEA.md`.
-
 - [ ] Finish PART 8 startup sequencing across every entry path. The CLI now
   freezes paths, prepares root-owned directories and private modes before the
   early config peek, daemonizes before binding, binds privileged HTTP sockets,
@@ -481,9 +363,10 @@ coverage before synchronizing the sitemap and user documentation.
   AI.md v3.0.3 pin used by the other release workflows. `act --list --strict`
   parses all GitHub workflows; the full wrapped Docker `make test` gate passed
   at 65.3% coverage on 2026-12-19, Go lint passed with zero issues, and the
-  full browser E2E suite passed, including the PART 16 matrix. GitHub hosted CI
-  remains pending a push; GitLab and Jenkins
-  hosted execution is unavailable from this GitHub remote.
+  full browser E2E suite passed, including the PART 16 matrix. Hosted acceptance
+  remains open for GitLab and Jenkins because this checkout has only a GitHub
+  origin; GitLab binary and image schedules (`SCHEDULE_TARGET=binary` and
+  `image`) have not been run.
 - [ ] Finish verification of the AI.md contact and security-report flows.
   `/server/contact` now renders configured abuse, DMCA, privacy, and security
   forms with field descriptors, CAPTCHA/form tokens, validation, antispam,
