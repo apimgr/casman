@@ -113,8 +113,8 @@ func TestRotationPolicyUsesCalendarBoundaries(t *testing.T) {
 func TestLoggerAgeRetentionRemovesOnlyExpiredArchives(t *testing.T) {
 	directory := t.TempDir()
 	path := filepath.Join(directory, "cli.log")
-	oldArchive := path + ".rotated.old"
-	newArchive := path + ".rotated.new"
+	oldArchive := path + ".rotated.20200101T000000.000000000"
+	newArchive := path + ".rotated.20261220T000000.000000000"
 	for _, archive := range []string{oldArchive, newArchive} {
 		if err := os.WriteFile(archive, []byte("archive"), 0o600); err != nil {
 			t.Fatal(err)

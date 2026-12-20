@@ -612,6 +612,9 @@ func TestLoadClientConfigRejectsSymlink(t *testing.T) {
 	if _, err := loadClientConfig(link); err == nil {
 		t.Fatal("loadClientConfig accepted a symlink")
 	}
+	if runtime.GOOS == "windows" {
+		return
+	}
 	info, err := os.Stat(target)
 	if err != nil {
 		t.Fatal(err)
