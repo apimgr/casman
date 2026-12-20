@@ -38,3 +38,22 @@ func TestVerifyOwnerAcceptsProcessCreatedFile(t *testing.T) {
 		t.Fatalf("VerifyOwner rejected a process-created file: owner SID %s, current user SID %s, token owner groups %s: %v", ownerSID, userSID, ownerGroups, err)
 	}
 }
+
+func TestOwnerMatchesTokenRejectsUnrelatedOwnerSID(t *testing.T) {
+	token := windows.GetCurrentProcessToken()
+	tokenUser, err := token.GetTokenUser()
+	if err != nil {
+		t.Fatal(err)
+	}
+	groups, err := token.GetTokenGroups()
+	if err != nil {
+		t.Fatal(err)
+	}
+	unrelatedOwner, err := windows.CreateWellKnownSid(windows.WinWorldSid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ownerMatchesToken(unrelatedOwner, tokenUser.User.Sid, groups) {
+		t.Fatal("ownerMatchesToken accepted the Everyone SID as a current token owner")
+	}
+}
