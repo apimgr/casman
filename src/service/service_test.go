@@ -11,13 +11,13 @@ import (
 )
 
 func TestSystemdUnitUsesPrivilegedStartupAndPaths(t *testing.T) {
-	service := New("casman", "casapps")
+	service := New("casman", "apimgr")
 	unit := service.systemdUnit("/usr/local/bin/casman")
 	for _, expected := range []string{
-		"WorkingDirectory=/var/lib/casapps/casman",
-		"Environment=CONFIG_DIR=/etc/casapps/casman",
-		"Environment=DATA_DIR=/var/lib/casapps/casman",
-		"RuntimeDirectory=casapps/casman",
+		"WorkingDirectory=/var/lib/apimgr/casman",
+		"Environment=CONFIG_DIR=/etc/apimgr/casman",
+		"Environment=DATA_DIR=/var/lib/apimgr/casman",
+		"RuntimeDirectory=apimgr/casman",
 		"ExecStart=/usr/local/bin/casman",
 	} {
 		if !strings.Contains(unit, expected) {
@@ -194,31 +194,31 @@ func TestMigrateLegacyDirectoryOwnershipRecordsCompletion(t *testing.T) {
 }
 
 func TestOpenRCInitScriptCreatesBootPathsAndSeparatePIDFile(t *testing.T) {
-	service := New("casman", "casapps")
+	service := New("casman", "apimgr")
 	script := service.openRCInitScript("/usr/local/bin/casman")
 	for _, expected := range []string{
 		"command_args=\"\"",
-		"pidfile=\"/var/run/casapps-casman.pid\"",
-		"output_log=\"/var/log/casapps/casman/server.log\"",
-		"error_log=\"/var/log/casapps/casman/error.log\"",
+		"pidfile=\"/var/run/apimgr-casman.pid\"",
+		"output_log=\"/var/log/apimgr/casman/server.log\"",
+		"error_log=\"/var/log/apimgr/casman/error.log\"",
 		"after firewall",
 		"use dns logger",
-		"checkpath -d -m 0755 \"/var/run/casapps\"",
-		"checkpath -d -m 0755 \"/var/log/casapps\"",
-		"checkpath -d -m 0755 -o casman:casman \"/run/casapps/casman\"",
-		"checkpath -d -m 0755 -o casman:casman \"/var/log/casapps/casman\"",
+		"checkpath -d -m 0755 \"/var/run/apimgr\"",
+		"checkpath -d -m 0755 \"/var/log/apimgr\"",
+		"checkpath -d -m 0755 -o casman:casman \"/run/apimgr/casman\"",
+		"checkpath -d -m 0755 -o casman:casman \"/var/log/apimgr/casman\"",
 	} {
 		if !strings.Contains(script, expected) {
 			t.Errorf("OpenRC script missing %q:\n%s", expected, script)
 		}
 	}
-	if strings.Contains(script, "pidfile=\"/run/casapps/casman/casman.pid\"") {
+	if strings.Contains(script, "pidfile=\"/run/apimgr/casman/casman.pid\"") {
 		t.Fatalf("OpenRC supervisor PID file must differ from the server PID file:\n%s", script)
 	}
 }
 
 func TestServiceAccountNameIsLowercase(t *testing.T) {
-	service := New("CasMan", "casapps")
+	service := New("CasMan", "apimgr")
 	if got := service.accountName(); got != "casman" {
 		t.Fatalf("account name = %q, want casman", got)
 	}
@@ -239,7 +239,7 @@ func TestPlatformServiceAccountCommands(t *testing.T) {
 	}
 	for _, test := range tests {
 		t.Run(test.goos, func(t *testing.T) {
-			groups, users := serviceAccountCommands(test.goos, "casman", "/var/lib/casapps/casman", test.idMax)
+			groups, users := serviceAccountCommands(test.goos, "casman", "/var/lib/apimgr/casman", test.idMax)
 			if len(groups) == 0 || groups[0][0] != test.wantGroup {
 				t.Fatalf("group commands = %#v, want first command %q", groups, test.wantGroup)
 			}
@@ -336,15 +336,15 @@ func TestPrivilegedLinuxPathsMatchServiceContract(t *testing.T) {
 	if runtime.GOOS != "linux" || !isElevated() {
 		t.Skip("requires a privileged Linux context")
 	}
-	service := New("casman", "casapps")
+	service := New("casman", "apimgr")
 	configDir, dataDir, cacheDir, logDir, backupDir, runtimeDir := service.systemPaths()
 	want := []string{
-		"/etc/casapps/casman",
-		"/var/lib/casapps/casman",
-		"/var/cache/casapps/casman",
-		"/var/log/casapps/casman",
-		"/mnt/Backups/casapps/casman",
-		"/run/casapps/casman",
+		"/etc/apimgr/casman",
+		"/var/lib/apimgr/casman",
+		"/var/cache/apimgr/casman",
+		"/var/log/apimgr/casman",
+		"/mnt/Backups/apimgr/casman",
+		"/run/apimgr/casman",
 	}
 	got := []string{configDir, dataDir, cacheDir, logDir, backupDir, runtimeDir}
 	for index := range want {

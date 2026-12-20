@@ -12,9 +12,9 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
-	"github.com/casapps/casman/src/common/i18n"
-	"github.com/casapps/casman/src/export"
-	"github.com/casapps/casman/src/server/model"
+	"github.com/apimgr/casman/src/common/i18n"
+	"github.com/apimgr/casman/src/export"
+	"github.com/apimgr/casman/src/server/model"
 )
 
 // APIExportFormats handles GET /api/v1/export/formats and lists the bundles

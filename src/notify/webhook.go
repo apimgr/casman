@@ -17,8 +17,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/casapps/casman/src/config"
-	"github.com/casapps/casman/src/server/store"
+	"github.com/apimgr/casman/src/config"
+	"github.com/apimgr/casman/src/server/store"
 )
 
 const webhookTimeout = 10 * time.Second

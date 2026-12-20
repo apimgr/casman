@@ -6,7 +6,7 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/casapps/casman/src/common/httputil"
+	"github.com/apimgr/casman/src/common/httputil"
 )
 
 type frontendTextResponseWriter struct {

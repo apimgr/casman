@@ -130,6 +130,7 @@
         initGalleryModals();
         initToastFlash();
         initOfflineStrings();
+        initOfflineIndicator();
         initServiceWorker();
         initConsent();
         initAnnouncements();
@@ -233,6 +234,7 @@
     }
 
     function initOfflineStrings() {
+        if (!isInstalledApp() && !serviceWorkerRequired()) return;
         if (!('caches' in window) || !document.body) return;
         const strings = {
             lang: appConfig ? appConfig.dataset.offlineLang || 'en' : 'en',
@@ -251,6 +253,24 @@
                 headers: { 'Content-Type': 'application/json' }
             }));
         }).catch(function() {});
+    }
+
+    function isInstalledApp() {
+        return Boolean((window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || window.navigator.standalone === true);
+    }
+
+    function serviceWorkerRequired() {
+        return document.querySelector('meta[name="service-worker"][content="required"]') !== null;
+    }
+
+    function initOfflineIndicator() {
+        const indicator = document.getElementById('offline-indicator');
+        if (!indicator) return;
+        indicator.textContent = appConfig && appConfig.dataset.offlineIndicator || '';
+        function update() { indicator.hidden = navigator.onLine !== false; }
+        window.addEventListener('online', update);
+        window.addEventListener('offline', update);
+        update();
     }
 
     function initToastFlash() {
@@ -402,13 +422,31 @@
             window.location.reload();
         });
 
-        navigator.serviceWorker.register(appPath('/service-worker.js'), { scope: appBasePath }).then(function(registration) {
+        window.addEventListener('load', function() {
+            if (!isInstalledApp() && !serviceWorkerRequired()) {
+                removeServiceWorkers();
+                return;
+            }
+            navigator.serviceWorker.register(appPath('/service-worker.js'), { scope: appBasePath, updateViaCache: 'none' }).then(function(registration) {
             const worker = navigator.serviceWorker.controller || registration.active;
             publishOfflineVariant(worker);
             publishNetworkState(worker);
             function showUpdate() {
-                if (registration.waiting && navigator.serviceWorker.controller && banner) banner.hidden = false;
+                if (!registration.waiting || !navigator.serviceWorker.controller) return;
+                if (isInstalledApp() && banner) banner.hidden = false;
+                else activateWaitingWorker(registration.waiting);
             }
+            function activateWaitingWorker(waiting) {
+                if (updateAccepted) return;
+                updateAccepted = true;
+                waiting.postMessage({ type: 'SKIP_WAITING' });
+                reloadTimer = window.setTimeout(function() {
+                    if (reloading) return;
+                    reloading = true;
+                    window.location.reload();
+                }, 5000);
+            }
+            if (registration.waiting && navigator.serviceWorker.controller) activateWaitingWorker(registration.waiting);
             showUpdate();
             registration.addEventListener('updatefound', function() {
                 const worker = registration.installing;
@@ -431,7 +469,28 @@
                     window.location.reload();
                 }, 5000);
             });
-        }).catch(function() {});
+            let updateCheckTimer = 0;
+            function checkForUpdate() {
+                registration.update().catch(function() {});
+                window.clearTimeout(updateCheckTimer);
+                updateCheckTimer = window.setTimeout(checkForUpdate, 60 * 60 * 1000);
+            }
+            checkForUpdate();
+            document.addEventListener('visibilitychange', function() { if (document.visibilityState === 'visible') checkForUpdate(); });
+            window.addEventListener('online', checkForUpdate);
+            }).catch(function() {});
+        }, { once: true });
+    }
+
+    function removeServiceWorkers() {
+        const scope = new URL(appBasePath, window.location.origin).href;
+        const appName = appConfig && appConfig.dataset.offlineApp || 'casman';
+        Promise.all([
+            navigator.serviceWorker.getRegistrations().then(function(registrations) {
+                return Promise.all(registrations.filter(function(registration) { return registration.scope === scope; }).map(function(registration) { return registration.unregister(); }));
+            }),
+            ('caches' in window ? caches.keys().then(function(names) { return Promise.all(names.filter(function(name) { return name.startsWith(appName + '-'); }).map(function(name) { return caches.delete(name); })); }) : Promise.resolve())
+        ]).catch(function() {});
     }
 
     function initInstallPrompt() {

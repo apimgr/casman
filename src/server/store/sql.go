@@ -103,7 +103,7 @@ func tableHasColumn(tx *sql.Tx, table, column string, dialect sqlDialect, remote
 	return exists, nil
 }
 
-func ensureMySQLPrimaryTokenUniqueness(tx *sql.Tx, remote bool) error {
+func ensureMySQLPrimaryTokenOwnerColumn(tx *sql.Tx, remote bool) error {
 	hasColumn, err := tableHasColumn(tx, "api_tokens", "primary_owner_id", dialectMySQL, remote)
 	if err != nil {
 		return err
@@ -113,6 +113,10 @@ func ensureMySQLPrimaryTokenUniqueness(tx *sql.Tx, remote bool) error {
 			return fmt.Errorf("adding api_tokens.primary_owner_id: %w", err)
 		}
 	}
+	return nil
+}
+
+func ensureMySQLPrimaryTokenUniqueIndex(tx *sql.Tx, remote bool) error {
 	indexName := databaseObjectName("idx_api_tokens_primary_owner", remote)
 	tableName := databaseObjectName("api_tokens", remote)
 	var indexCount int

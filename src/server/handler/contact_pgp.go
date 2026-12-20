@@ -13,7 +13,7 @@ import (
 
 	"github.com/ProtonMail/go-crypto/openpgp"
 	"github.com/ProtonMail/go-crypto/openpgp/armor"
-	"github.com/casapps/casman/src/server/securityreport"
+	"github.com/apimgr/casman/src/server/securityreport"
 )
 
 func (e *contactEngine) researcherKey(value string) (*openpgp.Entity, error) {

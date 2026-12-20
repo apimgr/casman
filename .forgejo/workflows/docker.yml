@@ -150,8 +150,8 @@ jobs:
             COMMIT_ID=${{ env.COMMIT_ID }}
             OFFICIAL_SITE=${{ env.OFFICIAL_SITE }}
           labels: |
-            org.opencontainers.image.vendor=casapps
-            org.opencontainers.image.authors=casapps
+            org.opencontainers.image.vendor=apimgr
+            org.opencontainers.image.authors=apimgr
             org.opencontainers.image.title=${{ env.PROJECT_NAME }}
             org.opencontainers.image.base.name=${{ env.PROJECT_NAME }}
             org.opencontainers.image.description=${{ env.PROJECT_NAME }} - standard image (alpine)
@@ -163,8 +163,8 @@ jobs:
             org.opencontainers.image.documentation=${{ forgejo.server_url }}/${{ forgejo.repository }}
             org.opencontainers.image.licenses=MIT
           annotations: |
-            manifest:org.opencontainers.image.vendor=casapps
-            manifest:org.opencontainers.image.authors=casapps
+            manifest:org.opencontainers.image.vendor=apimgr
+            manifest:org.opencontainers.image.authors=apimgr
             manifest:org.opencontainers.image.title=${{ env.PROJECT_NAME }}
             manifest:org.opencontainers.image.base.name=${{ env.PROJECT_NAME }}
             manifest:org.opencontainers.image.description=${{ env.PROJECT_NAME }} - standard image (alpine)
@@ -252,8 +252,8 @@ jobs:
             COMMIT_ID=${{ env.COMMIT_ID }}
             OFFICIAL_SITE=${{ env.OFFICIAL_SITE }}
           labels: |
-            org.opencontainers.image.vendor=casapps
-            org.opencontainers.image.authors=casapps
+            org.opencontainers.image.vendor=apimgr
+            org.opencontainers.image.authors=apimgr
             org.opencontainers.image.title=${{ env.PROJECT_NAME }}
             org.opencontainers.image.base.name=${{ env.PROJECT_NAME }}
             org.opencontainers.image.description=${{ env.PROJECT_NAME }} - development image (alpine, debug mode)
@@ -264,8 +264,8 @@ jobs:
             org.opencontainers.image.documentation=${{ forgejo.server_url }}/${{ forgejo.repository }}
             org.opencontainers.image.licenses=MIT
           annotations: |
-            manifest:org.opencontainers.image.vendor=casapps
-            manifest:org.opencontainers.image.authors=casapps
+            manifest:org.opencontainers.image.vendor=apimgr
+            manifest:org.opencontainers.image.authors=apimgr
             manifest:org.opencontainers.image.title=${{ env.PROJECT_NAME }}
             manifest:org.opencontainers.image.base.name=${{ env.PROJECT_NAME }}
             manifest:org.opencontainers.image.description=${{ env.PROJECT_NAME }} - development image (alpine, debug mode)

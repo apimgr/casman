@@ -5,7 +5,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/casapps/casman/src/server/template"
+	"github.com/apimgr/casman/src/server/template"
 )
 
 type contactValidationError struct {

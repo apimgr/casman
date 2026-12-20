@@ -9,7 +9,7 @@ pipeline {
 
     environment {
         PROJECT_NAME = 'casman'
-        PROJECT_ORG = 'casapps'
+        PROJECT_ORG = 'apimgr'
         INTERNAL_NAME = 'casman'
         PROJECT_TMP_DIR = "${env.TMPDIR ?: env.HOME + '/.local/tmp'}/${PROJECT_ORG}/${INTERNAL_NAME}"
         BINDIR = "${PROJECT_TMP_DIR}/go/bin"

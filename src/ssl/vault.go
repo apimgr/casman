@@ -12,8 +12,8 @@ import (
 	"fmt"
 	"log"
 
-	"github.com/casapps/casman/src/secret"
-	"github.com/casapps/casman/src/server/store"
+	"github.com/apimgr/casman/src/secret"
+	"github.com/apimgr/casman/src/server/store"
 )
 
 // ErrCredentialsNotFound is returned when no credentials exist for a provider.

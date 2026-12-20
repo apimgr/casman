@@ -910,7 +910,8 @@
     "unavailable_title": "Nicht verfügbar",
     "unavailable_heading": "Diese Seite konnte nicht geladen werden",
     "unavailable_message": "Die Website hat nicht geantwortet. Möglicherweise wird sie neu gestartet. Diese Seite versucht es automatisch erneut.",
-    "reload": "Erneut laden"
+    "reload": "Erneut laden",
+    "indicator": "Du bist offline. Einige Funktionen sind möglicherweise nicht verfügbar."
   },
   "owner_tokens": {
     "scope_label": "Berechtigung",

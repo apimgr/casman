@@ -13,11 +13,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/casapps/casman/src/config"
-	serverlogging "github.com/casapps/casman/src/server/logging"
-	"github.com/casapps/casman/src/server/requestinfo"
-	"github.com/casapps/casman/src/server/securityreport"
-	"github.com/casapps/casman/src/server/store"
+	"github.com/apimgr/casman/src/config"
+	serverlogging "github.com/apimgr/casman/src/server/logging"
+	"github.com/apimgr/casman/src/server/requestinfo"
+	"github.com/apimgr/casman/src/server/securityreport"
+	"github.com/apimgr/casman/src/server/store"
 )
 
 func newContactTestHandlers(t *testing.T) *Handlers {

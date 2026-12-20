@@ -2,7 +2,7 @@
 
 package main
 
-import "github.com/casapps/casman/src/updater"
+import "github.com/apimgr/casman/src/updater"
 
 func restartUpdatedClient() error {
 	return updater.RestartSelf()

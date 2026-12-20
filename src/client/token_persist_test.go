@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/casapps/casman/src/client/cmd"
+	"github.com/apimgr/casman/src/client/cmd"
 )
 
 func TestPersistValidatedTokenFlag(t *testing.T) {

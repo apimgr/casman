@@ -12,8 +12,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/casapps/casman/src/common/i18n"
-	"github.com/casapps/casman/src/server/handler"
+	"github.com/apimgr/casman/src/common/i18n"
+	"github.com/apimgr/casman/src/server/handler"
 )
 
 const (

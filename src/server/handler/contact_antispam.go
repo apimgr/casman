@@ -13,7 +13,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/casapps/casman/src/i2p"
+	"github.com/apimgr/casman/src/i2p"
 )
 
 var (

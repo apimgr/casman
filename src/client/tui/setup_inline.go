@@ -7,7 +7,7 @@ import (
 	"io"
 	"strings"
 
-	"github.com/casapps/casman/src/common/i18n"
+	"github.com/apimgr/casman/src/common/i18n"
 )
 
 // RunInlineSetup asks sequential setup questions, hides the token, tests the server, and saves only when requested.

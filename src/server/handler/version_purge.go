@@ -4,8 +4,8 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/casapps/casman/src/config"
-	"github.com/casapps/casman/src/i2p"
+	"github.com/apimgr/casman/src/config"
+	"github.com/apimgr/casman/src/i2p"
 )
 
 func (h *Handlers) versionPurge(w http.ResponseWriter, r *http.Request, status int) {

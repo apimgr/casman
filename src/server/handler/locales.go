@@ -6,7 +6,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/casapps/casman/src/common/i18n"
+	"github.com/apimgr/casman/src/common/i18n"
 )
 
 // LocaleFile serves a translation catalogue embedded in the server binary.

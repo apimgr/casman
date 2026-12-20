@@ -6,9 +6,9 @@ import (
 	"html"
 	"strings"
 
-	"github.com/casapps/casman/src/common/i18n"
-	"github.com/casapps/casman/src/manpage"
-	"github.com/casapps/casman/src/server/model"
+	"github.com/apimgr/casman/src/common/i18n"
+	"github.com/apimgr/casman/src/manpage"
+	"github.com/apimgr/casman/src/server/model"
 )
 
 // BuildHTML returns a standalone HTML document with embedded CSS, suitable

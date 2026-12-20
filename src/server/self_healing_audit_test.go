@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/casapps/casman/src/notify"
+	"github.com/apimgr/casman/src/notify"
 )
 
 func TestSelfHealingExhaustionWritesAuditEvent(t *testing.T) {

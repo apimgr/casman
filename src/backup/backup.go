@@ -33,8 +33,8 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/casapps/casman/src/config"
-	"github.com/casapps/casman/src/secret"
+	"github.com/apimgr/casman/src/config"
+	"github.com/apimgr/casman/src/secret"
 	"github.com/shirou/gopsutil/v4/disk"
 	"golang.org/x/crypto/argon2"
 	"gopkg.in/yaml.v3"

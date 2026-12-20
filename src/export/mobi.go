@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/casapps/casman/src/common/i18n"
+	"github.com/apimgr/casman/src/common/i18n"
 	kfmobi "github.com/leotaku/mobi"
 	"golang.org/x/text/language"
 )

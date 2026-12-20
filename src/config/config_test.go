@@ -17,7 +17,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/casapps/casman/src/secret"
+	"github.com/apimgr/casman/src/secret"
 )
 
 func TestSanitizeIPNetworkEntries(t *testing.T) {

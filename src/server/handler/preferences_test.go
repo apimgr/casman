@@ -10,9 +10,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/casapps/casman/src/config"
-	"github.com/casapps/casman/src/server/requestinfo"
-	servertemplate "github.com/casapps/casman/src/server/template"
+	"github.com/apimgr/casman/src/config"
+	"github.com/apimgr/casman/src/server/requestinfo"
+	servertemplate "github.com/apimgr/casman/src/server/template"
 )
 
 func TestParsePreferenceCode(t *testing.T) {

@@ -10,8 +10,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/casapps/casman/src/common/i18n"
-	emailtemplate "github.com/casapps/casman/src/server/template/email"
+	"github.com/apimgr/casman/src/common/i18n"
+	emailtemplate "github.com/apimgr/casman/src/server/template/email"
 )
 
 // SMTPClient is the subset of *smtp.Client the notifier needs. Defined as

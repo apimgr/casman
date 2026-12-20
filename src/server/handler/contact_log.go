@@ -10,8 +10,8 @@ import (
 	"strings"
 	"time"
 
-	serverlogging "github.com/casapps/casman/src/server/logging"
-	"github.com/casapps/casman/src/server/store"
+	serverlogging "github.com/apimgr/casman/src/server/logging"
+	"github.com/apimgr/casman/src/server/store"
 )
 
 func (e *contactEngine) checkLimits(r *http.Request, email string, count bool) string {

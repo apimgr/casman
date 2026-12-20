@@ -11,7 +11,7 @@ x-logging: &default-logging
 
 services:
   casman:
-    image: ghcr.io/casapps/casman:latest
+    image: ghcr.io/apimgr/casman:latest
     container_name: casman-app
     hostname: casman
     restart: always

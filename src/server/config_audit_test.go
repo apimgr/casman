@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/casapps/casman/src/config"
-	"github.com/casapps/casman/src/server/handler"
+	"github.com/apimgr/casman/src/config"
+	"github.com/apimgr/casman/src/server/handler"
 )
 
 func newConfigAuditTestServer(t *testing.T) *Server {

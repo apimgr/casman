@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/casapps/casman/src/config"
-	"github.com/casapps/casman/src/metrics"
+	"github.com/apimgr/casman/src/config"
+	"github.com/apimgr/casman/src/metrics"
 )
 
 func TestDatabaseMetricLabels(t *testing.T) {

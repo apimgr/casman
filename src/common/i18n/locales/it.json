@@ -407,7 +407,7 @@
       "authorization_failed": "Impossibile autorizzare la modifica della modalità: {error}",
       "token_prompt": "Inserire il token operatore: ",
       "token_invalid": "Token operatore non valido",
-      "warning": "AVVISO: la modifica della modalità può alterare la convalida dell’host e il comportamento diagnostico",
+      "warning": "AVVISO: la modifica della modalità può alterare la convalida dell’indirizzo del server e il comportamento diagnostico",
       "save_failed": "Impossibile salvare la modalità: {error}",
       "set_mode": "Impostazione della modalità: {mode}",
       "config_file": "Aggiornare il file di configurazione: {path}",
@@ -911,7 +911,8 @@
     "unavailable_title": "Non disponibile",
     "unavailable_heading": "Impossibile caricare questa pagina",
     "unavailable_message": "Il sito non ha risposto. Potrebbe essere in fase di riavvio; questa pagina riproverà automaticamente.",
-    "reload": "Ricarica"
+    "reload": "Ricarica",
+    "indicator": "Sei offline. Alcune funzioni potrebbero non essere disponibili."
   },
   "owner_tokens": {
     "scope_label": "Ambito",
@@ -3188,7 +3189,7 @@
       "see_also": "Vedi anche",
       "credit": "Credito",
       "updated_at": "Aggiornato a",
-      "hostname": "Nome host",
+      "hostname": "Nome del server",
       "extension": "Estensione",
       "x-casman-primary-fields": "X-casman-primary-fields",
       "schema": "Schema",

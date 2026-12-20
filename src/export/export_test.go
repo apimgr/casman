@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/casapps/casman/src/server/model"
+	"github.com/apimgr/casman/src/server/model"
 )
 
 func sampleDoc() *Document {

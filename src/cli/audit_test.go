@@ -11,8 +11,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/casapps/casman/src/config"
-	"github.com/casapps/casman/src/server/store"
+	"github.com/apimgr/casman/src/config"
+	"github.com/apimgr/casman/src/server/store"
 	"gopkg.in/yaml.v3"
 )
 

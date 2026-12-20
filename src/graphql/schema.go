@@ -4,7 +4,7 @@ package graphql
 import (
 	gql "github.com/graphql-go/graphql"
 
-	"github.com/casapps/casman/src/server/store"
+	"github.com/apimgr/casman/src/server/store"
 )
 
 // Schema returns the executable schema defined by the API's resolver types.

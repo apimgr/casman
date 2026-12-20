@@ -4,7 +4,7 @@ import (
 	"log"
 	"strings"
 
-	"github.com/casapps/casman/src/config"
+	"github.com/apimgr/casman/src/config"
 )
 
 func warnIgnoredUserAuditGroup(userMode bool) {

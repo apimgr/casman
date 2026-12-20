@@ -4,7 +4,7 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/casapps/casman/src/common/i18n"
+	"github.com/apimgr/casman/src/common/i18n"
 )
 
 func TestI18NConfigDefaultsAndValidation(t *testing.T) {

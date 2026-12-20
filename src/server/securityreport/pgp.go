@@ -23,7 +23,7 @@ import (
 	"github.com/ProtonMail/go-crypto/openpgp"
 	"github.com/ProtonMail/go-crypto/openpgp/armor"
 	"github.com/ProtonMail/go-crypto/openpgp/packet"
-	"github.com/casapps/casman/src/config"
+	"github.com/apimgr/casman/src/config"
 	"github.com/gofrs/flock"
 )
 

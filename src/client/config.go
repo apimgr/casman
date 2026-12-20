@@ -11,8 +11,8 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/casapps/casman/src/client/permissions"
-	"github.com/casapps/casman/src/common/i18n"
+	"github.com/apimgr/casman/src/client/permissions"
+	"github.com/apimgr/casman/src/common/i18n"
 	"gopkg.in/yaml.v3"
 )
 
@@ -51,7 +51,7 @@ func defaultClientConfigPath() (string, error) {
 		}
 		root = filepath.Join(home, ".config")
 	}
-	return filepath.Join(root, "casapps", "casman", "cli.yml"), nil
+	return filepath.Join(root, "apimgr", "casman", "cli.yml"), nil
 }
 
 func defaultClientCacheDir() (string, error) {
@@ -60,13 +60,13 @@ func defaultClientCacheDir() (string, error) {
 		if root == "" {
 			return "", errors.New("LOCALAPPDATA is not set")
 		}
-		return filepath.Join(root, "casapps", "casman", "cache"), nil
+		return filepath.Join(root, "apimgr", "casman", "cache"), nil
 	}
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(home, ".cache", "casapps", "casman"), nil
+	return filepath.Join(home, ".cache", "apimgr", "casman"), nil
 }
 
 func defaultClientDataDir() (string, error) {
@@ -75,13 +75,13 @@ func defaultClientDataDir() (string, error) {
 		if root == "" {
 			return "", errors.New("LOCALAPPDATA is not set")
 		}
-		return filepath.Join(root, "casapps", "casman", "data"), nil
+		return filepath.Join(root, "apimgr", "casman", "data"), nil
 	}
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(home, ".local", "share", "casapps", "casman"), nil
+	return filepath.Join(home, ".local", "share", "apimgr", "casman"), nil
 }
 
 func ensureClientRuntimeDirs() error {
@@ -131,13 +131,13 @@ func defaultClientLogFile() (string, error) {
 		if root == "" {
 			return "", errors.New("LOCALAPPDATA is not set")
 		}
-		return filepath.Join(root, "casapps", "casman", "log", "cli.log"), nil
+		return filepath.Join(root, "apimgr", "casman", "log", "cli.log"), nil
 	}
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(home, ".local", "log", "casapps", "casman", "cli.log"), nil
+	return filepath.Join(home, ".local", "log", "apimgr", "casman", "cli.log"), nil
 }
 
 func resolveClientConfigPath(configFlag string) (string, error) {

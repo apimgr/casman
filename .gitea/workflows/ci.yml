@@ -23,7 +23,7 @@ permissions:
 
 env:
   PROJECT_NAME: casman
-  PROJECT_ORG: casapps
+  PROJECT_ORG: apimgr
   INTERNAL_NAME: casman
 
 concurrency:

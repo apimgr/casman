@@ -910,7 +910,8 @@
     "unavailable_title": "Indisponible",
     "unavailable_heading": "Cette page n’a pas pu être chargée",
     "unavailable_message": "Le site n’a pas répondu. Il est peut-être en cours de redémarrage ; cette page réessaiera automatiquement.",
-    "reload": "Recharger"
+    "reload": "Recharger",
+    "indicator": "Vous êtes hors ligne. Certaines fonctionnalités peuvent être indisponibles."
   },
   "owner_tokens": {
     "scope_label": "Portée",

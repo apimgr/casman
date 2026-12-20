@@ -15,9 +15,9 @@ import (
 	"strings"
 	"syscall"
 
-	"github.com/casapps/casman/src/common/i18n"
-	"github.com/casapps/casman/src/config"
-	"github.com/casapps/casman/src/service"
+	"github.com/apimgr/casman/src/common/i18n"
+	"github.com/apimgr/casman/src/config"
+	"github.com/apimgr/casman/src/service"
 	"golang.org/x/sys/unix"
 )
 

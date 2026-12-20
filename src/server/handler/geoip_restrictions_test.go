@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/casapps/casman/src/common/requestinfo"
-	"github.com/casapps/casman/src/server/model"
+	"github.com/apimgr/casman/src/common/requestinfo"
+	"github.com/apimgr/casman/src/server/model"
 )
 
 func TestGeoIPContentRestrictionFiltersCatalogResults(t *testing.T) {

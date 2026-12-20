@@ -10,11 +10,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/casapps/casman/src/secret"
-	"github.com/casapps/casman/src/server/ownertoken"
-	"github.com/casapps/casman/src/server/requestinfo"
-	"github.com/casapps/casman/src/server/store"
-	"github.com/casapps/casman/src/swagger"
+	"github.com/apimgr/casman/src/secret"
+	"github.com/apimgr/casman/src/server/ownertoken"
+	"github.com/apimgr/casman/src/server/requestinfo"
+	"github.com/apimgr/casman/src/server/store"
+	"github.com/apimgr/casman/src/swagger"
 )
 
 func TestMCPValidationAndInProcessToolDispatch(t *testing.T) {

@@ -27,10 +27,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/casapps/casman/src/common/i18n"
-	"github.com/casapps/casman/src/config"
-	"github.com/casapps/casman/src/server/securityreport"
-	serverstore "github.com/casapps/casman/src/server/store"
+	"github.com/apimgr/casman/src/common/i18n"
+	"github.com/apimgr/casman/src/config"
+	"github.com/apimgr/casman/src/server/securityreport"
+	serverstore "github.com/apimgr/casman/src/server/store"
 	"github.com/chromedp/cdproto/cdp"
 	"github.com/chromedp/cdproto/emulation"
 	"github.com/chromedp/cdproto/network"
@@ -2326,7 +2326,7 @@ func TestServiceWorkerCachesOnlyMarkedPublicPages(t *testing.T) {
 }
 
 func TestOfflineWorkerServesCachedPageAndSynthesizesFallback(t *testing.T) {
-	ctx, _ := newBrowser(t, false)
+	ctx, _ := newInstalledBrowser(t)
 	pageURL := browserURL + "/server/help/mcp"
 	if err := chromedp.Do(ctx, chromedp.Navigate(pageURL), chromedp.WaitVisible("h1")); err != nil {
 		t.Fatalf("initial eligible public-page navigation: %v", err)
@@ -2485,6 +2485,95 @@ func TestOfflineWorkerServesCachedPageAndSynthesizesFallback(t *testing.T) {
 	}
 }
 
+func TestOrdinaryTabRemovesOfflineWorkerAndShowsConnectivity(t *testing.T) {
+	ctx, _ := newInstalledBrowser(t)
+	if _, err := chromedp.Run(ctx, chromedp.Navigate(browserURL+"/server/help")); err != nil {
+		t.Fatalf("open installed app: %v", err)
+	}
+	if _, err := chromedp.Run(ctx, chromedp.WaitVisible("h1")); err != nil {
+		t.Fatalf("wait for installed app: %v", err)
+	}
+	ready, err := chromedp.Run(ctx, chromedp.Evaluate[bool](`(async () => {
+		await navigator.serviceWorker.ready;
+		if (navigator.serviceWorker.controller) return true;
+		return await new Promise(resolve => {
+			const onControllerChange = () => {
+				if (!navigator.serviceWorker.controller) return;
+				clearTimeout(timer);
+				navigator.serviceWorker.removeEventListener('controllerchange', onControllerChange);
+				resolve(true);
+			};
+			const timer = setTimeout(() => {
+				navigator.serviceWorker.removeEventListener('controllerchange', onControllerChange);
+				resolve(false);
+			}, 10000);
+			navigator.serviceWorker.addEventListener('controllerchange', onControllerChange);
+			onControllerChange();
+		});
+	})()`, chromedp.EvalAwaitPromise))
+	if err != nil || !ready {
+		t.Fatalf("installed app service worker is not active: ready=%t err=%v", ready, err)
+	}
+	if _, err := chromedp.Run(ctx, chromedp.Evaluate[bool](`(async () => {
+		await caches.open('casman-cache-previous-build');
+		Object.defineProperty(navigator, 'standalone', { configurable: true, value: false });
+		return true;
+	})()`, chromedp.EvalAwaitPromise)); err != nil {
+		t.Fatalf("prepare ordinary tab: %v", err)
+	}
+	if err := browserCDPCall(ctx, cdppage.AddScriptToEvaluateOnNewDocument, cdppage.AddScriptToEvaluateOnNewDocumentParams{Source: `Object.defineProperty(navigator, 'standalone', { configurable: true, value: false });`}); err != nil {
+		t.Fatalf("mark next page as an ordinary tab: %v", err)
+	}
+	if _, err := chromedp.Run(ctx, chromedp.Navigate(browserURL+"/server/help")); err != nil {
+		t.Fatalf("open ordinary tab: %v", err)
+	}
+	if _, err := chromedp.Run(ctx, chromedp.WaitVisible("h1")); err != nil {
+		t.Fatalf("wait for ordinary tab: %v", err)
+	}
+	cleanupState, err := chromedp.Run(ctx, chromedp.Evaluate[struct {
+		Clean              bool     `json:"clean"`
+		RegistrationScopes []string `json:"registrationScopes"`
+		CacheNames         []string `json:"cacheNames"`
+		Standalone         bool     `json:"standalone"`
+		DisplayMode        bool     `json:"displayMode"`
+	}](`(async () => {
+		for (let attempt = 0; attempt < 100; attempt++) {
+			const registrations = await navigator.serviceWorker.getRegistrations();
+			const names = await caches.keys();
+			const clean = registrations.length === 0 && names.every(name => !name.startsWith('casman-'));
+			if (clean) break;
+			await new Promise(resolve => setTimeout(resolve, 50));
+		}
+		return {
+			clean: (await navigator.serviceWorker.getRegistrations()).length === 0 && (await caches.keys()).every(name => !name.startsWith('casman-')),
+			registrationScopes: (await navigator.serviceWorker.getRegistrations()).map(registration => registration.scope),
+			cacheNames: await caches.keys(),
+			standalone: navigator.standalone === true,
+			displayMode: window.matchMedia('(display-mode: standalone)').matches
+		};
+	})()`, chromedp.EvalAwaitPromise))
+	if err != nil || !cleanupState.Clean {
+		t.Fatalf("ordinary tab retained this app's worker or caches: state=%+v err=%v", cleanupState, err)
+	}
+	hidden, err := chromedp.Run(ctx, chromedp.Evaluate[bool](`document.getElementById('offline-indicator').hidden`))
+	if err != nil || !hidden {
+		t.Fatalf("online ordinary-tab indicator hidden=%t err=%v", hidden, err)
+	}
+	target := chromedp.FromContext(ctx).Target
+	if _, err := cdp.Call(ctx, target, network.Enable, network.EnableParams{}); err != nil {
+		t.Fatalf("enable connectivity simulation: %v", err)
+	}
+	if _, err := cdp.Call(ctx, target, network.OverrideNetworkState, network.OverrideNetworkStateParams{Offline: true, DownloadThroughput: -1, UploadThroughput: -1}); err != nil {
+		t.Fatalf("simulate offline state: %v", err)
+	}
+	defer func() {
+		_, _ = cdp.Call(ctx, target, network.OverrideNetworkState, network.OverrideNetworkStateParams{Offline: false, DownloadThroughput: -1, UploadThroughput: -1})
+	}()
+	if _, err := chromedp.Run(ctx, chromedp.WaitVisible("#offline-indicator")); err != nil {
+		t.Fatalf("ordinary-tab connectivity indicator did not appear: %v", err)
+	}
+}
+
 func TestSSRContentNegotiationAndNotFound(t *testing.T) {
 	jsonResponse := getPage(t, "/", "application/json")
 	if jsonResponse.status != http.StatusOK || !strings.Contains(jsonResponse.header.Get("Content-Type"), "application/json") {
@@ -2550,6 +2639,19 @@ func TestGraphQLExecutesManPageQuery(t *testing.T) {
 
 func newBrowser(t *testing.T, disableJavaScript bool) (context.Context, context.CancelFunc) {
 	return newBrowserWithTimeout(t, disableJavaScript, 2*time.Minute)
+}
+
+func newInstalledBrowser(t *testing.T) (context.Context, context.CancelFunc) {
+	ctx, cancel := newBrowser(t, false)
+	if err := browserCDPCall(ctx, cdppage.Enable, cdppage.EnableParams{}); err != nil {
+		cancel()
+		t.Fatalf("enable browser page overrides: %v", err)
+	}
+	if err := browserCDPCall(ctx, cdppage.AddScriptToEvaluateOnNewDocument, cdppage.AddScriptToEvaluateOnNewDocumentParams{Source: `Object.defineProperty(navigator, 'standalone', { configurable: true, value: true });`}); err != nil {
+		cancel()
+		t.Fatalf("mark browser as installed app: %v", err)
+	}
+	return ctx, cancel
 }
 
 func newBrowserWithTimeout(t *testing.T, disableJavaScript bool, timeout time.Duration) (context.Context, context.CancelFunc) {
@@ -3874,7 +3976,7 @@ func TestNoJavaScriptContactFormReportsDeliveryFailure(t *testing.T) {
 }
 
 func TestBookmarkExportStaysInBrowser(t *testing.T) {
-	ctx, _ := newBrowser(t, false)
+	ctx, _ := newInstalledBrowser(t)
 	if err := chromedp.Do(ctx, chromedp.Navigate(browserURL+"/man/linux/1/ls")); err != nil {
 		t.Fatalf("open the public man page: %v", err)
 	}

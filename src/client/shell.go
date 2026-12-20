@@ -7,7 +7,7 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/casapps/casman/src/common/i18n"
+	"github.com/apimgr/casman/src/common/i18n"
 )
 
 var shellIdentifierPattern = regexp.MustCompile(`[^A-Za-z0-9_]`)

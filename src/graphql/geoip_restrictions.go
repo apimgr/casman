@@ -3,9 +3,9 @@ package graphql
 import (
 	"context"
 
-	"github.com/casapps/casman/src/common/requestinfo"
-	"github.com/casapps/casman/src/server/model"
-	"github.com/casapps/casman/src/server/store"
+	"github.com/apimgr/casman/src/common/requestinfo"
+	"github.com/apimgr/casman/src/server/model"
+	"github.com/apimgr/casman/src/server/store"
 )
 
 func geoContentDenied(ctx context.Context, id string) bool {

@@ -16,13 +16,13 @@ import (
 	"strings"
 	"time"
 
-	"github.com/casapps/casman/src/common/i18n"
-	"github.com/casapps/casman/src/config"
-	"github.com/casapps/casman/src/notify"
-	"github.com/casapps/casman/src/server/securityreport"
-	serverstore "github.com/casapps/casman/src/server/store"
-	"github.com/casapps/casman/src/server/template"
-	emailtemplate "github.com/casapps/casman/src/server/template/email"
+	"github.com/apimgr/casman/src/common/i18n"
+	"github.com/apimgr/casman/src/config"
+	"github.com/apimgr/casman/src/notify"
+	"github.com/apimgr/casman/src/server/securityreport"
+	serverstore "github.com/apimgr/casman/src/server/store"
+	"github.com/apimgr/casman/src/server/template"
+	emailtemplate "github.com/apimgr/casman/src/server/template/email"
 )
 
 func (e *contactEngine) deliverContact(h *Handlers, r *http.Request, s contactSubmission) error {

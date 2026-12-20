@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/casapps/casman/src/server/model"
-	"github.com/casapps/casman/src/server/store"
+	"github.com/apimgr/casman/src/server/model"
+	"github.com/apimgr/casman/src/server/store"
 )
 
 func TestRunReturnsUsageExitCodeWhenInputIsMissing(t *testing.T) {

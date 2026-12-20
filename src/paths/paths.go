@@ -13,7 +13,7 @@ import (
 // Project constants
 const (
 	ProjectName = "casman"
-	ProjectOrg  = "casapps"
+	ProjectOrg  = "apimgr"
 )
 
 // Paths holds all resolved directory paths.

@@ -19,9 +19,9 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/casapps/casman/src/scheduler"
-	"github.com/casapps/casman/src/secret"
-	"github.com/casapps/casman/src/ssl"
+	"github.com/apimgr/casman/src/scheduler"
+	"github.com/apimgr/casman/src/secret"
+	"github.com/apimgr/casman/src/ssl"
 	"gopkg.in/yaml.v3"
 )
 

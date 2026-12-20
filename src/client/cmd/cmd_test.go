@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/casapps/casman/src/client/api"
+	"github.com/apimgr/casman/src/client/api"
 )
 
 func TestNew(t *testing.T) {

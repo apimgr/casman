@@ -18,10 +18,10 @@ import (
 
 	"golang.org/x/mod/semver"
 
-	"github.com/casapps/casman/src/client/permissions"
-	"github.com/casapps/casman/src/common/i18n"
-	"github.com/casapps/casman/src/paths"
-	"github.com/casapps/casman/src/updater"
+	"github.com/apimgr/casman/src/client/permissions"
+	"github.com/apimgr/casman/src/common/i18n"
+	"github.com/apimgr/casman/src/paths"
+	"github.com/apimgr/casman/src/updater"
 )
 
 type cliRelease struct {

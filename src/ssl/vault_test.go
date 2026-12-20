@@ -9,8 +9,8 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/casapps/casman/src/secret"
-	"github.com/casapps/casman/src/server/store"
+	"github.com/apimgr/casman/src/secret"
+	"github.com/apimgr/casman/src/server/store"
 )
 
 func newTestVault(t *testing.T) *Vault {

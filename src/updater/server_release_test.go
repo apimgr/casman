@@ -151,12 +151,12 @@ func TestServerReleaseClientFetchValidatesOfficialCatalog(t *testing.T) {
 			Assets: []githubReleaseAsset{{
 				Name:               serverBinaryAssetName(runtime.GOOS, runtime.GOARCH),
 				Size:               4,
-				BrowserDownloadURL: "https://github.com/casapps/casman/releases/download/v1.2.3/binary",
+				BrowserDownloadURL: "https://github.com/apimgr/casman/releases/download/v1.2.3/binary",
 				Digest:             "sha256:" + strings.Repeat("a", 64),
 			}, {
 				Name:               "sha256.txt",
 				Size:               64,
-				BrowserDownloadURL: "https://github.com/casapps/casman/releases/download/v1.2.3/sha256.txt",
+				BrowserDownloadURL: "https://github.com/apimgr/casman/releases/download/v1.2.3/sha256.txt",
 			}},
 		}})
 		if err != nil {

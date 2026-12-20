@@ -16,16 +16,16 @@ import (
 	"testing"
 	"time"
 
-	"github.com/casapps/casman/src/config"
-	"github.com/casapps/casman/src/notify"
-	"github.com/casapps/casman/src/scheduler"
-	"github.com/casapps/casman/src/server/blocklist"
-	"github.com/casapps/casman/src/server/handler"
-	serverlogging "github.com/casapps/casman/src/server/logging"
-	"github.com/casapps/casman/src/server/requestinfo"
-	"github.com/casapps/casman/src/server/securityreport"
-	"github.com/casapps/casman/src/server/store"
-	"github.com/casapps/casman/src/ssl"
+	"github.com/apimgr/casman/src/config"
+	"github.com/apimgr/casman/src/notify"
+	"github.com/apimgr/casman/src/scheduler"
+	"github.com/apimgr/casman/src/server/blocklist"
+	"github.com/apimgr/casman/src/server/handler"
+	serverlogging "github.com/apimgr/casman/src/server/logging"
+	"github.com/apimgr/casman/src/server/requestinfo"
+	"github.com/apimgr/casman/src/server/securityreport"
+	"github.com/apimgr/casman/src/server/store"
+	"github.com/apimgr/casman/src/ssl"
 )
 
 func TestRunContextRejectsUnpreparedRootStartup(t *testing.T) {

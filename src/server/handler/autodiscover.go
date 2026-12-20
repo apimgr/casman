@@ -14,9 +14,9 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/casapps/casman/src/config"
-	"github.com/casapps/casman/src/i2p"
-	"github.com/casapps/casman/src/server/model"
+	"github.com/apimgr/casman/src/config"
+	"github.com/apimgr/casman/src/i2p"
+	"github.com/apimgr/casman/src/server/model"
 )
 
 // APIAutodiscover reports public origins and opt-in overlay addresses.

@@ -4,8 +4,8 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/casapps/casman/src/common/i18n"
-	"github.com/casapps/casman/src/config"
+	"github.com/apimgr/casman/src/common/i18n"
+	"github.com/apimgr/casman/src/config"
 )
 
 // HubPage is one registered page linked from a server hub.

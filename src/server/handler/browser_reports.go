@@ -11,8 +11,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/casapps/casman/src/common/i18n"
-	serverlogging "github.com/casapps/casman/src/server/logging"
+	"github.com/apimgr/casman/src/common/i18n"
+	serverlogging "github.com/apimgr/casman/src/server/logging"
 	"github.com/go-chi/chi/v5"
 )
 

@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/casapps/casman/src/paths"
+	"github.com/apimgr/casman/src/paths"
 )
 
 func TestCompareClientVersions(t *testing.T) {

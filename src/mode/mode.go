@@ -6,7 +6,7 @@ import (
 	"os"
 	"strings"
 
-	"github.com/casapps/casman/src/config"
+	"github.com/apimgr/casman/src/config"
 )
 
 // Mode represents the application mode.

@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/casapps/casman/src/common/requestinfo"
+	"github.com/apimgr/casman/src/common/requestinfo"
 )
 
 func TestFormatTimeUsesExplicitLocaleLayoutAndTimezone(t *testing.T) {

@@ -17,12 +17,12 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
-	"github.com/casapps/casman/src/common/i18n"
-	"github.com/casapps/casman/src/config"
-	"github.com/casapps/casman/src/server/model"
-	"github.com/casapps/casman/src/server/requestinfo"
-	"github.com/casapps/casman/src/server/store"
-	"github.com/casapps/casman/src/server/template"
+	"github.com/apimgr/casman/src/common/i18n"
+	"github.com/apimgr/casman/src/config"
+	"github.com/apimgr/casman/src/server/model"
+	"github.com/apimgr/casman/src/server/requestinfo"
+	"github.com/apimgr/casman/src/server/store"
+	"github.com/apimgr/casman/src/server/template"
 )
 
 func newTestHandlers(t *testing.T) *Handlers {
@@ -226,7 +226,7 @@ func TestServerPageAndAPIShareConfiguredPageContent(t *testing.T) {
 	pageRequest := httptest.NewRequest(http.MethodGet, "/server/about", nil)
 	pageResponse := httptest.NewRecorder()
 	h.ServerPage(pageResponse, pageRequest)
-	if pageResponse.Code != http.StatusOK || !strings.Contains(pageResponse.Body.String(), "Run by casapps; build 1.0.0.") {
+	if pageResponse.Code != http.StatusOK || !strings.Contains(pageResponse.Body.String(), "Run by apimgr; build 1.0.0.") {
 		t.Fatalf("configured about page = %d %s", pageResponse.Code, pageResponse.Body.String())
 	}
 
@@ -243,7 +243,7 @@ func TestServerPageAndAPIShareConfiguredPageContent(t *testing.T) {
 	if err := json.Unmarshal(apiResponse.Body.Bytes(), &response); err != nil {
 		t.Fatalf("decode about API response: %v", err)
 	}
-	if apiResponse.Code != http.StatusOK || !response.OK || response.Data.Content != "Run by casapps; build 1.0.0." || response.Data.Format != "markdown" {
+	if apiResponse.Code != http.StatusOK || !response.OK || response.Data.Content != "Run by apimgr; build 1.0.0." || response.Data.Format != "markdown" {
 		t.Fatalf("about API response = %d %+v", apiResponse.Code, response)
 	}
 }
@@ -307,7 +307,7 @@ func TestPageSEOUsesValidatedBrandingMetadataAndFailsClosed(t *testing.T) {
 	h.cfg.Server.Branding.Favicon = "https://cdn.example.com/favicon.png"
 	h.cfg.Server.Branding.Content.Header = config.PageContentConfig{Format: "html", Body: `<p class="brand-note" onclick="evil()">{project_name} {project_version}<script>alert(1)</script></p>`}
 	h.cfg.Server.SEO.TitleSeparator = " | "
-	h.cfg.Server.SEO.Author = "casapps"
+	h.cfg.Server.SEO.Author = "apimgr"
 	h.cfg.Server.SEO.Keywords = []string{"manuals", "unix"}
 	h.cfg.Server.SEO.OGImage = "https://cdn.example.com/social.png"
 	h.cfg.Server.SEO.OpenGraph = config.SEOOpenGraph{Enabled: true, Type: "website", SiteName: "Manual Atlas"}

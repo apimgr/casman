@@ -407,7 +407,7 @@
       "authorization_failed": "No se pudo autorizar el cambio de modo: {error}",
       "token_prompt": "Introduzca el token de operador: ",
       "token_invalid": "El token de operador no es válido",
-      "warning": "AVISO: cambiar el modo de la aplicación puede alterar la validación del host y el comportamiento de diagnóstico",
+      "warning": "AVISO: cambiar el modo de la aplicación puede alterar la validación de la dirección del servidor y el comportamiento de diagnóstico",
       "save_failed": "No se pudo guardar el modo: {error}",
       "set_mode": "Estableciendo el modo en: {mode}",
       "config_file": "Actualizar el archivo de configuración: {path}",
@@ -910,7 +910,8 @@
     "unavailable_title": "No disponible",
     "unavailable_heading": "No se pudo cargar esta página",
     "unavailable_message": "El sitio no respondió. Puede que se esté reiniciando; esta página lo intentará de nuevo automáticamente.",
-    "reload": "Volver a cargar"
+    "reload": "Volver a cargar",
+    "indicator": "No tienes conexión. Algunas funciones podrían no estar disponibles."
   },
   "owner_tokens": {
     "scope_label": "Alcance",
@@ -3187,7 +3188,7 @@
       "see_also": "Véase también",
       "credit": "Crédito",
       "updated_at": "Actualizado en",
-      "hostname": "Nombre de host",
+      "hostname": "Nombre del servidor",
       "extension": "Extensión",
       "x-casman-primary-fields": "X-casman-primary-fields",
       "schema": "Esquema",

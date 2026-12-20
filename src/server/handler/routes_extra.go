@@ -13,9 +13,9 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
-	"github.com/casapps/casman/src/common/i18n"
-	"github.com/casapps/casman/src/server/model"
-	"github.com/casapps/casman/src/server/template"
+	"github.com/apimgr/casman/src/common/i18n"
+	"github.com/apimgr/casman/src/server/model"
+	"github.com/apimgr/casman/src/server/template"
 )
 
 // APIManPageLang handles /api/v1/man/{lang}/{os}/{section}/{name}.

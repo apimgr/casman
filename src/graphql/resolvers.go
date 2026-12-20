@@ -4,7 +4,7 @@ package graphql
 import (
 	gql "github.com/graphql-go/graphql"
 
-	"github.com/casapps/casman/src/server/model"
+	"github.com/apimgr/casman/src/server/model"
 )
 
 func argString(p gql.ResolveParams, key string) string {

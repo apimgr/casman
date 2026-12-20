@@ -3,7 +3,7 @@ package store
 import (
 	"sort"
 
-	"github.com/casapps/casman/src/server/model"
+	"github.com/apimgr/casman/src/server/model"
 )
 
 // GetCatalogMetadata applies per-content restrictions to every public catalog

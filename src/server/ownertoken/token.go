@@ -11,8 +11,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/casapps/casman/src/secret"
-	"github.com/casapps/casman/src/server/store"
+	"github.com/apimgr/casman/src/secret"
+	"github.com/apimgr/casman/src/server/store"
 )
 
 const alphabet = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"

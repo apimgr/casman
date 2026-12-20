@@ -16,7 +16,7 @@ func TestLaunchAgentUsesPerUserLocationAndOnlyAbsoluteProgram(t *testing.T) {
 	}
 	entry := launchAgentEntry(filepath.Join(home, "Applications", "Casman CLI"))
 	for _, want := range []string{
-		"<key>Label</key><string>casapps.casman-cli</string>",
+		"<key>Label</key><string>apimgr.casman-cli</string>",
 		"<key>ProgramArguments</key><array><string>" + filepath.Join(home, "Applications", "Casman CLI") + "</string></array>",
 		"<key>RunAtLoad</key><true/>",
 	} {

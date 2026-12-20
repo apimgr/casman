@@ -5,7 +5,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/casapps/casman/src/cli"
+	"github.com/apimgr/casman/src/cli"
 )
 
 func main() {

@@ -4,7 +4,7 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/casapps/casman/src/server/template"
+	"github.com/apimgr/casman/src/server/template"
 )
 
 func TestManPageTOCExtractsSectionHeadings(t *testing.T) {

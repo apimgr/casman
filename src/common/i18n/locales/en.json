@@ -407,7 +407,7 @@
       "authorization_failed": "Cannot authorize mode change: {error}",
       "token_prompt": "Enter operator token: ",
       "token_invalid": "Operator token is invalid",
-      "warning": "WARNING: changing application mode may alter host validation and diagnostic behavior",
+      "warning": "WARNING: changing application mode may alter server address validation and diagnostic behavior",
       "save_failed": "Could not save mode setting: {error}",
       "set_mode": "Setting mode to: {mode}",
       "config_file": "Update config file: {path}",
@@ -930,7 +930,8 @@
     "unavailable_title": "Unavailable",
     "unavailable_heading": "This page could not be loaded",
     "unavailable_message": "The site did not respond. It may be restarting; this page tries again automatically.",
-    "reload": "Reload"
+    "reload": "Reload",
+    "indicator": "You are offline. Some features may be unavailable."
   },
   "owner_tokens": {
     "scope_label": "Scope",
@@ -3187,7 +3188,7 @@
       "see_also": "See also",
       "credit": "Credit",
       "updated_at": "Updated at",
-      "hostname": "Hostname",
+      "hostname": "Server name",
       "extension": "Extension",
       "x-casman-primary-fields": "X-casman-primary-fields",
       "schema": "Schema",

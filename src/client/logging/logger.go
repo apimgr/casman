@@ -13,7 +13,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/casapps/casman/src/client/permissions"
+	"github.com/apimgr/casman/src/client/permissions"
 )
 
 type rotationPolicy struct {

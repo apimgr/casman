@@ -1,4 +1,4 @@
-module github.com/casapps/casman
+module github.com/apimgr/casman
 
 go 1.26.9
 

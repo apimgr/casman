@@ -3,9 +3,9 @@ package handler
 import (
 	"net/http"
 
-	"github.com/casapps/casman/src/common/i18n"
-	"github.com/casapps/casman/src/common/requestinfo"
-	"github.com/casapps/casman/src/server/model"
+	"github.com/apimgr/casman/src/common/i18n"
+	"github.com/apimgr/casman/src/common/requestinfo"
+	"github.com/apimgr/casman/src/server/model"
 )
 
 type geoRestrictedCatalog interface {

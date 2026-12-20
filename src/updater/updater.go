@@ -19,7 +19,7 @@ import (
 
 const (
 	// GitHub repository info
-	GitHubOwner = "casapps"
+	GitHubOwner = "apimgr"
 	GitHubRepo  = "casman"
 
 	// Update branches

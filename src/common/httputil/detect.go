@@ -7,7 +7,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/casapps/casman/src/paths"
+	"github.com/apimgr/casman/src/paths"
 )
 
 // AcceptsMediaType reports whether Accept explicitly allows an exact media type.

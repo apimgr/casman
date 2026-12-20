@@ -16,16 +16,16 @@ import (
 
 	"golang.org/x/term"
 
-	"github.com/casapps/casman/src/client/api"
-	"github.com/casapps/casman/src/client/cmd"
-	"github.com/casapps/casman/src/client/gui"
-	"github.com/casapps/casman/src/client/logging"
-	"github.com/casapps/casman/src/client/tui"
-	commonbanner "github.com/casapps/casman/src/common/banner"
-	"github.com/casapps/casman/src/common/display"
-	"github.com/casapps/casman/src/common/i18n"
-	"github.com/casapps/casman/src/common/theme"
-	appconfig "github.com/casapps/casman/src/config"
+	"github.com/apimgr/casman/src/client/api"
+	"github.com/apimgr/casman/src/client/cmd"
+	"github.com/apimgr/casman/src/client/gui"
+	"github.com/apimgr/casman/src/client/logging"
+	"github.com/apimgr/casman/src/client/tui"
+	commonbanner "github.com/apimgr/casman/src/common/banner"
+	"github.com/apimgr/casman/src/common/display"
+	"github.com/apimgr/casman/src/common/i18n"
+	"github.com/apimgr/casman/src/common/theme"
+	appconfig "github.com/apimgr/casman/src/config"
 )
 
 // Display mode types

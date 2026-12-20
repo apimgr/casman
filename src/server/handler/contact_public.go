@@ -8,10 +8,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/casapps/casman/src/common/i18n"
-	"github.com/casapps/casman/src/server/model"
-	"github.com/casapps/casman/src/server/requestinfo"
-	"github.com/casapps/casman/src/server/template"
+	"github.com/apimgr/casman/src/common/i18n"
+	"github.com/apimgr/casman/src/server/model"
+	"github.com/apimgr/casman/src/server/requestinfo"
+	"github.com/apimgr/casman/src/server/template"
 )
 
 func (h *Handlers) ContactAPI(w http.ResponseWriter, r *http.Request) {

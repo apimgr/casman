@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/casapps/casman/src/server/model"
+	"github.com/apimgr/casman/src/server/model"
 )
 
 func newTestDB(t *testing.T) *DB {
@@ -21,6 +21,25 @@ func newTestDB(t *testing.T) *DB {
 	}
 	t.Cleanup(func() { _ = db.Close() })
 	return db
+}
+
+func TestSeparateSchemaIndexesDefersIndexesAndPreservesOrder(t *testing.T) {
+	tableSchema, indexes := SeparateSchemaIndexes("CREATE TABLE a (id INTEGER PRIMARY KEY);\nCREATE INDEX idx_a_id ON a(id);\nCREATE TABLE b (id INTEGER PRIMARY KEY);\nCREATE UNIQUE INDEX idx_b_id ON b(id);")
+	if strings.Contains(tableSchema, "CREATE INDEX") || strings.Contains(tableSchema, "CREATE UNIQUE INDEX") {
+		t.Fatalf("table phase still contains an index: %s", tableSchema)
+	}
+	if !strings.Contains(tableSchema, "CREATE TABLE a") || !strings.Contains(tableSchema, "CREATE TABLE b") {
+		t.Fatalf("table phase lost table statements: %s", tableSchema)
+	}
+	want := []string{"CREATE INDEX idx_a_id ON a(id);", "CREATE UNIQUE INDEX idx_b_id ON b(id);"}
+	if len(indexes) != len(want) {
+		t.Fatalf("deferred indexes = %#v, want %#v", indexes, want)
+	}
+	for i := range want {
+		if indexes[i] != want[i] {
+			t.Errorf("deferred index %d = %q, want %q", i, indexes[i], want[i])
+		}
+	}
 }
 
 func samplePage(name, section, platform string) *model.ManPage {

@@ -8,9 +8,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/casapps/casman/src/config"
-	"github.com/casapps/casman/src/server/securityreport"
-	"github.com/casapps/casman/src/server/store"
+	"github.com/apimgr/casman/src/config"
+	"github.com/apimgr/casman/src/server/securityreport"
+	"github.com/apimgr/casman/src/server/store"
 )
 
 func TestQueueSecurityStatusWebhookContainsOnlyTriageSummary(t *testing.T) {

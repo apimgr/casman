@@ -529,6 +529,7 @@
     .empty-state-lg { min-block-size: var(--size-xl); }
     .empty-state-xl { min-block-size: calc(var(--size-xl) + var(--size-lg)); }
     .site-banner { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-3) var(--space-4); border: var(--border-width) solid var(--color-border); border-radius: var(--radius-md); background: var(--color-bg-card); }
+    .site-banner[hidden] { display: none; }
     .site-banner-info { border-inline-start: var(--space-1) solid var(--color-info); }
     .site-banner-success { border-inline-start: var(--space-1) solid var(--color-success); }
     .site-banner-warning { border-inline-start: var(--space-1) solid var(--color-warning); }

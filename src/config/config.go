@@ -20,15 +20,15 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/casapps/casman/src/common/i18n"
-	"github.com/casapps/casman/src/common/theme"
+	"github.com/apimgr/casman/src/common/i18n"
+	"github.com/apimgr/casman/src/common/theme"
 	"gopkg.in/yaml.v3"
 )
 
 // Project constants
 const (
 	ProjectName = "casman"
-	ProjectOrg  = "casapps"
+	ProjectOrg  = "apimgr"
 )
 
 // Config holds the application configuration.

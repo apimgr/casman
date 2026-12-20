@@ -12,8 +12,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/casapps/casman/src/config"
-	"github.com/casapps/casman/src/server/model"
+	"github.com/apimgr/casman/src/config"
+	"github.com/apimgr/casman/src/server/model"
 	"github.com/go-chi/chi/v5"
 )
 

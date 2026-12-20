@@ -16,11 +16,11 @@ import (
 	"golang.org/x/text/cases"
 	"golang.org/x/text/language"
 
-	"github.com/casapps/casman/src/common/httputil"
-	"github.com/casapps/casman/src/common/i18n"
-	"github.com/casapps/casman/src/config"
-	"github.com/casapps/casman/src/server/model"
-	"github.com/casapps/casman/src/server/requestinfo"
+	"github.com/apimgr/casman/src/common/httputil"
+	"github.com/apimgr/casman/src/common/i18n"
+	"github.com/apimgr/casman/src/config"
+	"github.com/apimgr/casman/src/server/model"
+	"github.com/apimgr/casman/src/server/requestinfo"
 )
 
 var titleCaser = cases.Title(language.Und)

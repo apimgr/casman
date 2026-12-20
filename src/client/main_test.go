@@ -12,9 +12,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/casapps/casman/src/client/api"
-	"github.com/casapps/casman/src/client/cmd"
-	"github.com/casapps/casman/src/common/display"
+	"github.com/apimgr/casman/src/client/api"
+	"github.com/apimgr/casman/src/client/cmd"
+	"github.com/apimgr/casman/src/common/display"
 )
 
 func TestParseManArgs(t *testing.T) {

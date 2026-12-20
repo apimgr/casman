@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/casapps/casman/src/secret"
+	"github.com/apimgr/casman/src/secret"
 )
 
 func TestNewPrimaryRoundTripsEncryptedToken(t *testing.T) {

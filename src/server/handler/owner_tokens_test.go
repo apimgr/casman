@@ -14,12 +14,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/casapps/casman/src/i2p"
-	"github.com/casapps/casman/src/metrics"
-	"github.com/casapps/casman/src/secret"
-	"github.com/casapps/casman/src/server/ownertoken"
-	"github.com/casapps/casman/src/server/requestinfo"
-	"github.com/casapps/casman/src/server/store"
+	"github.com/apimgr/casman/src/i2p"
+	"github.com/apimgr/casman/src/metrics"
+	"github.com/apimgr/casman/src/secret"
+	"github.com/apimgr/casman/src/server/ownertoken"
+	"github.com/apimgr/casman/src/server/requestinfo"
+	"github.com/apimgr/casman/src/server/store"
 	"github.com/go-chi/chi/v5"
 )
 

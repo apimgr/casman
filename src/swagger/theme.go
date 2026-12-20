@@ -4,7 +4,7 @@ package swagger
 import (
 	"net/http"
 
-	"github.com/casapps/casman/src/server/requestinfo"
+	"github.com/apimgr/casman/src/server/requestinfo"
 )
 
 func themeForRequest(r *http.Request) string {

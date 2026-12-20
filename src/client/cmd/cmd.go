@@ -11,10 +11,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/casapps/casman/src/client/api"
-	"github.com/casapps/casman/src/client/logging"
-	"github.com/casapps/casman/src/common/i18n"
-	"github.com/casapps/casman/src/common/theme"
+	"github.com/apimgr/casman/src/client/api"
+	"github.com/apimgr/casman/src/client/logging"
+	"github.com/apimgr/casman/src/common/i18n"
+	"github.com/apimgr/casman/src/common/theme"
 )
 
 // Config holds the CLI configuration.

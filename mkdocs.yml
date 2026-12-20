@@ -1,9 +1,9 @@
 # MkDocs configuration for casman
 # See PART 29 of AI.md for details
 site_name: CASMAN
-site_url: https://casapps-casman.readthedocs.io
+site_url: https://apimgr-casman.readthedocs.io
 site_description: "Browse a growing, license-reviewed catalog of Unix and operating-system manual pages"
-site_author: casapps
+site_author: apimgr
 
 repo_name: apimgr/man
 repo_url: https://github.com/apimgr/man

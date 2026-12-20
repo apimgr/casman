@@ -12,7 +12,7 @@ import (
 	"runtime"
 	"strings"
 
-	"github.com/casapps/casman/src/server/template"
+	"github.com/apimgr/casman/src/server/template"
 	"github.com/go-chi/chi/v5"
 )
 

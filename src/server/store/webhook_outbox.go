@@ -25,23 +25,6 @@ type WebhookOutboxEntry struct {
 	LeaseID   string
 }
 
-func ensureWebhookOutboxTable(tx *sql.Tx) error {
-	_, err := tx.Exec(`CREATE TABLE IF NOT EXISTS webhook_outbox (
-		id TEXT PRIMARY KEY,
-		role TEXT NOT NULL,
-		transport TEXT NOT NULL,
-		event TEXT NOT NULL,
-		payload BLOB NOT NULL,
-		attempts INTEGER NOT NULL DEFAULT 0,
-		next_attempt INTEGER NOT NULL,
-		lease_until INTEGER NOT NULL DEFAULT 0,
-		lease_id TEXT NOT NULL DEFAULT '',
-		created_at INTEGER NOT NULL
-	);
-	CREATE INDEX IF NOT EXISTS idx_webhook_outbox_due ON webhook_outbox(next_attempt, lease_until, created_at);`)
-	return err
-}
-
 // EnqueueWebhookOutbox adds a webhook event inside the caller's transaction.
 func (db *DB) EnqueueWebhookOutbox(tx *sql.Tx, entry WebhookOutboxEntry) error {
 	if tx == nil || entry.ID == "" || entry.Role == "" || entry.Transport == "" || entry.Event == "" || len(entry.Payload) == 0 {

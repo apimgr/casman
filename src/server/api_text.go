@@ -10,7 +10,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/casapps/casman/src/swagger"
+	"github.com/apimgr/casman/src/swagger"
 )
 
 type orderedField struct {

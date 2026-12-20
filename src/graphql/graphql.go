@@ -15,13 +15,13 @@ import (
 
 	gql "github.com/graphql-go/graphql"
 
-	"github.com/casapps/casman/src/common/i18n"
-	"github.com/casapps/casman/src/common/requestinfo"
-	"github.com/casapps/casman/src/config"
-	"github.com/casapps/casman/src/export"
-	"github.com/casapps/casman/src/server/model"
-	"github.com/casapps/casman/src/server/store"
-	"github.com/casapps/casman/src/server/template"
+	"github.com/apimgr/casman/src/common/i18n"
+	"github.com/apimgr/casman/src/common/requestinfo"
+	"github.com/apimgr/casman/src/config"
+	"github.com/apimgr/casman/src/export"
+	"github.com/apimgr/casman/src/server/model"
+	"github.com/apimgr/casman/src/server/store"
+	"github.com/apimgr/casman/src/server/template"
 )
 
 // Handler executes read-only GraphQL queries against the man page store.

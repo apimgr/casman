@@ -12,9 +12,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/casapps/casman/src/common/i18n"
-	"github.com/casapps/casman/src/config"
-	"github.com/casapps/casman/src/server/model"
+	"github.com/apimgr/casman/src/common/i18n"
+	"github.com/apimgr/casman/src/config"
+	"github.com/apimgr/casman/src/server/model"
 	"github.com/shirou/gopsutil/v4/disk"
 )
 

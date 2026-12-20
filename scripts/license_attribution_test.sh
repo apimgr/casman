@@ -42,7 +42,7 @@ chmod 0700 "$WORK_DIR/bin/go-licenses"
 
 printf '%s\n' \
   'github.com/AdamSLevy/jsonrpc2/v14,https://example.invalid/LICENSE,MIT' \
-  'github.com/casapps/casman,https://example.invalid/LICENSE,MIT' >"$WORK_DIR/valid.csv"
+  'github.com/apimgr/casman,https://example.invalid/LICENSE,MIT' >"$WORK_DIR/valid.csv"
 if ! PATH="$WORK_DIR/bin:$PATH" \
   LICENSE_TEST_CSV="$WORK_DIR/valid.csv" \
   TMPDIR="$WORK_DIR/tmp" \

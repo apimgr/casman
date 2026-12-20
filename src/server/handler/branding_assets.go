@@ -13,7 +13,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/casapps/casman/src/common/urlutil"
+	"github.com/apimgr/casman/src/common/urlutil"
 )
 
 const remoteBrandImageRefresh = 24 * time.Hour

@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/casapps/casman/src/common/theme"
+	"github.com/apimgr/casman/src/common/theme"
 )
 
 func TestNormalizeTheme(t *testing.T) {

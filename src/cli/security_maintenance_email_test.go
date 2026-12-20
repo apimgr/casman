@@ -8,8 +8,8 @@ import (
 
 	"github.com/ProtonMail/go-crypto/openpgp"
 	"github.com/ProtonMail/go-crypto/openpgp/armor"
-	"github.com/casapps/casman/src/config"
-	"github.com/casapps/casman/src/server/securityreport"
+	"github.com/apimgr/casman/src/config"
+	"github.com/apimgr/casman/src/server/securityreport"
 )
 
 func TestSecurityStatusNoticeUsesStoredLanguageAndExcludesComments(t *testing.T) {

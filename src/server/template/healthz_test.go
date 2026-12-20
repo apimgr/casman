@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/casapps/casman/src/server/model"
+	"github.com/apimgr/casman/src/server/model"
 )
 
 func TestHealthChecksRenderLocalizedInBackendOrder(t *testing.T) {

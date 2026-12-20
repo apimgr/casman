@@ -4,7 +4,7 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/casapps/casman/src/server/requestinfo"
+	"github.com/apimgr/casman/src/server/requestinfo"
 )
 
 // RedactSecurityQueryMiddleware removes one-shot report credentials before request logging.

@@ -54,6 +54,7 @@
     </div>
     {{end}}
     <div class="banner-dock">
+        <div id="offline-indicator" class="site-banner site-banner-warning" role="status" aria-live="polite" hidden></div>
         {{if .SEO.ConsentBanner}}<aside id="cookie-consent" class="cookie-banner" data-sold="{{.SEO.DataSold}}" role="region" aria-label="{{t .Lang "frontend.consent_region_label"}}">
             <div class="cookie-banner-content"><span class="cookie-message">{{.SEO.ConsentMessage}} <a class="policy-link" href="{{.SEO.ConsentPolicyURL}}">{{.SEO.ConsentPolicyText}}</a>{{if .SEO.ConsentShowManage}} <a class="policy-link" href="{{path "/server/privacy#cookie-preferences"}}" data-js-cookie-preferences>{{.SEO.ConsentManage}}</a>{{end}}</span>
                 <div class="cookie-buttons">
@@ -128,7 +129,7 @@
             </div>
         </div>
     </dialog>{{end}}
-    <script src="{{path "/static/js/app.js"}}?v={{.AssetStamp}}" data-baseurl="{{path "/"}}" data-api-base="{{path (printf "/api/v%s" .SEO.APIVersion)}}" data-messages="{{frontendMessages .Lang}}" data-toast-close-label="{{t .Lang "server_ui.dismiss"}}" data-offline-app="casman" data-offline-lang="{{.Lang}}" data-offline-direction="{{direction .Lang}}" data-offline-title="{{t .Lang "offline.title"}}" data-offline-heading="{{t .Lang "offline.heading"}}" data-offline-message="{{t .Lang "offline.message"}}" data-offline-unavailable-title="{{t .Lang "offline.unavailable_title"}}" data-offline-unavailable-heading="{{t .Lang "offline.unavailable_heading"}}" data-offline-unavailable-message="{{t .Lang "offline.unavailable_message"}}" data-offline-reload="{{t .Lang "offline.reload"}}" data-loading-text="{{t .Lang "common.loading"}}" data-copied-label="{{t .Lang "frontend.copied"}}"></script>
+    <script src="{{path "/static/js/app.js"}}?v={{.AssetStamp}}" data-baseurl="{{path "/"}}" data-api-base="{{path (printf "/api/v%s" .SEO.APIVersion)}}" data-messages="{{frontendMessages .Lang}}" data-toast-close-label="{{t .Lang "server_ui.dismiss"}}" data-offline-app="casman" data-offline-lang="{{.Lang}}" data-offline-direction="{{direction .Lang}}" data-offline-title="{{t .Lang "offline.title"}}" data-offline-heading="{{t .Lang "offline.heading"}}" data-offline-message="{{t .Lang "offline.message"}}" data-offline-unavailable-title="{{t .Lang "offline.unavailable_title"}}" data-offline-unavailable-heading="{{t .Lang "offline.unavailable_heading"}}" data-offline-unavailable-message="{{t .Lang "offline.unavailable_message"}}" data-offline-reload="{{t .Lang "offline.reload"}}" data-offline-indicator="{{t .Lang "offline.indicator"}}" data-loading-text="{{t .Lang "common.loading"}}" data-copied-label="{{t .Lang "frontend.copied"}}"></script>
     {{if isSearchPage .}}<script src="{{path "/static/js/components/search.js"}}?v={{.AssetStamp}}" defer></script>{{end}}
     {{if isComparePage .}}<script src="{{path "/static/js/components/comparison.js"}}?v={{.AssetStamp}}" defer></script>{{end}}
     {{if isManPage .}}<script src="{{path "/static/js/components/bookmarks.js"}}?v={{.AssetStamp}}" defer></script><script src="{{path "/static/js/pages/manpage.js"}}?v={{.AssetStamp}}" defer></script><script src="{{path "/static/js/components/code-clipboard.js"}}?v={{.AssetStamp}}" defer></script><script src="{{path "/static/js/components/manual-page.js"}}?v={{.AssetStamp}}" defer></script>{{end}}

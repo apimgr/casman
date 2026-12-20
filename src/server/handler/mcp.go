@@ -12,9 +12,9 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/casapps/casman/src/common/i18n"
-	"github.com/casapps/casman/src/server/requestinfo"
-	"github.com/casapps/casman/src/swagger"
+	"github.com/apimgr/casman/src/common/i18n"
+	"github.com/apimgr/casman/src/server/requestinfo"
+	"github.com/apimgr/casman/src/swagger"
 )
 
 const mcpProtocolVersion = "2026-07-28"

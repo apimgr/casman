@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/casapps/casman/src/server/handler"
+	"github.com/apimgr/casman/src/server/handler"
 )
 
 func TestSubmitRegistryWaitsAndReplaysAnInFlightResponse(t *testing.T) {

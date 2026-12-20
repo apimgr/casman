@@ -10,13 +10,13 @@ import (
 	"strings"
 	"time"
 
-	"github.com/casapps/casman/src/common/i18n"
-	"github.com/casapps/casman/src/config"
-	"github.com/casapps/casman/src/server"
-	"github.com/casapps/casman/src/server/store"
-	emailtemplate "github.com/casapps/casman/src/server/template/email"
-	"github.com/casapps/casman/src/smtp"
-	"github.com/casapps/casman/src/ssl"
+	"github.com/apimgr/casman/src/common/i18n"
+	"github.com/apimgr/casman/src/config"
+	"github.com/apimgr/casman/src/server"
+	"github.com/apimgr/casman/src/server/store"
+	emailtemplate "github.com/apimgr/casman/src/server/template/email"
+	"github.com/apimgr/casman/src/smtp"
+	"github.com/apimgr/casman/src/ssl"
 )
 
 func handleMaintenanceEmail(cfg *CLIConfig, appCfg *config.Config) int {

@@ -13,7 +13,7 @@ import (
 	"time"
 	"unsafe"
 
-	"github.com/casapps/casman/src/service"
+	"github.com/apimgr/casman/src/service"
 	"golang.org/x/sys/windows"
 	windowsvc "golang.org/x/sys/windows/svc"
 )

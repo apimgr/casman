@@ -9,8 +9,8 @@ import (
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
 
-	"github.com/casapps/casman/src/client/api"
-	"github.com/casapps/casman/src/common/i18n"
+	"github.com/apimgr/casman/src/client/api"
+	"github.com/apimgr/casman/src/common/i18n"
 )
 
 type SetupResult struct {

@@ -11,17 +11,17 @@ import (
 	"strings"
 	"time"
 
-	"github.com/casapps/casman/src/common/i18n"
-	"github.com/casapps/casman/src/config"
-	"github.com/casapps/casman/src/notify"
-	"github.com/casapps/casman/src/secret"
-	"github.com/casapps/casman/src/server"
-	serverlogging "github.com/casapps/casman/src/server/logging"
-	"github.com/casapps/casman/src/server/securityreport"
-	"github.com/casapps/casman/src/server/store"
-	emailtemplate "github.com/casapps/casman/src/server/template/email"
-	"github.com/casapps/casman/src/smtp"
-	"github.com/casapps/casman/src/ssl"
+	"github.com/apimgr/casman/src/common/i18n"
+	"github.com/apimgr/casman/src/config"
+	"github.com/apimgr/casman/src/notify"
+	"github.com/apimgr/casman/src/secret"
+	"github.com/apimgr/casman/src/server"
+	serverlogging "github.com/apimgr/casman/src/server/logging"
+	"github.com/apimgr/casman/src/server/securityreport"
+	"github.com/apimgr/casman/src/server/store"
+	emailtemplate "github.com/apimgr/casman/src/server/template/email"
+	"github.com/apimgr/casman/src/smtp"
+	"github.com/apimgr/casman/src/ssl"
 )
 
 func handleMaintenanceSecurity(cfg *CLIConfig, appCfg *config.Config) int {

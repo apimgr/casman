@@ -13,8 +13,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/casapps/casman/src/client/cmd"
-	"github.com/casapps/casman/src/paths"
+	"github.com/apimgr/casman/src/client/cmd"
+	"github.com/apimgr/casman/src/paths"
 )
 
 func testClientConfigProfile(t *testing.T, name string) string {

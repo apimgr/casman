@@ -15,10 +15,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/casapps/casman/src/manpage"
-	"github.com/casapps/casman/src/server/data"
-	"github.com/casapps/casman/src/server/model"
-	"github.com/casapps/casman/src/server/store"
+	"github.com/apimgr/casman/src/manpage"
+	"github.com/apimgr/casman/src/server/data"
+	"github.com/apimgr/casman/src/server/model"
+	"github.com/apimgr/casman/src/server/store"
 )
 
 var (

@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/casapps/casman/src/config"
+	"github.com/apimgr/casman/src/config"
 )
 
 func TestAcquireWritesAndRemovesCurrentPID(t *testing.T) {

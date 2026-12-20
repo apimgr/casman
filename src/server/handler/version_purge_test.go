@@ -5,7 +5,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/casapps/casman/src/config"
+	"github.com/apimgr/casman/src/config"
 )
 
 func TestVersionPurgeSetsAndRefreshesBuildStamp(t *testing.T) {

@@ -14,9 +14,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/casapps/casman/src/client/cmd"
-	"github.com/casapps/casman/src/paths"
-	"github.com/casapps/casman/src/ssl"
+	"github.com/apimgr/casman/src/client/cmd"
+	"github.com/apimgr/casman/src/paths"
+	"github.com/apimgr/casman/src/ssl"
 )
 
 type serverCandidate struct {

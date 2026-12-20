@@ -22,9 +22,9 @@ import (
 	"time"
 
 	"github.com/ProtonMail/go-crypto/openpgp"
-	"github.com/casapps/casman/src/common/i18n"
-	"github.com/casapps/casman/src/secret"
-	"github.com/casapps/casman/src/server/store"
+	"github.com/apimgr/casman/src/common/i18n"
+	"github.com/apimgr/casman/src/secret"
+	"github.com/apimgr/casman/src/server/store"
 )
 
 // Store persists encrypted deployment security reports and project secrets.
@@ -723,8 +723,9 @@ func OpenOwnedDatabase(db *store.DB, legacy map[string]string) (*Store, []byte, 
 
 func openDatabase(db *store.DB, legacy map[string]string, owned bool) (*Store, []byte, error) {
 	schema := securityReportSchema(db.SQLDialect())
+	tableSchema, indexes := store.SeparateSchemaIndexes(schema)
 	if err := db.Write(context.Background(), func(tx *sql.Tx) error {
-		_, err := tx.Exec(schema)
+		_, err := tx.Exec(tableSchema)
 		return err
 	}); err != nil {
 		if owned {
@@ -783,6 +784,21 @@ func openDatabase(db *store.DB, legacy map[string]string, owned bool) (*Store, [
 			_ = db.Close()
 		}
 		return nil, nil, fmt.Errorf("migrate PGP key metadata: %w", err)
+	}
+	if err := db.Write(context.Background(), func(tx *sql.Tx) error {
+		for _, statement := range indexes {
+			if _, err := tx.Exec(statement); err != nil {
+				return fmt.Errorf("create security report schema index: %w", err)
+			}
+		}
+		return nil
+	}); err != nil {
+		db.MarkSchemaDegraded()
+		log.Printf("ERROR: security report index migration failed: %v; database is in degraded maintenance mode", err)
+		if owned {
+			_ = db.Close()
+		}
+		return nil, nil, fmt.Errorf("create security report schema indexes: %w", err)
 	}
 	updatedAt := time.Now().UTC().Format(time.RFC3339Nano)
 	generated := make(map[string]string, 3)

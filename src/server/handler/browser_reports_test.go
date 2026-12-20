@@ -7,9 +7,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/casapps/casman/src/config"
-	serverlogging "github.com/casapps/casman/src/server/logging"
-	"github.com/casapps/casman/src/server/requestinfo"
+	"github.com/apimgr/casman/src/config"
+	serverlogging "github.com/apimgr/casman/src/server/logging"
+	"github.com/apimgr/casman/src/server/requestinfo"
 	"github.com/go-chi/chi/v5"
 )
 

@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/casapps/casman/src/server/store"
+	"github.com/apimgr/casman/src/server/store"
 )
 
 func TestBuildDataExportContainsOnlyAllowedTokenMetadata(t *testing.T) {

@@ -9,7 +9,7 @@ import (
 	"github.com/charmbracelet/bubbles/viewport"
 	tea "github.com/charmbracelet/bubbletea"
 
-	"github.com/casapps/casman/src/client/api"
+	"github.com/apimgr/casman/src/client/api"
 )
 
 func newTestModel() model {

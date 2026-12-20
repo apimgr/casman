@@ -13,9 +13,9 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/casapps/casman/src/common/i18n"
-	"github.com/casapps/casman/src/server/model"
-	"github.com/casapps/casman/src/server/template"
+	"github.com/apimgr/casman/src/common/i18n"
+	"github.com/apimgr/casman/src/server/model"
+	"github.com/apimgr/casman/src/server/template"
 )
 
 // MaxBookmarkTransferBytes caps the imported bookmark file and request body.

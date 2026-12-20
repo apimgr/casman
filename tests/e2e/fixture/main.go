@@ -4,8 +4,8 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/casapps/casman/src/server/model"
-	"github.com/casapps/casman/src/server/store"
+	"github.com/apimgr/casman/src/server/model"
+	"github.com/apimgr/casman/src/server/store"
 )
 
 func main() {

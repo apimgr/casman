@@ -7,9 +7,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/casapps/casman/src/backup"
-	"github.com/casapps/casman/src/config"
-	serverlogging "github.com/casapps/casman/src/server/logging"
+	"github.com/apimgr/casman/src/backup"
+	"github.com/apimgr/casman/src/config"
+	serverlogging "github.com/apimgr/casman/src/server/logging"
 	"github.com/shirou/gopsutil/v4/disk"
 )
 

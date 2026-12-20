@@ -19,17 +19,17 @@ import (
 	"github.com/go-chi/chi/v5"
 	_ "modernc.org/sqlite"
 
-	"github.com/casapps/casman/src/config"
-	"github.com/casapps/casman/src/graphql"
-	"github.com/casapps/casman/src/metrics"
-	"github.com/casapps/casman/src/secret"
-	"github.com/casapps/casman/src/server/handler"
-	"github.com/casapps/casman/src/server/model"
-	"github.com/casapps/casman/src/server/store"
-	servertemplate "github.com/casapps/casman/src/server/template"
-	"github.com/casapps/casman/src/ssl"
-	"github.com/casapps/casman/src/swagger"
-	"github.com/casapps/casman/src/tor"
+	"github.com/apimgr/casman/src/config"
+	"github.com/apimgr/casman/src/graphql"
+	"github.com/apimgr/casman/src/metrics"
+	"github.com/apimgr/casman/src/secret"
+	"github.com/apimgr/casman/src/server/handler"
+	"github.com/apimgr/casman/src/server/model"
+	"github.com/apimgr/casman/src/server/store"
+	servertemplate "github.com/apimgr/casman/src/server/template"
+	"github.com/apimgr/casman/src/ssl"
+	"github.com/apimgr/casman/src/swagger"
+	"github.com/apimgr/casman/src/tor"
 )
 
 func TestRegisteredCLIBinaryRoutePassesThroughTextNegotiation(t *testing.T) {

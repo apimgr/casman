@@ -19,7 +19,7 @@ func autostartPath() (string, error) {
 }
 
 func launchAgentPath(home string) string {
-	return filepath.Join(home, "Library", "LaunchAgents", "casapps.casman-cli.plist")
+	return filepath.Join(home, "Library", "LaunchAgents", "apimgr.casman-cli.plist")
 }
 
 func autostartEnabled() bool {
@@ -57,7 +57,7 @@ func launchAgentEntry(executable string) string {
 	return "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n" +
 		"<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n" +
 		"<plist version=\"1.0\"><dict>\n" +
-		"<key>Label</key><string>casapps.casman-cli</string>\n" +
+		"<key>Label</key><string>apimgr.casman-cli</string>\n" +
 		"<key>ProgramArguments</key><array><string>" + plistEscape(executable) + "</string></array>\n" +
 		"<key>RunAtLoad</key><true/>\n</dict></plist>\n"
 }

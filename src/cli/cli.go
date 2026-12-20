@@ -34,19 +34,19 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/casapps/casman/src/app"
-	"github.com/casapps/casman/src/backup"
-	"github.com/casapps/casman/src/common/i18n"
-	"github.com/casapps/casman/src/common/theme"
-	"github.com/casapps/casman/src/config"
-	"github.com/casapps/casman/src/pidfile"
-	"github.com/casapps/casman/src/secret"
-	"github.com/casapps/casman/src/server"
-	serverlogging "github.com/casapps/casman/src/server/logging"
-	"github.com/casapps/casman/src/server/securityreport"
-	"github.com/casapps/casman/src/server/store"
-	"github.com/casapps/casman/src/service"
-	"github.com/casapps/casman/src/updater"
+	"github.com/apimgr/casman/src/app"
+	"github.com/apimgr/casman/src/backup"
+	"github.com/apimgr/casman/src/common/i18n"
+	"github.com/apimgr/casman/src/common/theme"
+	"github.com/apimgr/casman/src/config"
+	"github.com/apimgr/casman/src/pidfile"
+	"github.com/apimgr/casman/src/secret"
+	"github.com/apimgr/casman/src/server"
+	serverlogging "github.com/apimgr/casman/src/server/logging"
+	"github.com/apimgr/casman/src/server/securityreport"
+	"github.com/apimgr/casman/src/server/store"
+	"github.com/apimgr/casman/src/service"
+	"github.com/apimgr/casman/src/updater"
 	"github.com/gofrs/flock"
 	"golang.org/x/term"
 	"gopkg.in/yaml.v3"
@@ -55,7 +55,7 @@ import (
 // Project constants - NEVER change these (hardcoded identifiers)
 const (
 	ProjectName = "casman"
-	ProjectOrg  = "casapps"
+	ProjectOrg  = "apimgr"
 )
 
 type BuildMetadata struct {

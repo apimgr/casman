@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	serverlogging "github.com/casapps/casman/src/server/logging"
+	serverlogging "github.com/apimgr/casman/src/server/logging"
 )
 
 func TestMaxBodySizeMiddlewareProviderUsesCurrentLimit(t *testing.T) {

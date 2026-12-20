@@ -8,7 +8,7 @@ import (
 
 	"golang.org/x/sys/windows"
 
-	"github.com/casapps/casman/src/config"
+	"github.com/apimgr/casman/src/config"
 )
 
 const stillActive = 259

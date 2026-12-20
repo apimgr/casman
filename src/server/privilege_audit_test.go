@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/casapps/casman/src/config"
+	"github.com/apimgr/casman/src/config"
 )
 
 func TestWarnIgnoredUserAuditGroup(t *testing.T) {

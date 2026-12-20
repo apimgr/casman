@@ -5,7 +5,7 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/casapps/casman/src/common/theme"
+	"github.com/apimgr/casman/src/common/theme"
 )
 
 // ThemePreference represents a user's theme preference.

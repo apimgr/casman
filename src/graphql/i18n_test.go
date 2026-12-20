@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/casapps/casman/src/common/i18n"
+	"github.com/apimgr/casman/src/common/i18n"
 	gql "github.com/graphql-go/graphql"
 )
 

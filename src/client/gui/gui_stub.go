@@ -6,7 +6,7 @@ package gui
 import (
 	"errors"
 
-	"github.com/casapps/casman/src/client/cmd"
+	"github.com/apimgr/casman/src/client/cmd"
 )
 
 // Available reports whether this binary includes the native GUI.

@@ -21,9 +21,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/casapps/casman/src/config"
-	"github.com/casapps/casman/src/secret"
-	"github.com/casapps/casman/src/server/store"
+	"github.com/apimgr/casman/src/config"
+	"github.com/apimgr/casman/src/secret"
+	"github.com/apimgr/casman/src/server/store"
 	"github.com/shirou/gopsutil/v4/disk"
 	"gopkg.in/yaml.v3"
 )

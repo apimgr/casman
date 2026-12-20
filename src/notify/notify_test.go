@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/casapps/casman/src/common/i18n"
+	"github.com/apimgr/casman/src/common/i18n"
 )
 
 type fakeClient struct {

@@ -11,11 +11,11 @@ import (
 
 	"golang.org/x/term"
 
-	commonbanner "github.com/casapps/casman/src/common/banner"
-	"github.com/casapps/casman/src/common/i18n"
-	"github.com/casapps/casman/src/common/theme"
-	"github.com/casapps/casman/src/paths"
-	"github.com/casapps/casman/src/ssl"
+	commonbanner "github.com/apimgr/casman/src/common/banner"
+	"github.com/apimgr/casman/src/common/i18n"
+	"github.com/apimgr/casman/src/common/theme"
+	"github.com/apimgr/casman/src/paths"
+	"github.com/apimgr/casman/src/ssl"
 )
 
 // ServerBannerInfo contains values resolved by the server startup flow.

@@ -3,7 +3,7 @@ package server
 import (
 	"testing"
 
-	"github.com/casapps/casman/src/config"
+	"github.com/apimgr/casman/src/config"
 )
 
 func TestComplianceStandardChangesEmitOneAuditEventPerSetting(t *testing.T) {

@@ -3,10 +3,10 @@
 
 variables:
   PROJECT_NAME: "casman"
-  PROJECT_ORG: "casapps"
+  PROJECT_ORG: "apimgr"
   INTERNAL_NAME: "casman"
   TMPDIR: "$CI_PROJECT_DIR/.ci-tmp"
-  PROJECT_TMP_DIR: "$CI_PROJECT_DIR/.ci-tmp/casapps/casman"
+  PROJECT_TMP_DIR: "$CI_PROJECT_DIR/.ci-tmp/apimgr/casman"
   CGO_ENABLED: "0"
   GOOS: linux
   GOARCH: amd64
@@ -16,8 +16,8 @@ variables:
 cache:
   key: "$CI_PROJECT_PATH_SLUG-$CI_COMMIT_REF_SLUG"
   paths:
-    - .ci-tmp/casapps/casman/go/mod/
-    - .ci-tmp/casapps/casman/go/build/
+    - .ci-tmp/apimgr/casman/go/mod/
+    - .ci-tmp/apimgr/casman/go/build/
 
 stages:
   - lint

@@ -6,7 +6,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/casapps/casman/src/common/theme"
+	"github.com/apimgr/casman/src/common/theme"
 	"github.com/charmbracelet/lipgloss"
 	"golang.org/x/term"
 )

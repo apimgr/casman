@@ -9,9 +9,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/casapps/casman/src/common/i18n"
-	"github.com/casapps/casman/src/server/model"
-	servertemplate "github.com/casapps/casman/src/server/template"
+	"github.com/apimgr/casman/src/common/i18n"
+	"github.com/apimgr/casman/src/server/model"
+	servertemplate "github.com/apimgr/casman/src/server/template"
 )
 
 func TestNew(t *testing.T) {

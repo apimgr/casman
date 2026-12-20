@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/casapps/casman/src/metrics"
+	"github.com/apimgr/casman/src/metrics"
 )
 
 func (s *Server) setDBWriteObserver() {

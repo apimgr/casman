@@ -13,6 +13,7 @@ import (
 	"log"
 	"math"
 	"os"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -20,7 +21,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/casapps/casman/src/server/model"
+	"github.com/apimgr/casman/src/server/model"
 	_ "modernc.org/sqlite"
 )
 
@@ -1807,6 +1808,20 @@ func (db *DB) initSchema() error {
 	);
 
 	CREATE INDEX IF NOT EXISTS idx_backups_created ON backups(created_at);
+
+	CREATE TABLE IF NOT EXISTS webhook_outbox (
+		id TEXT PRIMARY KEY,
+		role TEXT NOT NULL,
+		transport TEXT NOT NULL,
+		event TEXT NOT NULL,
+		payload BLOB NOT NULL,
+		attempts INTEGER NOT NULL DEFAULT 0,
+		next_attempt INTEGER NOT NULL,
+		lease_until INTEGER NOT NULL DEFAULT 0,
+		lease_id TEXT NOT NULL DEFAULT '',
+		created_at INTEGER NOT NULL
+	);
+	CREATE INDEX IF NOT EXISTS idx_webhook_outbox_due ON webhook_outbox(next_attempt, lease_until, created_at);
 	`
 	if !db.usesFTS() {
 		schema = withoutManPageFTSSchema(schema)
@@ -1814,9 +1829,10 @@ func (db *DB) initSchema() error {
 	if db.dialect == dialectMySQL {
 		schema = strings.Replace(schema, "\tCREATE UNIQUE INDEX IF NOT EXISTS idx_api_tokens_primary ON api_tokens(owner_id) WHERE kind = 'primary' AND revoked_at IS NULL;\n", "", 1)
 	}
+	tableSchema, indexes := SeparateSchemaIndexes(schema)
 
 	if err := db.Write(context.Background(), func(tx *sql.Tx) error {
-		if _, err := tx.Exec(schema); err != nil {
+		if _, err := tx.Exec(tableSchema); err != nil {
 			return err
 		}
 		return nil
@@ -1828,16 +1844,41 @@ func (db *DB) initSchema() error {
 		{statement: "ALTER TABLE manpages ADD COLUMN source provenance columns", run: func(tx *sql.Tx) error { return ensureManPageProvenanceColumns(tx, db.dialect, db.remote) }},
 		{statement: "ALTER TABLE rate_limits ADD COLUMN prev_count INTEGER NOT NULL DEFAULT 0", run: func(tx *sql.Tx) error { return ensureRateLimitPreviousCountColumn(tx, db.dialect, db.remote) }},
 		{statement: "ALTER TABLE audit_log ADD COLUMN user_agent TEXT", run: func(tx *sql.Tx) error { return ensureAuditUserAgentColumn(tx, db.dialect, db.remote) }},
-		{statement: "CREATE TABLE webhook_outbox", run: ensureWebhookOutboxTable},
 	}
 	if db.dialect == dialectMySQL {
 		migrations = append(migrations, schemaMigration{
-			statement: "CREATE UNIQUE INDEX idx_api_tokens_primary_owner ON api_tokens(primary_owner_id)",
-			run:       func(tx *sql.Tx) error { return ensureMySQLPrimaryTokenUniqueness(tx, db.remote) },
+			statement: "ALTER TABLE api_tokens ADD COLUMN primary_owner_id",
+			run:       func(tx *sql.Tx) error { return ensureMySQLPrimaryTokenOwnerColumn(tx, db.remote) },
 		})
 	}
 	db.applySchemaMigrations(migrations)
+	indexMigrations := make([]schemaMigration, 0, len(indexes))
+	for _, statement := range indexes {
+		statement := statement
+		indexMigrations = append(indexMigrations, schemaMigration{statement: statement, run: func(tx *sql.Tx) error {
+			_, err := tx.Exec(statement)
+			return err
+		}})
+	}
+	if db.dialect == dialectMySQL {
+		indexMigrations = append(indexMigrations, schemaMigration{
+			statement: "CREATE UNIQUE INDEX idx_api_tokens_primary_owner ON api_tokens(primary_owner_id)",
+			run:       func(tx *sql.Tx) error { return ensureMySQLPrimaryTokenUniqueIndex(tx, db.remote) },
+		})
+	}
+	if !db.SchemaDegraded() {
+		db.applySchemaMigrations(indexMigrations)
+	}
 	return nil
+}
+
+var schemaIndexStatement = regexp.MustCompile(`(?m)^[\t ]*CREATE (?:UNIQUE )?INDEX\b[^;]*;`)
+
+// SeparateSchemaIndexes keeps indexes out of the table-creation phase so
+// upgrades can add their columns before index statements refer to them.
+func SeparateSchemaIndexes(schema string) (string, []string) {
+	indexes := schemaIndexStatement.FindAllString(schema, -1)
+	return schemaIndexStatement.ReplaceAllString(schema, ""), indexes
 }
 
 func withoutManPageFTSSchema(schema string) string {
@@ -3235,10 +3276,10 @@ func generateExamples(name, section, synopsis string) []model.TLDRExample {
 			}
 		case "ssh":
 			examples = []model.TLDRExample{
-				{Command: "ssh user@host", Description: "Connect to remote host"},
-				{Command: "ssh -p 2222 user@host", Description: "Connect on custom port"},
-				{Command: "ssh -i key.pem user@host", Description: "Connect with specific key"},
-				{Command: "ssh -L 8080:localhost:80 user@host", Description: "Local port forwarding"},
+				{Command: "ssh user@server", Description: "Connect to remote server"},
+				{Command: "ssh -p 2222 user@server", Description: "Connect on custom port"},
+				{Command: "ssh -i key.pem user@server", Description: "Connect with specific key"},
+				{Command: "ssh -L 8080:localhost:80 user@server", Description: "Local port forwarding"},
 			}
 		default:
 			// Generic example

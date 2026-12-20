@@ -4,7 +4,7 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/casapps/casman/src/config"
+	"github.com/apimgr/casman/src/config"
 )
 
 func clearSiteDataForTokenRevocation(h *Handlers, w http.ResponseWriter) {

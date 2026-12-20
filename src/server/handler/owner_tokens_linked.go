@@ -12,8 +12,8 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
-	"github.com/casapps/casman/src/server/ownertoken"
-	"github.com/casapps/casman/src/server/store"
+	"github.com/apimgr/casman/src/server/ownertoken"
+	"github.com/apimgr/casman/src/server/store"
 )
 
 type tokenInput struct {

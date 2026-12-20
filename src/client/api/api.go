@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/casapps/casman/src/paths"
+	"github.com/apimgr/casman/src/paths"
 )
 
 // Client represents an API client for the casman server.

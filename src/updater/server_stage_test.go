@@ -39,8 +39,8 @@ func TestStageServerReleasePublishesVerifiedBinary(t *testing.T) {
 	release := ServerRelease{
 		TagName: "v1.2.3", Version: "1.2.3", Channel: BranchStable,
 		AssetName:   serverBinaryAssetName(runtimeGOOS(), runtimeGOARCH()),
-		AssetURL:    "https://github.com/casapps/casman/releases/download/v1.2.3/binary",
-		ChecksumURL: "https://github.com/casapps/casman/releases/download/v1.2.3/sha256.txt",
+		AssetURL:    "https://github.com/apimgr/casman/releases/download/v1.2.3/binary",
+		ChecksumURL: "https://github.com/apimgr/casman/releases/download/v1.2.3/sha256.txt",
 		Published:   time.Now().UTC(),
 	}
 	if err := StageServerRelease(context.Background(), release, dataDir, client); err != nil {
@@ -109,8 +109,8 @@ func TestStageServerReleaseRejectsChecksumMismatch(t *testing.T) {
 	release := ServerRelease{
 		TagName: "v1.2.3", Version: "1.2.3", Channel: BranchStable,
 		AssetName:   serverBinaryAssetName(runtimeGOOS(), runtimeGOARCH()),
-		AssetURL:    "https://github.com/casapps/casman/releases/download/v1.2.3/binary",
-		ChecksumURL: "https://github.com/casapps/casman/releases/download/v1.2.3/sha256.txt",
+		AssetURL:    "https://github.com/apimgr/casman/releases/download/v1.2.3/binary",
+		ChecksumURL: "https://github.com/apimgr/casman/releases/download/v1.2.3/sha256.txt",
 	}
 	if err := StageServerRelease(context.Background(), release, dataDir, client); err == nil {
 		t.Fatal("StageServerRelease() accepted a checksum mismatch")

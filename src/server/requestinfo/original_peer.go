@@ -4,7 +4,7 @@ import (
 	"context"
 	"net/netip"
 
-	shared "github.com/casapps/casman/src/common/requestinfo"
+	shared "github.com/apimgr/casman/src/common/requestinfo"
 )
 
 func WithOriginalPeer(ctx context.Context, peer string) context.Context {

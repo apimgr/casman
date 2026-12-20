@@ -14,8 +14,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/casapps/casman/src/secret"
-	appstore "github.com/casapps/casman/src/server/store"
+	"github.com/apimgr/casman/src/secret"
+	appstore "github.com/apimgr/casman/src/server/store"
 )
 
 func TestDecryptFailureAuditUsesAllowedAutonomousMetadata(t *testing.T) {

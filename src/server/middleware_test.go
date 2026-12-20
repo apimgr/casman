@@ -15,15 +15,15 @@ import (
 	"testing"
 	"time"
 
-	"github.com/casapps/casman/src/common/i18n"
-	commonrequestinfo "github.com/casapps/casman/src/common/requestinfo"
-	"github.com/casapps/casman/src/config"
-	"github.com/casapps/casman/src/i2p"
-	"github.com/casapps/casman/src/metrics"
-	"github.com/casapps/casman/src/server/blocklist"
-	serverlogging "github.com/casapps/casman/src/server/logging"
-	"github.com/casapps/casman/src/server/requestinfo"
-	"github.com/casapps/casman/src/swagger"
+	"github.com/apimgr/casman/src/common/i18n"
+	commonrequestinfo "github.com/apimgr/casman/src/common/requestinfo"
+	"github.com/apimgr/casman/src/config"
+	"github.com/apimgr/casman/src/i2p"
+	"github.com/apimgr/casman/src/metrics"
+	"github.com/apimgr/casman/src/server/blocklist"
+	serverlogging "github.com/apimgr/casman/src/server/logging"
+	"github.com/apimgr/casman/src/server/requestinfo"
+	"github.com/apimgr/casman/src/swagger"
 )
 
 func middlewareTestPathParams(routePath string) map[string]swagger.Parameter {

@@ -12,7 +12,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/casapps/casman/src/config"
+	"github.com/apimgr/casman/src/config"
 	"github.com/go-chi/chi/v5"
 )
 

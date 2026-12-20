@@ -14,10 +14,10 @@ import (
 	"github.com/charmbracelet/lipgloss"
 	"github.com/muesli/termenv"
 
-	"github.com/casapps/casman/src/client/api"
-	"github.com/casapps/casman/src/client/logging"
-	"github.com/casapps/casman/src/common/i18n"
-	"github.com/casapps/casman/src/common/theme"
+	"github.com/apimgr/casman/src/client/api"
+	"github.com/apimgr/casman/src/client/logging"
+	"github.com/apimgr/casman/src/common/i18n"
+	"github.com/apimgr/casman/src/common/theme"
 )
 
 // Styles for the TUI

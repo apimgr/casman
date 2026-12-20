@@ -14,7 +14,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/casapps/casman/src/common/urlutil"
+	"github.com/apimgr/casman/src/common/urlutil"
 )
 
 const (

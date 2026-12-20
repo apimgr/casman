@@ -8,9 +8,9 @@ import (
 	"net"
 	"os"
 
-	"github.com/casapps/casman/src/config"
-	"github.com/casapps/casman/src/pidfile"
-	"github.com/casapps/casman/src/server"
+	"github.com/apimgr/casman/src/config"
+	"github.com/apimgr/casman/src/pidfile"
+	"github.com/apimgr/casman/src/server"
 )
 
 // Run starts the configured server until ctx is canceled or serving fails.

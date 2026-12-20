@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/casapps/casman/src/i2p"
+	"github.com/apimgr/casman/src/i2p"
 )
 
 const captchaVerifyTimeout = 5 * time.Second

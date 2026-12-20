@@ -11,8 +11,8 @@ import (
 
 	"golang.org/x/net/html"
 
-	"github.com/casapps/casman/src/config"
-	"github.com/casapps/casman/src/server/model"
+	"github.com/apimgr/casman/src/config"
+	"github.com/apimgr/casman/src/server/model"
 )
 
 func TestServerPageShellConformance(t *testing.T) {

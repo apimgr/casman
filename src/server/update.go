@@ -14,9 +14,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/casapps/casman/src/config"
-	"github.com/casapps/casman/src/server/store"
-	"github.com/casapps/casman/src/updater"
+	"github.com/apimgr/casman/src/config"
+	"github.com/apimgr/casman/src/server/store"
+	"github.com/apimgr/casman/src/updater"
 )
 
 // ErrUpdateRestart asks the service supervisor to restart after staged update.
