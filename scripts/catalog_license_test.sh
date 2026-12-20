@@ -7,6 +7,122 @@ PROJECT_DIR=$(CDPATH='' cd -- "$SCRIPT_DIR/.." && pwd)
 # shellcheck source=./scripts/catalog_license.sh
 source "$SCRIPT_DIR/catalog_license.sh"
 
+__idea_catalog_source_names() {
+  local section=$1
+  awk -v heading="#### $section" '
+    $0 == heading { in_table = 1; next }
+    in_table && /^#### / { exit }
+    in_table && /^\| \*\*[^*]+\*\* \|/ {
+      source = $0
+      sub(/^\| \*\*/, "", source)
+      sub(/\*\* \|.*/, "", source)
+      print source
+    }
+  ' "$PROJECT_DIR/IDEA.md"
+}
+
+__idea_catalog_coverage_sources() {
+  awk '
+    /^#### Intended Coverage by Platform$/ { in_table = 1; next }
+    in_table && /^#### / { exit }
+    in_table && /^\| \*\*[^*]+\*\* \|/ {
+      sources = $0
+      sub(/^\| \*\*[^*]+\*\* \| /, "", sources)
+      sub(/ \|.*/, "", sources)
+      count = split(sources, items, /, */)
+      for (i = 1; i <= count; i++) {
+        gsub(/^[[:space:]]+|[[:space:]]+$/, "", items[i])
+        print items[i]
+      }
+    }
+  ' "$PROJECT_DIR/IDEA.md"
+}
+
+__catalog_source_ids() {
+  case $1 in
+    man7.org) printf '%s\n' man7_mirror ;;
+    manpages.ubuntu.com) printf '%s\n' ubuntu_manpages ;;
+    manpages.debian.org) printf '%s\n' debian_manpages ;;
+    'FreeBSD Man') printf '%s\n' freebsd_man ;;
+    'OpenBSD Man') printf '%s\n' openbsd_online ;;
+    'NetBSD Man') printf '%s\n' netbsd_online ;;
+    die.net) printf '%s\n' die_net ;;
+    mankier.com) printf '%s\n' mankier ;;
+    man-pages) printf '%s\n' linux_manpages ;;
+    'GNU coreutils') printf '%s\n' gnu_coreutils ;;
+    util-linux) printf '%s\n' util_linux ;;
+    systemd) printf '%s\n' systemd ;;
+    'FreeBSD src') printf '%s\n' freebsd_src ;;
+    'OpenBSD src') printf '%s\n' openbsd_src ;;
+    'NetBSD src') printf '%s\n' netbsd_src ;;
+    GNU) printf '%s\n' gnu_coreutils ;;
+    'Apple OSS')
+      printf '%s\n' macos_shell_cmds macos_file_cmds macos_text_cmds \
+        macos_system_cmds macos_basic_cmds macos_network_cmds macos_adv_cmds \
+        macos_xnu macos_developer_cmds
+      ;;
+    'Void Linux') printf '%s\n' void_linux ;;
+    'Void packages') printf '%s\n' void_linux ;;
+    Alpine) printf '%s\n' alpine_linux ;;
+    'Alpine packages') printf '%s\n' alpine_linux ;;
+    'distro packages') printf '%s\n' ubuntu_manpages debian_manpages void_linux alpine_linux ;;
+    'man.freebsd.org') printf '%s\n' freebsd_man ;;
+    'man.openbsd.org') printf '%s\n' openbsd_online ;;
+    'man.netbsd.org') printf '%s\n' netbsd_online ;;
+    'BSD heritage') printf '%s\n' freebsd_src openbsd_src netbsd_src ;;
+    'DragonFly gitweb') printf '%s\n' dragonfly_bsd ;;
+    'IEEE Std 1003.1 (where available)') printf '%s\n' posix ;;
+    *) return 1 ;;
+  esac
+}
+
+__verify_catalog_source_entry() {
+  local manifest=$1 id=$2 record family status checked_on count malformed
+  record=$(awk -F '\t' -v id="$id" '
+    $1 == id {
+      count++
+      if (NF != 12) malformed = 1
+      family = $2
+      status = $11
+      checked_on = $12
+    }
+    END {
+      printf "%s\034%s\034%s\034%d\034%d", family, status, checked_on, count, malformed
+    }
+  ' "$manifest")
+  IFS=$'\034' read -r family status checked_on count malformed <<<"$record"
+  if [ "$count" -ne 1 ] || [ "$malformed" -ne 0 ] || [ -z "$family" ] ||
+    ! [[ "$status" =~ (import|eligible|unresolved|exclud|do[[:space:]]not|mirror|does[[:space:]]not[[:space:]]capture) ]] ||
+    ! [[ "$checked_on" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]]; then
+    printf 'catalog source %s has no unique, dated import or exclusion status\n' "$id" >&2
+    return 1
+  fi
+}
+
+__verify_catalog_source_coverage() {
+  local manifest=$1 source id ids section
+  for section in 'Online Archives' 'Official Repositories'; do
+    while IFS= read -r source; do
+      if ! ids=$(__catalog_source_ids "$source"); then
+        printf 'IDEA.md %s source %s has no catalog source mapping\n' "$section" "$source" >&2
+        return 1
+      fi
+      while IFS= read -r id; do
+        __verify_catalog_source_entry "$manifest" "$id" || return 1
+      done <<<"$ids"
+    done < <(__idea_catalog_source_names "$section")
+  done
+  while IFS= read -r source; do
+    if ! ids=$(__catalog_source_ids "$source"); then
+      printf 'IDEA.md intended coverage source %s has no catalog source mapping\n' "$source" >&2
+      return 1
+    fi
+    while IFS= read -r id; do
+      __verify_catalog_source_entry "$manifest" "$id" || return 1
+    done <<<"$ids"
+  done < <(__idea_catalog_coverage_sources)
+}
+
 for license in \
   MIT MIT-0 BSD-2-Clause BSD-3-Clause BSD-4-Clause-UC ISC 0BSD Zlib \
   Apache-2.0 CC0-1.0 EUPL-1.2 GPL-1.0-or-later GPL-2.0-only \
@@ -266,6 +382,46 @@ else
     printf 'legacy macOS downloader returned an unexpected error (status=%s)\n' "$status" >&2
     exit 1
   fi
+fi
+
+if ! __verify_catalog_source_coverage "$SCRIPT_DIR/catalog-sources.tsv"; then
+  printf 'IDEA.md catalog source inventory is not fully accounted for\n' >&2
+  exit 1
+fi
+
+TEST_MANIFEST="$WORK_DIR/catalog-sources.tsv"
+printf 'id\tfamily\tversion\tarchive_url\timmutable_ref\tchecksum_algorithm\tchecksum\tchecksum_source\tlicense_scope\tlicense_source\timport_status\tchecked_on\n' >"$TEST_MANIFEST"
+printf 'sample\tSample source\t1.0\t\t1.0\t\t\t\tper-file\t\timported\t2026-12-20\n' >>"$TEST_MANIFEST"
+if ! __verify_catalog_source_entry "$TEST_MANIFEST" sample; then
+  printf 'valid catalog source accounting row was rejected\n' >&2
+  exit 1
+fi
+if __verify_catalog_source_entry "$TEST_MANIFEST" missing 2>/dev/null; then
+  printf 'catalog source without a manifest row was accepted\n' >&2
+  exit 1
+fi
+if __catalog_source_ids 'Unmapped source' >/dev/null 2>&1; then
+  printf 'unmapped IDEA.md source family was accepted\n' >&2
+  exit 1
+fi
+INCOMPLETE_MANIFEST="$WORK_DIR/catalog-sources-incomplete.tsv"
+head -n 1 "$TEST_MANIFEST" >"$INCOMPLETE_MANIFEST"
+printf 'sample\tSample source\t1.0\t\t1.0\t\t\t\tper-file\t\t\t2026-12-20\n' >>"$INCOMPLETE_MANIFEST"
+if __verify_catalog_source_entry "$INCOMPLETE_MANIFEST" sample 2>/dev/null; then
+  printf 'catalog source without an import or exclusion status was accepted\n' >&2
+  exit 1
+fi
+PINNED_MANIFEST="$WORK_DIR/catalog-sources-pinned.tsv"
+head -n 1 "$TEST_MANIFEST" >"$PINNED_MANIFEST"
+printf 'sample\tSample source\t1.0\t\t1.0\t\t\t\tper-file\t\tpinned upstream\t2026-12-20\n' >>"$PINNED_MANIFEST"
+if __verify_catalog_source_entry "$PINNED_MANIFEST" sample 2>/dev/null; then
+  printf 'catalog source with pinning only was accepted as an import or exclusion status\n' >&2
+  exit 1
+fi
+printf 'sample\tSample source\t1.0\t\t1.0\t\t\t\tper-file\t\timported\t2026-12-20\n' >>"$TEST_MANIFEST"
+if __verify_catalog_source_entry "$TEST_MANIFEST" sample 2>/dev/null; then
+  printf 'duplicate catalog source accounting rows were accepted\n' >&2
+  exit 1
 fi
 
 printf 'Catalog license checks passed.\n'

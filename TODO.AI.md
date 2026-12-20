@@ -870,6 +870,10 @@ coverage before synchronizing the sitemap and user documentation.
   Latest stable release
   evidence, immutable refs/checksums, licensing scope,
   and implementation status must remain in `scripts/catalog-sources.tsv`.
+  `scripts/catalog_license_test.sh` now requires every source named in the
+  IDEA.md online archive, official repository, and intended coverage tables to
+  map to a unique registry entry with a dated import or exclusion status; this
+  inventory check does not grant redistribution rights.
   Finish source-specific eligible imports, preserve exact upstream notices,
   keep `LICENSE.md` and runtime attribution synchronized, rebuild the DB from
   only eligible records, and account for every IDEA.md source family with
