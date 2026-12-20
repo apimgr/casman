@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/apimgr/casman/src/client/cmd"
+	"github.com/apimgr/casman/src/common/i18n"
 	"github.com/apimgr/casman/src/paths"
 	"github.com/apimgr/casman/src/ssl"
 )
@@ -65,14 +66,14 @@ func resolveServerAddress(cfg *cmd.Config, flags clientFlags) ([]string, error) 
 		tried = append(tried, safeServerCandidate(candidate.value))
 		if !validServerURL(candidate.value) {
 			if candidate.explicit {
-				return tried, fmt.Errorf("%s is not a valid HTTP or HTTPS server URL", candidate.source)
+				return tried, errors.New(i18n.TranslateFormat(cfg.Language, "cli.client_config.invalid_server_url", map[string]string{"setting": candidate.source}))
 			}
 			continue
 		}
 		valid, err := serverAutodiscoverMatches(candidate.value, cfg.Timeout)
 		if err != nil || !valid {
 			if candidate.explicit {
-				return tried, fmt.Errorf("%s did not identify a %s server through /api/autodiscover", candidate.source, paths.ProjectName)
+				return tried, errors.New(i18n.TranslateFormat(cfg.Language, "cli.client_config.server_discovery_failed", map[string]string{"setting": candidate.source, "project": paths.ProjectName}))
 			}
 			continue
 		}

@@ -111,14 +111,27 @@ func TestResolveServerAddressExplicitEnvironmentFailureStopsFallback(t *testing.
 	previous := OfficialSite
 	OfficialSite = validFallback.URL
 	t.Cleanup(func() { OfficialSite = previous })
-	cfg := &cmd.Config{ConfigPath: configPath, Timeout: time.Second}
+	cfg := &cmd.Config{ConfigPath: configPath, Timeout: time.Second, Language: "es"}
 
 	_, err := resolveServerAddress(cfg, clientFlags{})
-	if err == nil || !strings.Contains(err.Error(), "CASMAN_SERVER_PRIMARY") {
-		t.Fatalf("explicit environment failure = %v, want an error naming CASMAN_SERVER_PRIMARY", err)
+	if err == nil || !strings.Contains(err.Error(), "CASMAN_SERVER_PRIMARY") || !strings.Contains(err.Error(), "no identificó") || strings.Contains(err.Error(), "did not identify") {
+		t.Fatalf("explicit environment failure = %v, want a Spanish error naming CASMAN_SERVER_PRIMARY", err)
 	}
 	if cfg.ServerURL != "" {
 		t.Fatalf("failed explicit server was retained: %q", cfg.ServerURL)
+	}
+}
+
+func TestResolveServerAddressInvalidExplicitURLUsesResolvedLanguage(t *testing.T) {
+	t.Setenv("CASMAN_SERVER_PRIMARY", "")
+	t.Setenv("DOMAIN", "")
+	previous := OfficialSite
+	OfficialSite = ""
+	t.Cleanup(func() { OfficialSite = previous })
+	cfg := &cmd.Config{ConfigPath: filepath.Join(t.TempDir(), "cli.yml"), Timeout: time.Second, Language: "fr"}
+	_, err := resolveServerAddress(cfg, clientFlags{serverURL: "not a URL", serverSet: true})
+	if err == nil || !strings.Contains(err.Error(), "--server") || !strings.Contains(err.Error(), "doit être une URL HTTP ou HTTPS valide") || strings.Contains(err.Error(), "is not a valid") {
+		t.Fatalf("invalid explicit URL error = %v, want a French validation error naming --server", err)
 	}
 }
 

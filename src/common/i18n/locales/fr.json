@@ -259,6 +259,7 @@
       "invalid_api_version": "La version d’API {version} est incorrecte ; une v suivie de chiffres est attendue.",
       "nonnegative_integer": "{setting} doit être un entier non négatif.",
       "invalid_server_url": "{setting} doit être une URL HTTP ou HTTPS valide.",
+      "server_discovery_failed": "{setting} n’a pas identifié un serveur {project} via /api/autodiscover.",
       "credentials_permissions": "Avertissement : le fichier de configuration CLI {path} contient des identifiants et peut être lu par le groupe ou d’autres utilisateurs.",
       "token_empty": "Le jeton API ne peut pas être vide.",
       "read_token_file_failed": "Impossible de lire le fichier du jeton",

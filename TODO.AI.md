@@ -786,7 +786,9 @@ coverage before synchronizing the sitemap and user documentation.
   parses `--lang`, resolves its output-language
   precedence, and includes the option in shell completions; the client uses
   `LC_ALL` before `LANG` in automatic mode and unsupported languages fall back
-  to English. Locale tests now check metadata, non-empty message values, regular
+  to English. Invalid explicit server URLs and failed autodiscovery checks now
+  use locale keys, with French and Spanish regressions. Locale tests now check
+  metadata, non-empty message values, regular
   placeholder parity, plural categories, and plural placeholder parity. The
   translator guide and configuration reference list the six embedded
   languages and distinguish interface catalogues from stored man-page

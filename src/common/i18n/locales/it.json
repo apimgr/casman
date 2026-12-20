@@ -259,6 +259,7 @@
       "invalid_api_version": "Versione API {version} non valida; era attesa una v seguita da cifre.",
       "nonnegative_integer": "{setting} deve essere un numero intero non negativo.",
       "invalid_server_url": "{setting} deve essere un URL HTTP o HTTPS valido.",
+      "server_discovery_failed": "{setting} non ha identificato un server {project} tramite /api/autodiscover.",
       "credentials_permissions": "Avviso: il file di configurazione CLI {path} contiene credenziali ed è leggibile dal gruppo o da altri utenti.",
       "token_empty": "Il token API non può essere vuoto.",
       "read_token_file_failed": "Impossibile leggere il file del token",

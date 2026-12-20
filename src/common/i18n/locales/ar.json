@@ -259,6 +259,7 @@
       "invalid_api_version": "إصدار API ‏{version} غير صالح؛ المتوقع v متبوعة بأرقام.",
       "nonnegative_integer": "يجب أن تكون قيمة {setting} عددًا صحيحًا غير سالب.",
       "invalid_server_url": "يجب أن تكون قيمة {setting} عنوان HTTP أو HTTPS صالحًا.",
+      "server_discovery_failed": "لم يحدد {setting} خادم {project} عبر /api/autodiscover.",
       "credentials_permissions": "تحذير: يحتوي ملف إعداد CLI ‏{path} على بيانات اعتماد ويمكن للمجموعة أو للآخرين قراءته.",
       "token_empty": "لا يمكن أن يكون رمز API فارغًا.",
       "read_token_file_failed": "تعذرت قراءة ملف الرمز",
