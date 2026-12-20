@@ -8,7 +8,7 @@ STATE_FILE=$STATE_DIR/remote-sql.env
 __cleanup() {
   local network=${SQL_TEST_NETWORK:-}
   local container created
-  for container in "${SQL_TEST_MSSQL_CONTAINER:-}:${SQL_TEST_MSSQL_CREATED:-0}" "${SQL_TEST_MYSQL_CONTAINER:-}:${SQL_TEST_MYSQL_CREATED:-0}" "${SQL_TEST_POSTGRES_CONTAINER:-}:${SQL_TEST_POSTGRES_CREATED:-0}"; do
+  for container in "${SQL_TEST_SQLD_CONTAINER:-}:${SQL_TEST_SQLD_CREATED:-0}" "${SQL_TEST_MSSQL_CONTAINER:-}:${SQL_TEST_MSSQL_CREATED:-0}" "${SQL_TEST_MYSQL_CONTAINER:-}:${SQL_TEST_MYSQL_CREATED:-0}" "${SQL_TEST_POSTGRES_CONTAINER:-}:${SQL_TEST_POSTGRES_CREATED:-0}"; do
     IFS=: read -r container created <<<"$container"
     if [ -n "$container" ] && [ "$created" -eq 1 ] && docker inspect "$container" >/dev/null 2>&1; then
       docker rm -v --force "$container" >/dev/null
@@ -35,10 +35,12 @@ case "$ACTION" in
     SQL_TEST_POSTGRES_CONTAINER=$PROJECT_NAME-postgres-$suffix
     SQL_TEST_MYSQL_CONTAINER=$PROJECT_NAME-mysql-$suffix
     SQL_TEST_MSSQL_CONTAINER=$PROJECT_NAME-mssql-$suffix
+    SQL_TEST_SQLD_CONTAINER=$PROJECT_NAME-sqld-$suffix
     SQL_TEST_NETWORK_CREATED=0
     SQL_TEST_POSTGRES_CREATED=0
     SQL_TEST_MYSQL_CREATED=0
     SQL_TEST_MSSQL_CREATED=0
+    SQL_TEST_SQLD_CREATED=0
     trap __cleanup EXIT INT TERM
     docker network create "$SQL_TEST_NETWORK" >/dev/null
     SQL_TEST_NETWORK_CREATED=1
@@ -57,6 +59,12 @@ case "$ACTION" in
       -e ACCEPT_EULA=Y -e MSSQL_PID=Developer -e MSSQL_SA_PASSWORD=CasmanTest2026! \
       mcr.microsoft.com/mssql/server:2022-latest >/dev/null
     SQL_TEST_MSSQL_CREATED=1
+    timeout -k 30 180 docker run --detach --name "$SQL_TEST_SQLD_CONTAINER" --network "$SQL_TEST_NETWORK" \
+      --network-alias casman-sqld \
+      -e SQLD_HTTP_LISTEN_ADDR=0.0.0.0:8080 \
+      -e SQLD_DB_PATH=/tmp/casman-integration.sqld \
+      ghcr.io/tursodatabase/libsql-server:latest >/dev/null
+    SQL_TEST_SQLD_CREATED=1
     # The inner script intentionally expands positional parameters in its own shell.
     # shellcheck disable=SC2016
     timeout -k 15 120 bash -c '
@@ -75,19 +83,23 @@ case "$ACTION" in
     SQL_TEST_POSTGRES_IP=$(docker inspect --format='{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$SQL_TEST_POSTGRES_CONTAINER")
     SQL_TEST_MYSQL_IP=$(docker inspect --format='{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$SQL_TEST_MYSQL_CONTAINER")
     SQL_TEST_MSSQL_IP=$(docker inspect --format='{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$SQL_TEST_MSSQL_CONTAINER")
+    SQL_TEST_SQLD_IP=$(docker inspect --format='{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$SQL_TEST_SQLD_CONTAINER")
     {
       printf "SQL_TEST_NETWORK='%s'\n" "$SQL_TEST_NETWORK"
       printf "CASMAN_TEST_POSTGRES_URL='postgres://casman:CasmanTest2026%%21@%s:5432/casman?sslmode=disable'\n" "$SQL_TEST_POSTGRES_IP"
       printf "CASMAN_TEST_MYSQL_URL='mysql://casman:CasmanTest2026%%21@%s:3306/casman?parseTime=true'\n" "$SQL_TEST_MYSQL_IP"
       printf "CASMAN_TEST_MSSQL_URL='sqlserver://casman_non_dbo:CasmanWorker2026%%21@%s:1433?database=master&encrypt=disable'\n" "$SQL_TEST_MSSQL_IP"
       printf "CASMAN_TEST_MSSQL_SECURITY_REPORT_URL='sqlserver://casman_non_dbo:CasmanWorker2026%%21@%s:1433?database=casman_security_reports&encrypt=disable'\n" "$SQL_TEST_MSSQL_IP"
+      printf "CASMAN_TEST_LIBSQL_URL='http://%s:8080'\n" "$SQL_TEST_SQLD_IP"
       printf "SQL_TEST_POSTGRES_CONTAINER='%s'\n" "$SQL_TEST_POSTGRES_CONTAINER"
       printf "SQL_TEST_MYSQL_CONTAINER='%s'\n" "$SQL_TEST_MYSQL_CONTAINER"
       printf "SQL_TEST_MSSQL_CONTAINER='%s'\n" "$SQL_TEST_MSSQL_CONTAINER"
+      printf "SQL_TEST_SQLD_CONTAINER='%s'\n" "$SQL_TEST_SQLD_CONTAINER"
       printf 'SQL_TEST_NETWORK_CREATED=1\n'
       printf 'SQL_TEST_POSTGRES_CREATED=1\n'
       printf 'SQL_TEST_MYSQL_CREATED=1\n'
       printf 'SQL_TEST_MSSQL_CREATED=1\n'
+      printf 'SQL_TEST_SQLD_CREATED=1\n'
     } >"$STATE_FILE"
     chmod 0600 "$STATE_FILE"
     trap - EXIT INT TERM

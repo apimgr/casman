@@ -72,7 +72,11 @@ func TestRemoteAppSecretsHandlersWithSqld(t *testing.T) {
 	if remoteURL == "" {
 		t.Skip("CASMAN_TEST_LIBSQL_URL is unset")
 	}
-	database := config.DatabaseConfig{Driver: "libsql", URL: remoteURL}
+	database := config.DatabaseConfig{
+		Driver: "libsql",
+		URL:    remoteURL,
+		Cache:  config.DatabaseCacheConfig{Path: filepath.Join(t.TempDir(), "cache.db")},
+	}
 	manager := New(DefaultConfig(), "test", t.TempDir(), t.TempDir())
 	manager.ConfigureRemoteDatabase(database)
 	if manager.exportAppSecrets == nil || manager.restoreAppSecretsHandler == nil || manager.restoreRemoteDatabase == nil {

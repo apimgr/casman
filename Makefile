@@ -241,6 +241,7 @@ else
 		-e CASMAN_TEST_MYSQL_URL="$$CASMAN_TEST_MYSQL_URL" \
 		-e CASMAN_TEST_MSSQL_URL="$$CASMAN_TEST_MSSQL_URL" \
 		-e CASMAN_TEST_MSSQL_SECURITY_REPORT_URL="$$CASMAN_TEST_MSSQL_SECURITY_REPORT_URL" \
+		-e CASMAN_TEST_LIBSQL_URL="$$CASMAN_TEST_LIBSQL_URL" \
 		--tmpfs /tmp:rw,noexec,nosuid,size=2g --tmpfs /var/tmp:rw,exec,nosuid,size=2g \
 		-e XDG_CACHE_HOME=/tmp/xdg-cache casjaysdev/go:latest sh -c " \
 		COVDIR=$$(mktemp -d "$(PROJECT_TMP_DIR)/runs/$(INTERNAL_NAME)-XXXXXX") && \
