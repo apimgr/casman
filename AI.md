@@ -55479,7 +55479,7 @@ make docker
 - [ ] **Machine** used for named systems (not "host")
 - [ ] **FQDN** used for fully qualified domain names
 - [ ] **Hostname** used for short hostname (`hostname -s`)
-- [ ] **"host"** NEVER used in documentation (except HTTP headers, config fields, the host part of a URL, "Docker host" (Docker's own term), and a managed or virtualization host that the project's own AI.md or IDEA.md names)
+- [ ] **"host"** NEVER used in the project's own documentation and user-facing text (README, `docs/`, help, UI, messages) to mean a machine. This specification is not that documentation: it keeps its defined terms (the "Host System Safety Rule", "HOST SYSTEM SAFETY CHECKLIST" and "Forbidden on Host", where the host is the machine outside the toolchain container) and the technical uses (HTTP headers, config fields, the host part of a URL, "Docker host" (Docker's own term), a managed or virtualization host that the project's own AI.md or IDEA.md names, and the documentation hosting service: `docs host`, `docs host not configured`)
 - [ ] **"local"** used for development machine context
 - [ ] **"remote machine"** used (not "remote host")
 

@@ -927,9 +927,10 @@ coverage before synchronizing the sitemap and user documentation.
   do not become false replay conflicts; a mixed TEXT/BLOB regression covers
   the distinction. Rate limiting switches to its in-memory counters while the remote
   database is offline, so uncached per-request counters do not block cached
-  public reads. The Docker sqld integration now verifies a cached man-page
-  read returns 200, token listing, reveal, and creation return 503, health
-  enters maintenance, and health plus catalog reads recover after sqld returns.
+  public reads. The Docker sqld integration verifies cached man-page and token
+  list/reveal reads return 200 while offline, linked-token creation returns 201
+  and is journaled locally, health enters degraded mirror mode, and health plus
+  catalog reads recover after sqld returns.
   SQLite archive seeding now stages the backup privately, checks that every
   remote `srv_` and `usr_` table is empty, creates missing schema and indexes,
   and copies rows in foreign-key order; tests cover the shared namespace and
