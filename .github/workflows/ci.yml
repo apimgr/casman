@@ -126,6 +126,20 @@ jobs:
             exit 1
           fi
 
+  native-client:
+    if: github.event_name != 'schedule'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - name: Run client tests on the native operating system
+        env:
+          GOTOOLCHAIN: auto
+        run: go test ./src/client/...
+
   build:
     if: github.event_name != 'schedule'
     needs: [lint, test]
