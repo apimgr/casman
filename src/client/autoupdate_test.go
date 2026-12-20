@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -95,6 +96,9 @@ func TestInstallClientUpdateDownloadsVerifiesAndReplaces(t *testing.T) {
 	digest := fmt.Sprintf("%x", sha256.Sum256(newBinary))
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		wantPath := "/api/v1/cli/binaries/" + paths.ProjectName + "-cli-linux-amd64"
+		if runtime.GOOS == "windows" {
+			wantPath += ".exe"
+		}
 		if r.URL.Path != wantPath {
 			t.Errorf("download path = %q, want %q", r.URL.Path, wantPath)
 		}

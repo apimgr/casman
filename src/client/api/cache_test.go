@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -36,7 +37,7 @@ func TestResponseCacheReusesPrivateSuccessfulGETResponses(t *testing.T) {
 		t.Fatalf("cache response/count = %q/%q and %d; want same response and one request", first, second, requests.Load())
 	}
 	info, err := os.Stat(directory)
-	if err != nil || info.Mode().Perm() != 0o700 {
+	if err != nil || runtime.GOOS != "windows" && info.Mode().Perm() != 0o700 {
 		t.Fatalf("cache directory permissions = %v, %v; want 0700", info, err)
 	}
 	entries, err := os.ReadDir(directory)
@@ -44,7 +45,7 @@ func TestResponseCacheReusesPrivateSuccessfulGETResponses(t *testing.T) {
 		t.Fatalf("cache entries = %d, %v; want one entry", len(entries), err)
 	}
 	fileInfo, err := entries[0].Info()
-	if err != nil || fileInfo.Mode().Perm() != 0o600 {
+	if err != nil || runtime.GOOS != "windows" && fileInfo.Mode().Perm() != 0o600 {
 		t.Fatalf("cache file permissions = %v, %v; want 0600", fileInfo, err)
 	}
 

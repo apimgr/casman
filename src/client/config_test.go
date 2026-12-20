@@ -16,6 +16,7 @@ import (
 func TestResolveClientConfigPath(t *testing.T) {
 	base := t.TempDir()
 	t.Setenv("HOME", base)
+	t.Setenv("USERPROFILE", base)
 	t.Setenv("APPDATA", base)
 	defaultPath, err := defaultClientConfigPath()
 	if err != nil {

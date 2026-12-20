@@ -3,6 +3,7 @@ package logging
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -27,11 +28,11 @@ func TestLoggerWritesPlainTextWithPrivatePermissions(t *testing.T) {
 		t.Fatalf("log content is incomplete or not plain text: %q", content)
 	}
 	fileInfo, err := os.Stat(path)
-	if err != nil || fileInfo.Mode().Perm() != 0o600 {
+	if err != nil || runtime.GOOS != "windows" && fileInfo.Mode().Perm() != 0o600 {
 		t.Fatalf("log file permissions = %v, %v; want 0600", fileInfo, err)
 	}
 	dirInfo, err := os.Stat(filepath.Dir(path))
-	if err != nil || dirInfo.Mode().Perm() != 0o700 {
+	if err != nil || runtime.GOOS != "windows" && dirInfo.Mode().Perm() != 0o700 {
 		t.Fatalf("log directory permissions = %v, %v; want 0700", dirInfo, err)
 	}
 }
