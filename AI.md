@@ -12062,6 +12062,8 @@ A start as a regular user (step 9) runs steps 2 and 3 for its own paths on every
 
 **The server binary handles ALL initialization. No external scripts needed.**
 
+**Order rule for every ordered list of this specification (the startup steps, the schema step, shutdown, update and restore flows).** A step uses only what an earlier step has already produced: a directory, a file, a mode, a configuration value, a table, a column, a listener, a secret. Before a step is written or moved, list what it reads and which step produces it; when the producer comes later, the step moves after it. An order error is never retried, ignored or repaired by a second pass. Every ordered sequence has a test that runs it from (a) an empty installation and (b) an installation of the previous release (an older schema, missing files, wrong modes) and asserts a clean start, because an order bug shows only on the shape the author did not start from.
+
 ```
 PHASE 1: Parse and handle immediate-exit flags (NO startup)
 ──────────────────────────────────────────────────────────
@@ -15393,36 +15395,60 @@ See **Full Database Schema Summary** section in PART 5 for full table definition
 **No migration files. No version tracking. All schema changes are idempotent and run on every startup.**
 
 ```go
-// EnsureSchema runs on startup - creates tables and applies updates
-// Safe to run multiple times (idempotent)
+// EnsureSchema runs on startup: four phases, always in this order, each idempotent
 func EnsureSchema(db *sql.DB) error {
-    // 1. Create tables (idempotent)
-    for _, stmt := range createStatements {
+    // Phase 1: create the missing tables, a referenced table before the tables that reference it
+    for _, stmt := range createTables {
         if _, err := db.Exec(stmt); err != nil {
             return fmt.Errorf("create table: %w", err)
         }
     }
 
-    // 2. Apply schema updates (idempotent)
-    for _, stmt := range schemaUpdates {
+    // Phase 2: add the columns that a table created by an older release lacks
+    for _, stmt := range addColumns {
         if _, err := db.Exec(stmt); err != nil {
             // Ignore "column already exists" errors
             if !isColumnExistsError(err) {
-                return fmt.Errorf("schema update: %w", err)
+                return fmt.Errorf("add column: %w", err)
             }
+        }
+    }
+
+    // Phase 3: data migrations and key rewrites (they read the columns of phase 2)
+    if err := migrateData(db); err != nil {
+        return fmt.Errorf("migrate data: %w", err)
+    }
+
+    // Phase 4: indexes, views and triggers (they name the columns of phase 2)
+    for _, stmt := range createIndexes {
+        if _, err := db.Exec(stmt); err != nil {
+            return fmt.Errorf("create index: %w", err)
         }
     }
 
     return nil
 }
 
-// Schema updates - each statement is idempotent
-var schemaUpdates = []string{
-    // v1.1.0 - Add index for performance
-    `CREATE INDEX IF NOT EXISTS idx_rate_limits_window ON rate_limits(window_start)`,
+// Phase 1 statements - v1.3.0 adds the table user_notes
+var createTables = []string{
+    `CREATE TABLE IF NOT EXISTS user_notes (
+        id INTEGER PRIMARY KEY,
+        user_id INTEGER NOT NULL,
+        body TEXT NOT NULL,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    )`,
+}
 
-    // v1.2.0 - Add new audit category index
-    `CREATE INDEX IF NOT EXISTS idx_audit_category ON audit_log(category)`
+// Phase 2 statements - each runs once and a repeat is ignored by isColumnExistsError
+var addColumns = []string{
+    // v1.1.0 - Add org_visibility column
+    `ALTER TABLE users ADD COLUMN org_visibility INTEGER NOT NULL DEFAULT 1`,
+}
+
+// Phase 4 statements - each is idempotent through IF NOT EXISTS
+var createIndexes = []string{
+    // v1.2.0 - Add index for performance
+    `CREATE INDEX IF NOT EXISTS idx_users_visibility ON users(visibility)`,
 }
 
 // isColumnExistsError checks if error is "column already exists"
@@ -15447,7 +15473,7 @@ func isColumnExistsError(err error) bool {
 | **Defaults required** | New columns must have `DEFAULT` or be nullable |
 | **No renames of a project's own columns** | Add new column, migrate data in app code, deprecate old ("Handling Column Renames"). The one exception is a column this specification itself renames to its canonical name ("Canonical Column Renames") |
 | **Existing key types stay** | A primary key's type is never converted and a table is never rebuilt. A database created with another key type for a table (for example a text `scheduler_history.id`) keeps it; fresh databases use the canonical definition, and code treats such a key as an opaque value read through the driver, never as an integer it computes |
-| **Order inside one migration run** | Create missing tables first, then `ADD COLUMN` for every column the canonical schema added to a table that already exists, and only then create indexes, constraints and anything else that names those columns. `CREATE TABLE IF NOT EXISTS` never alters an existing table, so a statement that names a new column (an index, a view, a default) before its `ADD COLUMN` fails with "no such column" on every upgraded database. Each step checks the table's column list before it acts, so the run is idempotent |
+| **Order of the schema step** | Four phases, always in this order, at every start: (1) create the missing tables (`CREATE TABLE IF NOT EXISTS`), a table that other tables reference before those tables (this specification's own tables before the project's tables that reference them; a foreign key inside one database file; a logical reference to another file has no order); (2) `ADD COLUMN` for every column the canonical schema added to a table that already exists; (3) data migrations and key and hash rewrites, which read the columns of phase 2; (4) indexes, unique indexes, views and triggers, which name those columns. `CREATE TABLE IF NOT EXISTS` never alters an existing table, so a statement that names a new column (an index, a view, a default) before its `ADD COLUMN` fails with "no such column" on every upgraded database. **The listings of this specification show a table's indexes right below its `CREATE TABLE` for reading; they are NOT a script order.** The schema step takes every `CREATE INDEX`, `CREATE UNIQUE INDEX`, view and trigger out of the listing and runs it in phase 4, never in the statement list of its table (for example `idx_admin_sessions_idp` names `idp_sid`, a column that an upgraded `admin_sessions` gets in phase 2). Each step checks the table's column list before it acts, so the run is idempotent. **Test:** a schema test builds a database from the previous release's table shapes (each column added since left out), runs the schema step twice and asserts that both runs succeed and that every canonical column and index exists afterwards |
 | **Upgrades never need an operator command** | Every migration, including the legacy-key and rename migrations below, runs automatically in the schema step at every start and finishes on its own. Startup never refuses to start and never prints "run this command first": a container that exits on an upgrade restarts forever. A migration that truly cannot proceed logs ONE error naming the table and the statement, and the server starts degraded (`maintenance` status) rather than exiting. The one exception is the one-time adoption of an installation that predates this template ("Canonical Column Renames"): the adopting project writes it, the maintainer runs it ONCE by hand with the old binary STOPPED and before the first start of the new binary, and it lies outside this guarantee because no upgrade of a project built on this template ever needs it |
 | **Comments in code** | Note version that introduced each change |
 
