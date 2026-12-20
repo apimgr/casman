@@ -707,6 +707,9 @@ func NewWithStartup(cfg *config.Config, version, commitID, buildDate string, sta
 		if failure, ok := cfg.RuntimeOverrides["startup.update_failure"].(map[string]string); ok {
 			s.recordUpdateFailure(failure["version"], errors.New(failure["reason"]))
 		}
+		if notice, ok := cfg.RuntimeOverrides["startup.windows_rollback_notice"].(map[string]string); ok {
+			s.dispatchWindowsRollbackNotice(notice)
+		}
 	}
 	s.dispatchStartupUpdateNotice()
 	s.healthMonitor = notify.NewHealthMonitor(s.notifier)

@@ -23,8 +23,14 @@ type windowsUpdatePending struct {
 	AttemptedVersion string `json:"attempted_version"`
 	InstallPath      string `json:"install_path"`
 	Attempt          string `json:"attempt"`
-	AttemptConsumed  bool   `json:"attempt_consumed"`
 	WriterSID        string `json:"writer_sid"`
+}
+
+type windowsRollbackNotification struct {
+	PreviousVersion string `json:"previous_version"`
+	Version         string `json:"version"`
+	FailureStage    string `json:"failure_stage"`
+	Reason          string `json:"reason"`
 }
 
 // WindowsUpdateIsPending reports whether startup still needs to finalize or roll back an update.
@@ -75,6 +81,15 @@ func BeginWindowsUpdateAttempt(executable, dataDir, previousVersion, attemptedVe
 	if err := os.Remove(readyPath); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return fmt.Errorf("remove stale Windows update readiness marker: %w", err)
 	}
+	attemptPath := filepath.Join(updateDir, attemptedVersion+".attempt")
+	consumedAttemptPath := attemptPath + ".consumed"
+	for _, markerPath := range []string{attemptPath, consumedAttemptPath} {
+		if _, err := os.Lstat(markerPath); err == nil {
+			return errors.New("a Windows update attempt marker already exists")
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+	}
 	record := windowsUpdatePending{
 		PreviousVersion: previousVersion, AttemptedVersion: attemptedVersion,
 		InstallPath: installPath, Attempt: attemptedVersion, WriterSID: writerSID.String(),
@@ -83,21 +98,9 @@ func BeginWindowsUpdateAttempt(executable, dataDir, previousVersion, attemptedVe
 	if err != nil {
 		return err
 	}
-	consumedRecord := record
-	consumedRecord.AttemptConsumed = true
-	consumedEncoded, err := json.Marshal(consumedRecord)
-	if err != nil {
-		return err
-	}
 	path := installPath + ".update-pending.json"
-	consumedPath := path + ".consumed"
 	if _, err := os.Lstat(path); err == nil {
 		return errors.New("a Windows update is already pending")
-	} else if !errors.Is(err, os.ErrNotExist) {
-		return err
-	}
-	if _, err := os.Lstat(consumedPath); err == nil {
-		return errors.New("a Windows update handoff is already staged")
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
@@ -108,14 +111,9 @@ func BeginWindowsUpdateAttempt(executable, dataDir, previousVersion, attemptedVe
 		_ = os.Remove(path)
 		return fmt.Errorf("protect Windows update handoff record: %w", err)
 	}
-	if err := writeWindowsPrivateAtomic(consumedPath, append(consumedEncoded, '\n')); err != nil {
+	if err := writeWindowsAttemptMarker(attemptPath, attemptedVersion); err != nil {
 		_ = os.Remove(path)
-		return fmt.Errorf("prepare one-shot Windows update handoff: %w", err)
-	}
-	if err := protectWindowsUpdatePendingFile(consumedPath); err != nil {
-		_ = os.Remove(path)
-		_ = os.Remove(consumedPath)
-		return fmt.Errorf("protect one-shot Windows update handoff: %w", err)
+		return fmt.Errorf("write one-shot Windows update attempt marker: %w", err)
 	}
 	return nil
 }
@@ -156,41 +154,38 @@ func PrepareWindowsUpdateStartup(executable, dataDir, configDir, runningVersion 
 	if err := verifyWindowsUpdatePendingOwner(pendingPath, record); err != nil {
 		return false, err
 	}
-	if record.AttemptedVersion == runningVersion && !record.AttemptConsumed {
-		consumedPath := pendingPath + ".consumed"
-		consumedInfo, err := os.Lstat(consumedPath)
-		if err != nil || !consumedInfo.Mode().IsRegular() || consumedInfo.Mode()&os.ModeSymlink != 0 || consumedInfo.Size() > 16<<10 {
-			return false, errors.New("one-shot Windows update handoff is missing or invalid")
-		}
-		consumedData, err := readWindowsRegularFile(consumedPath, 16<<10)
-		if err != nil {
-			return false, err
-		}
-		var consumed windowsUpdatePending
-		if err := json.Unmarshal(consumedData, &consumed); err != nil || !consumed.AttemptConsumed || consumed.Attempt != record.Attempt || consumed.AttemptedVersion != record.AttemptedVersion || consumed.WriterSID != record.WriterSID || filepath.Clean(consumed.InstallPath) != filepath.Clean(path) {
-			return false, errors.New("one-shot Windows update handoff does not match the pending record")
-		}
-		if err := verifyWindowsUpdatePendingOwner(consumedPath, consumed); err != nil {
-			return false, err
-		}
-		if err := replaceWindowsRollbackFile(consumedPath, pendingPath); err != nil {
-			return false, fmt.Errorf("consume Windows update handoff record: %w", err)
-		}
-		return true, nil
-	}
 	updateDir, err := prepareServerUpdateDirectory(dataDir)
 	if err != nil {
 		return false, err
 	}
 	readyPath := filepath.Join(updateDir, record.AttemptedVersion+".ready")
-	if record.AttemptedVersion == runningVersion && record.AttemptConsumed && windowsUpdateReady(readyPath, record.AttemptedVersion) {
-		if !elevated {
-			return false, nil
+	attemptPath := filepath.Join(updateDir, record.AttemptedVersion+".attempt")
+	consumedAttemptPath := attemptPath + ".consumed"
+	if record.AttemptedVersion == runningVersion {
+		if _, err := os.Lstat(attemptPath); err == nil {
+			if _, consumedErr := os.Lstat(consumedAttemptPath); !errors.Is(consumedErr, os.ErrNotExist) {
+				return false, errors.New("Windows update attempt marker has already been consumed")
+			}
+			if !windowsUpdateAttemptMarker(attemptPath, record.AttemptedVersion) {
+				return false, errors.New("Windows update attempt marker is invalid")
+			}
+			if err := os.Rename(attemptPath, consumedAttemptPath); err != nil {
+				return false, fmt.Errorf("consume Windows update attempt marker: %w", err)
+			}
+			return true, nil
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return false, err
 		}
-		if err := finalizeWindowsUpdateAttempt(pendingPath, readyPath, configDir, elevated); err != nil {
-			return false, fmt.Errorf("finalize Windows update: %w", err)
+		if _, err := os.Lstat(consumedAttemptPath); err == nil {
+			if !windowsUpdateAttemptMarker(consumedAttemptPath, record.AttemptedVersion) {
+				return false, errors.New("consumed Windows update attempt marker is invalid")
+			}
+			if windowsUpdateReady(readyPath, record.AttemptedVersion) {
+				return false, nil
+			}
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return false, err
 		}
-		return false, nil
 	}
 	if !elevated {
 		return false, errors.New("an unhealthy Windows update requires an elevated startup for rollback")
@@ -199,7 +194,7 @@ func PrepareWindowsUpdateStartup(executable, dataDir, configDir, runningVersion 
 	if err != nil {
 		return false, err
 	}
-	if err := recoverPendingWindowsUpdate(path, configDir, pendingPath, pendingPath+".consumed", readyPath); err != nil {
+	if err := recoverPendingWindowsUpdate(path, configDir, pendingPath, readyPath); err != nil {
 		return false, fmt.Errorf("restore previous Windows server binary: %w", err)
 	}
 	if serviceWasRunning {
@@ -214,7 +209,7 @@ func PrepareWindowsUpdateStartup(executable, dataDir, configDir, runningVersion 
 	return false, ErrWindowsUpdateRecovered
 }
 
-func recoverPendingWindowsUpdate(executable, configDir, pendingPath, consumedPath, readyPath string) error {
+func recoverPendingWindowsUpdate(executable, configDir, pendingPath, readyPath string) error {
 	sid, err := currentWindowsSID()
 	if err != nil {
 		return err
@@ -243,13 +238,54 @@ func recoverPendingWindowsUpdate(executable, configDir, pendingPath, consumedPat
 	if err := restoreWindowsSnapshot(executable, snapshot, metadata.SHA256); err != nil {
 		return err
 	}
-	paths := []string{pendingPath, consumedPath, readyPath, snapshot, slot.metadataPath, slot.journalPath}
+	version := strings.TrimSuffix(filepath.Base(readyPath), ".ready")
+	updateDir := filepath.Dir(readyPath)
+	paths := []string{pendingPath, pendingPath + ".consumed", readyPath, filepath.Join(updateDir, version+".attempt"), filepath.Join(updateDir, version+".attempt.consumed"), snapshot, slot.metadataPath, slot.journalPath}
 	if slot.system {
 		paths = append(paths, windowsRollbackBackupPath(slot))
 	}
 	for _, path := range paths {
 		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return fmt.Errorf("remove completed Windows update recovery state: %w", err)
+		}
+	}
+	return nil
+}
+
+func windowsUpdateAttemptMarker(path, version string) bool {
+	info, err := os.Lstat(path)
+	if err != nil || !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 || info.Size() > 128 {
+		return false
+	}
+	data, err := readWindowsRegularFile(path, 128)
+	if err != nil || strings.TrimSuffix(string(data), "\n") != version {
+		return false
+	}
+	owner, err := windowsOwner(path)
+	current, currentErr := currentWindowsSID()
+	return err == nil && currentErr == nil && owner != nil && owner.Equals(current)
+}
+
+func writeWindowsAttemptMarker(path, version string) error {
+	if strings.TrimSpace(version) == "" || filepath.Base(version) != version {
+		return errors.New("Windows update attempt version is invalid")
+	}
+	if err := writeWindowsPrivateAtomic(path, []byte(version+"\n")); err != nil {
+		return err
+	}
+	if err := protectWindowsUpdateReadyFile(path); err != nil {
+		_ = os.Remove(path)
+		return err
+	}
+	serviceSID, err := configuredWindowsServiceSID()
+	if err != nil {
+		_ = os.Remove(path)
+		return err
+	}
+	if serviceSID != nil {
+		if err := windows.SetNamedSecurityInfo(path, windows.SE_FILE_OBJECT, windows.OWNER_SECURITY_INFORMATION, serviceSID, nil, nil, nil); err != nil {
+			_ = os.Remove(path)
+			return err
 		}
 	}
 	return nil
@@ -439,7 +475,14 @@ func finalizeWindowsUpdateAttempt(pendingPath, readyPath, configDir string, elev
 	if err != nil {
 		return err
 	}
-	paths := []string{snapshotPath, slot.metadataPath, slot.journalPath, pendingPath, pendingPath + ".consumed", readyPath}
+	version := strings.TrimSuffix(filepath.Base(readyPath), ".ready")
+	updateDir := filepath.Dir(readyPath)
+	paths := []string{
+		snapshotPath, slot.metadataPath, slot.journalPath, pendingPath,
+		pendingPath + ".consumed", readyPath,
+		filepath.Join(updateDir, version+".attempt"),
+		filepath.Join(updateDir, version+".attempt.consumed"),
+	}
 	if slot.system {
 		paths = append(paths, windowsRollbackBackupPath(slot))
 	}
@@ -447,6 +490,117 @@ func finalizeWindowsUpdateAttempt(pendingPath, readyPath, configDir string, elev
 		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return err
 		}
+	}
+	return nil
+}
+
+// ReadWindowsRollbackNotification returns the pending one-shot rollback notice.
+func ReadWindowsRollbackNotification(dataDir string) (map[string]string, bool, error) {
+	updateDir, err := existingWindowsUpdateDirectory(dataDir)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, false, nil
+	}
+	if err != nil {
+		return nil, false, err
+	}
+	entries, err := os.ReadDir(updateDir)
+	if err != nil {
+		return nil, false, err
+	}
+	var marker string
+	for _, entry := range entries {
+		if strings.HasSuffix(entry.Name(), ".rolled_back") {
+			if marker == "" {
+				marker = entry.Name()
+			}
+		}
+	}
+	if marker == "" {
+		return nil, false, nil
+	}
+	version := strings.TrimSuffix(marker, ".rolled_back")
+	if strings.TrimSpace(version) == "" || filepath.Base(version) != version || len(version) > 64 {
+		return nil, false, errors.New("Windows rollback notification filename is invalid")
+	}
+	path := filepath.Join(updateDir, marker)
+	info, err := os.Lstat(path)
+	if err != nil {
+		return nil, false, err
+	}
+	if !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 || info.Size() > 4096 {
+		return nil, false, errors.New("Windows rollback notification is not a regular bounded file")
+	}
+	owner, err := windowsOwner(path)
+	current, sidErr := currentWindowsSID()
+	if err != nil || sidErr != nil || owner == nil || !owner.Equals(current) {
+		return nil, false, errors.New("Windows rollback notification owner is invalid")
+	}
+	data, err := readWindowsRegularFile(path, 4096)
+	if err != nil {
+		return nil, false, err
+	}
+	var notice windowsRollbackNotification
+	if err := json.Unmarshal(data, &notice); err != nil || notice.Version != version || strings.TrimSpace(notice.PreviousVersion) == "" || len(notice.PreviousVersion) > 64 || windowsRollbackReason(notice.FailureStage) == "" || notice.Reason != windowsRollbackReason(notice.FailureStage) {
+		return nil, false, errors.New("Windows rollback notification contents are invalid")
+	}
+	return map[string]string{
+		"previous_version": notice.PreviousVersion,
+		"version":          notice.Version,
+		"failure_stage":    notice.FailureStage,
+		"reason":           notice.Reason,
+	}, true, nil
+}
+
+// AcknowledgeWindowsRollbackNotification removes a notice after dispatch.
+func AcknowledgeWindowsRollbackNotification(dataDir, attemptedVersion string) error {
+	notice, found, err := ReadWindowsRollbackNotification(dataDir)
+	if err != nil {
+		return err
+	}
+	if !found {
+		return nil
+	}
+	if notice["version"] != attemptedVersion {
+		return errors.New("Windows rollback notification version does not match")
+	}
+	path := filepath.Join(dataDir, "update", attemptedVersion+".rolled_back")
+	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return nil
+}
+
+func writeWindowsRollbackNotification(updateDir string, notice windowsRollbackNotification) error {
+	if strings.TrimSpace(notice.Version) == "" || filepath.Base(notice.Version) != notice.Version || windowsRollbackReason(notice.FailureStage) == "" || notice.Reason != windowsRollbackReason(notice.FailureStage) || strings.TrimSpace(notice.PreviousVersion) == "" {
+		return errors.New("Windows rollback notification fields are invalid")
+	}
+	data, err := json.Marshal(notice)
+	if err != nil {
+		return err
+	}
+	path := filepath.Join(updateDir, notice.Version+".rolled_back")
+	if err := writeWindowsPrivateAtomic(path, append(data, '\n')); err != nil {
+		return err
+	}
+	if err := protectWindowsUpdateReadyFile(path); err != nil {
+		_ = os.Remove(path)
+		return err
+	}
+	owner, err := configuredWindowsServiceSID()
+	if err != nil {
+		_ = os.Remove(path)
+		return err
+	}
+	if owner == nil {
+		owner, err = currentWindowsSID()
+		if err != nil {
+			_ = os.Remove(path)
+			return err
+		}
+	}
+	if err := windows.SetNamedSecurityInfo(path, windows.SE_FILE_OBJECT, windows.OWNER_SECURITY_INFORMATION, owner, nil, nil, nil); err != nil {
+		_ = os.Remove(path)
+		return err
 	}
 	return nil
 }

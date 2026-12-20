@@ -186,6 +186,27 @@ func (s *Server) recordUpdateFailure(version string, failure error) {
 	}
 }
 
+func (s *Server) dispatchWindowsRollbackNotice(notice map[string]string) {
+	if s == nil {
+		return
+	}
+	version := strings.TrimSpace(notice["version"])
+	previousVersion := strings.TrimSpace(notice["previous_version"])
+	failureStage := strings.TrimSpace(notice["failure_stage"])
+	reason := strings.TrimSpace(notice["reason"])
+	if version == "" || previousVersion == "" || failureStage == "" || reason == "" {
+		log.Printf("WARNING: Windows rollback notification record is incomplete")
+		return
+	}
+	if s.notifier == nil {
+		return
+	}
+	s.notifier.UpdateFailed(version, fmt.Sprintf("Previous version %s; failure stage %s; %s", previousVersion, failureStage, reason))
+	if err := updater.AcknowledgeWindowsRollbackNotification(s.cfg.Paths.DataDir, version); err != nil {
+		log.Printf("WARNING: could not remove Windows rollback notification marker for version %s: %v", version, err)
+	}
+}
+
 func (s *Server) requestUpdateRestart() {
 	if s == nil || s.updateRestart == nil {
 		return

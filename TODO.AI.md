@@ -298,16 +298,20 @@ coverage before synchronizing the sitemap and user documentation.
   for interrupted activation, partially completed cleanup, and preservation of
   recovery evidence on restore failure; recovery removes its journal before a
   system backup so a second recovery remains possible. The updater test binary
-  cross-compiles for amd64 and arm64. The Windows VSA handoff now grants access
-  only on the pending-record files, pre-creates the consumed form, and atomically
-  renames it over the record so the service does not need Program Files directory
-  write access. The elevated manual updater now waits up to 60 seconds for the
-  VSA candidate's readiness marker, finalizes on success, and restores/restarts
-  the prior service on timeout; the CLI records `update.installed` and
-  `update.failed` audit events. Windows runtime acceptance of the VSA ACL and
-  recovery lifecycle, the required operator notification for this standalone
-  manual-update path, and the complete prescribed test, lint, build and
-  documentation gates remain required. The SCM dispatcher
+  cross-compiles for amd64 and arm64. The Windows VSA handoff writes a service-
+  owned `{new_version}.attempt` marker in the data update directory before SCM
+  restart; the candidate consumes it with one atomic rename to `.attempt.consumed`
+  and runs the readiness watchdog. The elevated manual updater waits 90 seconds
+  for readiness, finalizes on success, or restores and restarts the prior
+  service on failure. The CLI records `update.rollback_started` and either
+  `update.rolled_back` or `update.rollback_failed` with both versions, stage,
+  and a sanitized reason. A `.rolled_back` marker carries the same safe details
+  to the restarted service, which sends `update_failed` once and removes the
+  marker. Tests cover marker validation, one-shot consumption, notification
+  content, and acknowledgement; the full Docker test and lint gates pass, and
+  Windows updater test binaries cross-compile for amd64 and arm64. Windows
+  runtime acceptance of VSA ACLs and the complete hosted CI/CD and documentation
+  gates remain required. The SCM dispatcher
   reports pending/running/stopping states, uses a cancellable server context,
   and signals Running after listener readiness; runtime acceptance is pending.
 - [ ] Complete validation and parity review of the required five-provider CI/CD

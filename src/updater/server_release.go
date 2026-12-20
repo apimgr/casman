@@ -45,6 +45,9 @@ type ServerRelease struct {
 	AssetSize   int64
 }
 
+// UpdateRollbackAudit records an update rollback event before the restored service starts.
+type UpdateRollbackAudit func(action string, details map[string]string, success bool) error
+
 // ServerReleaseClient fetches the official GitHub release catalog with bounded,
 // same-origin HTTPS requests.
 type ServerReleaseClient struct {

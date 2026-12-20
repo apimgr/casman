@@ -67,6 +67,108 @@ func TestWindowsUserRollbackSlotPersistsProtectedSnapshot(t *testing.T) {
 	}
 }
 
+func TestWindowsUpdateAttemptMarkerIsConsumedOnce(t *testing.T) {
+	dataDir := t.TempDir()
+	configDir := t.TempDir()
+	updateDir := filepath.Join(dataDir, "update")
+	if err := os.Mkdir(updateDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	executable := filepath.Join(t.TempDir(), "casman.exe")
+	if err := os.WriteFile(executable, []byte("candidate"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := BeginWindowsUpdateAttempt(executable, dataDir, "v1.2.2", "v1.2.3"); err != nil {
+		t.Fatal(err)
+	}
+	started, err := PrepareWindowsUpdateStartup(executable, dataDir, configDir, "v1.2.3", false)
+	if err != nil || !started {
+		t.Fatalf("first candidate startup = (%t, %v), want (true, nil)", started, err)
+	}
+	if _, err := os.Lstat(filepath.Join(updateDir, "v1.2.3.attempt")); !os.IsNotExist(err) {
+		t.Fatalf("unconsumed attempt marker remains: %v", err)
+	}
+	if !windowsUpdateAttemptMarker(filepath.Join(updateDir, "v1.2.3.attempt.consumed"), "v1.2.3") {
+		t.Fatal("consumed attempt marker is missing or invalid")
+	}
+	if err := MarkWindowsUpdateReady(dataDir, "v1.2.3"); err != nil {
+		t.Fatal(err)
+	}
+	started, err = PrepareWindowsUpdateStartup(executable, dataDir, configDir, "v1.2.3", false)
+	if err != nil || started {
+		t.Fatalf("ready candidate restart = (%t, %v), want (false, nil)", started, err)
+	}
+}
+
+func TestWindowsRollbackNotificationIsValidatedAndAcknowledgedOnce(t *testing.T) {
+	dataDir := t.TempDir()
+	updateDir := filepath.Join(dataDir, "update")
+	if err := os.Mkdir(updateDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	notice := windowsRollbackNotification{
+		PreviousVersion: "v1.2.2", Version: "v1.2.3", FailureStage: "readiness",
+		Reason: "The updated server did not become ready and was rolled back.",
+	}
+	if err := writeWindowsRollbackNotification(updateDir, notice); err != nil {
+		t.Fatal(err)
+	}
+	values, found, err := ReadWindowsRollbackNotification(dataDir)
+	if err != nil || !found {
+		t.Fatalf("read rollback notification = (%v, %t, %v), want found", values, found, err)
+	}
+	if values["previous_version"] != "v1.2.2" || values["version"] != "v1.2.3" || values["failure_stage"] != "readiness" {
+		t.Fatalf("rollback notification values = %#v", values)
+	}
+	if err := AcknowledgeWindowsRollbackNotification(dataDir, "v1.2.2"); err == nil {
+		t.Fatal("acknowledged a notification for a different version")
+	}
+	values, found, err = ReadWindowsRollbackNotification(dataDir)
+	if err != nil || !found || values["version"] != "v1.2.3" {
+		t.Fatalf("mismatched acknowledgement removed notification: values=%v found=%t err=%v", values, found, err)
+	}
+	if err := AcknowledgeWindowsRollbackNotification(dataDir, "v1.2.3"); err != nil {
+		t.Fatal(err)
+	}
+	if _, found, err := ReadWindowsRollbackNotification(dataDir); err != nil || found {
+		t.Fatalf("notification remains after acknowledgement: found=%t err=%v", found, err)
+	}
+	serviceStartNotice := windowsRollbackNotification{
+		PreviousVersion: "v1.2.3", Version: "v1.2.4", FailureStage: "service_start",
+		Reason: windowsRollbackReason("service_start"),
+	}
+	if err := writeWindowsRollbackNotification(updateDir, serviceStartNotice); err != nil {
+		t.Fatal(err)
+	}
+	values, found, err = ReadWindowsRollbackNotification(dataDir)
+	if err != nil || !found || values["failure_stage"] != "service_start" {
+		t.Fatalf("service-start rollback notification = (%v, %t, %v)", values, found, err)
+	}
+}
+
+func TestWindowsRollbackNotificationRejectsUnsafePayload(t *testing.T) {
+	dataDir := t.TempDir()
+	updateDir := filepath.Join(dataDir, "update")
+	if err := os.Mkdir(updateDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(updateDir, "v1.2.3.rolled_back")
+	unsafe := windowsRollbackNotification{
+		PreviousVersion: "v1.2.2", Version: "v1.2.3", FailureStage: "readiness",
+		Reason: `failed at C:\Program Files\casman\casman.exe`,
+	}
+	data, err := json.Marshal(unsafe)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := writeWindowsPrivateAtomic(path, append(data, '\n')); err != nil {
+		t.Fatal(err)
+	}
+	if _, found, err := ReadWindowsRollbackNotification(dataDir); err == nil || found {
+		t.Fatalf("unsafe notification accepted: found=%t err=%v", found, err)
+	}
+}
+
 func TestWindowsRollbackActivationRecoversBeforeReplacement(t *testing.T) {
 	configDir := t.TempDir()
 	installedPath := filepath.Join(configDir, "casman.exe")

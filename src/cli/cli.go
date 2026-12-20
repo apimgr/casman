@@ -110,11 +110,21 @@ func run(binaryName string, args []string, metadata BuildMetadata, serviceContex
 		cfg.PathsResolved = true
 		startup := config.PeekStartupSettings(pathOverrides(cfg), startedElevated)
 		windowsUpdateAttempt := false
+		var windowsRollbackNotice map[string]string
 		if runtime.GOOS == "windows" {
 			executable, executableErr := os.Executable()
 			if executableErr != nil {
 				fmt.Fprintln(os.Stderr, startupText(startupLanguage, "staged_update_failed", map[string]string{"version": metadata.Version, "error": executableErr.Error()}))
 				return 1
+			}
+			var foundWindowsRollbackNotice bool
+			windowsRollbackNotice, foundWindowsRollbackNotice, executableErr = updater.ReadWindowsRollbackNotification(cfg.ResolvedPaths.DataDir)
+			if executableErr != nil {
+				fmt.Fprintln(os.Stderr, startupText(startupLanguage, "staged_update_failed", map[string]string{"version": metadata.Version, "error": executableErr.Error()}))
+				return 1
+			}
+			if !foundWindowsRollbackNotice {
+				windowsRollbackNotice = nil
 			}
 			windowsUpdateAttempt, executableErr = updater.PrepareWindowsUpdateStartup(executable, cfg.ResolvedPaths.DataDir, cfg.ResolvedPaths.ConfigDir, metadata.Version, startedElevated)
 			if executableErr != nil {
@@ -237,6 +247,9 @@ func run(binaryName string, args []string, metadata BuildMetadata, serviceContex
 		}
 		appConfig.RuntimeOverrides["startup.started_elevated"] = startedElevated
 		appConfig.RuntimeOverrides["startup.windows_update_attempt"] = windowsUpdateAttempt
+		if windowsRollbackNotice != nil {
+			appConfig.RuntimeOverrides["startup.windows_rollback_notice"] = windowsRollbackNotice
+		}
 		if startupUpdateFailure != nil {
 			appConfig.RuntimeOverrides["startup.update_failure"] = startupUpdateFailure
 		}
@@ -2534,23 +2547,23 @@ func appendPGPAudit(appCfg *config.Config, event, reason string) error {
 	})
 }
 
-func appendBackupAudit(appCfg *config.Config, action string, details map[string]string, success bool, language string) {
+func appendBackupAudit(appCfg *config.Config, action string, details map[string]string, success bool, language string) error {
 	if appCfg.Paths.LogDir == "" {
-		return
+		return errors.New("audit log directory is unavailable")
 	}
 	if err := os.MkdirAll(appCfg.Paths.LogDir, 0o700); err != nil {
 		log.Print(backupMaintenanceText(language, "audit_directory_failed", map[string]string{"error": err.Error()}))
-		return
+		return err
 	}
 	encoded, err := json.Marshal(details)
 	if err != nil {
 		log.Print(backupMaintenanceText(language, "audit_details_failed", map[string]string{"error": err.Error()}))
-		return
+		return err
 	}
 	writer, err := store.OpenAuditLog(appCfg.AuditLogPath())
 	if err != nil {
 		log.Print(backupMaintenanceText(language, "audit_log_unavailable", map[string]string{"error": err.Error()}))
-		return
+		return err
 	}
 	level := "info"
 	if !success {
@@ -2558,7 +2571,9 @@ func appendBackupAudit(appCfg *config.Config, action string, details map[string]
 	}
 	if _, err := writer.Append(store.AuditEvent{Level: level, Category: "system", Action: action, Source: "cli", ActorType: "operator", Details: string(encoded), Success: success}); err != nil {
 		log.Print(backupMaintenanceText(language, "audit_event_failed", map[string]string{"action": action, "error": err.Error()}))
+		return err
 	}
+	return nil
 }
 
 func handleMaintenanceBackup(cfg *CLIConfig, appCfg *config.Config) int {
@@ -3240,7 +3255,7 @@ func loadBackupManager(appCfg *config.Config, language string) (*backup.Manager,
 	manager.ConfigureTLSFiles(appCfg)
 	manager.ConfigureRemoteDatabase(appCfg.Server.Database)
 	manager.SetAuditLogger(func(action string, details map[string]string, success bool) {
-		appendBackupAudit(appCfg, action, details, success, language)
+		_ = appendBackupAudit(appCfg, action, details, success, language)
 	})
 	return manager, nil
 }
@@ -3340,20 +3355,21 @@ func handleUpdate(cfg *CLIConfig) int {
 		fmt.Fprint(os.Stderr, updateMaintenanceText(language, "unknown_command", map[string]string{"command": cfg.UpdateCmd}))
 		return 1
 	}
-	if err := updater.InstallManualServerRelease(ctx, selected, appCfg.Paths.DataDir, appCfg.Paths.ConfigDir, Version, BuildEpoch, branch); err != nil {
+	rollbackAudit := func(action string, details map[string]string, success bool) error {
+		return appendBackupAudit(appCfg, action, details, success, language)
+	}
+	if err := updater.InstallManualServerRelease(ctx, selected, appCfg.Paths.DataDir, appCfg.Paths.ConfigDir, Version, BuildEpoch, branch, rollbackAudit); err != nil {
 		if runtime.GOOS == "windows" {
-			appendBackupAudit(appCfg, "update.failed", map[string]string{
-				"previous_version": Version, "attempted_version": selected.Version,
-				"failure_stage": "manual_install", "reason": err.Error(),
-			}, false, language)
+			var rollbackErr *updater.UpdateRollbackError
+			if !errors.As(err, &rollbackErr) {
+				_ = appendBackupAudit(appCfg, "update.failed", map[string]string{
+					"previous_version": Version, "attempted_version": selected.Version,
+					"failure_stage": "manual_install", "reason": err.Error(),
+				}, false, language)
+			}
 		}
 		fmt.Fprintln(os.Stderr, updateMaintenanceText(language, "install_failed", map[string]string{"error": err.Error()}))
 		return 1
-	}
-	if runtime.GOOS == "windows" {
-		appendBackupAudit(appCfg, "update.installed", map[string]string{
-			"previous_version": Version, "new_version": selected.Version,
-		}, true, language)
 	}
 	return 0
 }

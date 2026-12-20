@@ -20,6 +20,22 @@ import (
 	"golang.org/x/sys/windows"
 )
 
+// UpdateRollbackError reports a manual update that entered rollback.
+type UpdateRollbackError struct {
+	PreviousVersion  string
+	AttemptedVersion string
+	FailureStage     string
+	Reason           string
+	RollbackFailed   bool
+}
+
+func (e *UpdateRollbackError) Error() string {
+	if e == nil {
+		return "server update rollback failed"
+	}
+	return e.Reason
+}
+
 type windowsRollbackMetadata struct {
 	Filename  string    `json:"filename"`
 	Version   string    `json:"version"`
@@ -36,7 +52,7 @@ func ApplyStagedServerUpdate(string, string, string, string, string) (string, er
 
 // InstallManualServerRelease installs a verified release only when the current
 // Windows user owns the executable and can write to its installation directory.
-func InstallManualServerRelease(ctx context.Context, release ServerRelease, dataDir, configDir, currentVersion, buildEpoch, channel string) error {
+func InstallManualServerRelease(ctx context.Context, release ServerRelease, dataDir, configDir, currentVersion, buildEpoch, channel string, audit UpdateRollbackAudit) error {
 	executable, err := os.Executable()
 	if err != nil {
 		return err
@@ -47,6 +63,9 @@ func InstallManualServerRelease(ctx context.Context, release ServerRelease, data
 	}
 	if pending {
 		return errors.New("a prior Windows update is pending startup verification")
+	}
+	if audit == nil {
+		return errors.New("manual Windows update requires an audit recorder")
 	}
 	if err := StageServerRelease(ctx, release, dataDir, nil); err != nil {
 		return err
@@ -62,7 +81,7 @@ func InstallManualServerRelease(ctx context.Context, release ServerRelease, data
 	if staged.Version == currentVersion {
 		return errors.New("selected update is not newer than the installed server")
 	}
-	return installWindowsServerBinary(updateDir, configDir, stagedPath, currentVersion, staged.Version, staged.SHA256)
+	return installWindowsServerBinary(updateDir, configDir, stagedPath, currentVersion, staged.Version, staged.SHA256, audit)
 }
 
 func verifyWindowsStagedServerUpdate(dataDir, currentVersion, buildEpoch, channel string) (string, string, stagedServerUpdate, error) {
@@ -252,7 +271,7 @@ func validateWindowsManualInstall(executable string, currentSID *windows.SID) er
 	return errors.Join(closeErr, removeErr)
 }
 
-func installWindowsServerBinary(updateDir, configDir, stagedPath, previousVersion, newVersion, expectedHash string) error {
+func installWindowsServerBinary(updateDir, configDir, stagedPath, previousVersion, newVersion, expectedHash string, audit UpdateRollbackAudit) error {
 	executable, err := os.Executable()
 	if err != nil {
 		return err
@@ -391,24 +410,22 @@ func installWindowsServerBinary(updateDir, configDir, stagedPath, previousVersio
 		_ = os.Remove(installCopy)
 		return err
 	}
-	serviceStopped, err := stopWindowsServiceForUpdate()
-	if err != nil {
-		_ = restoreWindowsSnapshot(executable, snapshotPath, metadata.SHA256)
-		storeErr := restoreWindowsRollbackSlot(slot, snapshotPath, backupPath, previousMetadataBytes, previousErr)
-		_ = os.Remove(installCopy)
-		return errors.Join(err, storeErr)
-	}
 	if err := BeginWindowsUpdateAttempt(executable, filepath.Dir(updateDir), previousVersion, newVersion); err != nil {
 		_ = restoreWindowsSnapshot(executable, snapshotPath, metadata.SHA256)
 		storeErr := restoreWindowsRollbackSlot(slot, snapshotPath, backupPath, previousMetadataBytes, previousErr)
 		_ = os.Remove(installCopy)
-		if serviceStopped {
-			_ = startWindowsServiceAfterUpdate()
-		}
+		return errors.Join(err, storeErr)
+	}
+	serviceStopped, err := stopWindowsServiceForUpdate()
+	if err != nil {
+		_ = removeWindowsUpdateHandoff(executable, updateDir, newVersion)
+		_ = restoreWindowsSnapshot(executable, snapshotPath, metadata.SHA256)
+		storeErr := restoreWindowsRollbackSlot(slot, snapshotPath, backupPath, previousMetadataBytes, previousErr)
+		_ = os.Remove(installCopy)
 		return errors.Join(err, storeErr)
 	}
 	if err := ReplaceBinary(executable, installCopy); err != nil {
-		_ = os.Remove(executable + ".update-pending.json")
+		_ = removeWindowsUpdateHandoff(executable, updateDir, newVersion)
 		_ = os.Remove(installCopy)
 		_ = restoreWindowsSnapshot(executable, snapshotPath, metadata.SHA256)
 		storeErr := restoreWindowsRollbackSlot(slot, snapshotPath, backupPath, previousMetadataBytes, previousErr)
@@ -419,12 +436,16 @@ func installWindowsServerBinary(updateDir, configDir, stagedPath, previousVersio
 	}
 	if serviceStopped {
 		if err := startWindowsServiceAfterUpdate(); err != nil {
-			return rollbackUnhealthyWindowsCandidate(executable, configDir, updateDir, newVersion, err)
+			return rollbackUnhealthyWindowsCandidate(executable, configDir, updateDir, previousVersion, newVersion, "service_start", err, audit)
 		}
 		readyPath := filepath.Join(updateDir, newVersion+".ready")
-		if err := waitForWindowsUpdateReady(readyPath, newVersion, 60*time.Second); err != nil {
-			return rollbackUnhealthyWindowsCandidate(executable, configDir, updateDir, newVersion, err)
+		if err := waitForWindowsUpdateReady(readyPath, newVersion, 90*time.Second); err != nil {
+			return rollbackUnhealthyWindowsCandidate(executable, configDir, updateDir, previousVersion, newVersion, "readiness", err, audit)
 		}
+		_ = audit("update.installed", map[string]string{
+			"previous_version": previousVersion,
+			"new_version":      newVersion,
+		}, true)
 		if err := finalizeWindowsUpdateAttempt(executable+".update-pending.json", readyPath, configDir, true); err != nil {
 			return fmt.Errorf("candidate became ready but Windows update finalization failed: %w", err)
 		}
@@ -445,20 +466,90 @@ func installWindowsServerBinary(updateDir, configDir, stagedPath, previousVersio
 	return fmt.Errorf("restart returned without replacing the current process for version %s", newVersion)
 }
 
-func rollbackUnhealthyWindowsCandidate(executable, configDir, updateDir, version string, cause error) error {
-	readinessErr := fmt.Errorf("Windows candidate %s failed readiness: %w", version, cause)
+func rollbackUnhealthyWindowsCandidate(executable, configDir, updateDir, previousVersion, version, failureStage string, cause error, audit UpdateRollbackAudit) error {
+	_ = cause
+	details := map[string]string{
+		"previous_version":  previousVersion,
+		"attempted_version": version,
+		"failure_stage":     failureStage,
+		"reason":            windowsRollbackReason(failureStage),
+	}
+	startedAuditErr := audit("update.rollback_started", details, true)
+	failed := func(stage, reason string) error {
+		failureDetails := map[string]string{
+			"previous_version":  previousVersion,
+			"attempted_version": version,
+			"failure_stage":     stage,
+			"reason":            reason,
+		}
+		_ = audit("update.rollback_failed", failureDetails, false)
+		return &UpdateRollbackError{PreviousVersion: previousVersion, AttemptedVersion: version, FailureStage: stage, Reason: reason, RollbackFailed: true}
+	}
+	pendingPath := executable + ".update-pending.json"
+	pendingData, err := readWindowsRegularFile(pendingPath, 16<<10)
+	var record windowsUpdatePending
+	if err != nil || json.Unmarshal(pendingData, &record) != nil || record.AttemptedVersion != version {
+		return failed("restore_binary", "Windows update rollback metadata could not be verified.")
+	}
+	previousVersion = record.PreviousVersion
+	details["previous_version"] = previousVersion
 	_, stopErr := stopWindowsServiceForUpdate()
 	if stopErr != nil {
-		return errors.Join(readinessErr, fmt.Errorf("stop unhealthy Windows candidate: %w", stopErr))
+		return failed("stop_service", "The unhealthy server could not be stopped for rollback.")
 	}
 	readyPath := filepath.Join(updateDir, version+".ready")
-	if rollbackErr := recoverPendingWindowsUpdate(executable, configDir, executable+".update-pending.json", executable+".update-pending.json"+".consumed", readyPath); rollbackErr != nil {
-		return errors.Join(readinessErr, fmt.Errorf("rollback unhealthy Windows candidate: %w", rollbackErr))
+	if rollbackErr := recoverPendingWindowsUpdate(executable, configDir, pendingPath, readyPath); rollbackErr != nil {
+		return failed("restore_binary", "The previous server binary could not be restored.")
+	}
+	if startedAuditErr != nil {
+		failure := failed("audit_log", "Rollback audit events could not be recorded.")
+		_ = startWindowsServiceAfterUpdate()
+		return failure
+	}
+	if err := audit("update.rolled_back", details, true); err != nil {
+		failure := failed("audit_log", "Rollback audit events could not be recorded.")
+		_ = startWindowsServiceAfterUpdate()
+		return failure
+	}
+	if err := writeWindowsRollbackNotification(updateDir, windowsRollbackNotification{
+		PreviousVersion: record.PreviousVersion, Version: record.AttemptedVersion,
+		FailureStage: failureStage, Reason: windowsRollbackReason(failureStage),
+	}); err != nil {
+		failure := failed("notification_marker", "The rollback notification could not be recorded.")
+		_ = startWindowsServiceAfterUpdate()
+		return failure
 	}
 	if restartErr := startWindowsServiceAfterUpdate(); restartErr != nil {
-		return errors.Join(readinessErr, fmt.Errorf("restart restored Windows service: %w", restartErr))
+		return failed("restart_service", "The previous server was restored but could not be restarted.")
 	}
-	return readinessErr
+	return &UpdateRollbackError{PreviousVersion: record.PreviousVersion, AttemptedVersion: record.AttemptedVersion, FailureStage: failureStage, Reason: windowsRollbackReason(failureStage)}
+}
+
+func windowsRollbackReason(stage string) string {
+	switch stage {
+	case "service_start":
+		return "The updated server could not be started and was rolled back."
+	case "readiness":
+		return "The updated server did not become ready and was rolled back."
+	default:
+		return ""
+	}
+}
+
+func removeWindowsUpdateHandoff(executable, updateDir, version string) error {
+	paths := []string{
+		executable + ".update-pending.json",
+		filepath.Join(updateDir, version+".attempt"),
+		filepath.Join(updateDir, version+".attempt.consumed"),
+		filepath.Join(updateDir, version+".ready"),
+	}
+	var result error
+	for _, path := range paths {
+		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+			result = errors.Join(result, err)
+		}
+	}
+	return result
 }
 
 func RollbackServerBinary(configDir string) error {

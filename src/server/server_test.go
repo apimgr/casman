@@ -338,6 +338,28 @@ func TestStartupUpdateNoticeAuditsRequiredServerUpdatedEvent(t *testing.T) {
 	}
 }
 
+func TestWindowsRollbackNoticeIncludesBothVersionsAndFailureStage(t *testing.T) {
+	client := &captureNotificationSMTP{}
+	server := &Server{
+		cfg:      &config.Config{Paths: config.PathConfig{DataDir: t.TempDir()}},
+		notifier: notify.New(client, "casman", func() []string { return []string{"ops@example.test"} }),
+	}
+	server.dispatchWindowsRollbackNotice(map[string]string{
+		"previous_version": "1.2.3",
+		"version":          "1.2.4",
+		"failure_stage":    "readiness",
+		"reason":           "candidate readiness deadline expired",
+	})
+	if len(client.messages) != 1 {
+		t.Fatalf("Windows rollback notification count = %d, want one", len(client.messages))
+	}
+	for _, value := range []string{"1.2.3", "1.2.4", "readiness", "candidate readiness deadline expired"} {
+		if !strings.Contains(client.messages[0], value) {
+			t.Fatalf("Windows rollback notification omitted %q: %s", value, client.messages[0])
+		}
+	}
+}
+
 type captureNotificationSMTP struct {
 	messages []string
 }

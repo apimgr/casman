@@ -11,6 +11,22 @@ import (
 	"syscall"
 )
 
+// UpdateRollbackError reports a manual update that entered rollback.
+type UpdateRollbackError struct {
+	PreviousVersion  string
+	AttemptedVersion string
+	FailureStage     string
+	Reason           string
+	RollbackFailed   bool
+}
+
+func (e *UpdateRollbackError) Error() string {
+	if e == nil {
+		return "server update rollback failed"
+	}
+	return e.Reason
+}
+
 // PrepareWindowsUpdateStartup is a no-op on Unix platforms.
 func PrepareWindowsUpdateStartup(string, string, string, string, bool) (bool, error) {
 	return false, nil
@@ -18,6 +34,14 @@ func PrepareWindowsUpdateStartup(string, string, string, string, bool) (bool, er
 
 // MarkWindowsUpdateReady is a no-op on Unix platforms.
 func MarkWindowsUpdateReady(string, string) error { return nil }
+
+// ReadWindowsRollbackNotification is a no-op on Unix platforms.
+func ReadWindowsRollbackNotification(string) (map[string]string, bool, error) {
+	return nil, false, nil
+}
+
+// AcknowledgeWindowsRollbackNotification is a no-op on Unix platforms.
+func AcknowledgeWindowsRollbackNotification(string, string) error { return nil }
 
 // WindowsUpdateIsPending always returns false on Unix platforms.
 func WindowsUpdateIsPending(string) (bool, error) { return false, nil }

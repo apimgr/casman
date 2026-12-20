@@ -82,7 +82,7 @@ func writeStartupUpdateNotice(updateDir, previousVersion, installedVersion strin
 
 // InstallManualServerRelease downloads, verifies, installs, and restarts into
 // the newest release selected by an explicit operator request.
-func InstallManualServerRelease(ctx context.Context, release ServerRelease, dataDir, configDir, currentVersion, buildEpoch, channel string) error {
+func InstallManualServerRelease(ctx context.Context, release ServerRelease, dataDir, configDir, currentVersion, buildEpoch, channel string, _ UpdateRollbackAudit) error {
 	if err := StageServerRelease(ctx, release, dataDir, nil); err != nil {
 		return err
 	}
