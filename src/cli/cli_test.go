@@ -249,6 +249,62 @@ func TestEnsureRestoreOwnershipRunsOnlyForRootRestore(t *testing.T) {
 	}
 }
 
+type fakeRestoreServiceManager struct {
+	running        bool
+	command        string
+	detected       bool
+	suggestionRead int
+}
+
+func (manager *fakeRestoreServiceManager) IsRunning() bool {
+	return manager.running
+}
+
+func (manager *fakeRestoreServiceManager) SuggestedStartCommand() (string, bool) {
+	manager.suggestionRead++
+	return manager.command, manager.detected
+}
+
+func TestRestoreServiceMustBeStoppedBeforeRestore(t *testing.T) {
+	manager := &fakeRestoreServiceManager{running: true}
+	var output strings.Builder
+	if restoreServiceIsStopped(manager, &output, "en") {
+		t.Fatal("restore continued while the service was active")
+	}
+	if want := restoreMaintenanceText("en", "service_must_be_stopped", nil) + "\n"; output.String() != want {
+		t.Fatalf("active service refusal = %q, want %q", output.String(), want)
+	}
+	if manager.suggestionRead != 0 {
+		t.Fatalf("active service queried for a start command %d times", manager.suggestionRead)
+	}
+}
+
+func TestRestorePrintsOnlyDetectedServiceStartAdvice(t *testing.T) {
+	tests := []struct {
+		name     string
+		command  string
+		detected bool
+		want     string
+		avoid    string
+	}{
+		{name: "detected manager", command: "systemctl start casman", detected: true, want: "systemctl start casman", avoid: "no service manager"},
+		{name: "unsupported manager", command: "must-not-be-printed", want: "No supported service manager", avoid: "must-not-be-printed"},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			manager := &fakeRestoreServiceManager{command: test.command, detected: test.detected}
+			var output strings.Builder
+			printRestoreServiceStartAdvice(manager, &output, "en")
+			if !strings.Contains(output.String(), test.want) || strings.Contains(output.String(), test.avoid) {
+				t.Fatalf("restore service advice = %q, want %q and not %q", output.String(), test.want, test.avoid)
+			}
+			if manager.suggestionRead != 1 {
+				t.Fatalf("service start command queried %d times, want 1", manager.suggestionRead)
+			}
+		})
+	}
+}
+
 func TestParseFlagsImmediateActions(t *testing.T) {
 	tests := []struct {
 		args []string

@@ -1699,6 +1699,27 @@ func restoreMaintenanceText(language, key string, values map[string]string) stri
 	return i18n.TranslateFormat(language, "cli.restore_maintenance."+key, values)
 }
 
+type restoreServiceManager interface {
+	IsRunning() bool
+	SuggestedStartCommand() (string, bool)
+}
+
+func restoreServiceIsStopped(manager restoreServiceManager, stderr io.Writer, language string) bool {
+	if manager.IsRunning() {
+		_, _ = fmt.Fprintln(stderr, restoreMaintenanceText(language, "service_must_be_stopped", nil))
+		return false
+	}
+	return true
+}
+
+func printRestoreServiceStartAdvice(manager restoreServiceManager, stdout io.Writer, language string) {
+	if command, detected := manager.SuggestedStartCommand(); detected {
+		_, _ = fmt.Fprintln(stdout, restoreMaintenanceText(language, "start_service", map[string]string{"command": command}))
+		return
+	}
+	_, _ = fmt.Fprintln(stdout, restoreMaintenanceText(language, "no_service_manager", nil))
+}
+
 func setupMaintenanceText(language, key string, values map[string]string) string {
 	return i18n.TranslateFormat(language, "cli.setup_maintenance."+key, values)
 }
@@ -3006,8 +3027,7 @@ func handleMaintenanceRestore(cfg *CLIConfig, appCfg *config.Config) int {
 	language := maintenanceLanguage(cfg, appCfg)
 	backupFile := cfg.MaintenanceArg
 	serviceManager := service.New(config.ProjectName)
-	if serviceManager.IsRunning() {
-		fmt.Fprintln(os.Stderr, restoreMaintenanceText(language, "service_must_be_stopped", nil))
+	if !restoreServiceIsStopped(serviceManager, os.Stderr, language) {
 		return 1
 	}
 	backupPkg, err := loadBackupManager(appCfg, language)
@@ -3108,11 +3128,7 @@ func handleMaintenanceRestore(cfg *CLIConfig, appCfg *config.Config) int {
 		fmt.Println(restoreMaintenanceText(language, "operator_token", map[string]string{"token": generatedToken}))
 	}
 	fmt.Println(restoreMaintenanceText(language, "completed", nil))
-	if command, detected := serviceManager.SuggestedStartCommand(); detected {
-		fmt.Println(restoreMaintenanceText(language, "start_service", map[string]string{"command": command}))
-	} else {
-		fmt.Println(restoreMaintenanceText(language, "no_service_manager", nil))
-	}
+	printRestoreServiceStartAdvice(serviceManager, os.Stdout, language)
 	return 0
 }
 

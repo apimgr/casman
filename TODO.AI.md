@@ -941,7 +941,10 @@ coverage before synchronizing the sitemap and user documentation.
   IDs remain above seeded IDs for table-level default, ASC, and DESC keys; the
   PostgreSQL integration also covers a quoted table-level key column. `make
   test` passes. Remaining: complete restore acceptance
-  against the full PART 21 contract and resolve any gaps found. Remote
+  against the full PART 21 contract and resolve any gaps found. CLI regressions
+  now verify an active service blocks restore before any backup work and that
+  successful restore guidance prints only a detected service start command or
+  an explicit no-manager message. Remote
   key-mismatch handling compares the archived installation secret and PGP
   fingerprint with live remote rows, emits one `restore.key_material_kept`
   warning, and skips archived `pgp.*` files; unit tests cover comparison and
