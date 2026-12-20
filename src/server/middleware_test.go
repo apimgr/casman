@@ -827,10 +827,10 @@ func TestWriteRequestErrorUsesRouteProtocol(t *testing.T) {
 		wantField string
 		wantValue string
 	}{
-		{name: "REST", path: "/api/v1/items", status: http.StatusRequestEntityTooLarge, wantField: "error", wantValue: "PAYLOAD_TOO_LARGE"},
+		{name: "REST", path: "/api/v1/items", status: http.StatusRequestEntityTooLarge, wantField: "error", wantValue: "CONTENT_TOO_LARGE"},
 		{name: "GraphQL", path: "/api/v1/server/graphql", status: http.StatusRequestEntityTooLarge, wantField: "errors", wantValue: "The request body exceeds the maximum allowed size."},
 		{name: "MCP authentication", path: "/api/v1/server/mcp", status: http.StatusUnauthorized, wantField: "jsonrpc", wantValue: "2.0"},
-		{name: "MCP unparsed request", path: "/api/v1/server/mcp", status: http.StatusRequestEntityTooLarge, wantField: "error", wantValue: "PAYLOAD_TOO_LARGE"},
+		{name: "MCP unparsed request", path: "/api/v1/server/mcp", status: http.StatusRequestEntityTooLarge, wantField: "error", wantValue: "CONTENT_TOO_LARGE"},
 		{name: "frontend", path: "/items", status: http.StatusRequestEntityTooLarge, wantField: "message", wantValue: "The request body exceeds the maximum allowed size."},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -840,7 +840,11 @@ func TestWriteRequestErrorUsesRouteProtocol(t *testing.T) {
 			if test.status == http.StatusUnauthorized {
 				message = "Valid Bearer token required"
 			}
-			writeRequestError(response, request, test.status, "PAYLOAD_TOO_LARGE", message)
+			code := "CONTENT_TOO_LARGE"
+			if test.name == "MCP authentication" {
+				code = "UNAUTHORIZED"
+			}
+			writeRequestError(response, request, test.status, code, message)
 			if response.Code != test.status {
 				t.Fatalf("status = %d, want %d", response.Code, test.status)
 			}
@@ -875,7 +879,7 @@ func TestWriteRequestErrorUsesRouteProtocol(t *testing.T) {
 					return
 				}
 				extensions, ok := graphqlError["extensions"].(map[string]any)
-				if !ok || extensions["code"] != "PAYLOAD_TOO_LARGE" {
+				if !ok || extensions["code"] != "CONTENT_TOO_LARGE" {
 					t.Errorf("GraphQL error extensions = %#v", graphqlError["extensions"])
 				}
 			case "MCP authentication":
@@ -1137,7 +1141,7 @@ func TestWriteRequestErrorUsesConfiguredLanguageFallback(t *testing.T) {
 	request := httptest.NewRequest(http.MethodPost, "/api/v1/items", nil)
 	request = request.WithContext(i18n.WithRequestLanguageFallback(request.Context(), "es", []string{"en", "es"}))
 	response := httptest.NewRecorder()
-	writeRequestError(response, request, http.StatusRequestEntityTooLarge, "PAYLOAD_TOO_LARGE", "Request body too large")
+	writeRequestError(response, request, http.StatusRequestEntityTooLarge, "CONTENT_TOO_LARGE", "Request body exceeds the maximum allowed size.")
 	var body map[string]any
 	if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil {
 		t.Fatalf("error response is not JSON: %v", err)

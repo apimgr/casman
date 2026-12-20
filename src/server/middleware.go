@@ -426,7 +426,7 @@ func MaxBodySizeMiddlewareProvider(maxBytes func() int64) func(http.Handler) htt
 				}
 			}
 			if r.ContentLength > limit {
-				writeRequestError(w, r, http.StatusRequestEntityTooLarge, "PAYLOAD_TOO_LARGE", "Request body too large")
+				writeRequestError(w, r, http.StatusRequestEntityTooLarge, "CONTENT_TOO_LARGE", "Request body exceeds the maximum allowed size.")
 				return
 			}
 			r.Body = http.MaxBytesReader(w, r.Body, limit)

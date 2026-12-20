@@ -671,7 +671,7 @@ func apiErrorCode(status int) string {
 	case http.StatusMethodNotAllowed:
 		return "METHOD_NOT_ALLOWED"
 	case http.StatusRequestEntityTooLarge:
-		return "PAYLOAD_TOO_LARGE"
+		return "CONTENT_TOO_LARGE"
 	case http.StatusUnsupportedMediaType:
 		return "UNSUPPORTED_MEDIA_TYPE"
 	case http.StatusConflict:

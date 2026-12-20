@@ -4,9 +4,11 @@ import (
 	"bufio"
 	"bytes"
 	"crypto/tls"
+	"crypto/x509"
 	"encoding/base64"
 	"fmt"
 	"io"
+	"log"
 	"mime"
 	"mime/multipart"
 	"net"
@@ -527,15 +529,118 @@ func TestImplicitTLSHandshakePrecedesSMTPHello(t *testing.T) {
 }
 
 func TestSMTPTLSConfigRelaxesOnlyPrivateIPLiteralVerification(t *testing.T) {
-	for _, host := range []string{"10.1.2.3", "172.17.0.1", "192.168.1.5", "100.64.0.1", "127.0.0.1", "::1", "fc00::1", "fe80::1"} {
-		if !smtpTLSConfig(host).InsecureSkipVerify {
+	privateHosts := []string{
+		"10.0.0.0", "10.255.255.255",
+		"172.16.0.0", "172.31.255.255",
+		"192.168.0.0", "192.168.255.255",
+		"100.64.0.0", "100.127.255.255",
+		"127.0.0.0", "127.255.255.255",
+		"169.254.0.0", "169.254.255.255",
+		"::1", "fc00::", "fdff:ffff:ffff:ffff:ffff:ffff:ffff:ffff",
+		"fe80::", "febf:ffff:ffff:ffff:ffff:ffff:ffff:ffff",
+	}
+	for _, host := range privateHosts {
+		config := smtpTLSConfig(host)
+		if !config.InsecureSkipVerify {
 			t.Errorf("private address %q should use the documented local relay exception", host)
 		}
+		if config.MinVersion < tls.VersionTLS12 {
+			t.Errorf("private address %q must still negotiate TLS 1.2 or newer", host)
+		}
 	}
-	for _, host := range []string{"8.8.8.8", "2001:4860:4860::8888", "smtp.example.test", "localhost"} {
-		if smtpTLSConfig(host).InsecureSkipVerify {
+	publicHosts := []string{
+		"9.255.255.255", "11.0.0.0", "172.15.255.255", "172.32.0.0",
+		"192.167.255.255", "192.169.0.0", "100.63.255.255", "100.128.0.0",
+		"169.253.255.255", "169.255.0.0", "126.255.255.255", "128.0.0.1",
+		"8.8.8.8", "2001:4860:4860::8888", "fbff:ffff:ffff:ffff:ffff:ffff:ffff:ffff",
+		"fe00::", "fec0::", "smtp.example.test", "localhost",
+	}
+	for _, host := range publicHosts {
+		if config := smtpTLSConfig(host); config.InsecureSkipVerify {
 			t.Errorf("host %q must retain certificate verification", host)
 		}
+	}
+}
+
+func TestSMTPHostnameResolvingToPrivateAddressStillVerifiesCertificate(t *testing.T) {
+	certificateSource := httptest.NewTLSServer(http.NotFoundHandler())
+	certificate := certificateSource.TLS.Certificates[0]
+	certificateSource.Close()
+
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = listener.Close() }()
+	serverDone := make(chan error, 1)
+	go func() {
+		conn, acceptErr := listener.Accept()
+		if acceptErr != nil {
+			serverDone <- acceptErr
+			return
+		}
+		defer func() { _ = conn.Close() }()
+		server := tls.Server(conn, &tls.Config{Certificates: []tls.Certificate{certificate}})
+		serverDone <- server.Handshake()
+	}()
+
+	conn, err := net.DialTimeout("tcp", listener.Addr().String(), time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = conn.Close() }()
+	config := smtpTLSConfig("smtp.example.test")
+	if config.InsecureSkipVerify {
+		t.Fatal("hostname configured for a private resolved address must retain verification")
+	}
+	if config.ServerName != "smtp.example.test" {
+		t.Fatalf("TLS ServerName = %q, want configured hostname", config.ServerName)
+	}
+	parsedCertificate, err := x509.ParseCertificate(certificate.Certificate[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	config.RootCAs = x509.NewCertPool()
+	config.RootCAs.AddCert(parsedCertificate)
+	client := tls.Client(conn, config)
+	err = client.Handshake()
+	if err == nil || !strings.Contains(err.Error(), "not smtp.example.test") {
+		t.Fatalf("TLS verification for private-resolving hostname error = %v, want hostname mismatch", err)
+	}
+	if err := <-serverDone; err == nil {
+		t.Fatal("server handshake unexpectedly succeeded after hostname verification failed")
+	}
+}
+
+func TestPrivateTLSVerificationPolicyLogsOnStartupAndConfigChange(t *testing.T) {
+	var output bytes.Buffer
+	originalWriter := log.Writer()
+	originalFlags := log.Flags()
+	log.SetOutput(&output)
+	log.SetFlags(0)
+	t.Cleanup(func() {
+		log.SetOutput(originalWriter)
+		log.SetFlags(originalFlags)
+	})
+
+	cfg := Config{Host: "172.17.0.1", Port: 587, TLS: "starttls"}
+	client := New(cfg)
+	if got, want := output.String(), "SMTP host 172.17.0.1 is a private address: TLS certificate verification skipped\n"; got != want {
+		t.Fatalf("startup TLS policy log = %q, want %q", got, want)
+	}
+	client.SetConfig(cfg)
+	if got, want := output.String(), "SMTP host 172.17.0.1 is a private address: TLS certificate verification skipped\n"; got != want {
+		t.Fatalf("unchanged TLS config log = %q, want %q", got, want)
+	}
+	cfg.Password = "updated"
+	client.SetConfig(cfg)
+	want := "SMTP host 172.17.0.1 is a private address: TLS certificate verification skipped\n" +
+		"SMTP host 172.17.0.1 is a private address: TLS certificate verification skipped\n"
+	if got := output.String(); got != want {
+		t.Fatalf("changed TLS config log = %q, want %q", got, want)
+	}
+	if config := smtpTLSConfig(cfg.Host); !config.InsecureSkipVerify {
+		t.Fatal("per-connection TLS config should not change or emit policy logs")
 	}
 }
 
@@ -546,8 +651,10 @@ func TestSTARTTLSModeFailsWhenServerDoesNotOfferSTARTTLS(t *testing.T) {
 	}
 	defer func() { _ = listener.Close() }()
 	serverDone := make(chan struct{})
+	commands := make(chan string, 4)
 	go func() {
 		defer close(serverDone)
+		defer close(commands)
 		conn, err := listener.Accept()
 		if err != nil {
 			return
@@ -556,16 +663,27 @@ func TestSTARTTLSModeFailsWhenServerDoesNotOfferSTARTTLS(t *testing.T) {
 		reader := bufio.NewReader(conn)
 		_, _ = io.WriteString(conn, "220 test SMTP ready\r\n")
 		line, _ := reader.ReadString('\n')
+		commands <- strings.TrimSpace(line)
 		if strings.HasPrefix(strings.ToUpper(line), "EHLO ") {
 			_, _ = io.WriteString(conn, "250 test.local\r\n")
 		}
-		_, _ = reader.ReadString('\n')
+		line, _ = reader.ReadString('\n')
+		commands <- strings.TrimSpace(line)
 	}()
 	err = sendWithSTARTTLS(listener.Addr().String(), "127.0.0.1", nil, "from@example.test", "to@example.test", []byte("message"))
 	if err == nil || !strings.Contains(err.Error(), "does not offer STARTTLS") {
 		t.Fatalf("sendWithSTARTTLS error = %v", err)
 	}
 	<-serverDone
+	for command := range commands {
+		upper := strings.ToUpper(command)
+		if strings.HasPrefix(upper, "AUTH") ||
+			strings.HasPrefix(upper, "MAIL FROM:") ||
+			strings.HasPrefix(upper, "RCPT TO:") ||
+			strings.HasPrefix(upper, "DATA") {
+			t.Fatalf("plaintext command sent after STARTTLS rejection: %q", command)
+		}
+	}
 }
 
 func TestDefaultConfig(t *testing.T) {

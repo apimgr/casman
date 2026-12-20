@@ -28,7 +28,7 @@ func TestMaxBodySizeMiddlewareProviderUsesCurrentLimit(t *testing.T) {
 		handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodPost, "/api/v1/server/contact", strings.NewReader(body)))
 		return recorder
 	}
-	if response := request("12345"); response.Code != http.StatusRequestEntityTooLarge || !strings.Contains(response.Body.String(), `"error":"PAYLOAD_TOO_LARGE"`) {
+	if response := request("12345"); response.Code != http.StatusRequestEntityTooLarge || !strings.Contains(response.Body.String(), `"error":"CONTENT_TOO_LARGE"`) {
 		t.Fatalf("oversized API body response = %d %q, want canonical 413", response.Code, response.Body.String())
 	}
 	limit.Store(5)

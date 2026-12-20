@@ -297,7 +297,7 @@ func TestMCPRejectsOversizedRequestBodies(t *testing.T) {
 	request.Header.Set("Mcp-Method", "tools/list")
 	response := httptest.NewRecorder()
 	mcp.ServeHTTP(response, request)
-	if response.Code != http.StatusRequestEntityTooLarge || !strings.Contains(response.Body.String(), `"error": "PAYLOAD_TOO_LARGE"`) {
+	if response.Code != http.StatusRequestEntityTooLarge || !strings.Contains(response.Body.String(), `"error": "CONTENT_TOO_LARGE"`) {
 		t.Fatalf("oversized MCP request = %d %s", response.Code, response.Body.String())
 	}
 }

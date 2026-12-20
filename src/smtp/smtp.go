@@ -60,6 +60,7 @@ type Client struct {
 
 // New creates a new SMTP Client.
 func New(cfg Config) *Client {
+	logPrivateTLSVerification(cfg.Host, cfg.TLS)
 	return &Client{
 		config: cfg,
 	}
@@ -106,9 +107,11 @@ func (c *Client) AutoDetect(fqdn string) (string, int, bool) {
 				c.config.Port = port
 				c.detected = true
 				c.available = true
+				cfg := c.config
 				c.mu.Unlock()
 
 				log.Printf("SMTP auto-detected: %s:%d", host, port)
+				logPrivateTLSVerification(cfg.Host, cfg.TLS)
 				return host, port, true
 			}
 		}
@@ -196,10 +199,14 @@ func (c *Client) GetConfig() Config {
 // SetConfig updates the SMTP configuration.
 func (c *Client) SetConfig(cfg Config) {
 	c.mu.Lock()
+	changed := c.config != cfg
 	c.config = cfg
 	c.detected = false
 	c.available = false
 	c.mu.Unlock()
+	if changed {
+		logPrivateTLSVerification(cfg.Host, cfg.TLS)
+	}
 }
 
 // Send sends an email.
@@ -639,6 +646,13 @@ func smtpTLSConfig(host string) *tls.Config {
 		config.InsecureSkipVerify = true
 	}
 	return config
+}
+
+func logPrivateTLSVerification(host, mode string) {
+	if normalizeTLSMode(mode) == "none" || !smtpTLSConfig(host).InsecureSkipVerify {
+		return
+	}
+	log.Printf("SMTP host %s is a private address: TLS certificate verification skipped", host)
 }
 
 // getDefaultGateway returns the default gateway IP.

@@ -77,6 +77,20 @@ func TestRemoteSQLServiceIntegration(t *testing.T) {
 			if err := source.InsertManPage(page); err != nil {
 				t.Fatalf("write SQLite backup source for %s: %v", service.driver, err)
 			}
+			if _, err := source.conn.ExecContext(readyContext, `CREATE TABLE archive_rowid (entry_number INTEGER, payload TEXT NOT NULL, PRIMARY KEY(entry_number))`); err != nil {
+				t.Fatalf("create SQLite rowid table for %s: %v", service.driver, err)
+			}
+			if _, err := source.conn.ExecContext(readyContext, `INSERT INTO archive_rowid (entry_number, payload) VALUES (?, ?)`, 41, "seeded"); err != nil {
+				t.Fatalf("write SQLite rowid fixture for %s: %v", service.driver, err)
+			}
+			if service.driver == "postgres" {
+				if _, err := source.conn.ExecContext(readyContext, `CREATE TABLE "MixedCaseRowID" (entry_number INTEGER PRIMARY KEY, payload TEXT NOT NULL)`); err != nil {
+					t.Fatalf("create mixed-case SQLite rowid table for %s: %v", service.driver, err)
+				}
+				if _, err := source.conn.ExecContext(readyContext, `INSERT INTO "MixedCaseRowID" (entry_number, payload) VALUES (?, ?)`, 73, "seeded mixed case"); err != nil {
+					t.Fatalf("write mixed-case SQLite rowid fixture for %s: %v", service.driver, err)
+				}
+			}
 			if err := source.Close(); err != nil {
 				t.Fatalf("close SQLite backup source for %s: %v", service.driver, err)
 			}
@@ -103,6 +117,30 @@ func TestRemoteSQLServiceIntegration(t *testing.T) {
 			}
 			if seededTitle != page.Title {
 				t.Fatalf("raw seeded %s title = %q, want %q", service.driver, seededTitle, page.Title)
+			}
+			if _, err := connection.ExecContext(readyContext, `INSERT INTO archive_rowid (payload) VALUES (?)`, "generated"); err != nil {
+				t.Fatalf("insert generated %s rowid after seeding: %v", service.driver, err)
+			}
+			var generatedID int64
+			if err := connection.QueryRowContext(readyContext, `SELECT entry_number FROM archive_rowid WHERE payload=?`, "generated").Scan(&generatedID); err != nil {
+				t.Fatalf("read generated %s rowid after seeding: %v", service.driver, err)
+			}
+			if generatedID <= 41 {
+				t.Fatalf("generated %s rowid = %d, want a value above seeded rowid 41", service.driver, generatedID)
+			}
+			if service.driver == "postgres" {
+				mixedCaseTable := quoteOwnerResourceIdentifier(databaseObjectName("MixedCaseRowID", true), dialect)
+				generatedInsert := `INSERT INTO ` + mixedCaseTable + ` (payload) VALUES (?)`
+				if _, err := connection.ExecContext(readyContext, generatedInsert, "generated mixed case"); err != nil {
+					t.Fatalf("insert generated %s mixed-case rowid after seeding: %v", service.driver, err)
+				}
+				var generatedMixedCaseID int64
+				if err := connection.QueryRowContext(readyContext, `SELECT entry_number FROM `+mixedCaseTable+` WHERE payload=?`, "generated mixed case").Scan(&generatedMixedCaseID); err != nil {
+					t.Fatalf("read generated %s mixed-case rowid after seeding: %v", service.driver, err)
+				}
+				if generatedMixedCaseID <= 73 {
+					t.Fatalf("generated %s mixed-case rowid = %d, want a value above seeded rowid 73", service.driver, generatedMixedCaseID)
+				}
 			}
 			if err := connection.Close(); err != nil {
 				t.Fatalf("close %s seed connection: %v", service.driver, err)

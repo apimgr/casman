@@ -11,10 +11,11 @@ import (
 )
 
 type sqliteSeedTable struct {
-	name          string
-	ddl           string
-	dependencies  []string
-	autoIncrement bool
+	name                string
+	ddl                 string
+	dependencies        []string
+	autoIncrement       bool
+	autoIncrementColumn string
 }
 
 // SeedFromSQLite copies an SQLite backup into an empty remote SQL database.
@@ -66,7 +67,7 @@ func (db *DB) SeedFromSQLiteWithAppSecrets(ctx context.Context, sourcePath strin
 			return false, fmt.Errorf("read SQLite backup table: %w", err)
 		}
 		if table.name != "app_secrets" && !strings.HasPrefix(table.name, "manpages_fts") && table.ddl != "" && !strings.Contains(strings.ToUpper(table.ddl), "CREATE VIRTUAL TABLE") {
-			table.autoIncrement = sqliteTableHasAutoincrement(table.ddl)
+			table.ddl, table.autoIncrement, table.autoIncrementColumn = sqliteSeedTableDDL(table.ddl, db.dialect)
 			tables = append(tables, table)
 		}
 	}
@@ -126,8 +127,9 @@ func (db *DB) SeedFromSQLiteWithAppSecrets(ctx context.Context, sourcePath strin
 			remoteTable := databaseObjectName(table.name, true)
 			quotedTable := quoteOwnerResourceIdentifier(remoteTable, db.dialect)
 			var sequenceValue int64
-			query := `SELECT setval(pg_get_serial_sequence(?, 'id'), COALESCE(MAX(id),1), MAX(id) IS NOT NULL) FROM ` + quotedTable
-			if err := tx.QueryRowContext(ctx, query, remoteTable).Scan(&sequenceValue); err != nil {
+			sequenceColumn := quoteOwnerResourceIdentifier(table.autoIncrementColumn, db.dialect)
+			query := `SELECT setval(pg_get_serial_sequence(?, ?), COALESCE(MAX(` + sequenceColumn + `),1), MAX(` + sequenceColumn + `) IS NOT NULL) FROM ` + quotedTable
+			if err := tx.QueryRowContext(ctx, query, quotedTable, table.autoIncrementColumn).Scan(&sequenceValue); err != nil {
 				return false, fmt.Errorf("reset remote sequence for table %q: %w", table.name, err)
 			}
 		}
@@ -476,13 +478,213 @@ func sqliteSeedSelectQuery(table string, columns []string) string {
 	return "SELECT " + strings.Join(quotedColumns, ",") + " FROM " + quoteSQLiteIdentifier(table)
 }
 
-func sqliteTableHasAutoincrement(statement string) bool {
-	for _, token := range lexSQL(statement) {
-		if tokenIs(token, "AUTOINCREMENT") {
+func sqliteSeedTableDDL(statement string, dialect sqlDialect) (string, bool, string) {
+	tokens, primaryKey, hasRowIDPrimaryKey := sqliteRowIDPrimaryKey(statement)
+	if !hasRowIDPrimaryKey {
+		return statement, false, ""
+	}
+	if primaryKey.explicitAutoIncrement {
+		return statement, true, primaryKey.columnName
+	}
+	if dialect == "" || dialect == dialectSQLite || dialect == dialectLibSQL {
+		return statement, true, primaryKey.columnName
+	}
+	if !primaryKey.tableLevel {
+		insertAt := tokens[primaryKey.keyToken].end
+		return statement[:insertAt] + " AUTOINCREMENT" + statement[insertAt:], true, primaryKey.columnName
+	}
+	columnEnd := tokens[primaryKey.columnEnd-1].end
+	edits := []sqlEdit{{start: columnEnd, end: columnEnd, text: " PRIMARY KEY AUTOINCREMENT"}}
+	constraint := primaryKey.constraint
+	if constraint.commaBefore >= 0 {
+		edits = append(edits, sqlEdit{start: tokens[constraint.commaBefore].start, end: tokens[constraint.end-1].end})
+	} else if constraint.commaAfter >= 0 {
+		edits = append(edits, sqlEdit{start: tokens[constraint.start].start, end: tokens[constraint.commaAfter].end})
+	} else {
+		return statement, false, ""
+	}
+	return applySQLEdits(statement, edits), true, primaryKey.columnName
+}
+
+type sqliteSeedDefinition struct {
+	start       int
+	end         int
+	commaBefore int
+	commaAfter  int
+}
+
+type sqliteRowIDPrimaryKeyInfo struct {
+	keyToken              int
+	tableLevel            bool
+	explicitAutoIncrement bool
+	columnEnd             int
+	columnName            string
+	constraint            sqliteSeedDefinition
+}
+
+func sqliteRowIDPrimaryKey(statement string) ([]sqlToken, sqliteRowIDPrimaryKeyInfo, bool) {
+	tokens := lexSQL(statement)
+	for index := 0; index+1 < len(tokens); index++ {
+		if tokenIs(tokens[index], "WITHOUT") && tokenIs(tokens[index+1], "ROWID") {
+			return tokens, sqliteRowIDPrimaryKeyInfo{}, false
+		}
+	}
+	open := -1
+	for index, token := range tokens {
+		if token.kind == '(' {
+			open = index
+			break
+		}
+	}
+	if open < 0 {
+		return tokens, sqliteRowIDPrimaryKeyInfo{}, false
+	}
+	depth := 1
+	segmentStart := open + 1
+	commaBefore := -1
+	definitions := make([]sqliteSeedDefinition, 0)
+	for index := open + 1; index < len(tokens); index++ {
+		switch tokens[index].kind {
+		case '(':
+			depth++
+		case ')':
+			depth--
+		case ',':
+			if depth == 1 {
+				definitions = append(definitions, sqliteSeedDefinition{start: segmentStart, end: index, commaBefore: commaBefore, commaAfter: index})
+				segmentStart = index + 1
+				commaBefore = index
+			}
+		}
+		if depth == 0 {
+			definitions = append(definitions, sqliteSeedDefinition{start: segmentStart, end: index, commaBefore: commaBefore, commaAfter: -1})
+			break
+		}
+	}
+
+	type integerColumn struct {
+		end  int
+		name string
+	}
+	integerColumns := make(map[string]integerColumn)
+	for _, definition := range definitions {
+		if sqliteExactIntegerColumn(tokens, definition.start, definition.end) {
+			name := unquoteSQLIdentifier(tokens[definition.start].text)
+			integerColumns[strings.ToLower(name)] = integerColumn{end: definition.end, name: name}
+		}
+		if keyToken, ok := sqliteInlineIntegerPrimaryKey(tokens, definition.start, definition.end); ok {
+			columnName := unquoteSQLIdentifier(tokens[definition.start].text)
+			if sqliteHasFixedOneCheck(tokens, []sqliteSeedDefinition{definition}, columnName) {
+				return tokens, sqliteRowIDPrimaryKeyInfo{}, false
+			}
+			explicitAutoIncrement := false
+			for index := keyToken + 1; index < definition.end; index++ {
+				if tokenIs(tokens[index], "AUTOINCREMENT") {
+					explicitAutoIncrement = true
+					break
+				}
+			}
+			return tokens, sqliteRowIDPrimaryKeyInfo{
+				keyToken:              keyToken,
+				explicitAutoIncrement: explicitAutoIncrement,
+				columnName:            unquoteSQLIdentifier(tokens[definition.start].text),
+			}, true
+		}
+	}
+
+	for _, definition := range definitions {
+		keyToken, column, ok := sqliteTableLevelPrimaryKey(tokens, definition.start, definition.end)
+		if !ok {
+			continue
+		}
+		columnInfo, found := integerColumns[strings.ToLower(column)]
+		if found && !sqliteHasFixedOneCheck(tokens, definitions, columnInfo.name) {
+			return tokens, sqliteRowIDPrimaryKeyInfo{
+				tableLevel: true,
+				columnEnd:  columnInfo.end,
+				columnName: columnInfo.name,
+				constraint: definition,
+				keyToken:   keyToken,
+			}, true
+		}
+	}
+	return tokens, sqliteRowIDPrimaryKeyInfo{}, false
+}
+
+func sqliteHasFixedOneCheck(tokens []sqlToken, definitions []sqliteSeedDefinition, columnName string) bool {
+	for _, definition := range definitions {
+		for index := definition.start; index+5 < definition.end; index++ {
+			if !tokenIs(tokens[index], "CHECK") || tokens[index+1].kind != '(' {
+				continue
+			}
+			close := matchingSQLParen(tokens[:definition.end], index+1)
+			if close != index+5 || !isSQLIdentifier(tokens[index+2]) {
+				continue
+			}
+			if !strings.EqualFold(unquoteSQLIdentifier(tokens[index+2].text), columnName) || tokens[index+3].text != "=" || tokens[index+4].text != "1" {
+				continue
+			}
 			return true
 		}
 	}
 	return false
+}
+
+func sqliteInlineIntegerPrimaryKey(tokens []sqlToken, start, end int) (int, bool) {
+	if !sqliteExactIntegerColumn(tokens, start, end) {
+		return 0, false
+	}
+	for index := start + 2; index+1 < end; index++ {
+		if tokenIs(tokens[index], "PRIMARY") && tokenIs(tokens[index+1], "KEY") {
+			if index+2 < end && tokenIs(tokens[index+2], "DESC") {
+				return 0, false
+			}
+			return index + 1, true
+		}
+	}
+	return 0, false
+}
+
+func sqliteExactIntegerColumn(tokens []sqlToken, start, end int) bool {
+	if start < 0 || start+1 >= end || !isSQLIdentifier(tokens[start]) || !tokenIs(tokens[start+1], "INTEGER") {
+		return false
+	}
+	if start+2 < end && (tokens[start+2].kind == '(' || tokens[start+2].kind == 'w' && !sqliteColumnConstraint(tokens[start+2])) {
+		return false
+	}
+	return true
+}
+
+func sqliteColumnConstraint(token sqlToken) bool {
+	for _, name := range []string{"PRIMARY", "NOT", "NULL", "UNIQUE", "CHECK", "DEFAULT", "COLLATE", "REFERENCES", "GENERATED", "CONSTRAINT"} {
+		if tokenIs(token, name) {
+			return true
+		}
+	}
+	return false
+}
+
+func sqliteTableLevelPrimaryKey(tokens []sqlToken, start, end int) (int, string, bool) {
+	for index := start; index+3 < end; index++ {
+		if !tokenIs(tokens[index], "PRIMARY") || !tokenIs(tokens[index+1], "KEY") || tokens[index+2].kind != '(' {
+			continue
+		}
+		close := matchingSQLParen(tokens[:end], index+2)
+		if close < 0 || close != index+4 && close != index+5 {
+			return 0, "", false
+		}
+		if !isSQLIdentifier(tokens[index+3]) {
+			return 0, "", false
+		}
+		if close == index+5 && !tokenIs(tokens[index+4], "ASC") && !tokenIs(tokens[index+4], "DESC") {
+			return 0, "", false
+		}
+		if close+1 != end {
+			return 0, "", false
+		}
+		return index + 1, unquoteSQLIdentifier(tokens[index+3].text), true
+	}
+	return 0, "", false
 }
 
 func quoteSQLiteIdentifier(name string) string {

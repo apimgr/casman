@@ -415,9 +415,14 @@ coverage before synchronizing the sitemap and user documentation.
   browser review matrix. Security-page rendering now permits only the signed
   16-hex `/server/contact?security_id=...` route through the server-page link
   sanitizer. The offline-worker E2E waits for worker acknowledgment of the
-  browser's offline state before checking its synthesized page. The remaining
-  SMTP, PGP, keyserver, authorization, and
-  rotation failure cases below still need full acceptance verification. A cross-process
+  browser's offline state before checking its synthesized page. SMTP private
+  relay TLS verification, private-address coverage, and refusal of plaintext
+  fallback after STARTTLS failure now pass the full Go gate. PGP keyserver
+  transient/permanent failure handling, the eight-attempt exponential retry
+  cap, restart durability, crash-safe attempt reservation, and serialization
+  across concurrent publishers also pass. Remaining contact/security-report
+  acceptance covers other documented PGP behavior, token-authorized CLI
+  output, rotation failure recovery, and the broader provider matrix. A cross-process
   lock now serializes final report submissions with PGP key mutations, and a
   running server reloads the active
   public key after acquiring that lock. The researcher status route now has a
@@ -436,9 +441,9 @@ coverage before synchronizing the sitemap and user documentation.
   are now normalized and stored encrypted with the contact record, allowing
   later CLI status notices to encrypt the subject and body to the researcher's
   key; a focused encryption regression was added. Overrides remain literal
-  and hot-reloaded. Remaining: verify PGP behavior, keyserver retry/restart
-  recovery, token-authorized CLI command output, and rotation failure recovery
-  across the full documented failure matrix. Root-authorized security CLI
+  and hot-reloaded. Remaining: verify other documented PGP behavior,
+  token-authorized CLI command output, and rotation failure recovery across the
+  full documented failure matrix. Root-authorized security CLI
   regressions now verify six safe list columns, body-free show output,
   ciphertext-only mode-0600 export with an ID-only audit entry, and rejection
   before database opening. The
@@ -989,8 +994,12 @@ coverage before synchronizing the sitemap and user documentation.
   creation, remote application-secret export, and non-overwriting restore
   without a SQLite archive. `make test` runs this backup round-trip matrix
   after the store service integration in its single Go toolchain container.
-  Dialect-aware SQLite archive seeding
-  and the rest of PART 21 restore acceptance remain open. Remaining: complete restore acceptance
+  SQLite archive seeding now converts inline and table-level INTEGER PRIMARY
+  KEY rowid aliases to destination-generated identities, preserves explicit
+  AUTOINCREMENT and the fixed `maintenance_probe` key, and resets PostgreSQL
+  sequences using the declared key column and quoted mixed-case table name.
+  The live PostgreSQL, MySQL/MariaDB, and MSSQL integrations verify generated
+  IDs remain above seeded IDs; `make test` passes. Remaining: complete restore acceptance
   against the full PART 21 contract and resolve any gaps found. Remote
   key-mismatch handling compares the archived installation secret and PGP
   fingerprint with live remote rows, emits one `restore.key_material_kept`

@@ -74,7 +74,7 @@ func (h *Handlers) MCPHandler(tools []swagger.MCPTool, api http.Handler) http.Ha
 			return
 		}
 		if len(body) > maxMCPRequestBytes {
-			h.mcpCanonicalError(w, r, http.StatusRequestEntityTooLarge, "PAYLOAD_TOO_LARGE")
+			h.mcpCanonicalError(w, r, http.StatusRequestEntityTooLarge, "CONTENT_TOO_LARGE")
 			return
 		}
 		var request mcpRequest

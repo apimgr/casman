@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"modernc.org/sqlite"
@@ -112,5 +113,143 @@ func TestSQLiteSeedSelectQueryNamesAndQuotesColumns(t *testing.T) {
 	want := `SELECT "id","select" FROM "records""archive"`
 	if got != want {
 		t.Fatalf("sqliteSeedSelectQuery() = %q, want %q", got, want)
+	}
+}
+
+func TestSQLiteSeedMapsImplicitRowIDPrimaryKeysForRemoteDialects(t *testing.T) {
+	statement := "CREATE TABLE records (id INTEGER PRIMARY KEY, value TEXT NOT NULL)"
+	tests := []struct {
+		dialect sqlDialect
+		want    string
+	}{
+		{dialect: dialectPostgres, want: "id BIGSERIAL PRIMARY KEY"},
+		{dialect: dialectMySQL, want: "id BIGINT PRIMARY KEY AUTO_INCREMENT"},
+		{dialect: dialectMSSQL, want: "id BIGINT IDENTITY(1,1) PRIMARY KEY"},
+	}
+	for _, test := range tests {
+		t.Run(string(test.dialect), func(t *testing.T) {
+			seedDDL, autoIncrement, column := sqliteSeedTableDDL(statement, test.dialect)
+			if !autoIncrement {
+				t.Fatal("implicit SQLite rowid primary key was not marked for auto increment")
+			}
+			if column != "id" {
+				t.Fatalf("auto-increment column = %q, want id", column)
+			}
+			if !strings.Contains(seedDDL, "id INTEGER PRIMARY KEY AUTOINCREMENT") {
+				t.Fatalf("seed DDL = %q, want explicit SQLite auto increment", seedDDL)
+			}
+			if mapped := rewriteSQLDialectTypes(seedDDL, test.dialect); !strings.Contains(mapped, test.want) {
+				t.Fatalf("mapped seed DDL = %q, want %q", mapped, test.want)
+			}
+		})
+	}
+
+	explicitStatement := "CREATE TABLE records (id INTEGER PRIMARY KEY AUTOINCREMENT, value TEXT NOT NULL)"
+	for _, test := range tests {
+		t.Run(string(test.dialect)+"_preserves_explicit_autoincrement", func(t *testing.T) {
+			seedDDL, autoIncrement, column := sqliteSeedTableDDL(explicitStatement, test.dialect)
+			if !autoIncrement || column != "id" || seedDDL != explicitStatement {
+				t.Fatalf("explicit auto-increment seed = (%q, %t, %q), want unchanged DDL and id", seedDDL, autoIncrement, column)
+			}
+			if mapped := rewriteSQLDialectTypes(seedDDL, test.dialect); !strings.Contains(mapped, test.want) {
+				t.Fatalf("mapped explicit seed DDL = %q, want %q", mapped, test.want)
+			}
+		})
+	}
+
+	localDDL, autoIncrement, column := sqliteSeedTableDDL(statement, dialectSQLite)
+	if !autoIncrement || localDDL != statement {
+		t.Fatalf("SQLite seed DDL = (%q, %t), want unchanged DDL with rowid semantics", localDDL, autoIncrement)
+	}
+	if column != "id" {
+		t.Fatalf("SQLite auto-increment column = %q, want id", column)
+	}
+}
+
+func TestSQLiteSeedMapsTableLevelRowIDPrimaryKeysForRemoteDialects(t *testing.T) {
+	statements := []struct {
+		name       string
+		constraint string
+	}{
+		{name: "default ordering", constraint: "PRIMARY KEY(record_key)"},
+		{name: "ascending ordering", constraint: "PRIMARY KEY(record_key ASC)"},
+		{name: "descending ordering", constraint: "PRIMARY KEY(record_key DESC)"},
+	}
+	tests := []struct {
+		dialect sqlDialect
+		want    string
+	}{
+		{dialect: dialectPostgres, want: "record_key BIGSERIAL PRIMARY KEY"},
+		{dialect: dialectMySQL, want: "record_key BIGINT PRIMARY KEY AUTO_INCREMENT"},
+		{dialect: dialectMSSQL, want: "record_key BIGINT IDENTITY(1,1) PRIMARY KEY"},
+	}
+	for _, statement := range statements {
+		for _, test := range tests {
+			t.Run(statement.name+"/"+string(test.dialect), func(t *testing.T) {
+				ddl := "CREATE TABLE records (record_key INTEGER, value TEXT NOT NULL, " + statement.constraint + ")"
+				seedDDL, autoIncrement, column := sqliteSeedTableDDL(ddl, test.dialect)
+				if !autoIncrement || column != "record_key" {
+					t.Fatalf("table-level rowid metadata = (%t, %q), want (true, record_key)", autoIncrement, column)
+				}
+				if !strings.Contains(seedDDL, "record_key INTEGER PRIMARY KEY AUTOINCREMENT") || strings.Contains(seedDDL, "PRIMARY KEY(record_key") {
+					t.Fatalf("table-level seed DDL = %q, want inline auto-increment key", seedDDL)
+				}
+				if mapped := rewriteSQLDialectTypes(seedDDL, test.dialect); !strings.Contains(mapped, test.want) {
+					t.Fatalf("mapped table-level seed DDL = %q, want %q", mapped, test.want)
+				}
+			})
+		}
+	}
+}
+
+func TestSQLiteSeedRetainsQuotedTableLevelPrimaryKeyColumnSpelling(t *testing.T) {
+	statement := `CREATE TABLE records ("Record_Key" INTEGER, value TEXT NOT NULL, PRIMARY KEY(record_key DESC))`
+	seedDDL, autoIncrement, column := sqliteSeedTableDDL(statement, dialectPostgres)
+	if !autoIncrement || column != "Record_Key" {
+		t.Fatalf("quoted table-level rowid metadata = (%t, %q), want (true, Record_Key)", autoIncrement, column)
+	}
+	if !strings.Contains(seedDDL, `"Record_Key" INTEGER PRIMARY KEY AUTOINCREMENT`) {
+		t.Fatalf("quoted table-level seed DDL = %q, want declared column spelling", seedDDL)
+	}
+	mapped := rewriteSQLDialectTypes(seedDDL, dialectPostgres)
+	if !strings.Contains(mapped, `"Record_Key" BIGSERIAL PRIMARY KEY`) {
+		t.Fatalf("mapped quoted seed DDL = %q, want quoted BIGSERIAL column", mapped)
+	}
+}
+
+func TestSQLiteSeedPreservesFixedMaintenanceProbePrimaryKey(t *testing.T) {
+	statement := "CREATE TABLE maintenance_probe (id INTEGER PRIMARY KEY CHECK (id = 1), generation INTEGER NOT NULL)"
+	dialects := []sqlDialect{dialectPostgres, dialectMySQL, dialectMSSQL}
+	for _, dialect := range dialects {
+		t.Run(string(dialect), func(t *testing.T) {
+			seedDDL, autoIncrement, column := sqliteSeedTableDDL(statement, dialect)
+			if autoIncrement || column != "" || seedDDL != statement {
+				t.Fatalf("fixed singleton seed = (%q, %t, %q), want unchanged non-generated primary key", seedDDL, autoIncrement, column)
+			}
+			mapped := rewriteSQLDialectTypes(seedDDL, dialect)
+			if !strings.Contains(mapped, "CHECK (id = 1)") {
+				t.Fatalf("mapped fixed singleton DDL = %q, want its CHECK constraint", mapped)
+			}
+			for _, generated := range []string{"AUTOINCREMENT", "AUTO_INCREMENT", "BIGSERIAL", "IDENTITY("} {
+				if strings.Contains(mapped, generated) {
+					t.Fatalf("mapped fixed singleton DDL = %q, unexpectedly contains %q", mapped, generated)
+				}
+			}
+		})
+	}
+}
+
+func TestSQLiteSeedDoesNotMapNonRowIDPrimaryKeys(t *testing.T) {
+	statements := []string{
+		"CREATE TABLE records (id BIGINT PRIMARY KEY, value TEXT)",
+		"CREATE TABLE records (id TEXT, value TEXT, PRIMARY KEY(id))",
+		"CREATE TABLE records (id INTEGER, value TEXT, PRIMARY KEY(id, value))",
+		"CREATE TABLE records (id INTEGER PRIMARY KEY DESC, value TEXT)",
+		"CREATE TABLE records (id INTEGER PRIMARY KEY, value TEXT) WITHOUT ROWID",
+	}
+	for _, statement := range statements {
+		if got, autoIncrement, _ := sqliteSeedTableDDL(statement, dialectPostgres); autoIncrement || got != statement {
+			t.Errorf("sqliteSeedTableDDL(%q) = (%q, %t), want unchanged without auto increment", statement, got, autoIncrement)
+		}
 	}
 }

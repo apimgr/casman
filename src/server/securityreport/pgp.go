@@ -51,12 +51,36 @@ func AcquirePGPOperationLock(configDir string) (func() error, error) {
 	return lock.Unlock, nil
 }
 
+func acquireKeyserverStateLock(configDir string) (func() error, error) {
+	if strings.TrimSpace(configDir) == "" {
+		return nil, fmt.Errorf("configuration directory is required for the keyserver state lock")
+	}
+	securityDir := filepath.Join(configDir, "security")
+	if err := os.MkdirAll(securityDir, 0o700); err != nil {
+		return nil, fmt.Errorf("create keyserver security directory: %w", err)
+	}
+	if err := os.Chmod(securityDir, 0o700); err != nil {
+		return nil, fmt.Errorf("secure keyserver security directory: %w", err)
+	}
+	lockPath := filepath.Join(securityDir, "keyservers.state.lock")
+	lock := flock.New(lockPath)
+	if err := lock.Lock(); err != nil {
+		return nil, fmt.Errorf("lock keyserver state: %w", err)
+	}
+	if err := os.Chmod(lockPath, 0o600); err != nil {
+		_ = lock.Unlock()
+		return nil, fmt.Errorf("secure keyserver state lock: %w", err)
+	}
+	return lock.Unlock, nil
+}
+
 type keyserverStatus struct {
 	Fingerprint string `json:"fingerprint"`
 	Attempts    int    `json:"attempts"`
 	NextAttempt string `json:"next_attempt,omitempty"`
 	PublishedAt string `json:"published_at,omitempty"`
 	LastError   string `json:"last_error,omitempty"`
+	Terminal    bool   `json:"terminal,omitempty"`
 }
 
 // PublishKey submits an armored key to configured VKS and HKP keyservers and
@@ -74,6 +98,11 @@ func publishKey(configDir string, hosts []string, armored []byte, fingerprint st
 	if client == nil {
 		return fmt.Errorf("keyserver HTTP client is required")
 	}
+	release, err := acquireKeyserverStateLock(configDir)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = release() }()
 	statePath := filepath.Join(configDir, "security", "keyservers.state")
 	state := map[string]keyserverStatus{}
 	if data, err := os.ReadFile(statePath); err == nil {
@@ -92,7 +121,7 @@ func publishKey(configDir string, hosts []string, armored []byte, fingerprint st
 		if entry.Fingerprint != fingerprint {
 			entry = keyserverStatus{Fingerprint: fingerprint}
 		}
-		if entry.PublishedAt != "" || entry.Attempts >= 8 {
+		if entry.PublishedAt != "" || entry.Terminal || entry.Attempts >= 8 {
 			state[host] = entry
 			continue
 		}
@@ -103,30 +132,47 @@ func publishKey(configDir string, hosts []string, armored []byte, fingerprint st
 				continue
 			}
 		}
+		entry.NextAttempt = ""
+		entry.Attempts++
+		if entry.Attempts < 8 {
+			delay := time.Minute * time.Duration(1<<uint(entry.Attempts-1))
+			if delay > 6*time.Hour {
+				delay = 6 * time.Hour
+			}
+			entry.NextAttempt = now.UTC().Add(delay).Format(time.RFC3339)
+		}
+		state[host] = entry
+		if err := writeKeyserverState(statePath, state); err != nil {
+			return fmt.Errorf("persist keyserver attempt: %w", err)
+		}
+
 		err := submitKey(client, host, armored, fingerprint)
 		if err == nil {
 			entry.PublishedAt = now.UTC().Format(time.RFC3339)
 			entry.NextAttempt = ""
 			entry.LastError = ""
+			entry.Terminal = false
 		} else {
 			entry.LastError = err.Error()
 			var temporary *keyserverHTTPError
-			if errors.As(err, &temporary) && temporary.retryable {
-				entry.Attempts++
-				if entry.Attempts < 8 {
-					delay := time.Minute * time.Duration(1<<uint(entry.Attempts-1))
-					if delay > 6*time.Hour {
-						delay = 6 * time.Hour
-					}
-					entry.NextAttempt = now.UTC().Add(delay).Format(time.RFC3339)
-				}
-			} else {
-				entry.Attempts = 8
+			if !errors.As(err, &temporary) || !temporary.retryable {
+				entry.NextAttempt = ""
+				entry.Terminal = true
 			}
 			failures = append(failures, host+": "+err.Error())
 		}
 		state[host] = entry
+		if err := writeKeyserverState(statePath, state); err != nil {
+			return fmt.Errorf("persist keyserver result: %w", err)
+		}
 	}
+	if len(failures) != 0 {
+		return fmt.Errorf("keyserver submission failed: %s", strings.Join(failures, "; "))
+	}
+	return nil
+}
+
+func writeKeyserverState(statePath string, state map[string]keyserverStatus) error {
 	encoded, err := json.MarshalIndent(state, "", "  ")
 	if err != nil {
 		return err
@@ -134,13 +180,7 @@ func publishKey(configDir string, hosts []string, armored []byte, fingerprint st
 	if err := os.MkdirAll(filepath.Dir(statePath), 0o700); err != nil {
 		return err
 	}
-	if err := writeKeyFile(statePath, append(encoded, '\n'), 0o600); err != nil {
-		return err
-	}
-	if len(failures) != 0 {
-		return fmt.Errorf("keyserver submission failed: %s", strings.Join(failures, "; "))
-	}
-	return nil
+	return writeKeyFile(statePath, append(encoded, '\n'), 0o600)
 }
 
 type keyserverHTTPError struct {
