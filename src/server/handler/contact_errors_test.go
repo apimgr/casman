@@ -67,6 +67,20 @@ func TestContactFormTitleAndErrorsUseRequestLanguage(t *testing.T) {
 	}
 }
 
+func TestContactValidationErrorUsesRequestLanguage(t *testing.T) {
+	h := newContactTestHandlers(t)
+	r := httptest.NewRequest(http.MethodPost, "/server/contact", nil)
+	r.Header.Set("Accept-Language", "es")
+	w := httptest.NewRecorder()
+	h.contact.validationError(h, w, r, contactSubmission{}, contactValidationError{}.Error())
+
+	if got := w.Body.String(); !strings.Contains(got, "Revisa los campos enviados.") {
+		t.Fatal("localized validation response missing Spanish message")
+	} else if strings.Contains(got, "submitted fields are invalid") {
+		t.Fatal("validation response contains untranslated text")
+	}
+}
+
 func TestContactFieldsTranslateLabelsAndOptionsWithoutChangingValues(t *testing.T) {
 	fields := localizeContactFields(contactFields(false, "abuse"), "es")
 	for _, field := range fields {

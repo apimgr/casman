@@ -316,7 +316,7 @@ func resolveClientConfig(flags clientFlags) (*cmd.Config, []string, error) {
 	if err != nil {
 		return nil, nil, usageError(fmt.Sprintf("resolve CLI config path: %v", err))
 	}
-	config, err := loadClientConfig(path)
+	config, err := loadClientConfig(path, langFlag)
 	if errors.Is(err, os.ErrNotExist) {
 		if !isDefaultClientConfigDirectory(filepath.Dir(path)) {
 			return nil, nil, fmt.Errorf("read CLI config %s: %w", path, err)

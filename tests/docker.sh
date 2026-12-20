@@ -667,6 +667,9 @@ if [ "$OFFLINE_TOKEN_CREATE_STATUS" != 201 ] || [ "$OFFLINE_JOURNAL_COUNT" -lt 1
       jq -c "del(.data.owner_token, .data.linked_token)" /test/remote/offline-token-create-response >&2 || head -c 200 /test/remote/offline-token-create-response >&2
       printf "\n" >&2
     fi
+    printf "Mirror state (degraded, syncing): " >&2
+    sqlite3 /test/remote/data/db/cache.db "SELECT degraded,syncing FROM mirror_state WHERE id=1" >&2 || true
+    grep -Ei "ERROR|FATAL|mirror|journal|database" /test/remote/server.log | tail -n 40 | sed -E "s/(adm|own)_[A-Za-z0-9_-]+/\\1_REDACTED/g" >&2 || true
   ' >&2 || true
   exit 1
 fi

@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -522,6 +523,44 @@ func TestResolveCLIConfigLanguageAndDebug(t *testing.T) {
 	}
 	if got := detectClientLanguage("fr-FR.UTF-8"); got != "fr" {
 		t.Fatalf("detectClientLanguage() = %q, want fr", got)
+	}
+}
+
+func TestInsecureCredentialConfigWarningUsesResolvedLanguage(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows ACLs are not represented by Unix permission bits")
+	}
+
+	path := filepath.Join(t.TempDir(), "cli.yml")
+	if err := os.WriteFile(path, []byte("defaults:\n  lang: es\nauth:\n  token: example-token\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(path, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	reader, writer, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	originalStderr := os.Stderr
+	os.Stderr = writer
+	defer func() { os.Stderr = originalStderr }()
+	_, loadErr := loadClientConfig(path, "fr")
+	_ = writer.Close()
+	os.Stderr = originalStderr
+	warning, readErr := io.ReadAll(reader)
+	_ = reader.Close()
+	if loadErr != nil {
+		t.Fatal(loadErr)
+	}
+	if readErr != nil {
+		t.Fatal(readErr)
+	}
+	if got := string(warning); !strings.Contains(got, "Avertissement :") || !strings.Contains(got, path) {
+		t.Fatalf("warning = %q, want French warning containing config path", got)
+	} else if strings.Contains(got, "Warning:") {
+		t.Fatalf("warning contains untranslated English text: %q", got)
 	}
 }
 

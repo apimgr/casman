@@ -232,9 +232,10 @@ func inspectRemoteAppSecrets(ctx context.Context, connection *sql.DB, dialect st
 	}
 	if metadataTableCount > 0 {
 		quotedMetadataTable := `"` + metadataTable + `"`
-		if dialect == "mysql" {
+		switch dialect {
+		case "mysql":
 			quotedMetadataTable = "`" + metadataTable + "`"
-		} else if dialect == "sqlserver" {
+		case "sqlserver":
 			quotedMetadataTable = "[" + metadataTable + "]"
 		}
 		var fingerprint string

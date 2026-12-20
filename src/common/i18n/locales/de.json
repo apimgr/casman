@@ -259,6 +259,7 @@
       "invalid_api_version": "Ungültige API-Version {version}; erwartet wird v gefolgt von Ziffern.",
       "nonnegative_integer": "{setting} muss eine nicht negative Ganzzahl sein.",
       "invalid_server_url": "{setting} muss eine gültige HTTP- oder HTTPS-URL sein.",
+      "credentials_permissions": "Warnung: Die CLI-Konfiguration {path} enthält Zugangsdaten und ist für Gruppen oder andere Benutzer lesbar.",
       "token_empty": "Das API-Token darf nicht leer sein.",
       "read_token_file_failed": "Token-Datei konnte nicht gelesen werden",
       "token_file_regular": "Die Token-Datei muss eine reguläre Datei sein.",

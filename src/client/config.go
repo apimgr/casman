@@ -12,6 +12,7 @@ import (
 	"sync"
 
 	"github.com/casapps/casman/src/client/permissions"
+	"github.com/casapps/casman/src/common/i18n"
 	"gopkg.in/yaml.v3"
 )
 
@@ -187,7 +188,7 @@ func resolveYAMLExtension(path string) (string, error) {
 	return path + ".yml", nil
 }
 
-func loadClientConfig(path string) (clientConfigFile, error) {
+func loadClientConfig(path string, languageOverride ...string) (clientConfigFile, error) {
 	if path == "" {
 		var err error
 		path, err = defaultClientConfigPath()
@@ -244,7 +245,13 @@ func loadClientConfig(path string) (clientConfigFile, error) {
 	}
 	if !managed && runtime.GOOS != "windows" && info.Mode().Perm()&0o044 != 0 && containsSensitiveClientConfig(data) {
 		if _, warned := clientConfigWarningPaths.LoadOrStore(path, struct{}{}); !warned {
-			fmt.Fprintf(os.Stderr, "warning: CLI config %s contains credentials and is readable by group or others\n", path)
+			languageFlag := ""
+			if len(languageOverride) > 0 {
+				languageFlag = languageOverride[0]
+			}
+			language := resolveClientLanguage(config, languageFlag)
+			message := i18n.TranslateFormat(language, "cli.client_config.credentials_permissions", map[string]string{"path": path})
+			fmt.Fprintln(os.Stderr, message)
 		}
 	}
 	return config, nil

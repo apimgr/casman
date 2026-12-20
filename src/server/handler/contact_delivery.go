@@ -394,6 +394,7 @@ func (e *contactEngine) rateError(h *Handlers, w http.ResponseWriter, r *http.Re
 
 func localizeContactError(language, message string) string {
 	keys := map[string]string{
+		"submitted fields are invalid":                                 "invalid_submission",
 		"Please submit the form from this site.":                          "same_site",
 		"Please check the submitted fields.":                              "invalid_submission",
 		"Please wait a moment and submit again.":                          "wait_before_submit",
