@@ -90,7 +90,7 @@ docker run -d \
   -p 172.17.0.1:64580:80 \
   -v ./volumes/config:/config:z \
   -v ./volumes/data:/data:z \
-  ghcr.io/casapps/casman:latest
+  ghcr.io/apimgr/casman:latest
 ```
 
 ### Docker Compose
@@ -142,7 +142,7 @@ CLI settings are stored separately from server settings in a user-scoped
 
 ## Configuration
 
-Configuration file: `/etc/casapps/casman/server.yml` when running as root,
+Configuration file: `/etc/apimgr/casman/server.yml` when running as root,
 `/config/server.yml` in a container, or the user's OS configuration directory
 when running unprivileged. Use `--config` to select another configuration
 directory.

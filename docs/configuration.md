@@ -3,7 +3,7 @@
 ## Config File
 
 The file is named `server.yml` in the selected configuration directory. The
-default directory is `/etc/casapps/casman` for root, `/config` in a container,
+default directory is `/etc/apimgr/casman` for root, `/config` in a container,
 and the platform's user configuration directory for an unprivileged process.
 The `--config` and `--data` flags override the corresponding directories.
 Configuration merges built-in defaults, `server.yml`, byte-wise sorted
@@ -735,7 +735,7 @@ server:
     favicon: ""
   seo:
     keywords: [manuals, man pages]
-    author: casapps
+    author: apimgr
     og_image: ""
     twitter_handle: ""
     title_separator: " - "

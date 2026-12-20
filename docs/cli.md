@@ -170,10 +170,10 @@ It does not print personal data.
 
 ## Configuration
 
-On Unix-like systems, the CLI uses `~/.config/casapps/casman/cli.yml`,
-`~/.local/share/casapps/casman/`, `~/.cache/casapps/casman/`, and
-`~/.local/log/casapps/casman/` for config, data, cache, and logs. On Windows,
-it uses `%APPDATA%\\casapps\\casman\\cli.yml` and the matching data, cache,
+On Unix-like systems, the CLI uses `~/.config/apimgr/casman/cli.yml`,
+`~/.local/share/apimgr/casman/`, `~/.cache/apimgr/casman/`, and
+`~/.local/log/apimgr/casman/` for config, data, cache, and logs. On Windows,
+it uses `%APPDATA%\\apimgr\\casman\\cli.yml` and the matching data, cache,
 and log directories under `%LOCALAPPDATA%`. Normal CLI startup creates these
 user-scope directories with mode `0700` on Unix-like systems and verifies they
 belong to the invoking user; Windows verifies the current user's directory
@@ -296,7 +296,7 @@ use mode `0600` and the directory uses mode `0700` on Unix. Health and token
 checks bypass the response cache.
 
 The `log` section supports `level` (default `warn`), `file` (default
-`~/.local/log/casapps/casman/cli.log` on Unix-like systems), `rotate` (default
+`~/.local/log/apimgr/casman/cli.log` on Unix-like systems), `rotate` (default
 `weekly,50MB`), and `keep` (default `none`). Rotation happens when either the
 schedule or size limit is reached. The default removes the rotated log
 immediately; configure a file count, age such as `4w`, or `forever` to retain

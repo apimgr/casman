@@ -12,9 +12,9 @@ Think `man.cgi` but:
 ## Project variables
 
 project_name: casman
-project_org: casapps
+project_org: apimgr
 internal_name: casman
-internal_org: casapps
+internal_org: apimgr
 app_name: casman
 owner_token: casman_owner_token_htozfnmg
 resource_label_plural: man pages

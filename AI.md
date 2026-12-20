@@ -38710,6 +38710,8 @@ docker run --rm \
   "
 ```
 
+**Bash in a container.** Alpine-based images (`alpine`, `python:alpine`, `node:alpine`) ship only the BusyBox `sh`, so a script with `#!/bin/bash`, `bash -c`, arrays, `[[ ]]` or `set -o pipefail` fails there. A container that runs such a script uses a Debian-based image that has bash (`python:slim`, `node:slim`, `debian:stable-slim`) or installs it first (`apk add --no-cache bash`); a one-line POSIX `sh -c` check needs neither. A test image is chosen for the interpreter its scripts need, never for size.
+
 **Phase 2 — Binary Validation:**
 
 | Script | Container | Best For |

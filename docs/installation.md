@@ -8,7 +8,7 @@ docker run -d \
   -p 172.17.0.1:64580:80 \
   -v casman-config:/config \
   -v casman-data:/data \
-  ghcr.io/casapps/casman:latest
+  ghcr.io/apimgr/casman:latest
 ```
 
 ## Docker Compose

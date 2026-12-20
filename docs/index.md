@@ -7,7 +7,7 @@
 ```bash
 # Docker
 docker run --rm --name "casman-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)" \
-  -p 172.17.0.1:64580:80 ghcr.io/casapps/casman:latest
+  -p 172.17.0.1:64580:80 ghcr.io/apimgr/casman:latest
 
 # Binary
 ./casman-linux-amd64
