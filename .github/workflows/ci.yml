@@ -141,10 +141,23 @@ jobs:
         if: runner.os == 'Windows'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
-          sparse-checkout-cone-mode: false
+          sparse-checkout-cone-mode: true
           sparse-checkout: |
-            /*
-            !/src/data/man/linux/_catalog_sources/linux_manpages/
+            src/client
+            src/common/banner
+            src/common/display
+            src/common/i18n
+            src/common/requestinfo
+            src/common/theme
+            src/config
+            src/paths
+            src/scheduler
+            src/secret
+            src/server/model
+            src/server/store
+            src/service
+            src/ssl
+            src/updater
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7.1.0
         with:
           go-version-file: go.mod
