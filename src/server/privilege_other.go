@@ -18,7 +18,7 @@ func PrepareStartup(config.PathConfig, string, string, string) (*StartupPlan, er
 	return &StartupPlan{}, nil
 }
 
-func PrepareStartupPaths(paths config.PathConfig) (*StartupPlan, error) {
+func PrepareStartupPaths(paths config.PathConfig, language ...string) (*StartupPlan, error) {
 	for _, directory := range []string{paths.ConfigDir, paths.DataDir, filepath.Join(paths.DataDir, "db"), filepath.Join(paths.DataDir, "assets"), filepath.Join(paths.DataDir, "security"), filepath.Join(paths.DataDir, "tor"), filepath.Join(paths.DataDir, "tor", "site"), paths.CacheDir, paths.LogDir, paths.BackupDir, paths.DatabaseDir} {
 		if directory == "" {
 			continue

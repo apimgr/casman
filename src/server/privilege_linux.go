@@ -29,7 +29,7 @@ type StartupPlan struct {
 }
 
 // PrepareStartupPaths creates the service identity and secures runtime paths.
-func PrepareStartupPaths(paths config.PathConfig) (*StartupPlan, error) {
+func PrepareStartupPaths(paths config.PathConfig, language ...string) (*StartupPlan, error) {
 	plan := &StartupPlan{listeners: make(map[string]net.Listener)}
 	if os.Geteuid() != 0 {
 		if err := prepareUserRuntimePaths(paths); err != nil {
@@ -37,7 +37,11 @@ func PrepareStartupPaths(paths config.PathConfig) (*StartupPlan, error) {
 		}
 		return plan, nil
 	}
-	identity, err := service.New(config.ProjectName, config.ProjectOrg).PrepareForStartup()
+	manager := service.New(config.ProjectName, config.ProjectOrg)
+	if len(language) > 0 {
+		manager.WithLanguage(language[0])
+	}
+	identity, err := manager.PrepareForStartup()
 	if err != nil {
 		return nil, err
 	}
@@ -175,7 +179,7 @@ func PrepareStartupAuditLog(plan *StartupPlan, groupName, filename string) error
 // PrepareStartup is the combined path preparation, bind, and privilege drop
 // used by callers that already know their startup settings.
 func PrepareStartup(paths config.PathConfig, address, portSpec, language string) (*StartupPlan, error) {
-	plan, err := PrepareStartupPaths(paths)
+	plan, err := PrepareStartupPaths(paths, language)
 	if err != nil {
 		return nil, err
 	}

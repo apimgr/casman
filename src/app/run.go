@@ -49,7 +49,7 @@ func RunWithStartup(ctx context.Context, cfg *config.Config, listener net.Listen
 		return errors.New("root startup requires a prepared startup plan before full configuration is loaded")
 	}
 	if !startupDaemonCheckComplete(cfg) && shouldDaemonize(cfg) {
-		parentExited, err := DaemonizeIfRequested(true, true, cfg.Server.Daemonize)
+		parentExited, err := DaemonizeIfRequested(true, true, cfg.Server.Daemonize, cfg.Server.I18N.DefaultLanguage)
 		if err != nil {
 			return fmt.Errorf("daemonize: %w", err)
 		}
@@ -77,11 +77,15 @@ func RunWithStartup(ctx context.Context, cfg *config.Config, listener net.Listen
 
 // DaemonizeIfRequested re-executes a manual server start before full config
 // loading. It reports true in the parent process, which should exit successfully.
-func DaemonizeIfRequested(flagSet, flagValue, configValue bool) (bool, error) {
+func DaemonizeIfRequested(flagSet, flagValue, configValue bool, language ...string) (bool, error) {
 	if !daemonRequested(flagSet, flagValue, configValue) || os.Getenv("_DAEMON_CHILD") != "" || config.IsApplicationContainer() || config.IsManagedServiceStart() {
 		return false, nil
 	}
-	continueInProcess, err := daemonize()
+	resolvedLanguage := "en"
+	if len(language) > 0 {
+		resolvedLanguage = language[0]
+	}
+	continueInProcess, err := daemonize(resolvedLanguage)
 	return !continueInProcess, err
 }
 

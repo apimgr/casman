@@ -14,6 +14,8 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+
+	"github.com/apimgr/casman/src/common/i18n"
 )
 
 // ErrNoUserService reports that the current init system has no per-user
@@ -32,8 +34,9 @@ const (
 
 // ServiceManager handles system and per-user service operations.
 type ServiceManager struct {
-	name string
-	org  string
+	name     string
+	org      string
+	language string
 }
 
 // RuntimeIdentity identifies the account that a privileged Unix server
@@ -52,6 +55,14 @@ func New(name string, organization ...string) *ServiceManager {
 		service.org = strings.TrimSpace(organization[0])
 	}
 	return service
+}
+
+// WithLanguage selects the language for service-manager output.
+func (s *ServiceManager) WithLanguage(language string) *ServiceManager {
+	if s != nil {
+		s.language = i18n.NormalizeLanguage(language)
+	}
+	return s
 }
 
 // PrepareForStartup creates the standard system account and prepares
@@ -777,7 +788,7 @@ func (s *ServiceManager) prepareSystemIdentity() error {
 		return fmt.Errorf("create backup directory %s: %w", backupDir, err)
 	}
 	if err := os.Chown(backupDir, uid, gid); err != nil {
-		fmt.Fprintf(os.Stderr, "Warning: cannot set backup directory ownership for %s: %v\n", backupDir, err)
+		fmt.Fprintln(os.Stderr, i18n.TranslateFormat(s.language, "cli.startup.backup_ownership_warning", map[string]string{"path": backupDir, "error": err.Error()}))
 	}
 	return nil
 }

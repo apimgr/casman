@@ -2935,7 +2935,13 @@ func (s *Server) logSecurityEvent(event serverlogging.SecurityEvent) error {
 		loggingErr = s.logManager.LogSecurity(event)
 	}
 	s.recordAudit(securityAuditEvent(event))
-	if s.notifier != nil && (event.Name == "security.ip_blocked" || event.Name == "security.alert") {
+	if s.notifier != nil && event.Name == "security.ip_blocked" {
+		if event.Reason == "request_flood" {
+			s.notifier.SecurityAlertWithPolicy("security_alert", "Abuse Detection", event.RemoteIP, event.Reason)
+		} else {
+			s.notifier.SecurityAlertWithPolicy("ip_blocked", event.Name, event.RemoteIP, event.Reason)
+		}
+	} else if s.notifier != nil && event.Name == "security.alert" {
 		s.notifier.SecurityAlert(event.Name, event.RemoteIP, event.Reason)
 	}
 	return loggingErr

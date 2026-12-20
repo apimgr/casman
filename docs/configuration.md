@@ -486,6 +486,7 @@ server:
         ssl_renewed: false
         ssl_renewal_failed: true
         security_alert: true
+        ip_blocked: false
         scheduler_error: true
         update_available: false
         update_installed: true

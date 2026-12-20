@@ -3451,6 +3451,7 @@ func defaultConfig(paths PathConfig) *Config {
 						"startup": false, "shutdown": false, "backup_complete": false,
 						"backup_failed": true, "ssl_expiring": true, "ssl_renewed": false,
 						"ssl_renewal_failed": true, "security_alert": true,
+						"ip_blocked":      false,
 						"scheduler_error": true, "update_available": false,
 						"update_installed": true, "update_failed": true, "update_staged": true,
 						"maintenance_recovered": true,

@@ -76,9 +76,10 @@ var (
 
 func Run(binaryName string, args []string, metadata BuildMetadata) int {
 	if runtime.GOOS == "windows" {
+		startupLanguage := bootstrapOutputLanguage(args)
 		isService, err := service.IsWindowsService()
 		if err != nil {
-			fmt.Fprintf(os.Stderr, "Windows service detection failed: %v\n", err)
+			fmt.Fprintln(os.Stderr, startupText(startupLanguage, "windows_service_detection_failed", map[string]string{"error": err.Error()}))
 			return 1
 		}
 		if isService {
@@ -89,7 +90,7 @@ func Run(binaryName string, args []string, metadata BuildMetadata) int {
 				return nil
 			})
 			if err != nil {
-				fmt.Fprintf(os.Stderr, "Windows service failed: %v\n", err)
+				fmt.Fprintln(os.Stderr, startupText(startupLanguage, "windows_service_failed", map[string]string{"error": err.Error()}))
 				return 1
 			}
 			return 0
@@ -149,12 +150,12 @@ func run(binaryName string, args []string, metadata BuildMetadata, serviceContex
 		if cleanupErr := updater.CleanupServerRollbackSlot(cfg.ResolvedPaths.ConfigDir, startedElevated); cleanupErr != nil {
 			fmt.Fprintln(os.Stderr, startupText(startupLanguage, "rollback_cleanup_failed", map[string]string{"error": cleanupErr.Error()}))
 		}
-		startupPlan, err := server.PrepareStartupPaths(cfg.ResolvedPaths)
+		startupPlan, err := server.PrepareStartupPaths(cfg.ResolvedPaths, startupLanguage)
 		if err != nil {
 			fmt.Fprintln(os.Stderr, startupText(startupLanguage, "paths_failed", map[string]string{"error": err.Error()}))
 			return 1
 		}
-		parentExited, err := app.DaemonizeIfRequested(cfg.DaemonSet, cfg.Daemon, startup.Daemonize)
+		parentExited, err := app.DaemonizeIfRequested(cfg.DaemonSet, cfg.Daemon, startup.Daemonize, startupLanguage)
 		if err != nil {
 			startupPlan.Close()
 			fmt.Fprintln(os.Stderr, startupText(startupLanguage, "daemonize_failed", map[string]string{"error": err.Error()}))

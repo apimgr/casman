@@ -373,9 +373,10 @@ func (c *captureNotificationSMTP) Send(_, subject, body string) error {
 
 func TestSecurityEmailNotificationOnlyForAlertEvents(t *testing.T) {
 	client := &captureNotificationSMTP{}
+	enabled := map[string]bool{"security_alert": true}
 	notifier := notify.NewWithEventPolicy(client, "casman", func() []string {
 		return []string{"ops@example.test"}
-	}, func(name string) bool { return name == "security_alert" })
+	}, func(name string) bool { return enabled[name] })
 	server := &Server{notifier: notifier}
 	for _, event := range []serverlogging.SecurityEvent{
 		{Name: "security.rate_limit_exceeded", RemoteIP: "192.0.2.20", Reason: "read_rate_limit"},
@@ -388,10 +389,23 @@ func TestSecurityEmailNotificationOnlyForAlertEvents(t *testing.T) {
 	if len(client.messages) != 1 {
 		t.Fatalf("security notification count = %d, want one IP block alert", len(client.messages))
 	}
-	for _, value := range []string{"security.ip_blocked", "192.0.2.10", "request_flood"} {
+	for _, value := range []string{"Abuse Detection", "192.0.2.10", "request_flood"} {
 		if !strings.Contains(client.messages[0], value) {
 			t.Errorf("security notification omitted %q: %s", value, client.messages[0])
 		}
+	}
+	if err := server.logSecurityEvent(serverlogging.SecurityEvent{Name: "security.ip_blocked", RemoteIP: "192.0.2.11", Reason: "manual"}); err != nil {
+		t.Fatal(err)
+	}
+	if len(client.messages) != 1 {
+		t.Fatalf("default-disabled IP block notification count = %d, want one", len(client.messages))
+	}
+	enabled["ip_blocked"] = true
+	if err := server.logSecurityEvent(serverlogging.SecurityEvent{Name: "security.ip_blocked", RemoteIP: "192.0.2.11", Reason: "manual"}); err != nil {
+		t.Fatal(err)
+	}
+	if len(client.messages) != 2 || !strings.Contains(client.messages[1], "security.ip_blocked") {
+		t.Fatalf("enabled IP block notification = %#v, want one labeled security.ip_blocked email", client.messages)
 	}
 }
 

@@ -30,7 +30,7 @@ type StartupPlan struct {
 }
 
 func PrepareStartup(configPaths config.PathConfig, address, portSpec, language string) (*StartupPlan, error) {
-	plan, err := PrepareStartupPaths(configPaths)
+	plan, err := PrepareStartupPaths(configPaths, language)
 	if err != nil {
 		return nil, err
 	}
@@ -45,7 +45,7 @@ func PrepareStartup(configPaths config.PathConfig, address, portSpec, language s
 	return plan, nil
 }
 
-func PrepareStartupPaths(paths config.PathConfig) (*StartupPlan, error) {
+func PrepareStartupPaths(paths config.PathConfig, language ...string) (*StartupPlan, error) {
 	plan := &StartupPlan{listeners: make(map[string]net.Listener)}
 	if os.Geteuid() != 0 {
 		if err := prepareUnprivilegedRuntimePaths(paths); err != nil {
@@ -53,7 +53,11 @@ func PrepareStartupPaths(paths config.PathConfig) (*StartupPlan, error) {
 		}
 		return plan, nil
 	}
-	identity, err := service.New(config.ProjectName, config.ProjectOrg).PrepareForStartup()
+	manager := service.New(config.ProjectName, config.ProjectOrg)
+	if len(language) > 0 {
+		manager.WithLanguage(language[0])
+	}
+	identity, err := manager.PrepareForStartup()
 	if err != nil {
 		return nil, err
 	}

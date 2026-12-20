@@ -1883,6 +1883,9 @@ func TestDefaultConfig_HasHTTPSPorts(t *testing.T) {
 	if cfg.Server.APIVersion != "v1" {
 		t.Errorf("default APIVersion = %q, want v1", cfg.Server.APIVersion)
 	}
+	if cfg.Server.Notifications.Email.Events["ip_blocked"] {
+		t.Error("IP block email notifications should be disabled by default")
+	}
 	if !cfg.Server.Debug.PProf || !cfg.Server.Debug.LogQueries || !cfg.Server.Debug.LogCache || !cfg.Server.Debug.RuntimeEndpoints || cfg.Server.Debug.MaxBodyLogSize != "10KB" {
 		t.Errorf("default debug config = %+v", cfg.Server.Debug)
 	}

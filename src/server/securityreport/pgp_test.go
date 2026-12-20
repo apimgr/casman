@@ -194,6 +194,48 @@ func TestInstallStagedPairReplacesPreviouslyRetiredKey(t *testing.T) {
 	}
 }
 
+func TestCleanupRetiredPrivateKeyGracePeriod(t *testing.T) {
+	now := time.Date(2026, time.December, 20, 12, 0, 0, 0, time.UTC)
+	for _, test := range []struct {
+		name       string
+		age        time.Duration
+		wantExists bool
+	}{
+		{name: "before grace", age: 30*24*time.Hour - time.Second, wantExists: true},
+		{name: "at grace boundary", age: 30 * 24 * time.Hour, wantExists: false},
+		{name: "after grace", age: 31 * 24 * time.Hour, wantExists: false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			configDir := t.TempDir()
+			keyDir := filepath.Join(configDir, "security")
+			if err := os.MkdirAll(keyDir, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			path := filepath.Join(keyDir, "pgp.priv.old.asc.enc")
+			if err := os.WriteFile(path, []byte("retired"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			modified := now.Add(-test.age)
+			if err := os.Chtimes(path, modified, modified); err != nil {
+				t.Fatal(err)
+			}
+			if err := CleanupRetiredPrivateKey(configDir, now); err != nil {
+				t.Fatalf("cleanup retired key: %v", err)
+			}
+			_, err := os.Stat(path)
+			if exists := err == nil; exists != test.wantExists {
+				t.Fatalf("retired key exists = %t, want %t (stat error: %v)", exists, test.wantExists, err)
+			}
+		})
+	}
+}
+
+func TestCleanupRetiredPrivateKeyIgnoresMissingKey(t *testing.T) {
+	if err := CleanupRetiredPrivateKey(t.TempDir(), time.Now()); err != nil {
+		t.Fatalf("cleanup missing retired key: %v", err)
+	}
+}
+
 func TestParsePublicKeyRejectsInvalidAndOversizedInput(t *testing.T) {
 	if _, err := ParsePublicKey("not an OpenPGP key"); err == nil {
 		t.Fatal("invalid key was accepted")

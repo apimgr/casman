@@ -211,7 +211,13 @@ func (n *Notifier) SchedulerError(taskName, reason, nextRun string) {
 
 // SecurityAlert reports a security event that requires operator attention.
 func (n *Notifier) SecurityAlert(event, sourceIP, details string) {
-	n.dispatch("security_alert", map[string]string{
+	n.SecurityAlertWithPolicy("security_alert", event, sourceIP, details)
+}
+
+// SecurityAlertWithPolicy sends the security alert template using a separate
+// email policy key while preserving the event label in the rendered message.
+func (n *Notifier) SecurityAlertWithPolicy(policyEvent, event, sourceIP, details string) {
+	n.dispatchWithPolicy("security_alert", policyEvent, map[string]string{
 		"app_name": n.appName, "event": event, "ip": sourceIP, "details": details,
 		"timestamp": time.Now().UTC().Format(time.RFC3339),
 	})
@@ -250,11 +256,15 @@ func (n *Notifier) UpdateStaged(stagedVersion string) {
 // dispatch queues a webhook summary independently, then renders and sends
 // email only when the SMTP transport is available.
 func (n *Notifier) dispatch(name string, values map[string]string) {
+	n.dispatchWithPolicy(name, name, values)
+}
+
+func (n *Notifier) dispatchWithPolicy(name, policyEvent string, values map[string]string) {
 	if n == nil {
 		return
 	}
 	n.queueAdminWebhook(name)
-	if n.eventEnabled != nil && !n.eventEnabled(name) {
+	if n.eventEnabled != nil && !n.eventEnabled(policyEvent) {
 		return
 	}
 	if n.client == nil || !n.client.IsAvailable() {

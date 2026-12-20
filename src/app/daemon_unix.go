@@ -8,9 +8,11 @@ import (
 	"os/exec"
 	"strings"
 	"syscall"
+
+	"github.com/apimgr/casman/src/common/i18n"
 )
 
-func daemonize() (bool, error) {
+func daemonize(language string) (bool, error) {
 	if os.Getenv("_DAEMON_CHILD") != "" || os.Getppid() == 1 {
 		return true, nil
 	}
@@ -28,7 +30,7 @@ func daemonize() (bool, error) {
 	if err := cmd.Process.Release(); err != nil {
 		return false, fmt.Errorf("release daemon process: %w", err)
 	}
-	fmt.Printf("Daemon started with PID %d\n", pid)
+	fmt.Println(i18n.TranslateFormat(language, "cli.startup.daemon_started", map[string]string{"pid": fmt.Sprint(pid)}))
 	return false, nil
 }
 
