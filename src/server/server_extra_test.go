@@ -1092,6 +1092,22 @@ func TestDebugRoutesAreAbsentWhenDisabled(t *testing.T) {
 	}
 }
 
+func TestLocaleCatalogueRouteIsAbsent(t *testing.T) {
+	s := newRoutableServer(t)
+	if err := s.handlers.Init(""); err != nil {
+		t.Fatalf("initialize handlers: %v", err)
+	}
+	defer func() { _ = s.handlers.Close() }()
+	router := s.setupRouter()
+	for _, method := range []string{http.MethodGet, http.MethodHead} {
+		response := httptest.NewRecorder()
+		router.ServeHTTP(response, httptest.NewRequest(method, "/locales/fr.json", nil))
+		if response.Code != http.StatusNotFound {
+			t.Errorf("%s /locales/fr.json status = %d, want 404", method, response.Code)
+		}
+	}
+}
+
 func TestDebugConfigRedactsSensitiveValues(t *testing.T) {
 	cfg := &config.Config{}
 	cfg.Server.Database.URL = "postgres://db-user:db-secret@db.example.test/app" // trufflehog:ignore

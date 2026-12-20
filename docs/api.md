@@ -458,12 +458,9 @@ bookmark data. A man page also offers a no-JavaScript form to add that page to
 a new file or an explicitly selected existing file. Transfer responses are
 not cached and set `Referrer-Policy: no-referrer` and
 `X-Content-Type-Options: nosniff`.
-The server also serves its embedded interface catalogue at
-`/locales/{lang}.json`; supported UI locales are English, Spanish, French,
-German, Italian, and Arabic. These locale files are separate from stored
-man-page translations returned by `/api/v1/languages`. Locale JSON also
-includes the date, time, day-period, and digit formatting data used by the
-server-rendered interface.
+Interface text is rendered by the server from the embedded locale files.
+These catalogues are separate from stored man-page translations returned by
+`/api/v1/languages`.
 
 ### Owner Tokens
 

@@ -775,15 +775,15 @@ coverage before synchronizing the sitemap and user documentation.
   `src/i2p/`, `src/server/`, `src/config/`, `tests/docker.sh`, `tests/incus.sh`.
 - [ ] Complete PART 30 i18n and accessibility across the server, CLI, API,
   GraphQL, email, and documentation. The shared embedded package, six required
-  locale files, locale JSON endpoint, preference selector, and shared-layout
+  locale files, preference selector, and shared-layout
   translations now exist. Typed `server.i18n.default_language` and
   `available_languages` settings use the six embedded catalogues, normalize
   invalid entries, and keep English as the final fallback. Server language
   resolution now honors quality-weighted `Accept-Language`, regional tags,
   configured availability, and the configured default; the language selector
-  and `/locales/{lang}.json` honor the configured set. OpenAPI and GraphQL
-  documentation pages carry the resolved language through the shared page
-  shell. The server binary now parses `--lang`, resolves its output-language
+  uses the configured set. OpenAPI and GraphQL documentation pages carry the
+  resolved language through the shared page shell. The server binary now
+  parses `--lang`, resolves its output-language
   precedence, and includes the option in shell completions; the client uses
   `LC_ALL` before `LANG` in automatic mode and unsupported languages fall back
   to English. Locale tests now check metadata, non-empty message values, regular
@@ -964,7 +964,7 @@ coverage before synchronizing the sitemap and user documentation.
   now documents language behavior for HTML, plain-text, and JSON health output.
   Registered server-page templates resolve their visible text through the
   locale catalogue. CCPA/consent, bookmark, static, feed, manifest, branding,
-  template-render, and locale-route HTTP errors now use request-language keys.
+  template-render HTTP errors now use request-language keys.
   Unknown-route JSON, plain-text, HTML, and browser-report error responses use
   the six-locale `errors.not_found` key; Spanish API-message regression passes
   in Docker.

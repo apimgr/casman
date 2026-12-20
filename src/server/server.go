@@ -3315,8 +3315,6 @@ func (s *Server) setupRouter() *chi.Mux {
 	}
 
 	// Health endpoints
-	r.Get("/locales/{lang}.json", h.LocaleFile)
-	r.Head("/locales/{lang}.json", h.LocaleFile)
 	if s.cfg.Server.Healthz.Root.Enabled {
 		r.Get("/healthz", h.Healthz)
 		r.Head("/healthz", h.Healthz)

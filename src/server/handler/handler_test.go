@@ -2700,47 +2700,6 @@ func TestSitemapPlatforms(t *testing.T) {
 	}
 }
 
-func TestLocaleFileServesOnlyEmbeddedLanguages(t *testing.T) {
-	h := newTestHandlers(t)
-	for _, test := range []struct {
-		path string
-		want int
-	}{
-		{path: "/locales/fr.json", want: http.StatusOK},
-		{path: "/locales/unsupported.json", want: http.StatusNotFound},
-		{path: "/locales/fr", want: http.StatusNotFound},
-	} {
-		w := httptest.NewRecorder()
-		h.LocaleFile(w, httptest.NewRequest(http.MethodGet, test.path, nil))
-		if w.Code != test.want {
-			t.Errorf("GET %s = %d, want %d", test.path, w.Code, test.want)
-		}
-		if test.want == http.StatusOK && (!strings.Contains(w.Header().Get("Content-Type"), "application/json") || !strings.Contains(w.Body.String(), "Français")) {
-			t.Errorf("GET %s response headers/body incomplete: %v %q", test.path, w.Header(), w.Body.String())
-		}
-	}
-	w := httptest.NewRecorder()
-	h.LocaleFile(w, httptest.NewRequest(http.MethodPost, "/locales/fr.json", nil))
-	if w.Code != http.StatusMethodNotAllowed || w.Header().Get("Allow") != "GET, HEAD" {
-		t.Fatalf("POST locale = %d, allow=%q", w.Code, w.Header().Get("Allow"))
-	}
-}
-
-func TestLocaleFileHonorsConfiguredLanguageSet(t *testing.T) {
-	h := newTestHandlers(t)
-	h.cfg.Server.I18N.AvailableLanguages = []string{"en", "fr"}
-	for path, want := range map[string]int{
-		"/locales/fr.json": http.StatusOK,
-		"/locales/ar.json": http.StatusNotFound,
-	} {
-		response := httptest.NewRecorder()
-		h.LocaleFile(response, httptest.NewRequest(http.MethodGet, path, nil))
-		if response.Code != want {
-			t.Errorf("GET %s = %d, want %d", path, response.Code, want)
-		}
-	}
-}
-
 func TestSharedHeaderHasAccessibleNoJavaScriptControls(t *testing.T) {
 	h := newTestHandlers(t)
 	w := httptest.NewRecorder()

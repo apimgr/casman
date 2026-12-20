@@ -319,7 +319,7 @@ func inventoryRouterRoutes(routes map[string]struct{}) map[string]struct{} {
 }
 
 func isNonInventoryStaticRoute(path string) bool {
-	if path == "/favicon.ico" || path == "/robots.txt" || path == "/manifest.json" || path == "/service-worker.js" || path == "/locales/{locale}.json" || path == "/static/*" {
+	if path == "/favicon.ico" || path == "/robots.txt" || path == "/manifest.json" || path == "/service-worker.js" || path == "/static/*" {
 		return true
 	}
 	return path == "/sitemap.xml" || path == "/sitemap-{chunk}.xml" || path == "/feed.xml" || path == "/rss.xml"
@@ -713,7 +713,7 @@ func TestWellKnownRouteInventoryUsesFixedMethodsAndFeatureConditions(t *testing.
 	if !isNonInventoryStaticRoute("/static/*") || !isNonInventoryStaticRoute("/feed.xml") || !isNonInventoryStaticRoute("/sitemap.xml") {
 		t.Error("documented static and generated feed routes were not excluded from the generic inventory")
 	}
-	for _, path := range []string{"/feed.json", "/feed/{platform}.xml", "/sitemap-pages.xml"} {
+	for _, path := range []string{"/feed.json", "/feed/{platform}.xml", "/sitemap-pages.xml", "/locales/{lang}.json"} {
 		if isNonInventoryStaticRoute(path) {
 			t.Errorf("unlisted route %q was hidden by a broad static-route exclusion", path)
 		}
