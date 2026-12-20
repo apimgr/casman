@@ -1909,12 +1909,16 @@ func secretMaintenanceText(language, key string, values map[string]string) strin
 }
 
 func handleMaintenancePGP(cfg *CLIConfig, appCfg *config.Config) int {
+	return handleMaintenancePGPWithAuthorization(cfg, appCfg, authorizeMaintenancePGP)
+}
+
+func handleMaintenancePGPWithAuthorization(cfg *CLIConfig, appCfg *config.Config, authorize func(string, string) (bool, error)) int {
 	language := maintenanceLanguage(cfg, appCfg)
 	if len(cfg.MaintenanceArgs) == 0 {
 		fmt.Fprintln(os.Stderr, pgpMaintenanceText(language, "usage", nil))
 		return 1
 	}
-	authorized, err := authorizeMaintenancePGP(appCfg.Paths.ConfigDir, language)
+	authorized, err := authorize(appCfg.Paths.ConfigDir, language)
 	if err != nil || !authorized {
 		if err == nil {
 			err = fmt.Errorf("operator token is invalid")
@@ -2281,6 +2285,12 @@ func exportPGPPublic(publicPath string, args []string, language string) int {
 }
 
 func exportPGPPrivate(appCfg *config.Config, privatePath, outputPath string, root bool, language string) int {
+	return exportPGPPrivateWithInput(appCfg, privatePath, outputPath, root, language, bufio.NewReader(os.Stdin), func(phrase string, root bool, configDir, language string, input *bufio.Reader) bool {
+		return confirmMaintenanceOperationWithInput(phrase, root, configDir, language, input, promptOperatorToken)
+	})
+}
+
+func exportPGPPrivateWithInput(appCfg *config.Config, privatePath, outputPath string, root bool, language string, input *bufio.Reader, confirm func(string, bool, string, string, *bufio.Reader) bool) int {
 	operator, _ := user.Current()
 	operatorID := "unknown"
 	if operator != nil {
@@ -2299,12 +2309,12 @@ func exportPGPPrivate(appCfg *config.Config, privatePath, outputPath string, roo
 		return 1
 	}
 	fmt.Fprint(os.Stderr, pgpPrivateExportText(language, "reason_prompt", nil))
-	reason, err := bufio.NewReader(os.Stdin).ReadString('\n')
+	reason, err := input.ReadString('\n')
 	if err != nil || strings.TrimSpace(reason) == "" {
 		fmt.Fprintln(os.Stderr, pgpPrivateExportText(language, "reason_required", nil))
 		return 1
 	}
-	if !confirmMaintenanceOperation("EXPORT PGP PRIVATE KEY", root, appCfg.Paths.ConfigDir, language) {
+	if !confirm("EXPORT PGP PRIVATE KEY", root, appCfg.Paths.ConfigDir, language, input) {
 		return 1
 	}
 	store, installationSecret, err := openPGPStore(appCfg)
@@ -2400,12 +2410,18 @@ func isRootOperator() bool {
 }
 
 func promptOperatorToken(configDir, language string) (bool, error) {
+	return promptOperatorTokenWithReader(configDir, language, func() ([]byte, error) {
+		return term.ReadPassword(int(os.Stdin.Fd()))
+	})
+}
+
+func promptOperatorTokenWithReader(configDir, language string, readPassword func() ([]byte, error)) (bool, error) {
 	configured, err := secret.ReadOperatorToken(configDir)
 	if err != nil {
 		return false, err
 	}
 	fmt.Fprint(os.Stderr, i18n.Translate(language, "cli.maintenance_confirmation.operator_token_prompt"))
-	provided, err := term.ReadPassword(int(os.Stdin.Fd()))
+	provided, err := readPassword()
 	fmt.Fprintln(os.Stderr)
 	if err != nil {
 		return false, err
@@ -2414,16 +2430,20 @@ func promptOperatorToken(configDir, language string) (bool, error) {
 }
 
 func confirmMaintenanceOperation(phrase string, root bool, configDir, language string) bool {
+	return confirmMaintenanceOperationWithInput(phrase, root, configDir, language, bufio.NewReader(os.Stdin), promptOperatorToken)
+}
+
+func confirmMaintenanceOperationWithInput(phrase string, root bool, configDir, language string, input *bufio.Reader, authorize func(string, string) (bool, error)) bool {
 	localizedPhrase := maintenanceConfirmationPhrase(phrase, language)
 	fmt.Fprint(os.Stderr, i18n.TranslateFormat(language, "cli.maintenance_confirmation.prompt", map[string]string{"phrase": localizedPhrase}))
-	confirmation, err := bufio.NewReader(os.Stdin).ReadString('\n')
+	confirmation, err := input.ReadString('\n')
 	if err != nil || strings.TrimSpace(confirmation) != localizedPhrase {
 		return false
 	}
 	if root {
 		return true
 	}
-	ok, err := promptOperatorToken(configDir, language)
+	ok, err := authorize(configDir, language)
 	return err == nil && ok
 }
 

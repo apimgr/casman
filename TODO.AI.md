@@ -421,8 +421,10 @@ coverage before synchronizing the sitemap and user documentation.
   transient/permanent failure handling, the eight-attempt exponential retry
   cap, restart durability, crash-safe attempt reservation, and serialization
   across concurrent publishers also pass. Remaining contact/security-report
-  acceptance covers other documented PGP behavior, token-authorized CLI
-  output, rotation failure recovery, and the broader provider matrix. A cross-process
+  acceptance covers other documented PGP behavior, rotation failure recovery,
+  and the broader provider matrix. Token-authorized PGP CLI output now has
+  regressions for private-key re-prompt, protected export permissions, audit
+  identity/reason, and authorization rejection. A cross-process
   lock now serializes final report submissions with PGP key mutations, and a
   running server reloads the active
   public key after acquiring that lock. The researcher status route now has a
@@ -441,9 +443,9 @@ coverage before synchronizing the sitemap and user documentation.
   are now normalized and stored encrypted with the contact record, allowing
   later CLI status notices to encrypt the subject and body to the researcher's
   key; a focused encryption regression was added. Overrides remain literal
-  and hot-reloaded. Remaining: verify other documented PGP behavior,
-  token-authorized CLI command output, and rotation failure recovery across the
-  full documented failure matrix. Root-authorized security CLI
+  and hot-reloaded. Remaining: verify other documented PGP behavior and
+  rotation failure recovery across the full documented failure matrix.
+  Root-authorized security CLI
   regressions now verify six safe list columns, body-free show output,
   ciphertext-only mode-0600 export with an ID-only audit entry, and rejection
   before database opening. The

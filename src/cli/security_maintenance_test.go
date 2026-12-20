@@ -1,6 +1,8 @@
 package cli
 
 import (
+	"bufio"
+	"encoding/json"
 	"io"
 	"os"
 	"path/filepath"
@@ -13,6 +15,198 @@ import (
 	"github.com/casapps/casman/src/secret"
 	"github.com/casapps/casman/src/server/securityreport"
 )
+
+func TestPGPExportPublicCLIUsesAuthorizedOutput(t *testing.T) {
+	root := t.TempDir()
+	configDir := filepath.Join(root, "config")
+	securityDir := filepath.Join(configDir, "security")
+	if err := os.MkdirAll(securityDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	publicKey := []byte("-----BEGIN PGP PUBLIC KEY BLOCK-----\npublic test key\n")
+	if err := os.WriteFile(filepath.Join(securityDir, "pgp.pub.asc"), publicKey, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	appCfg := &config.Config{Paths: config.PathConfig{ConfigDir: configDir}}
+	calls := 0
+	output, status := capturePGPCLIOutput(t, func() int {
+		return handleMaintenancePGPWithAuthorization(
+			&CLIConfig{MaintenanceArgs: []string{"export", "public"}, Language: "en"},
+			appCfg,
+			func(gotConfigDir, language string) (bool, error) {
+				calls++
+				if gotConfigDir != configDir || language != "en" {
+					t.Fatalf("authorization received config=%q language=%q", gotConfigDir, language)
+				}
+				return true, nil
+			},
+		)
+	})
+	if status != 0 || output != string(publicKey) || calls != 1 {
+		t.Fatalf("authorized public export = status %d, calls %d, output %q", status, calls, output)
+	}
+
+	output, status = capturePGPCLIOutput(t, func() int {
+		return handleMaintenancePGPWithAuthorization(
+			&CLIConfig{MaintenanceArgs: []string{"export", "public"}, Language: "en"},
+			appCfg,
+			func(string, string) (bool, error) { return false, nil },
+		)
+	})
+	if status == 0 || output != "" {
+		t.Fatalf("unauthorized public export = status %d, output %q", status, output)
+	}
+}
+
+func TestPGPPrivateExportReauthorizesAndAudits(t *testing.T) {
+	root := t.TempDir()
+	appCfg := &config.Config{Paths: config.PathConfig{
+		ConfigDir: filepath.Join(root, "config"), DatabaseDir: filepath.Join(root, "data"),
+		LogDir: filepath.Join(root, "log"),
+	}}
+	for _, directory := range []string{appCfg.Paths.DatabaseDir, appCfg.Paths.LogDir} {
+		if err := os.MkdirAll(directory, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_, operatorToken, _, err := secret.LoadOrCreateWithOperator(appCfg.Paths.ConfigDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pgpStore, installationSecret, err := openPGPStore(appCfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	publicKey, _, err := securityreport.GenerateKeypair(appCfg.Paths.ConfigDir, "Project Security", "security@example.test", installationSecret)
+	if closeErr := pgpStore.Close(); closeErr != nil {
+		t.Fatalf("close PGP store: %v", closeErr)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	if publicKey == "" {
+		t.Fatal("generated public key is empty")
+	}
+
+	outputPath := filepath.Join(root, "private.asc")
+	input := bufio.NewReader(strings.NewReader("rotate signing key\nEXPORT PGP PRIVATE KEY\n"))
+	confirm := func(phrase string, root bool, configDir, language string, reader *bufio.Reader) bool {
+		if phrase != "EXPORT PGP PRIVATE KEY" || root || configDir != appCfg.Paths.ConfigDir || language != "en" {
+			t.Fatalf("private export confirmation = phrase %q root %t config %q language %q", phrase, root, configDir, language)
+		}
+		return confirmMaintenanceOperationWithInput(phrase, root, configDir, language, reader, func(gotConfigDir, gotLanguage string) (bool, error) {
+			return promptOperatorTokenWithReader(gotConfigDir, gotLanguage, func() ([]byte, error) {
+				return []byte(operatorToken), nil
+			})
+		})
+	}
+	output, status := capturePGPCLIOutput(t, func() int {
+		return exportPGPPrivateWithInput(
+			appCfg,
+			filepath.Join(appCfg.Paths.ConfigDir, "security", "pgp.priv.asc.enc"),
+			outputPath, false, "en", input, confirm,
+		)
+	})
+	if status != 0 || output != "" {
+		t.Fatalf("token-authorized private export = status %d, output %q", status, output)
+	}
+	privateKey, err := os.ReadFile(outputPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(string(privateKey), "-----BEGIN PGP PRIVATE KEY BLOCK-----") {
+		t.Fatal("private export is not ASCII-armored PGP material")
+	}
+	info, err := os.Stat(outputPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Mode().Perm() != 0o600 {
+		t.Fatalf("private export permissions = %04o, want 0600", info.Mode().Perm())
+	}
+	if strings.Contains(output, string(privateKey)) {
+		t.Fatal("private key was written to command output")
+	}
+	auditData, err := os.ReadFile(appCfg.AuditLogPath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var auditEntry map[string]any
+	for _, line := range strings.Split(strings.TrimSpace(string(auditData)), "\n") {
+		candidate := map[string]any{}
+		if err := json.Unmarshal([]byte(line), &candidate); err == nil && candidate["event"] == "security.private_key_exported" {
+			auditEntry = candidate
+		}
+	}
+	if auditEntry == nil {
+		t.Fatalf("private export audit event is missing: %s", auditData)
+	}
+	actor, _ := auditEntry["actor"].(map[string]any)
+	if actor["type"] != "operator" || actor["ip"] != nil {
+		t.Fatalf("private export audit actor = %#v, want operator with no IP", actor)
+	}
+	details, _ := auditEntry["details"].(map[string]any)
+	if details["reason"] != "rotate signing key" || details["operator"] == "" {
+		t.Fatalf("private export audit details = %#v", details)
+	}
+}
+
+func TestMaintenanceConfirmationRequiresPhraseAndOperatorToken(t *testing.T) {
+	configDir := t.TempDir()
+	_, token, _, err := secret.LoadOrCreateWithOperator(configDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tests := []struct {
+		name           string
+		input          string
+		provided       string
+		wantAuthorized bool
+		wantPrompts    int
+	}{
+		{name: "wrong phrase", input: "DELETE PGP KEY\n", provided: token, wantPrompts: 0},
+		{name: "wrong token", input: "EXPORT PGP PRIVATE KEY\n", provided: "wrong", wantPrompts: 1},
+		{name: "valid token", input: "EXPORT PGP PRIVATE KEY\n", provided: token, wantAuthorized: true, wantPrompts: 1},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			prompts := 0
+			reader := bufio.NewReader(strings.NewReader(test.input))
+			got := confirmMaintenanceOperationWithInput("EXPORT PGP PRIVATE KEY", false, configDir, "en", reader, func(gotConfigDir, language string) (bool, error) {
+				prompts++
+				return promptOperatorTokenWithReader(gotConfigDir, language, func() ([]byte, error) {
+					return []byte(test.provided), nil
+				})
+			})
+			if got != test.wantAuthorized || prompts != test.wantPrompts {
+				t.Fatalf("confirmation = %t with %d token prompts, want %t with %d", got, prompts, test.wantAuthorized, test.wantPrompts)
+			}
+		})
+	}
+}
+
+func capturePGPCLIOutput(t *testing.T, run func() int) (string, int) {
+	t.Helper()
+	reader, writer, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	previous := os.Stdout
+	os.Stdout = writer
+	status := run()
+	if err := writer.Close(); err != nil {
+		t.Fatal(err)
+	}
+	os.Stdout = previous
+	output, err := io.ReadAll(reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := reader.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return string(output), status
+}
 
 func TestMaintenanceTimestampUsesLocalizedDisplayFormat(t *testing.T) {
 	value := "2026-01-05T14:03:07Z"
