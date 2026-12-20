@@ -426,7 +426,10 @@ coverage before synchronizing the sitemap and user documentation.
   cap, restart durability, crash-safe attempt reservation, and serialization
   across concurrent publishers also pass. Remaining contact/security-report
   acceptance covers other documented PGP behavior and the broader provider
-  matrix. Token-authorized PGP CLI output now has
+  matrix. CLI lifecycle regressions now cover successful PGP key generation,
+  import, rotation, deletion, and retired-key grace-period cleanup. Token-
+  authorized PGP deletion removes active, retired, and staged key material;
+  CLI output now has
   regressions for private-key re-prompt, protected export permissions, audit
   identity/reason, authorization rejection, concurrent one-per-hour rate
   limiting, and explicit override of an imported-key identity mismatch. Import

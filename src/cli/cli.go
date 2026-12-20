@@ -1949,6 +1949,10 @@ func handleMaintenancePGP(cfg *CLIConfig, appCfg *config.Config) int {
 }
 
 func handleMaintenancePGPWithAuthorization(cfg *CLIConfig, appCfg *config.Config, authorize func(string, string) (bool, error)) int {
+	return handleMaintenancePGPWithCallbacks(cfg, appCfg, authorize, confirmMaintenanceOperation)
+}
+
+func handleMaintenancePGPWithCallbacks(cfg *CLIConfig, appCfg *config.Config, authorize func(string, string) (bool, error), confirm func(string, bool, string, string) bool) int {
 	language := maintenanceLanguage(cfg, appCfg)
 	if len(cfg.MaintenanceArgs) == 0 {
 		fmt.Fprintln(os.Stderr, pgpMaintenanceText(language, "usage", nil))
@@ -2052,7 +2056,7 @@ func handleMaintenancePGPWithAuthorization(cfg *CLIConfig, appCfg *config.Config
 			fmt.Fprintln(os.Stderr, pgpMaintenanceText(language, "import_usage", nil))
 			return 1
 		}
-		if !confirmMaintenanceOperation("IMPORT PGP KEY", root, appCfg.Paths.ConfigDir, language) {
+		if !confirm("IMPORT PGP KEY", root, appCfg.Paths.ConfigDir, language) {
 			return 1
 		}
 		armored, err := os.ReadFile(cfg.MaintenanceArgs[1])
@@ -2069,7 +2073,7 @@ func handleMaintenancePGPWithAuthorization(cfg *CLIConfig, appCfg *config.Config
 		if expectedEmail == "" {
 			expectedEmail = appCfg.Server.Contact.Admin.Email
 		}
-		if !confirmPGPImportIdentity(providedIdentities, expectedEmail, root, appCfg.Paths.ConfigDir, language, confirmMaintenanceOperation) {
+		if !confirmPGPImportIdentity(providedIdentities, expectedEmail, root, appCfg.Paths.ConfigDir, language, confirm) {
 			return 1
 		}
 		store, installationSecret, err := openPGPStore(appCfg)
@@ -2196,7 +2200,7 @@ func handleMaintenancePGPWithAuthorization(cfg *CLIConfig, appCfg *config.Config
 		return 0
 	case "delete":
 		fmt.Fprintln(os.Stderr, pgpMaintenanceText(language, "delete_warning", nil))
-		if !confirmMaintenanceOperation("DELETE PGP KEY", root, appCfg.Paths.ConfigDir, language) {
+		if !confirm("DELETE PGP KEY", root, appCfg.Paths.ConfigDir, language) {
 			return 1
 		}
 		store, _, err := openPGPStore(appCfg)
@@ -2216,13 +2220,17 @@ func handleMaintenancePGPWithAuthorization(cfg *CLIConfig, appCfg *config.Config
 				return 1
 			}
 		}
-		if err := os.Remove(publicPath); err != nil && !errors.Is(err, os.ErrNotExist) {
-			fmt.Fprintln(os.Stderr, pgpMaintenanceText(language, "delete_public_failed", map[string]string{"error": err.Error()}))
-			return 1
+		for _, path := range []string{publicPath, publicPath + ".sig", publicPath + ".new", publicPath + ".sig.new"} {
+			if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+				fmt.Fprintln(os.Stderr, pgpMaintenanceText(language, "delete_public_failed", map[string]string{"error": err.Error()}))
+				return 1
+			}
 		}
-		if err := os.Remove(privatePath); err != nil && !errors.Is(err, os.ErrNotExist) {
-			fmt.Fprintln(os.Stderr, pgpMaintenanceText(language, "delete_private_failed", map[string]string{"error": err.Error()}))
-			return 1
+		for _, path := range []string{privatePath, privatePath + ".new", filepath.Join(securityDir, "pgp.priv.old.asc.enc"), filepath.Join(securityDir, "pgp.priv.asc.enc.rotation.new")} {
+			if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+				fmt.Fprintln(os.Stderr, pgpMaintenanceText(language, "delete_private_failed", map[string]string{"error": err.Error()}))
+				return 1
+			}
 		}
 		if err := appendPGPAudit(appCfg, "security.pgp_key_deleted", "DELETE PGP KEY"); err != nil {
 			fmt.Fprintln(os.Stderr, pgpMaintenanceText(language, "delete_audit_failed", map[string]string{"error": err.Error()}))
@@ -2258,7 +2266,7 @@ func handleMaintenancePGPWithAuthorization(cfg *CLIConfig, appCfg *config.Config
 		}
 		return 0
 	case "rotate":
-		if !confirmMaintenanceOperation("ROTATE PGP KEY", root, appCfg.Paths.ConfigDir, language) {
+		if !confirm("ROTATE PGP KEY", root, appCfg.Paths.ConfigDir, language) {
 			return 1
 		}
 		store, installationSecret, err := openPGPStore(appCfg)

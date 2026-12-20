@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bufio"
+	"bytes"
 	"encoding/json"
 	"io"
 	"os"
@@ -10,6 +11,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ProtonMail/go-crypto/openpgp"
+	"github.com/ProtonMail/go-crypto/openpgp/armor"
 	"github.com/apimgr/casman/src/common/i18n"
 	"github.com/apimgr/casman/src/config"
 	"github.com/apimgr/casman/src/secret"
@@ -85,6 +88,168 @@ func TestPGPMetadataFailureRemovesUncommittedKeypair(t *testing.T) {
 		if _, err := os.Lstat(path); !os.IsNotExist(err) {
 			t.Errorf("uncommitted key file %s remains: %v", path, err)
 		}
+	}
+}
+
+func TestPGPCLIGenerateRotateDeleteLifecycle(t *testing.T) {
+	root := t.TempDir()
+	appCfg := &config.Config{
+		Paths: config.PathConfig{
+			ConfigDir:   filepath.Join(root, "config"),
+			DatabaseDir: filepath.Join(root, "data"),
+			LogDir:      filepath.Join(root, "log"),
+		},
+	}
+	for _, directory := range []string{appCfg.Paths.ConfigDir, appCfg.Paths.DatabaseDir, appCfg.Paths.LogDir} {
+		if err := os.MkdirAll(directory, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	appCfg.Server.Branding.Title = "Project"
+	appCfg.Server.Contact.Security.Email = "security@example.test"
+	run := func(args ...string) (string, int) {
+		t.Helper()
+		return capturePGPCLIOutput(t, func() int {
+			return handleMaintenancePGPWithCallbacks(
+				&CLIConfig{MaintenanceArgs: args, Language: "en"}, appCfg,
+				func(string, string) (bool, error) { return true, nil },
+				func(string, bool, string, string) bool { return true },
+			)
+		})
+	}
+	publicPath := filepath.Join(appCfg.Paths.ConfigDir, "security", "pgp.pub.asc")
+	privatePath := filepath.Join(appCfg.Paths.ConfigDir, "security", "pgp.priv.asc.enc")
+	output, status := run("generate")
+	if status != 0 || !strings.Contains(output, "Generated project PGP key") {
+		t.Fatalf("PGP generate = status %d, output %q", status, output)
+	}
+	oldPublic, err := os.ReadFile(publicPath)
+	if err != nil {
+		t.Fatalf("generated public key: %v", err)
+	}
+	if info, err := os.Stat(privatePath); err != nil || info.Mode().Perm() != 0o600 {
+		t.Fatalf("generated private key info = %v, stat error = %v", info, err)
+	}
+	store, _, err := openPGPStore(appCfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	oldFingerprint, err := store.PGPFingerprint()
+	if err != nil {
+		_ = store.Close()
+		t.Fatal(err)
+	}
+	if err := store.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	output, status = run("rotate")
+	if status != 0 || !strings.Contains(output, "Rotated project PGP key") {
+		t.Fatalf("PGP rotate = status %d, output %q", status, output)
+	}
+	newPublic, err := os.ReadFile(publicPath)
+	if err != nil {
+		t.Fatalf("rotated public key: %v", err)
+	}
+	newFingerprint, err := securityreport.PublicKeyFingerprint(string(newPublic))
+	if err != nil || newFingerprint == oldFingerprint {
+		t.Fatalf("rotated fingerprint = %q, previous = %q, error = %v", newFingerprint, oldFingerprint, err)
+	}
+	if _, err := os.Stat(filepath.Join(appCfg.Paths.ConfigDir, "security", "pgp.priv.old.asc.enc")); err != nil {
+		t.Fatalf("retired private key after rotation: %v", err)
+	}
+	if string(newPublic) == string(oldPublic) {
+		t.Fatal("rotation retained the previous public key")
+	}
+	stagedSecretRotation := filepath.Join(appCfg.Paths.ConfigDir, "security", "pgp.priv.asc.enc.rotation.new")
+	if err := os.WriteFile(stagedSecretRotation, []byte("staged key ciphertext"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	output, status = run("delete")
+	if status != 0 {
+		t.Fatalf("PGP delete = status %d, output %q", status, output)
+	}
+	for _, path := range []string{
+		publicPath,
+		publicPath + ".sig",
+		publicPath + ".new",
+		publicPath + ".sig.new",
+		privatePath,
+		privatePath + ".new",
+		filepath.Join(appCfg.Paths.ConfigDir, "security", "pgp.priv.old.asc.enc"),
+		stagedSecretRotation,
+	} {
+		if _, err := os.Lstat(path); !os.IsNotExist(err) {
+			t.Errorf("deleted PGP key file %s remains: %v", path, err)
+		}
+	}
+	store, _, err = openPGPStore(appCfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = store.Close() }()
+	if fingerprint, err := store.PGPFingerprint(); err != nil || fingerprint != newFingerprint {
+		t.Errorf("revoked key fingerprint = %q, error = %v; want retained audit fingerprint %q", fingerprint, err, newFingerprint)
+	}
+}
+
+func TestPGPCLIImportsPrivateKey(t *testing.T) {
+	entity, err := openpgp.NewEntity("Project Security", "", "security@example.test", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var privateBinary bytes.Buffer
+	if err := entity.SerializePrivate(&privateBinary, nil); err != nil {
+		t.Fatal(err)
+	}
+	var armoredPrivate bytes.Buffer
+	writer, err := armor.Encode(&armoredPrivate, openpgp.PrivateKeyType, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := io.Copy(writer, &privateBinary); err != nil {
+		t.Fatal(err)
+	}
+	if err := writer.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	root := t.TempDir()
+	appCfg := &config.Config{
+		Paths: config.PathConfig{
+			ConfigDir:   filepath.Join(root, "config"),
+			DatabaseDir: filepath.Join(root, "data"),
+			LogDir:      filepath.Join(root, "log"),
+		},
+	}
+	for _, directory := range []string{appCfg.Paths.ConfigDir, appCfg.Paths.DatabaseDir, appCfg.Paths.LogDir} {
+		if err := os.MkdirAll(directory, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	appCfg.Server.Contact.Security.Email = "security@example.test"
+	importPath := filepath.Join(root, "import.asc")
+	if err := os.WriteFile(importPath, armoredPrivate.Bytes(), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	output, status := capturePGPCLIOutput(t, func() int {
+		return handleMaintenancePGPWithCallbacks(
+			&CLIConfig{MaintenanceArgs: []string{"import", importPath}, Language: "en"}, appCfg,
+			func(string, string) (bool, error) { return true, nil },
+			func(string, bool, string, string) bool { return true },
+		)
+	})
+	if status != 0 || !strings.Contains(output, "Imported PGP key") {
+		t.Fatalf("PGP import = status %d, output %q", status, output)
+	}
+	publicPath := filepath.Join(appCfg.Paths.ConfigDir, "security", "pgp.pub.asc")
+	privatePath := filepath.Join(appCfg.Paths.ConfigDir, "security", "pgp.priv.asc.enc")
+	if _, err := os.Stat(publicPath); err != nil {
+		t.Fatalf("imported public key: %v", err)
+	}
+	if info, err := os.Stat(privatePath); err != nil || info.Mode().Perm() != 0o600 {
+		t.Fatalf("imported private key info = %v, stat error = %v", info, err)
 	}
 }
 
