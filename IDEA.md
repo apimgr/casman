@@ -173,6 +173,7 @@ credentials.
 - `casman-cli search <term>` - search pages
 - `casman-cli list` - list available pages
 - TUI mode for interactive browsing
+- CLI messages, including configuration warnings and validation errors, follow the selected interface language.
 
 ### Man Page Sources
 

@@ -1143,6 +1143,10 @@ coverage before synchronizing the sitemap and user documentation.
   request language for REST metadata, browse/search pages, GraphQL queries, and
   visible-catalogue metadata. Client configuration diagnostics for invalid
   boolean values now use localized messages in all six catalogues. Spanish
+  contact validation now maps the generic validation error to the existing
+  translated key, and credential-config permission warnings use the resolved
+  client language, including an explicit `--lang` override. Regressions cover
+  Spanish contact validation and French client warning output.
   regressions cover REST, GraphQL, search pages, and each boolean setting; the
   E2E CAPTCHA checks now derive answers from the rendered label so localized
   challenge wording does not break the browser flows. Focused tests, full
