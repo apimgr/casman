@@ -58,6 +58,36 @@ func TestPGPExportPublicCLIUsesAuthorizedOutput(t *testing.T) {
 	}
 }
 
+func TestPGPMetadataFailureRemovesUncommittedKeypair(t *testing.T) {
+	root := t.TempDir()
+	publicPath := filepath.Join(root, "security", "pgp.pub.asc")
+	privatePath := filepath.Join(root, "security", "pgp.priv.asc.enc")
+	if err := os.MkdirAll(filepath.Dir(publicPath), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for path, contents := range map[string]string{publicPath: "public key", privatePath: "encrypted private key"} {
+		if err := os.WriteFile(path, []byte(contents), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	reports, _, err := securityreport.Open(filepath.Join(root, "server.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := reports.Close(); err != nil {
+		t.Fatal(err)
+	}
+	createdAt := time.Date(2026, 12, 20, 0, 0, 0, 0, time.UTC)
+	if err := persistPGPMetadataOrRollback(reports, publicPath, privatePath, "FINGERPRINT", createdAt, nil); err == nil {
+		t.Fatal("metadata write through a closed store succeeded")
+	}
+	for _, path := range []string{publicPath, privatePath} {
+		if _, err := os.Lstat(path); !os.IsNotExist(err) {
+			t.Errorf("uncommitted key file %s remains: %v", path, err)
+		}
+	}
+}
+
 func TestPGPImportIdentityMismatchRequiresExplicitOverride(t *testing.T) {
 	tests := []struct {
 		name        string

@@ -84,6 +84,95 @@ type keyserverStatus struct {
 	Terminal    bool   `json:"terminal,omitempty"`
 }
 
+// PublicKeyMetadata returns the validated key fingerprint and primary-key
+// lifecycle dates recorded in the public key's self-signature.
+func PublicKeyMetadata(armored string) (string, time.Time, *time.Time, error) {
+	entity, err := ParsePublicKey(armored)
+	if err != nil {
+		return "", time.Time{}, nil, err
+	}
+	createdAt := entity.PrimaryKey.CreationTime.UTC()
+	var expiresAt *time.Time
+	identity := entity.PrimaryIdentity()
+	if identity != nil && identity.SelfSignature != nil && identity.SelfSignature.KeyLifetimeSecs != nil && *identity.SelfSignature.KeyLifetimeSecs > 0 {
+		expires := createdAt.Add(time.Duration(*identity.SelfSignature.KeyLifetimeSecs) * time.Second)
+		expiresAt = &expires
+	}
+	fingerprint := strings.ToUpper(hex.EncodeToString(entity.PrimaryKey.Fingerprint[:]))
+	return fingerprint, createdAt, expiresAt, nil
+}
+
+// AdoptPGPMetadataFromPublicKey initializes database metadata for an existing
+// public key when startup finds no metadata row.
+func AdoptPGPMetadataFromPublicKey(configDir string, reports *Store) error {
+	if reports == nil {
+		return fmt.Errorf("security report store is unavailable")
+	}
+	path := filepath.Join(configDir, "security", "pgp.pub.asc")
+	info, err := os.Lstat(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("inspect project OpenPGP public key: %w", err)
+	}
+	if !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 || info.Size() > 16384 {
+		return fmt.Errorf("project OpenPGP public key is not a regular bounded file")
+	}
+	public, err := os.ReadFile(path)
+	if err != nil {
+		return fmt.Errorf("read project OpenPGP public key: %w", err)
+	}
+	fingerprint, createdAt, expiresAt, err := PublicKeyMetadata(string(public))
+	if err != nil {
+		return fmt.Errorf("read project OpenPGP key metadata: %w", err)
+	}
+	if err := reports.AdoptPGPMetadata(fingerprint, createdAt, expiresAt); err != nil {
+		return fmt.Errorf("adopt project OpenPGP key metadata: %w", err)
+	}
+	return nil
+}
+
+// ReadPublishedKeyservers returns successfully published keyserver entries in
+// stable host order for the selected fingerprint.
+func ReadPublishedKeyservers(configDir, fingerprint string) ([]PublishedKeyserver, error) {
+	release, err := acquireKeyserverStateLock(configDir)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = release() }()
+	path := filepath.Join(configDir, "security", "keyservers.state")
+	data, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return []PublishedKeyserver{}, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("read keyserver publish state: %w", err)
+	}
+	state := map[string]keyserverStatus{}
+	if err := json.Unmarshal(data, &state); err != nil {
+		return nil, fmt.Errorf("parse keyserver publish state: %w", err)
+	}
+	hosts := make([]string, 0, len(state))
+	for host := range state {
+		hosts = append(hosts, host)
+	}
+	sort.Strings(hosts)
+	entries := make([]PublishedKeyserver, 0, len(hosts))
+	for _, host := range hosts {
+		item := state[host]
+		if item.Fingerprint != fingerprint || item.PublishedAt == "" {
+			continue
+		}
+		publishedAt, err := time.Parse(time.RFC3339, item.PublishedAt)
+		if err != nil {
+			return nil, fmt.Errorf("parse published time for keyserver %s: %w", host, err)
+		}
+		entries = append(entries, PublishedKeyserver{Host: host, PublishedAt: publishedAt.UTC()})
+	}
+	return entries, nil
+}
+
 // PublishKey submits an armored key to configured VKS and HKP keyservers and
 // persists retry state so transient failures survive restarts.
 func PublishKey(configDir string, hosts []string, armored []byte, fingerprint string, now time.Time) error {
@@ -261,11 +350,13 @@ func GenerateKeypair(configDir, name, email string, installationSecret []byte) (
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return "", "", fmt.Errorf("create security key directory: %w", err)
 	}
-	if err := writeKeyFile(filepath.Join(dir, "pgp.pub.asc"), []byte(public), 0o644); err != nil {
+	publicPath := filepath.Join(dir, "pgp.pub.asc")
+	privatePath := filepath.Join(dir, "pgp.priv.asc.enc")
+	if err := writeKeyFile(publicPath, []byte(public), 0o644); err != nil {
 		return "", "", err
 	}
-	if err := writeKeyFile(filepath.Join(dir, "pgp.priv.asc.enc"), encrypted, 0o600); err != nil {
-		return "", "", err
+	if err := writeKeyFile(privatePath, encrypted, 0o600); err != nil {
+		return "", "", errors.Join(err, removePGPKeypairFiles(publicPath, privatePath))
 	}
 	fingerprint := strings.ToUpper(hex.EncodeToString(entity.PrimaryKey.Fingerprint[:]))
 	return public, fingerprint, nil
@@ -467,11 +558,13 @@ func ImportPrivateKey(configDir, armored string, installationSecret []byte) (str
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return "", "", "", fmt.Errorf("create security key directory: %w", err)
 	}
-	if err := writeKeyFile(filepath.Join(dir, "pgp.pub.asc"), []byte(publicArmored), 0o644); err != nil {
+	publicPath := filepath.Join(dir, "pgp.pub.asc")
+	privatePath := filepath.Join(dir, "pgp.priv.asc.enc")
+	if err := writeKeyFile(publicPath, []byte(publicArmored), 0o644); err != nil {
 		return "", "", "", err
 	}
-	if err := writeKeyFile(filepath.Join(dir, "pgp.priv.asc.enc"), encrypted, 0o600); err != nil {
-		return "", "", "", err
+	if err := writeKeyFile(privatePath, encrypted, 0o600); err != nil {
+		return "", "", "", errors.Join(err, removePGPKeypairFiles(publicPath, privatePath))
 	}
 	fingerprint := strings.ToUpper(hex.EncodeToString(entity.PrimaryKey.Fingerprint[:]))
 	return publicArmored, identity, fingerprint, nil
@@ -662,6 +755,16 @@ func writeKeyFile(path string, value []byte, mode os.FileMode) error {
 		return fmt.Errorf("install OpenPGP key file: %w", err)
 	}
 	return nil
+}
+
+func removePGPKeypairFiles(publicPath, privatePath string) error {
+	var cleanupErrors []error
+	for _, path := range []string{publicPath, privatePath} {
+		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+			cleanupErrors = append(cleanupErrors, fmt.Errorf("remove incomplete OpenPGP key file: %w", err))
+		}
+	}
+	return errors.Join(cleanupErrors...)
 }
 
 // ParsePublicKey validates one armored OpenPGP public key for encryption.

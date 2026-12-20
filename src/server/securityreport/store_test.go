@@ -94,6 +94,134 @@ func TestSecurityReportSchemaUsesCreditNameLimitsForEachDialect(t *testing.T) {
 			}
 		})
 	}
+	for _, dialect := range []string{"sqlite", "libsql", "pgx", "mysql", "sqlserver"} {
+		schema := securityReportSchema(dialect)
+		if !strings.Contains(schema, "CREATE TABLE IF NOT EXISTS security_pgp_key_metadata") || !strings.Contains(schema, "fingerprint VARCHAR(40) NOT NULL") || !strings.Contains(schema, "keyservers_published TEXT NOT NULL DEFAULT '[]'") {
+			t.Fatalf("%s schema omits PGP metadata columns", dialect)
+		}
+	}
+	if strings.Contains(securityReportSchema("sqlserver"), "revoked BOOLEAN") {
+		t.Fatal("SQL Server PGP metadata uses an unsupported BOOLEAN type")
+	}
+}
+
+func TestPGPKeyMetadataPersistsLifecycleAndPublications(t *testing.T) {
+	reports, _, err := Open(filepath.Join(t.TempDir(), "server.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = reports.Close() }()
+	createdAt := time.Date(2026, 12, 20, 14, 30, 0, 0, time.UTC)
+	expiresAt := createdAt.AddDate(2, 0, 0)
+	if err := reports.SetPGPMetadataWithExpiry("FINGERPRINT-NEW", createdAt, &expiresAt); err != nil {
+		t.Fatal(err)
+	}
+	publications := []PublishedKeyserver{
+		{Host: "keys.example.test", PublishedAt: createdAt.Add(time.Minute)},
+		{Host: "keys2.example.test", PublishedAt: createdAt.Add(2 * time.Minute)},
+	}
+	if err := reports.SetPGPKeyserversPublished("FINGERPRINT-NEW", publications); err != nil {
+		t.Fatal(err)
+	}
+	if err := reports.RevokePGPKey("FINGERPRINT-NEW"); err != nil {
+		t.Fatal(err)
+	}
+	report := Report{TrackingID: "sec_revoked_pgp_key", IDWindow: 1, Severity: "high", Component: "API", Body: []byte("ciphertext"), BodyAlgorithm: "pgp", KeyFingerprint: "FINGERPRINT-NEW", TokenHash: "hash"}
+	if err := reports.Save(report); err == nil {
+		t.Fatal("report encrypted with a revoked PGP key was stored")
+	}
+	metadata, err := reports.GetPGPKeyMetadata()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if metadata == nil || metadata.Fingerprint != "FINGERPRINT-NEW" || !metadata.CreatedAt.Equal(createdAt) || metadata.ExpiresAt == nil || !metadata.ExpiresAt.Equal(expiresAt) || !metadata.Revoked {
+		t.Fatalf("PGP key metadata = %#v, want lifecycle and revoked state", metadata)
+	}
+	if len(metadata.KeyserversPublished) != 2 || metadata.KeyserversPublished[0].Host != "keys.example.test" || metadata.KeyserversPublished[1].Host != "keys2.example.test" {
+		t.Fatalf("published keyservers = %#v", metadata.KeyserversPublished)
+	}
+	if fingerprint, err := reports.PGPFingerprint(); err != nil || fingerprint != "FINGERPRINT-NEW" {
+		t.Fatalf("revoked PGP fingerprint = %q, %v", fingerprint, err)
+	}
+	if err := reports.SetPGPKeyserversPublished("FINGERPRINT-NEW", publications); err == nil {
+		t.Fatal("revoked PGP key accepted a keyserver publication update")
+	}
+}
+
+func TestPGPMetadataAdoptsExistingPublicKey(t *testing.T) {
+	root := t.TempDir()
+	configDir := filepath.Join(root, "config")
+	installationSecret := []byte("0123456789abcdef0123456789abcdef")
+	public, fingerprint, err := GenerateKeypair(configDir, "Project Security", "security@example.test", installationSecret)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantFingerprint, wantCreatedAt, wantExpiresAt, err := PublicKeyMetadata(public)
+	if err != nil || wantFingerprint != fingerprint {
+		t.Fatalf("generated public key metadata = %q, %v; fingerprint %q", wantFingerprint, err, fingerprint)
+	}
+	reports, _, err := Open(filepath.Join(root, "server.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = reports.Close() }()
+	if err := AdoptPGPMetadataFromPublicKey(configDir, reports); err != nil {
+		t.Fatal(err)
+	}
+	metadata, err := reports.GetPGPKeyMetadata()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if metadata == nil || metadata.Fingerprint != wantFingerprint || !metadata.CreatedAt.Equal(wantCreatedAt) || metadata.ExpiresAt == nil || wantExpiresAt == nil || !metadata.ExpiresAt.Equal(*wantExpiresAt) || metadata.Revoked {
+		t.Fatalf("adopted PGP metadata = %#v", metadata)
+	}
+}
+
+func TestPGPKeyMetadataMigratesLegacyAppSecrets(t *testing.T) {
+	db, err := appstore.New(filepath.Join(t.TempDir(), "server.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	createdAt := time.Date(2025, 3, 4, 5, 6, 7, 0, time.UTC)
+	expiresAt := createdAt.AddDate(2, 0, 0)
+	rotatedAt := createdAt.AddDate(0, 6, 0)
+	if err := db.Write(context.Background(), func(tx *sql.Tx) error {
+		if _, err := tx.Exec(`CREATE TABLE app_secrets(name TEXT PRIMARY KEY,value TEXT NOT NULL,updated_at TEXT NOT NULL)`); err != nil {
+			return err
+		}
+		for name, value := range map[string]string{
+			"pgp_fingerprint":          "LEGACY-FINGERPRINT",
+			"pgp_created_at":           createdAt.Format(time.RFC3339),
+			"pgp_expires_at":           expiresAt.Format(time.RFC3339),
+			"pgp_last_rotated_at":      rotatedAt.Format(time.RFC3339),
+			"pgp_keyservers_published": `[{"host":"keys.example.test","published_at":"2025-03-04T05:07:07Z"}]`,
+			"pgp_revoked":              "true",
+		} {
+			if _, err := tx.Exec(`INSERT INTO app_secrets(name,value,updated_at) VALUES(?,?,?)`, name, value, createdAt.Format(time.RFC3339)); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	reports, _, err := OpenOnDatabase(db, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = reports.Close() }()
+	metadata, err := reports.GetPGPKeyMetadata()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if metadata == nil || metadata.Fingerprint != "LEGACY-FINGERPRINT" || !metadata.CreatedAt.Equal(createdAt) || metadata.ExpiresAt == nil || !metadata.ExpiresAt.Equal(expiresAt) || metadata.LastRotatedAt == nil || !metadata.LastRotatedAt.Equal(rotatedAt) || !metadata.Revoked || len(metadata.KeyserversPublished) != 1 || metadata.KeyserversPublished[0].Host != "keys.example.test" {
+		t.Fatalf("migrated PGP key metadata = %#v", metadata)
+	}
+	var legacyCount int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM app_secrets WHERE name LIKE 'pgp_%'`).Scan(&legacyCount); err != nil || legacyCount != 0 {
+		t.Fatalf("legacy PGP app_secrets count = %d, %v; want 0", legacyCount, err)
+	}
 }
 
 func TestMSSQLCreditNameMigrationPreservesRowsNullabilityAndDefault(t *testing.T) {

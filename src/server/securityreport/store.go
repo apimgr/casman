@@ -9,6 +9,7 @@ import (
 	"database/sql"
 	"encoding/base64"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
@@ -16,6 +17,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strings"
 	"time"
 
@@ -76,6 +78,22 @@ type Summary struct {
 	Comment        string
 	DisclosureDate string
 	CVEID          string
+}
+
+// PublishedKeyserver records a project public key accepted by a keyserver.
+type PublishedKeyserver struct {
+	Host        string    `json:"host"`
+	PublishedAt time.Time `json:"published_at"`
+}
+
+// PGPKeyMetadata contains the project key's non-secret lifecycle metadata.
+type PGPKeyMetadata struct {
+	Fingerprint         string
+	CreatedAt           time.Time
+	ExpiresAt           *time.Time
+	LastRotatedAt       *time.Time
+	KeyserversPublished []PublishedKeyserver
+	Revoked             bool
 }
 
 var cveIDPattern = regexp.MustCompile(`^CVE-[0-9]{4}-[0-9]{4,}$`)
@@ -760,6 +778,12 @@ func openDatabase(db *store.DB, legacy map[string]string, owned bool) (*Store, [
 		}
 		return nil, nil, fmt.Errorf("migrate app secret timestamps: %w", err)
 	}
+	if err := migratePGPKeyMetadata(db); err != nil {
+		if owned {
+			_ = db.Close()
+		}
+		return nil, nil, fmt.Errorf("migrate PGP key metadata: %w", err)
+	}
 	updatedAt := time.Now().UTC().Format(time.RFC3339Nano)
 	generated := make(map[string]string, 3)
 	for _, name := range []string{"installation_secret", "cookie_signing_key", "csrf_token_secret"} {
@@ -803,11 +827,17 @@ func openDatabase(db *store.DB, legacy map[string]string, owned bool) (*Store, [
 
 func securityReportSchema(dialect string) string {
 	creditNameType := "TEXT"
+	pgpTimestampType := "TIMESTAMP"
+	pgpRevokedType := "BOOLEAN"
+	pgpFalseValue := "FALSE"
 	switch dialect {
 	case "pgx", "mysql":
 		creditNameType = "VARCHAR(100)"
 	case "sqlserver":
 		creditNameType = "NVARCHAR(200)"
+		pgpTimestampType = "DATETIME2"
+		pgpRevokedType = "BIT"
+		pgpFalseValue = "0"
 	}
 	return `
 		CREATE TABLE IF NOT EXISTS app_secrets (name TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT NOT NULL);
@@ -826,7 +856,89 @@ func securityReportSchema(dialect string) string {
 		CREATE INDEX IF NOT EXISTS idx_captcha_challenges_expires ON captcha_challenges(expires_at);
 		CREATE TABLE IF NOT EXISTS security_thanks (
 			tracking_id TEXT PRIMARY KEY, credit TEXT NOT NULL, handle TEXT,
-			visible INTEGER NOT NULL DEFAULT 1, severity TEXT NOT NULL, disclosed_on TEXT NOT NULL);`
+			visible INTEGER NOT NULL DEFAULT 1, severity TEXT NOT NULL, disclosed_on TEXT NOT NULL);
+		CREATE TABLE IF NOT EXISTS security_pgp_key_metadata (
+			id INTEGER PRIMARY KEY CHECK (id = 1), fingerprint VARCHAR(40) NOT NULL,
+			created_at ` + pgpTimestampType + ` NOT NULL, expires_at ` + pgpTimestampType + ` NULL,
+			last_rotated_at ` + pgpTimestampType + ` NULL,
+			keyservers_published TEXT NOT NULL DEFAULT '[]', revoked ` + pgpRevokedType + ` NOT NULL DEFAULT ` + pgpFalseValue + `);`
+}
+
+func migratePGPKeyMetadata(db *store.DB) error {
+	return db.Write(context.Background(), func(tx *sql.Tx) error {
+		var count int
+		if err := tx.QueryRow(`SELECT COUNT(*) FROM security_pgp_key_metadata`).Scan(&count); err != nil {
+			return err
+		}
+		legacy := map[string]string{}
+		rows, err := tx.Query(`SELECT name,value FROM app_secrets WHERE name IN ('pgp_fingerprint','pgp_created_at','pgp_expires_at','pgp_last_rotated_at','pgp_keyservers_published','pgp_revoked')`)
+		if err != nil {
+			return err
+		}
+		for rows.Next() {
+			var name, value string
+			if err := rows.Scan(&name, &value); err != nil {
+				_ = rows.Close()
+				return err
+			}
+			legacy[name] = value
+		}
+		if err := rows.Err(); err != nil {
+			_ = rows.Close()
+			return err
+		}
+		if err := rows.Close(); err != nil {
+			return err
+		}
+		if count == 0 && strings.TrimSpace(legacy["pgp_fingerprint"]) != "" {
+			createdAt, err := parsePGPMetadataTime(legacy["pgp_created_at"])
+			if err != nil {
+				return fmt.Errorf("parse legacy PGP created_at: %w", err)
+			}
+			var expiresAt, lastRotatedAt any
+			if value := strings.TrimSpace(legacy["pgp_expires_at"]); value != "" {
+				parsed, err := parsePGPMetadataTime(value)
+				if err != nil {
+					return fmt.Errorf("parse legacy PGP expires_at: %w", err)
+				}
+				expiresAt = parsed
+			}
+			if value := strings.TrimSpace(legacy["pgp_last_rotated_at"]); value != "" {
+				parsed, err := parsePGPMetadataTime(value)
+				if err != nil {
+					return fmt.Errorf("parse legacy PGP last_rotated_at: %w", err)
+				}
+				lastRotatedAt = parsed
+			}
+			published := strings.TrimSpace(legacy["pgp_keyservers_published"])
+			if published == "" {
+				published = "[]"
+			}
+			var keyservers []PublishedKeyserver
+			if err := json.Unmarshal([]byte(published), &keyservers); err != nil {
+				return fmt.Errorf("parse legacy PGP keyserver publications: %w", err)
+			}
+			publishedBytes, err := json.Marshal(keyservers)
+			if err != nil {
+				return fmt.Errorf("encode legacy PGP keyserver publications: %w", err)
+			}
+			revoked := strings.EqualFold(strings.TrimSpace(legacy["pgp_revoked"]), "true") || strings.TrimSpace(legacy["pgp_revoked"]) == "1"
+			if _, err := tx.Exec(`INSERT INTO security_pgp_key_metadata(id,fingerprint,created_at,expires_at,last_rotated_at,keyservers_published,revoked) VALUES(1,?,?,?,?,?,?)`, legacy["pgp_fingerprint"], createdAt, expiresAt, lastRotatedAt, string(publishedBytes), revoked); err != nil {
+				return err
+			}
+		}
+		_, err = tx.Exec(`DELETE FROM app_secrets WHERE name IN ('pgp_fingerprint','pgp_created_at','pgp_expires_at','pgp_last_rotated_at','pgp_keyservers_published','pgp_revoked')`)
+		return err
+	})
+}
+
+func parsePGPMetadataTime(value string) (time.Time, error) {
+	for _, layout := range []string{time.RFC3339Nano, "2006-01-02 15:04:05.999999999 -0700 MST", "2006-01-02 15:04:05.999999999", "2006-01-02 15:04:05"} {
+		if parsed, err := time.Parse(layout, strings.TrimSpace(value)); err == nil {
+			return parsed.UTC(), nil
+		}
+	}
+	return time.Time{}, fmt.Errorf("invalid timestamp")
 }
 
 func migrateSecurityReportCreditName(db *store.DB) error {
@@ -1180,6 +1292,13 @@ func (s *Store) CleanupCaptchas(now time.Time) error {
 // RotatePGPKey re-encrypts every PGP-protected report and writes key metadata
 // in the same database transaction, making the fingerprint the commit marker.
 func (s *Store) RotatePGPKey(oldPrivate, newPublic []byte, fingerprint string, now time.Time) error {
+	expiresAt := now.UTC().AddDate(2, 0, 0)
+	return s.RotatePGPKeyWithMetadata(oldPrivate, newPublic, fingerprint, now, &expiresAt, now)
+}
+
+// RotatePGPKeyWithMetadata re-encrypts reports and commits the key's actual
+// lifecycle dates with the fingerprint in one database transaction.
+func (s *Store) RotatePGPKeyWithMetadata(oldPrivate, newPublic []byte, fingerprint string, createdAt time.Time, expiresAt *time.Time, rotatedAt time.Time) error {
 	oldEntities, err := openpgp.ReadArmoredKeyRing(bytes.NewReader(oldPrivate))
 	if err != nil || len(oldEntities) != 1 {
 		return fmt.Errorf("invalid current OpenPGP private key")
@@ -1188,7 +1307,6 @@ func (s *Store) RotatePGPKey(oldPrivate, newPublic []byte, fingerprint string, n
 	if err != nil {
 		return err
 	}
-	created := now.UTC().Format(time.RFC3339)
 	return s.db.Write(context.Background(), func(tx *sql.Tx) error {
 		rows, err := tx.Query(`SELECT tracking_id,body_enc FROM security_reports WHERE body_alg='pgp'`)
 		if err != nil {
@@ -1227,23 +1345,127 @@ func (s *Store) RotatePGPKey(oldPrivate, newPublic []byte, fingerprint string, n
 				return err
 			}
 		}
-		for name, value := range map[string]string{"pgp_fingerprint": fingerprint, "pgp_created_at": created, "pgp_expires_at": now.UTC().AddDate(2, 0, 0).Format(time.RFC3339), "pgp_last_rotated_at": created} {
-			if _, err := tx.Exec(`INSERT INTO app_secrets(name,value,updated_at) VALUES(?,?,?) ON CONFLICT(name) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at`, name, value, created); err != nil {
-				return err
-			}
-		}
-		return nil
+		return upsertPGPKeyMetadata(tx, PGPKeyMetadata{
+			Fingerprint: fingerprint, CreatedAt: createdAt.UTC(), ExpiresAt: expiresAt,
+			LastRotatedAt: &rotatedAt, KeyserversPublished: []PublishedKeyserver{},
+		})
 	})
 }
 
 // SetPGPMetadata records the fingerprint and lifecycle timestamps for a newly generated key.
 func (s *Store) SetPGPMetadata(fingerprint string, created time.Time) error {
-	stamp := created.UTC().Format(time.RFC3339)
+	expiresAt := created.UTC().AddDate(2, 0, 0)
+	return s.SetPGPMetadataWithExpiry(fingerprint, created, &expiresAt)
+}
+
+// SetPGPMetadataWithExpiry replaces the single row for a newly installed key.
+func (s *Store) SetPGPMetadataWithExpiry(fingerprint string, created time.Time, expiresAt *time.Time) error {
 	return s.db.Write(context.Background(), func(tx *sql.Tx) error {
-		for name, value := range map[string]string{"pgp_fingerprint": fingerprint, "pgp_created_at": stamp, "pgp_expires_at": created.UTC().AddDate(2, 0, 0).Format(time.RFC3339)} {
-			if _, err := tx.Exec(`INSERT INTO app_secrets(name,value,updated_at) VALUES(?,?,?) ON CONFLICT(name) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at`, name, value, stamp); err != nil {
-				return err
-			}
+		return upsertPGPKeyMetadata(tx, PGPKeyMetadata{
+			Fingerprint: fingerprint, CreatedAt: created.UTC(), ExpiresAt: expiresAt,
+			KeyserversPublished: []PublishedKeyserver{},
+		})
+	})
+}
+
+// AdoptPGPMetadata inserts metadata only when startup finds an existing key with no row.
+func (s *Store) AdoptPGPMetadata(fingerprint string, createdAt time.Time, expiresAt *time.Time) error {
+	return s.db.Write(context.Background(), func(tx *sql.Tx) error {
+		var count int
+		if err := tx.QueryRow(`SELECT COUNT(*) FROM security_pgp_key_metadata`).Scan(&count); err != nil {
+			return err
+		}
+		if count != 0 {
+			return nil
+		}
+		return upsertPGPKeyMetadata(tx, PGPKeyMetadata{
+			Fingerprint: fingerprint, CreatedAt: createdAt.UTC(), ExpiresAt: expiresAt,
+			KeyserversPublished: []PublishedKeyserver{},
+		})
+	})
+}
+
+// GetPGPKeyMetadata returns the one persisted project key metadata row.
+func (s *Store) GetPGPKeyMetadata() (*PGPKeyMetadata, error) {
+	var fingerprint string
+	var createdAtValue, expiresAtValue, lastRotatedAtValue any
+	var published string
+	var revoked bool
+	err := s.db.QueryRow(`SELECT fingerprint,created_at,expires_at,last_rotated_at,keyservers_published,revoked FROM security_pgp_key_metadata WHERE id=1`).Scan(&fingerprint, &createdAtValue, &expiresAtValue, &lastRotatedAtValue, &published, &revoked)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	createdAt, err := pgpMetadataTime(createdAtValue)
+	if err != nil {
+		return nil, fmt.Errorf("parse PGP created_at: %w", err)
+	}
+	metadata := &PGPKeyMetadata{Fingerprint: fingerprint, CreatedAt: createdAt, Revoked: revoked}
+	if expiresAtValue != nil {
+		parsed, err := pgpMetadataTime(expiresAtValue)
+		if err != nil {
+			return nil, fmt.Errorf("parse PGP expires_at: %w", err)
+		}
+		metadata.ExpiresAt = &parsed
+	}
+	if lastRotatedAtValue != nil {
+		parsed, err := pgpMetadataTime(lastRotatedAtValue)
+		if err != nil {
+			return nil, fmt.Errorf("parse PGP last_rotated_at: %w", err)
+		}
+		metadata.LastRotatedAt = &parsed
+	}
+	if err := json.Unmarshal([]byte(published), &metadata.KeyserversPublished); err != nil {
+		return nil, fmt.Errorf("parse PGP keyserver publication metadata: %w", err)
+	}
+	if metadata.KeyserversPublished == nil {
+		metadata.KeyserversPublished = []PublishedKeyserver{}
+	}
+	return metadata, nil
+}
+
+// SetPGPKeyserversPublished replaces the published keyserver list for the active key.
+func (s *Store) SetPGPKeyserversPublished(fingerprint string, entries []PublishedKeyserver) error {
+	if entries == nil {
+		entries = []PublishedKeyserver{}
+	}
+	entries = append([]PublishedKeyserver(nil), entries...)
+	sort.Slice(entries, func(i, j int) bool { return entries[i].Host < entries[j].Host })
+	encoded, err := json.Marshal(entries)
+	if err != nil {
+		return err
+	}
+	return s.db.Write(context.Background(), func(tx *sql.Tx) error {
+		result, err := tx.Exec(`UPDATE security_pgp_key_metadata SET keyservers_published=? WHERE id=1 AND fingerprint=? AND revoked=?`, string(encoded), fingerprint, false)
+		if err != nil {
+			return err
+		}
+		updated, err := result.RowsAffected()
+		if err != nil {
+			return err
+		}
+		if updated != 1 {
+			return errors.New("active PGP key metadata does not match keyserver publication")
+		}
+		return nil
+	})
+}
+
+// RevokePGPKey retains the key fingerprint and marks its deleted keypair revoked.
+func (s *Store) RevokePGPKey(fingerprint string) error {
+	return s.db.Write(context.Background(), func(tx *sql.Tx) error {
+		result, err := tx.Exec(`UPDATE security_pgp_key_metadata SET revoked=? WHERE id=1 AND fingerprint=?`, true, fingerprint)
+		if err != nil {
+			return err
+		}
+		updated, err := result.RowsAffected()
+		if err != nil {
+			return err
+		}
+		if updated != 1 {
+			return errors.New("PGP key metadata does not match the key being revoked")
 		}
 		return nil
 	})
@@ -1251,12 +1473,46 @@ func (s *Store) SetPGPMetadata(fingerprint string, created time.Time) error {
 
 // PGPFingerprint returns the persisted rotation commit marker.
 func (s *Store) PGPFingerprint() (string, error) {
-	var value string
-	err := s.db.QueryRow(`SELECT value FROM app_secrets WHERE name='pgp_fingerprint'`).Scan(&value)
-	if errors.Is(err, sql.ErrNoRows) {
-		return "", nil
+	metadata, err := s.GetPGPKeyMetadata()
+	if err != nil || metadata == nil {
+		return "", err
 	}
-	return value, err
+	return metadata.Fingerprint, nil
+}
+
+func upsertPGPKeyMetadata(tx *sql.Tx, metadata PGPKeyMetadata) error {
+	if strings.TrimSpace(metadata.Fingerprint) == "" {
+		return errors.New("PGP key fingerprint is required")
+	}
+	if metadata.KeyserversPublished == nil {
+		metadata.KeyserversPublished = []PublishedKeyserver{}
+	}
+	published, err := json.Marshal(metadata.KeyserversPublished)
+	if err != nil {
+		return err
+	}
+	var expiresAt, lastRotatedAt any
+	if metadata.ExpiresAt != nil {
+		expiresAt = metadata.ExpiresAt.UTC()
+	}
+	if metadata.LastRotatedAt != nil {
+		lastRotatedAt = metadata.LastRotatedAt.UTC()
+	}
+	_, err = tx.Exec(`INSERT INTO security_pgp_key_metadata(id,fingerprint,created_at,expires_at,last_rotated_at,keyservers_published,revoked) VALUES(1,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET fingerprint=excluded.fingerprint,created_at=excluded.created_at,expires_at=excluded.expires_at,last_rotated_at=excluded.last_rotated_at,keyservers_published=excluded.keyservers_published,revoked=excluded.revoked`, metadata.Fingerprint, metadata.CreatedAt.UTC(), expiresAt, lastRotatedAt, string(published), metadata.Revoked)
+	return err
+}
+
+func pgpMetadataTime(value any) (time.Time, error) {
+	switch typed := value.(type) {
+	case time.Time:
+		return typed.UTC(), nil
+	case string:
+		return parsePGPMetadataTime(typed)
+	case []byte:
+		return parsePGPMetadataTime(string(typed))
+	default:
+		return time.Time{}, fmt.Errorf("unsupported timestamp value %T", value)
+	}
 }
 
 // QueueWebhookOutboxBatch persists summary notices in the application store.
@@ -1286,10 +1542,14 @@ func (s *Store) SaveWithOutbox(report Report, outbox []store.WebhookOutboxEntry)
 	return s.db.Write(context.Background(), func(tx *sql.Tx) error {
 		if algorithm == "pgp" && report.KeyFingerprint != "" {
 			var active string
-			if err := tx.QueryRow(`SELECT value FROM app_secrets WHERE name='pgp_fingerprint'`).Scan(&active); err != nil && !errors.Is(err, sql.ErrNoRows) {
+			var revoked bool
+			if err := tx.QueryRow(`SELECT fingerprint,revoked FROM security_pgp_key_metadata WHERE id=1`).Scan(&active, &revoked); err != nil {
+				if errors.Is(err, sql.ErrNoRows) {
+					return fmt.Errorf("project OpenPGP key metadata is unavailable; retry report after server reload")
+				}
 				return err
 			}
-			if active != "" && active != report.KeyFingerprint {
+			if revoked || active != report.KeyFingerprint {
 				return fmt.Errorf("project OpenPGP key changed; retry report after server reload")
 			}
 		}

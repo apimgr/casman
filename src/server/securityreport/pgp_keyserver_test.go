@@ -111,6 +111,28 @@ func TestPublishKeyPersistsTransientRetryAcrossRestarts(t *testing.T) {
 	}
 }
 
+func TestReadPublishedKeyserversFiltersByFingerprintAndSorts(t *testing.T) {
+	configDir := t.TempDir()
+	fingerprint := "0123456789ABCDEF0123456789ABCDEF01234567"
+	firstTime := time.Date(2026, 12, 5, 12, 0, 0, 0, time.UTC)
+	secondTime := firstTime.Add(time.Minute)
+	if err := writeKeyserverState(filepath.Join(configDir, "security", "keyservers.state"), map[string]keyserverStatus{
+		"z.example.test":     {Fingerprint: fingerprint, PublishedAt: secondTime.Format(time.RFC3339)},
+		"a.example.test":     {Fingerprint: fingerprint, PublishedAt: firstTime.Format(time.RFC3339)},
+		"old.example.test":   {Fingerprint: "OLD-FINGERPRINT", PublishedAt: firstTime.Format(time.RFC3339)},
+		"retry.example.test": {Fingerprint: fingerprint, Attempts: 1, NextAttempt: secondTime.Format(time.RFC3339)},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	entries, err := ReadPublishedKeyservers(configDir, fingerprint)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 2 || entries[0].Host != "a.example.test" || !entries[0].PublishedAt.Equal(firstTime) || entries[1].Host != "z.example.test" || !entries[1].PublishedAt.Equal(secondTime) {
+		t.Fatalf("published keyservers = %#v", entries)
+	}
+}
+
 func TestPublishKeyPersistsAttemptBeforeSubmission(t *testing.T) {
 	configDir := t.TempDir()
 	host := "keyserver.example.test"

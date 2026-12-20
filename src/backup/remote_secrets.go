@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"path/filepath"
@@ -70,6 +71,25 @@ func (m *Manager) ConfigureRemoteDatabase(database config.DatabaseConfig) {
 			if len(secrets) == 0 {
 				return nil, fmt.Errorf("remote application secrets are empty")
 			}
+			pgpMetadata, err := reports.GetPGPKeyMetadata()
+			if err != nil {
+				return nil, fmt.Errorf("read remote PGP key metadata for backup: %w", err)
+			}
+			if pgpMetadata != nil {
+				published, err := json.Marshal(pgpMetadata.KeyserversPublished)
+				if err != nil {
+					return nil, fmt.Errorf("encode remote PGP keyserver metadata: %w", err)
+				}
+				values := map[string]string{
+					"pgp_fingerprint":          pgpMetadata.Fingerprint,
+					"pgp_created_at":           pgpMetadata.CreatedAt.UTC().Format(time.RFC3339Nano),
+					"pgp_expires_at":           backupOptionalTime(pgpMetadata.ExpiresAt),
+					"pgp_last_rotated_at":      backupOptionalTime(pgpMetadata.LastRotatedAt),
+					"pgp_keyservers_published": string(published),
+					"pgp_revoked":              fmt.Sprint(pgpMetadata.Revoked),
+				}
+				secrets = mergePGPMetadataSnapshot(secrets, values, pgpMetadata.CreatedAt.UTC().Format(time.RFC3339Nano))
+			}
 			contents, err := json.Marshal(secrets)
 			if err != nil {
 				return nil, fmt.Errorf("encode remote application secrets: %w", err)
@@ -133,6 +153,13 @@ func (m *Manager) ConfigureRemoteDatabase(database config.DatabaseConfig) {
 	}
 }
 
+func backupOptionalTime(value *time.Time) string {
+	if value == nil {
+		return ""
+	}
+	return value.UTC().Format(time.RFC3339Nano)
+}
+
 func inspectRemoteAppSecrets(ctx context.Context, connection *sql.DB, dialect string) (map[string]string, error) {
 	if connection == nil {
 		return nil, fmt.Errorf("remote database is unavailable")
@@ -194,6 +221,30 @@ func inspectRemoteAppSecrets(ctx context.Context, connection *sql.DB, dialect st
 	}
 	if err := rows.Close(); err != nil {
 		return nil, fmt.Errorf("close remote key material rows: %w", err)
+	}
+	metadataTable := "security_pgp_key_metadata"
+	if dialect != "sqlite" {
+		metadataTable = "srv_security_pgp_key_metadata"
+	}
+	var metadataTableCount int
+	if err := connection.QueryRowContext(queryCtx, metadataQuery, metadataTable).Scan(&metadataTableCount); err != nil {
+		return nil, fmt.Errorf("inspect remote PGP metadata table: %w", err)
+	}
+	if metadataTableCount > 0 {
+		quotedMetadataTable := `"` + metadataTable + `"`
+		if dialect == "mysql" {
+			quotedMetadataTable = "`" + metadataTable + "`"
+		} else if dialect == "sqlserver" {
+			quotedMetadataTable = "[" + metadataTable + "]"
+		}
+		var fingerprint string
+		err := connection.QueryRowContext(queryCtx, `SELECT fingerprint FROM `+quotedMetadataTable+` WHERE id=1`).Scan(&fingerprint)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return nil, fmt.Errorf("read remote PGP fingerprint: %w", err)
+		}
+		if err == nil {
+			secrets["pgp_fingerprint"] = fingerprint
+		}
 	}
 	return secrets, nil
 }

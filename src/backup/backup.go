@@ -1504,6 +1504,9 @@ func (m *Manager) appendAppSecretsSnapshot(ctx context.Context, files []archiveF
 	}
 	rowsErr := rows.Err()
 	closeErr := rows.Close()
+	if rowsErr == nil && closeErr == nil {
+		secrets, err = appendLocalPGPMetadataSnapshot(database, secrets)
+	}
 	databaseErr := database.Close()
 	if rowsErr != nil {
 		return nil, func() {}, rowsErr
@@ -1514,6 +1517,9 @@ func (m *Manager) appendAppSecretsSnapshot(ctx context.Context, files []archiveF
 	if databaseErr != nil {
 		return nil, func() {}, databaseErr
 	}
+	if err != nil {
+		return nil, func() {}, err
+	}
 	if len(secrets) == 0 {
 		return nil, func() {}, fmt.Errorf("application secrets table is empty")
 	}
@@ -1522,6 +1528,45 @@ func (m *Manager) appendAppSecretsSnapshot(ctx context.Context, files []archiveF
 		return nil, func() {}, err
 	}
 	return appendAppSecretsFile(files, contents)
+}
+
+func appendLocalPGPMetadataSnapshot(database *sql.DB, secrets []appSecretRecord) ([]appSecretRecord, error) {
+	var fingerprint, createdAt, published string
+	var expiresAt, lastRotatedAt sql.NullString
+	var revoked bool
+	err := database.QueryRow(`SELECT fingerprint,created_at,expires_at,last_rotated_at,keyservers_published,revoked FROM security_pgp_key_metadata WHERE id=1`).Scan(&fingerprint, &createdAt, &expiresAt, &lastRotatedAt, &published, &revoked)
+	if errors.Is(err, sql.ErrNoRows) || (err != nil && strings.Contains(strings.ToLower(err.Error()), "no such table")) {
+		return secrets, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("read local PGP key metadata for backup: %w", err)
+	}
+	values := map[string]string{
+		"pgp_fingerprint":          fingerprint,
+		"pgp_created_at":           createdAt,
+		"pgp_expires_at":           expiresAt.String,
+		"pgp_last_rotated_at":      lastRotatedAt.String,
+		"pgp_keyservers_published": published,
+		"pgp_revoked":              strconv.FormatBool(revoked),
+	}
+	return mergePGPMetadataSnapshot(secrets, values, createdAt), nil
+}
+
+func mergePGPMetadataSnapshot(secrets []appSecretRecord, values map[string]string, updatedAt string) []appSecretRecord {
+	for name, value := range values {
+		found := false
+		for index := range secrets {
+			if secrets[index].Name == name {
+				secrets[index].Value = value
+				found = true
+				break
+			}
+		}
+		if !found {
+			secrets = append(secrets, appSecretRecord{Name: name, Value: value, UpdatedAt: updatedAt})
+		}
+	}
+	return secrets
 }
 
 func appendAppSecretsFile(files []archiveFile, contents []byte) ([]archiveFile, func(), error) {

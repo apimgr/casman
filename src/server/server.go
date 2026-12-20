@@ -271,6 +271,9 @@ func (s *Server) initializeSecurityReports(cfg *config.Config) error {
 	if err := securityreport.RecoverInstallationSecretRotation(cfg.Paths.ConfigDir, installationSecret); err != nil {
 		return fmt.Errorf("recover installation secret rotation: %w", err)
 	}
+	if err := securityreport.AdoptPGPMetadataFromPublicKey(cfg.Paths.ConfigDir, reports); err != nil {
+		return fmt.Errorf("adopt security report PGP metadata: %w", err)
+	}
 	if err := securityreport.RecoverPGPRotation(cfg.Paths.ConfigDir, reports); err != nil {
 		return fmt.Errorf("recover security report PGP rotation: %w", err)
 	}
@@ -773,6 +776,10 @@ func NewWithStartup(cfg *config.Config, version, commitID, buildDate string, sta
 			if err := securityreport.RecoverInstallationSecretRotation(cfg.Paths.ConfigDir, installationSecret); err != nil {
 				_ = s.Close()
 				return nil, fmt.Errorf("recover installation secret rotation: %w", err)
+			}
+			if err := securityreport.AdoptPGPMetadataFromPublicKey(cfg.Paths.ConfigDir, reports); err != nil {
+				_ = s.Close()
+				return nil, fmt.Errorf("adopt security report PGP metadata: %w", err)
 			}
 			if err := securityreport.RecoverPGPRotation(cfg.Paths.ConfigDir, reports); err != nil {
 				_ = s.Close()
@@ -2320,7 +2327,15 @@ func (s *Server) registerScheduledTasks() {
 		if err != nil {
 			return fmt.Errorf("parse project PGP public key: %w", err)
 		}
-		return securityreport.PublishKeyWithClient(s.cfg.Paths.ConfigDir, s.cfg.Web.Security.Keyservers, publicKey, fingerprint, time.Now().UTC(), s.OutboundHTTPClientNoRedirect(20*time.Second))
+		publishErr := securityreport.PublishKeyWithClient(s.cfg.Paths.ConfigDir, s.cfg.Web.Security.Keyservers, publicKey, fingerprint, time.Now().UTC(), s.OutboundHTTPClientNoRedirect(20*time.Second))
+		published, stateErr := securityreport.ReadPublishedKeyservers(s.cfg.Paths.ConfigDir, fingerprint)
+		if stateErr != nil {
+			return errors.Join(publishErr, stateErr)
+		}
+		if s.securityDB == nil {
+			return errors.Join(publishErr, errors.New("security report store is unavailable for PGP keyserver metadata"))
+		}
+		return errors.Join(publishErr, s.securityDB.SetPGPKeyserversPublished(fingerprint, published))
 	})
 	s.scheduler.AddTask("audit_log_rotation", "@every 1m", true, func(ctx context.Context) error {
 		if strings.TrimSpace(s.cfg.Paths.LogDir) == "" {

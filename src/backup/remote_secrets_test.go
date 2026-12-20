@@ -317,4 +317,21 @@ func TestInspectRemoteAppSecretsTreatsMissingTableAsEmpty(t *testing.T) {
 	if secrets["installation_secret"] != "test-value" {
 		t.Fatalf("inspected installation secret = %q, want test-value", secrets["installation_secret"])
 	}
+	if _, err := db.ExecContext(context.Background(), `CREATE TABLE security_pgp_key_metadata (id INTEGER PRIMARY KEY, fingerprint TEXT NOT NULL, created_at TEXT NOT NULL, expires_at TEXT, last_rotated_at TEXT, keyservers_published TEXT NOT NULL, revoked BOOLEAN NOT NULL)`); err != nil {
+		t.Fatalf("create PGP metadata table: %v", err)
+	}
+	if _, err := db.ExecContext(context.Background(), `INSERT INTO security_pgp_key_metadata(id, fingerprint, created_at, keyservers_published, revoked) VALUES(1, ?, ?, '[]', 0)`, "AABBCCDDEEFF00112233445566778899AABBCCDD", "2026-12-19T00:00:00Z"); err != nil {
+		t.Fatalf("insert PGP metadata: %v", err)
+	}
+	err = db.Read(context.Background(), func(ctx context.Context, connection *sql.DB) error {
+		var inspectErr error
+		secrets, inspectErr = inspectRemoteAppSecrets(ctx, connection, db.SQLDialect())
+		return inspectErr
+	})
+	if err != nil {
+		t.Fatalf("inspect PGP metadata: %v", err)
+	}
+	if secrets["pgp_fingerprint"] != "AABBCCDDEEFF00112233445566778899AABBCCDD" {
+		t.Fatalf("inspected PGP fingerprint = %q", secrets["pgp_fingerprint"])
+	}
 }

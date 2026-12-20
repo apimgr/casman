@@ -456,7 +456,17 @@ coverage before synchronizing the sitemap and user documentation.
   These verify the active key pair, preserved retired key, and signature
   installation. A second-rotation regression confirms the prior retired key is
   replaced by the key being retired and the new public/private pair becomes
-  active. Remaining: verify other documented PGP behavior.
+  active. Durable `security_pgp_key_metadata` now owns the fingerprint,
+  lifecycle dates, published keyservers, and revoked state. Startup adopts
+  existing public keys, generate/import/rotate/delete update the metadata,
+  remote and local backups snapshot compatibility fields, and restore migrates
+  them back into the metadata row. Focused Docker tests pass for the report,
+  backup, CLI, and server packages. Generate and initial import now remove
+  uncommitted key files when metadata persistence fails, with a forced failure
+  regression. The full Docker test gate passed at 65.5% coverage, including
+  live remote SQL and service checks; the CI-equivalent Docker lint job passed.
+  Remaining: verify other documented PGP behavior and the broader provider
+  matrix.
   Root-authorized security CLI
   regressions now verify six safe list columns, body-free show output,
   ciphertext-only mode-0600 export with an ID-only audit entry, and rejection

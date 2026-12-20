@@ -1972,6 +1972,10 @@ func handleMaintenancePGPWithAuthorization(cfg *CLIConfig, appCfg *config.Config
 			fmt.Fprintln(os.Stderr, pgpMaintenanceText(language, "key_exists", nil))
 			return 1
 		}
+		if _, err := os.Stat(privatePath); err == nil {
+			fmt.Fprintln(os.Stderr, pgpMaintenanceText(language, "key_exists", nil))
+			return 1
+		}
 		store, installationSecret, err := openPGPStore(appCfg)
 		if err != nil {
 			fmt.Fprintln(os.Stderr, pgpMaintenanceText(language, "storage_unavailable", map[string]string{"error": err.Error()}))
@@ -1992,16 +1996,31 @@ func handleMaintenancePGPWithAuthorization(cfg *CLIConfig, appCfg *config.Config
 		}
 		public, fingerprint, err := securityreport.GenerateKeypair(appCfg.Paths.ConfigDir, name+" Security", email, installationSecret)
 		if err != nil {
+			err = rollbackPGPKeypairFiles(publicPath, privatePath, err)
 			fmt.Fprintln(os.Stderr, pgpMaintenanceText(language, "generation_failed", map[string]string{"error": err.Error()}))
 			return 1
 		}
-		if err := store.SetPGPMetadata(fingerprint, time.Now().UTC()); err != nil {
+		keyFingerprint, createdAt, expiresAt, err := securityreport.PublicKeyMetadata(public)
+		if err != nil || keyFingerprint != fingerprint {
+			cause := errors.New("generated OpenPGP key metadata is invalid")
+			if err != nil {
+				cause = fmt.Errorf("read generated OpenPGP key metadata: %w", err)
+			}
+			cause = rollbackPGPKeypairFiles(publicPath, privatePath, cause)
+			fmt.Fprintln(os.Stderr, pgpMaintenanceText(language, "metadata_save_failed", map[string]string{"error": cause.Error()}))
+			return 1
+		}
+		if err := persistPGPMetadataOrRollback(store, publicPath, privatePath, fingerprint, createdAt, expiresAt); err != nil {
 			fmt.Fprintln(os.Stderr, pgpMaintenanceText(language, "metadata_save_failed", map[string]string{"error": err.Error()}))
 			return 1
 		}
 		if len(appCfg.Web.Security.Keyservers) > 0 {
-			if err := securityreport.PublishKey(appCfg.Paths.ConfigDir, appCfg.Web.Security.Keyservers, []byte(public), fingerprint, time.Now().UTC()); err != nil {
-				log.Print(pgpMaintenanceText(language, "publish_deferred", map[string]string{"error": err.Error()}))
+			publishErr := securityreport.PublishKey(appCfg.Paths.ConfigDir, appCfg.Web.Security.Keyservers, []byte(public), fingerprint, time.Now().UTC())
+			if err := syncPGPKeyserverMetadata(store, appCfg.Paths.ConfigDir, fingerprint); err != nil {
+				log.Printf("could not persist PGP keyserver metadata: %v", err)
+			}
+			if publishErr != nil {
+				log.Print(pgpMaintenanceText(language, "publish_deferred", map[string]string{"error": publishErr.Error()}))
 			}
 		}
 		fmt.Print(pgpMaintenanceText(language, "generated", map[string]string{"fingerprint": fingerprint, "public_key": public}))
@@ -2096,7 +2115,7 @@ func handleMaintenancePGPWithAuthorization(cfg *CLIConfig, appCfg *config.Config
 				fmt.Fprintln(os.Stderr, pgpMaintenanceText(language, "import_signature_stage_failed", map[string]string{"error": stageErr.Error()}))
 				return 1
 			}
-			if err := store.RotatePGPKey(oldPrivate, []byte(newPublic), newFingerprint, time.Now().UTC()); err != nil {
+			if err := rotatePGPKeyWithMetadata(store, oldPrivate, []byte(newPublic), newFingerprint, time.Now().UTC()); err != nil {
 				_ = os.Remove(filepath.Join(securityDir, "pgp.pub.asc.new"))
 				_ = os.Remove(filepath.Join(securityDir, "pgp.priv.asc.enc.new"))
 				_ = os.Remove(filepath.Join(securityDir, "pgp.pub.asc.sig.new"))
@@ -2110,12 +2129,36 @@ func handleMaintenancePGPWithAuthorization(cfg *CLIConfig, appCfg *config.Config
 			identity = importedIdentity
 			fingerprint = newFingerprint
 		} else if errors.Is(activeErr, os.ErrNotExist) {
+			if _, err := os.Lstat(publicPath); err == nil {
+				fmt.Fprintln(os.Stderr, pgpMaintenanceText(language, "active_public_key_invalid", map[string]string{"error": "public key exists without its private key; remove or restore the incomplete keypair before importing"}))
+				return 1
+			} else if !errors.Is(err, os.ErrNotExist) {
+				fmt.Fprintln(os.Stderr, pgpMaintenanceText(language, "active_public_key_read_failed", map[string]string{"error": err.Error()}))
+				return 1
+			}
 			_, identity, fingerprint, err = securityreport.ImportPrivateKey(appCfg.Paths.ConfigDir, string(armored), installationSecret)
 			if err != nil {
+				err = rollbackPGPKeypairFiles(publicPath, privatePath, err)
 				fmt.Fprintln(os.Stderr, pgpMaintenanceText(language, "private_key_import_failed", map[string]string{"error": err.Error()}))
 				return 1
 			}
-			if err := store.SetPGPMetadata(fingerprint, time.Now().UTC()); err != nil {
+			public, readErr := os.ReadFile(publicPath)
+			if readErr != nil {
+				readErr = rollbackPGPKeypairFiles(publicPath, privatePath, readErr)
+				fmt.Fprintln(os.Stderr, pgpMaintenanceText(language, "active_public_key_read_failed", map[string]string{"error": readErr.Error()}))
+				return 1
+			}
+			keyFingerprint, createdAt, expiresAt, metadataErr := securityreport.PublicKeyMetadata(string(public))
+			if metadataErr != nil || keyFingerprint != fingerprint {
+				cause := errors.New("imported OpenPGP key metadata is invalid")
+				if metadataErr != nil {
+					cause = fmt.Errorf("read imported OpenPGP key metadata: %w", metadataErr)
+				}
+				cause = rollbackPGPKeypairFiles(publicPath, privatePath, cause)
+				fmt.Fprintln(os.Stderr, pgpMaintenanceText(language, "import_metadata_failed", map[string]string{"error": cause.Error()}))
+				return 1
+			}
+			if err := persistPGPMetadataOrRollback(store, publicPath, privatePath, fingerprint, createdAt, expiresAt); err != nil {
 				fmt.Fprintln(os.Stderr, pgpMaintenanceText(language, "import_metadata_failed", map[string]string{"error": err.Error()}))
 				return 1
 			}
@@ -2133,6 +2176,23 @@ func handleMaintenancePGPWithAuthorization(cfg *CLIConfig, appCfg *config.Config
 		fmt.Fprintln(os.Stderr, pgpMaintenanceText(language, "delete_warning", nil))
 		if !confirmMaintenanceOperation("DELETE PGP KEY", root, appCfg.Paths.ConfigDir, language) {
 			return 1
+		}
+		store, _, err := openPGPStore(appCfg)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, pgpMaintenanceText(language, "storage_unavailable", map[string]string{"error": err.Error()}))
+			return 1
+		}
+		defer func() { _ = store.Close() }()
+		fingerprint, err := store.PGPFingerprint()
+		if err != nil {
+			fmt.Fprintln(os.Stderr, pgpMaintenanceText(language, "metadata_save_failed", map[string]string{"error": err.Error()}))
+			return 1
+		}
+		if fingerprint != "" {
+			if err := store.RevokePGPKey(fingerprint); err != nil {
+				fmt.Fprintln(os.Stderr, pgpMaintenanceText(language, "metadata_save_failed", map[string]string{"error": err.Error()}))
+				return 1
+			}
 		}
 		if err := os.Remove(publicPath); err != nil && !errors.Is(err, os.ErrNotExist) {
 			fmt.Fprintln(os.Stderr, pgpMaintenanceText(language, "delete_public_failed", map[string]string{"error": err.Error()}))
@@ -2159,8 +2219,19 @@ func handleMaintenancePGPWithAuthorization(cfg *CLIConfig, appCfg *config.Config
 			return 1
 		}
 		fingerprint := strings.ToUpper(fmt.Sprintf("%X", entity.PrimaryKey.Fingerprint))
-		if err := securityreport.PublishKey(appCfg.Paths.ConfigDir, appCfg.Web.Security.Keyservers, public, fingerprint, time.Now().UTC()); err != nil {
-			fmt.Fprintln(os.Stderr, pgpMaintenanceText(language, "publish_failed", map[string]string{"error": err.Error()}))
+		store, _, err := openPGPStore(appCfg)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, pgpMaintenanceText(language, "storage_unavailable", map[string]string{"error": err.Error()}))
+			return 1
+		}
+		defer func() { _ = store.Close() }()
+		publishErr := securityreport.PublishKey(appCfg.Paths.ConfigDir, appCfg.Web.Security.Keyservers, public, fingerprint, time.Now().UTC())
+		if err := syncPGPKeyserverMetadata(store, appCfg.Paths.ConfigDir, fingerprint); err != nil {
+			fmt.Fprintln(os.Stderr, pgpMaintenanceText(language, "metadata_save_failed", map[string]string{"error": err.Error()}))
+			return 1
+		}
+		if publishErr != nil {
+			fmt.Fprintln(os.Stderr, pgpMaintenanceText(language, "publish_failed", map[string]string{"error": publishErr.Error()}))
 			return 1
 		}
 		return 0
@@ -2214,7 +2285,7 @@ func handleMaintenancePGPWithAuthorization(cfg *CLIConfig, appCfg *config.Config
 			fmt.Fprintln(os.Stderr, pgpMaintenanceText(language, "rotate_signature_stage_failed", map[string]string{"error": err.Error()}))
 			return 1
 		}
-		if err := store.RotatePGPKey(oldPrivate, []byte(public), fingerprint, time.Now().UTC()); err != nil {
+		if err := rotatePGPKeyWithMetadata(store, oldPrivate, []byte(public), fingerprint, time.Now().UTC()); err != nil {
 			_ = os.Remove(filepath.Join(securityDir, "pgp.pub.asc.new"))
 			_ = os.Remove(filepath.Join(securityDir, "pgp.priv.asc.enc.new"))
 			_ = os.Remove(filepath.Join(securityDir, "pgp.pub.asc.sig.new"))
@@ -2226,8 +2297,12 @@ func handleMaintenancePGPWithAuthorization(cfg *CLIConfig, appCfg *config.Config
 			return 1
 		}
 		if len(appCfg.Web.Security.Keyservers) > 0 {
-			if err := securityreport.PublishKey(appCfg.Paths.ConfigDir, appCfg.Web.Security.Keyservers, []byte(public), fingerprint, time.Now().UTC()); err != nil {
-				log.Print(pgpMaintenanceText(language, "publish_deferred", map[string]string{"error": err.Error()}))
+			publishErr := securityreport.PublishKey(appCfg.Paths.ConfigDir, appCfg.Web.Security.Keyservers, []byte(public), fingerprint, time.Now().UTC())
+			if err := syncPGPKeyserverMetadata(store, appCfg.Paths.ConfigDir, fingerprint); err != nil {
+				log.Printf("could not persist PGP keyserver metadata: %v", err)
+			}
+			if publishErr != nil {
+				log.Print(pgpMaintenanceText(language, "publish_deferred", map[string]string{"error": publishErr.Error()}))
 			}
 		}
 		if err := appendPGPAudit(appCfg, "security.pgp_key_rotated", "ROTATE PGP KEY"); err != nil {
@@ -2275,7 +2350,53 @@ func openPGPStore(appCfg *config.Config) (*securityreport.Store, []byte, error) 
 		_ = database.Close()
 		return nil, nil, err
 	}
+	if err := securityreport.AdoptPGPMetadataFromPublicKey(appCfg.Paths.ConfigDir, reports); err != nil {
+		_ = reports.Close()
+		return nil, nil, err
+	}
 	return reports, installationSecret, nil
+}
+
+func syncPGPKeyserverMetadata(reports *securityreport.Store, configDir, fingerprint string) error {
+	if reports == nil {
+		return errors.New("security report store is unavailable")
+	}
+	entries, err := securityreport.ReadPublishedKeyservers(configDir, fingerprint)
+	if err != nil {
+		return err
+	}
+	return reports.SetPGPKeyserversPublished(fingerprint, entries)
+}
+
+func persistPGPMetadataOrRollback(reports *securityreport.Store, publicPath, privatePath, fingerprint string, createdAt time.Time, expiresAt *time.Time) error {
+	if reports == nil {
+		return rollbackPGPKeypairFiles(publicPath, privatePath, errors.New("security report store is unavailable"))
+	}
+	if err := reports.SetPGPMetadataWithExpiry(fingerprint, createdAt, expiresAt); err != nil {
+		return rollbackPGPKeypairFiles(publicPath, privatePath, fmt.Errorf("persist PGP key metadata: %w", err))
+	}
+	return nil
+}
+
+func rollbackPGPKeypairFiles(publicPath, privatePath string, cause error) error {
+	var cleanupErrors []error
+	for _, path := range []string{publicPath, privatePath} {
+		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+			cleanupErrors = append(cleanupErrors, fmt.Errorf("remove uncommitted PGP key file %s: %w", path, err))
+		}
+	}
+	return errors.Join(cause, errors.Join(cleanupErrors...))
+}
+
+func rotatePGPKeyWithMetadata(reports *securityreport.Store, oldPrivate, newPublic []byte, fingerprint string, rotatedAt time.Time) error {
+	keyFingerprint, createdAt, expiresAt, err := securityreport.PublicKeyMetadata(string(newPublic))
+	if err != nil {
+		return err
+	}
+	if keyFingerprint != fingerprint {
+		return errors.New("new OpenPGP key fingerprint does not match its metadata")
+	}
+	return reports.RotatePGPKeyWithMetadata(oldPrivate, newPublic, fingerprint, createdAt, expiresAt, rotatedAt)
 }
 
 func exportPGPPublic(publicPath string, args []string, language string) int {

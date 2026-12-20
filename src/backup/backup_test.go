@@ -6,6 +6,7 @@ import (
 	"compress/gzip"
 	"context"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/base64"
 	"encoding/binary"
 	"encoding/hex"
@@ -76,6 +77,44 @@ func TestDefaultConfig(t *testing.T) {
 	limits := RestoreLimitsFromConfig(config.RestoreConfig{})
 	if limits.MaxArchiveSize != 20<<30 || limits.MaxExpandedSize != 50<<30 || limits.MaxFiles != 1_000_000 || limits.MaxPathLength != 4096 {
 		t.Errorf("default restore limits = %#v", limits)
+	}
+}
+
+func TestAppendLocalPGPMetadataSnapshot(t *testing.T) {
+	database, err := sql.Open("sqlite", filepath.Join(t.TempDir(), "server.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = database.Close() }()
+	secrets := []appSecretRecord{{Name: "installation_secret", Value: "secret", UpdatedAt: "2026-12-19T00:00:00Z"}}
+	if _, err := appendLocalPGPMetadataSnapshot(database, secrets); err != nil {
+		t.Fatalf("metadata-less snapshot: %v", err)
+	}
+	if _, err := database.Exec(`CREATE TABLE security_pgp_key_metadata (id INTEGER PRIMARY KEY, fingerprint TEXT NOT NULL, created_at TEXT NOT NULL, expires_at TEXT, last_rotated_at TEXT, keyservers_published TEXT NOT NULL, revoked BOOLEAN NOT NULL)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := database.Exec(`INSERT INTO security_pgp_key_metadata(id, fingerprint, created_at, expires_at, last_rotated_at, keyservers_published, revoked) VALUES(1, ?, ?, ?, ?, ?, ?)`, "AABBCCDDEEFF00112233445566778899AABBCCDD", "2026-12-19T00:00:00Z", "2027-12-19T00:00:00Z", "2026-12-18T00:00:00Z", `[{"host":"keys.example","published_at":"2026-12-18T00:00:00Z"}]`, true); err != nil {
+		t.Fatal(err)
+	}
+	secrets, err = appendLocalPGPMetadataSnapshot(database, secrets)
+	if err != nil {
+		t.Fatalf("metadata snapshot: %v", err)
+	}
+	values := make(map[string]string, len(secrets))
+	for _, secret := range secrets {
+		values[secret.Name] = secret.Value
+	}
+	for name, want := range map[string]string{
+		"pgp_fingerprint": "AABBCCDDEEFF00112233445566778899AABBCCDD",
+		"pgp_created_at": "2026-12-19T00:00:00Z",
+		"pgp_expires_at": "2027-12-19T00:00:00Z",
+		"pgp_last_rotated_at": "2026-12-18T00:00:00Z",
+		"pgp_keyservers_published": `[{"host":"keys.example","published_at":"2026-12-18T00:00:00Z"}]`,
+		"pgp_revoked": "true",
+	} {
+		if values[name] != want {
+			t.Errorf("snapshot %s = %q, want %q", name, values[name], want)
+		}
 	}
 }
 
