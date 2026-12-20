@@ -77,11 +77,25 @@ func TestRemoteSQLServiceIntegration(t *testing.T) {
 			if err := source.InsertManPage(page); err != nil {
 				t.Fatalf("write SQLite backup source for %s: %v", service.driver, err)
 			}
-			if _, err := source.conn.ExecContext(readyContext, `CREATE TABLE archive_rowid (entry_number INTEGER, payload TEXT NOT NULL, PRIMARY KEY(entry_number))`); err != nil {
-				t.Fatalf("create SQLite rowid table for %s: %v", service.driver, err)
+			rowIDFixtures := []struct {
+				table      string
+				column     string
+				constraint string
+				seedID     int64
+			}{
+				{table: "archive_rowid", column: "entry_number", constraint: "PRIMARY KEY(entry_number)", seedID: 41},
+				{table: "archive_rowid_asc", column: "entry_number", constraint: "PRIMARY KEY(entry_number ASC)", seedID: 43},
+				{table: "archive_rowid_desc", column: "entry_number", constraint: "PRIMARY KEY(entry_number DESC)", seedID: 47},
 			}
-			if _, err := source.conn.ExecContext(readyContext, `INSERT INTO archive_rowid (entry_number, payload) VALUES (?, ?)`, 41, "seeded"); err != nil {
-				t.Fatalf("write SQLite rowid fixture for %s: %v", service.driver, err)
+			for _, fixture := range rowIDFixtures {
+				statement := fmt.Sprintf("CREATE TABLE %s (%s INTEGER, payload TEXT NOT NULL, %s)", fixture.table, fixture.column, fixture.constraint)
+				if _, err := source.conn.ExecContext(readyContext, statement); err != nil {
+					t.Fatalf("create SQLite %s rowid table for %s: %v", fixture.table, service.driver, err)
+				}
+				statement = fmt.Sprintf("INSERT INTO %s (%s, payload) VALUES (?, ?)", fixture.table, fixture.column)
+				if _, err := source.conn.ExecContext(readyContext, statement, fixture.seedID, "seeded"); err != nil {
+					t.Fatalf("write SQLite %s rowid fixture for %s: %v", fixture.table, service.driver, err)
+				}
 			}
 			if service.driver == "postgres" {
 				if _, err := source.conn.ExecContext(readyContext, `CREATE TABLE "MixedCaseRowID" (entry_number INTEGER PRIMARY KEY, payload TEXT NOT NULL)`); err != nil {
@@ -89,6 +103,12 @@ func TestRemoteSQLServiceIntegration(t *testing.T) {
 				}
 				if _, err := source.conn.ExecContext(readyContext, `INSERT INTO "MixedCaseRowID" (entry_number, payload) VALUES (?, ?)`, 73, "seeded mixed case"); err != nil {
 					t.Fatalf("write mixed-case SQLite rowid fixture for %s: %v", service.driver, err)
+				}
+				if _, err := source.conn.ExecContext(readyContext, `CREATE TABLE quoted_key_rowid ("Record_Key" INTEGER, payload TEXT NOT NULL, PRIMARY KEY(record_key DESC))`); err != nil {
+					t.Fatalf("create quoted-key SQLite rowid table for %s: %v", service.driver, err)
+				}
+				if _, err := source.conn.ExecContext(readyContext, `INSERT INTO quoted_key_rowid ("Record_Key", payload) VALUES (?, ?)`, 79, "seeded quoted key"); err != nil {
+					t.Fatalf("write quoted-key SQLite rowid fixture for %s: %v", service.driver, err)
 				}
 			}
 			if err := source.Close(); err != nil {
@@ -118,15 +138,21 @@ func TestRemoteSQLServiceIntegration(t *testing.T) {
 			if seededTitle != page.Title {
 				t.Fatalf("raw seeded %s title = %q, want %q", service.driver, seededTitle, page.Title)
 			}
-			if _, err := connection.ExecContext(readyContext, `INSERT INTO archive_rowid (payload) VALUES (?)`, "generated"); err != nil {
-				t.Fatalf("insert generated %s rowid after seeding: %v", service.driver, err)
-			}
-			var generatedID int64
-			if err := connection.QueryRowContext(readyContext, `SELECT entry_number FROM archive_rowid WHERE payload=?`, "generated").Scan(&generatedID); err != nil {
-				t.Fatalf("read generated %s rowid after seeding: %v", service.driver, err)
-			}
-			if generatedID <= 41 {
-				t.Fatalf("generated %s rowid = %d, want a value above seeded rowid 41", service.driver, generatedID)
+			for _, fixture := range rowIDFixtures {
+				table := quoteOwnerResourceIdentifier(databaseObjectName(fixture.table, true), dialect)
+				column := quoteOwnerResourceIdentifier(fixture.column, dialect)
+				statement := fmt.Sprintf("INSERT INTO %s (payload) VALUES (?)", table)
+				if _, err := connection.ExecContext(readyContext, statement, "generated"); err != nil {
+					t.Fatalf("insert generated %s %s rowid after seeding: %v", service.driver, fixture.table, err)
+				}
+				statement = fmt.Sprintf("SELECT %s FROM %s WHERE payload=?", column, table)
+				var generatedID int64
+				if err := connection.QueryRowContext(readyContext, statement, "generated").Scan(&generatedID); err != nil {
+					t.Fatalf("read generated %s %s rowid after seeding: %v", service.driver, fixture.table, err)
+				}
+				if generatedID <= fixture.seedID {
+					t.Fatalf("generated %s %s rowid = %d, want a value above seeded rowid %d", service.driver, fixture.table, generatedID, fixture.seedID)
+				}
 			}
 			if service.driver == "postgres" {
 				mixedCaseTable := quoteOwnerResourceIdentifier(databaseObjectName("MixedCaseRowID", true), dialect)
@@ -140,6 +166,20 @@ func TestRemoteSQLServiceIntegration(t *testing.T) {
 				}
 				if generatedMixedCaseID <= 73 {
 					t.Fatalf("generated %s mixed-case rowid = %d, want a value above seeded rowid 73", service.driver, generatedMixedCaseID)
+				}
+				quotedKeyTable := quoteOwnerResourceIdentifier(databaseObjectName("quoted_key_rowid", true), dialect)
+				quotedKeyColumn := quoteOwnerResourceIdentifier("Record_Key", dialect)
+				generatedInsert = `INSERT INTO ` + quotedKeyTable + ` (payload) VALUES (?)`
+				if _, err := connection.ExecContext(readyContext, generatedInsert, "generated quoted key"); err != nil {
+					t.Fatalf("insert generated %s quoted-key rowid after seeding: %v", service.driver, err)
+				}
+				var generatedQuotedKeyID int64
+				statement := `SELECT ` + quotedKeyColumn + ` FROM ` + quotedKeyTable + ` WHERE payload=?`
+				if err := connection.QueryRowContext(readyContext, statement, "generated quoted key").Scan(&generatedQuotedKeyID); err != nil {
+					t.Fatalf("read generated %s quoted-key rowid after seeding: %v", service.driver, err)
+				}
+				if generatedQuotedKeyID <= 79 {
+					t.Fatalf("generated %s quoted-key rowid = %d, want a value above seeded rowid 79", service.driver, generatedQuotedKeyID)
 				}
 			}
 			if err := connection.Close(); err != nil {

@@ -1009,7 +1009,9 @@ coverage before synchronizing the sitemap and user documentation.
   AUTOINCREMENT and the fixed `maintenance_probe` key, and resets PostgreSQL
   sequences using the declared key column and quoted mixed-case table name.
   The live PostgreSQL, MySQL/MariaDB, and MSSQL integrations verify generated
-  IDs remain above seeded IDs; `make test` passes. Remaining: complete restore acceptance
+  IDs remain above seeded IDs for table-level default, ASC, and DESC keys; the
+  PostgreSQL integration also covers a quoted table-level key column. `make
+  test` passes. Remaining: complete restore acceptance
   against the full PART 21 contract and resolve any gaps found. Remote
   key-mismatch handling compares the archived installation secret and PGP
   fingerprint with live remote rows, emits one `restore.key_material_kept`
