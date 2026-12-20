@@ -27063,7 +27063,7 @@ document.querySelectorAll('.form-group input, .form-group select, .form-group te
 |---------|----------------|-------|
 | **Manifest** | `/manifest.json` with app metadata | Required for install |
 | **Icons** | Multiple sizes including maskable | For all platforms |
-| **Service Worker** | Cache and offline (background sync only when IDEA.md needs it) | Core of PWA |
+| **Service Worker** | Cache and offline (background sync only when IDEA.md needs it) | Belongs to the INSTALLED app only: registered when the page runs installed, or when IDEA.md builds push or sync ("Update and Restart Behavior (Frontend)") |
 | **Installable** | Meets PWA install criteria | Add to home screen |
 | **HTTPS** | Required for service workers | Non-negotiable |
 | **Geolocation** | GPS access via Geolocation API | OPTIONAL: only when IDEA.md defines a feature that needs it; user permission required |
@@ -27078,6 +27078,13 @@ document.querySelectorAll('.form-group input, .form-group select, .form-group te
 // /static/js/app.js - Service Worker Registration
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', async () => {
+    // The worker belongs to the installed app. An ordinary tab registers nothing and removes what an earlier build left,
+    // unless IDEA.md builds push or sync: then the server renders <meta name="service-worker" content="required">
+    const workerRequired = document.querySelector('meta[name="service-worker"][content="required"]') !== null;
+    if (!isInstalledApp() && !workerRequired) {
+      await removeServiceWorkers();
+      return;
+    }
     try {
       // updateViaCache 'none': the browser never answers an update check for /sw.js (or what it imports) from the HTTP cache
       const registration = await navigator.serviceWorker.register('/sw.js', {
@@ -27115,6 +27122,18 @@ if ('serviceWorker' in navigator) {
     }
   });
 }
+
+// Unregisters every registration of this scope and deletes this app's Cache API caches; it never reloads the page
+async function removeServiceWorkers() {
+  try {
+    const registrations = await navigator.serviceWorker.getRegistrations();
+    await Promise.all(registrations.map(r => r.unregister()));
+    const names = await caches.keys();
+    await Promise.all(names.filter(n => n.startsWith('{app_name}-')).map(n => caches.delete(n)));
+  } catch (e) {
+    // Nothing to remove, or storage is unavailable: the page works either way
+  }
+}
 ```
 
 ### Update and Restart Behavior (Frontend)
@@ -27126,10 +27145,11 @@ if ('serviceWorker' in navigator) {
 | **Reconnect with backoff** | Every long-lived client connection (EventSource, WebSocket, polling loop) reconnects with exponential backoff (1 s -> 30 s) + jitter; every `fetch` has an `AbortController` timeout (30 s) |
 | **Restart window** | While the server is down or starting, the client shows a non-blocking "reconnecting" banner (not a frozen page) and retries; `503` + `Retry-After` is honored |
 | **New build detected** | Every API/SSE response carries the build stamp in `X-Build` (public value). When it differs from the stamp the page was rendered with, the client finishes the current action, then does ONE `location.reload()` (guarded by the `{project_name}_recovered` flag) - never mid-form-edit: if a form is dirty, show an "Update available - reload" button instead |
+| **Worker only in an installed app** | `app.js` registers `/sw.js` ONLY when the page runs installed (`isInstalledApp()`: `display-mode: standalone` or `navigator.standalone`), or when IDEA.md builds the Web Push or Background Sync contract (the server then renders `<meta name="service-worker" content="required">`). In an ordinary browser tab with neither, `app.js` registers nothing and removes what an earlier build left: it unregisters every registration of its scope and deletes every Cache API cache named `{app_name}-*`, without a reload, so a visitor who is not using the app has no worker that can serve a stale page. The manifest stays, so the browser still offers installation itself (the site never advertises it, "Install Action"; Chrome's menu entry needs no worker). A tab and the installed app of one browser profile share ONE registration: a tab visit removes it and the installed app registers it again at its next launch online, and until then has no offline copy |
 | **Update discovery** | The worker is registered with `updateViaCache: 'none'`, and the page calls `registration.update()` at load, when the tab becomes visible again (`visibilitychange`), when the connection returns (`online`) and every hour while open ("Service Worker Registration"), so an open tab or an installed app learns of a new build without a navigation |
 | **No worker left waiting** | A worker that is already waiting when a page loads is activated at once (`SKIP_WAITING`; the page is fresh, so nothing is unsaved) and the page reloads once. The update prompt exists only for a worker that finishes installing while the page is open: "Later" dismisses it for that page only, and the waiting worker takes over at the next load, so an ignored prompt never keeps an old worker (and its old bugs) for days |
 | **`/sw.js` is always served** | `/sw.js` answers `200` with the current worker on every request: never a redirect, never `404`, never behind authentication or an age gate, and never cached by an intermediary ("Asset Version-Busting"). A project that ships no service worker still serves a kill-switch `/sw.js` that deletes every Cache API cache, unregisters itself and reloads its clients, because a browser that installed a worker from an earlier build keeps it until a script at that URL replaces it |
-| **Stale-worker test** | A browser test installs the PREVIOUS build's worker and fills its caches, starts the new build, and WITHOUT clearing anything loads the site twice: the new build's HTML, its `app.js` stamp and its cache name are in use, no cache of another stamp remains and the page shows no error. A second run holds the network off for 10 s and then restores it and asserts the page recovers by itself |
+| **Stale-worker test** | A browser test installs the PREVIOUS build's worker and fills its caches, starts the new build, and WITHOUT clearing anything loads the site twice: the new build's HTML, its `app.js` stamp and its cache name are in use, no cache of another stamp remains and the page shows no error. A second run holds the network off for 10 s and then restores it and asserts the page recovers by itself. A third run opens the site in an ordinary tab that still has the previous build's worker and asserts that the worker is unregistered and its caches are gone |
 | **Service worker handover** | First install: the worker activates by itself and `clients.claim()` runs in `activate`. Update (a controller already exists): the new worker WAITS, an installed app shows the update prompt in the bottom banner dock, and only after the user accepts it the page posts `SKIP_WAITING` (an ordinary browser tab shows nothing: the page posts `SKIP_WAITING` itself and the `X-Build` rule does the one guarded reload), the worker calls `skipWaiting()`, and the page reloads once on `controllerchange`, never repeatedly. The `controllerchange` listener is registered once at page load (not inside the click handler) and reloads only after the user accepted the update; if no worker is waiting, or no takeover arrives within 5 s, the page reloads anyway, so "Update Now" never hangs |
 
 ### Service Worker Lifecycle
@@ -27426,8 +27446,8 @@ function isInstalledApp() {
 }
 
 function showUpdateNotification(registration) {
-  // An ordinary browser tab shows nothing: the page activates the waiting worker itself, and the
-  // X-Build rule ("New build detected") does the one guarded reload at the next safe moment
+  // A tab that registered only because IDEA.md builds push or sync shows nothing: the page activates the
+  // waiting worker itself, and the X-Build rule ("New build detected") does the one guarded reload at the next safe moment
   if (!isInstalledApp()) {
     if (registration.waiting) registration.waiting.postMessage({ type: 'SKIP_WAITING' });
     return;
@@ -27874,6 +27894,8 @@ Sync page (`/server/preferences/sync`), one form, one Import button:
 | **Fonts** | Cache-first | Served from cache |
 | **User data** | IndexedDB, ONLY when IDEA.md defines an offline feature for it | None by default: a signed-in user's data is never stored offline. When IDEA.md names a dataset that must be readable offline, page code (never the service worker) stores just that dataset in IndexedDB after an authenticated online fetch, keyed by the account; it is deleted at logout, on an account switch and by `Clear-Site-Data` ("User Sessions in PWA" logout), it never holds a credential, and offline reads show it as possibly stale. Without such a declaration this row does not apply |
 
+**Where this applies:** these strategies run only in an installed app, and in a tab of a project that builds push or sync ("Update and Restart Behavior (Frontend)"). An ordinary tab has no worker: it shows the browser's own offline page, the page-level offline indicator below still works, and the stamped asset URLs with HTTP caching keep repeat loads fast.
+
 **Service Worker Caching Limits:**
 
 | Limit | Value | Notes |
@@ -28134,7 +28156,7 @@ async function requestPersistentStorage() {
 | Category | Requirement | How to Pass |
 |----------|-------------|-------------|
 | **Installable** | Valid manifest | All required fields present |
-| **Installable** | Service worker | Registered and controlling |
+| **Installable** | Service worker | Registered and controlling in the installed app; an ordinary tab registers none, so this audit row is expected to fail there |
 | **Installable** | HTTPS | Served over HTTPS |
 | **Installable** | Icons | 192x192 and 512x512 minimum |
 | **Optimized** | Redirects HTTP→HTTPS | Server config |
@@ -28233,7 +28255,7 @@ Screenshots are optional. Include screenshot files only when `manifest.json` ref
 |------|--------|-------|
 | HTTPS enabled | ◻️ | Required for SW |
 | manifest.json valid | ◻️ | All required fields |
-| Service worker registered | ◻️ | Controls all pages |
+| Service worker registered | ◻️ | In the installed app only (or when IDEA.md builds push or sync); an ordinary tab registers none and removes a leftover one |
 | Offline page | ◻️ | Synthesized by the worker from the translated strings the page stored; there is no static `/offline.html` (it could only be English) |
 | SW never yields `undefined`/rejects | ◻️ | Every `respondWith` branch ends in a guaranteed `Response`; transient failure shows the offline page, not `net::ERR_FAILED` |
 | Icons all sizes | ◻️ | 72 to 512px |
@@ -28243,7 +28265,7 @@ Screenshots are optional. Include screenshot files only when `manifest.json` ref
 | Viewport meta | ◻️ | Responsive |
 | No install wording outside `/server/help#install` | ◻️ | "Install Action" |
 | Update notification | ◻️ | New SW prompt |
-| Update never hangs or needs a cache clear | ◻️ | Bounded navigation wait (`NAV_TIMEOUT_MS`), no redirected or error response cached, `controllerchange` listener registered once, "Update Now" always ends in a reload, update discovery at load, visibility, `online` and hourly, a waiting worker activated at the next load, `/sw.js` always `200` (a kill-switch when the project ships no worker), the stale-worker test passes |
+| Update never hangs or needs a cache clear | ◻️ | Bounded navigation wait (`NAV_TIMEOUT_MS`), no redirected or error response cached, `controllerchange` listener registered once, "Update Now" always ends in a reload, update discovery at load, visibility, `online` and hourly, a waiting worker activated at the next load, a leftover worker removed from an ordinary tab, `/sw.js` always `200` (a kill-switch when the project ships no worker), the stale-worker test passes |
 | Offline indicator | ◻️ | Connection status |
 | Background sync | ◻️ | If needed |
 | Geolocation | ◻️ | If needed |
