@@ -27079,10 +27079,26 @@ document.querySelectorAll('.form-group input, .form-group select, .form-group te
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', async () => {
     try {
+      // updateViaCache 'none': the browser never answers an update check for /sw.js (or what it imports) from the HTTP cache
       const registration = await navigator.serviceWorker.register('/sw.js', {
-        scope: '/'
+        scope: '/',
+        updateViaCache: 'none'
       });
       console.log('SW registered:', registration.scope);
+
+      // A worker already waiting means an update finished installing before this page loaded.
+      // This page is fresh, so nothing is unsaved: activate it now (updateApp ends in one reload)
+      if (registration.waiting && navigator.serviceWorker.controller) updateApp();
+
+      // Look for a new build when the page loads, when the tab becomes visible again, when the
+      // connection returns and every hour, so an open tab or an installed app never waits for a navigation
+      const checkForUpdate = () => registration.update().catch(() => {});
+      checkForUpdate();
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible') checkForUpdate();
+      });
+      window.addEventListener('online', checkForUpdate);
+      setInterval(checkForUpdate, 60 * 60 * 1000);
 
       // Check for updates
       registration.addEventListener('updatefound', () => {
@@ -27110,6 +27126,10 @@ if ('serviceWorker' in navigator) {
 | **Reconnect with backoff** | Every long-lived client connection (EventSource, WebSocket, polling loop) reconnects with exponential backoff (1 s -> 30 s) + jitter; every `fetch` has an `AbortController` timeout (30 s) |
 | **Restart window** | While the server is down or starting, the client shows a non-blocking "reconnecting" banner (not a frozen page) and retries; `503` + `Retry-After` is honored |
 | **New build detected** | Every API/SSE response carries the build stamp in `X-Build` (public value). When it differs from the stamp the page was rendered with, the client finishes the current action, then does ONE `location.reload()` (guarded by the `{project_name}_recovered` flag) - never mid-form-edit: if a form is dirty, show an "Update available - reload" button instead |
+| **Update discovery** | The worker is registered with `updateViaCache: 'none'`, and the page calls `registration.update()` at load, when the tab becomes visible again (`visibilitychange`), when the connection returns (`online`) and every hour while open ("Service Worker Registration"), so an open tab or an installed app learns of a new build without a navigation |
+| **No worker left waiting** | A worker that is already waiting when a page loads is activated at once (`SKIP_WAITING`; the page is fresh, so nothing is unsaved) and the page reloads once. The update prompt exists only for a worker that finishes installing while the page is open: "Later" dismisses it for that page only, and the waiting worker takes over at the next load, so an ignored prompt never keeps an old worker (and its old bugs) for days |
+| **`/sw.js` is always served** | `/sw.js` answers `200` with the current worker on every request: never a redirect, never `404`, never behind authentication or an age gate, and never cached by an intermediary ("Asset Version-Busting"). A project that ships no service worker still serves a kill-switch `/sw.js` that deletes every Cache API cache, unregisters itself and reloads its clients, because a browser that installed a worker from an earlier build keeps it until a script at that URL replaces it |
+| **Stale-worker test** | A browser test installs the PREVIOUS build's worker and fills its caches, starts the new build, and WITHOUT clearing anything loads the site twice: the new build's HTML, its `app.js` stamp and its cache name are in use, no cache of another stamp remains and the page shows no error. A second run holds the network off for 10 s and then restores it and asserts the page recovers by itself |
 | **Service worker handover** | First install: the worker activates by itself and `clients.claim()` runs in `activate`. Update (a controller already exists): the new worker WAITS, an installed app shows the update prompt in the bottom banner dock, and only after the user accepts it the page posts `SKIP_WAITING` (an ordinary browser tab shows nothing: the page posts `SKIP_WAITING` itself and the `X-Build` rule does the one guarded reload), the worker calls `skipWaiting()`, and the page reloads once on `controllerchange`, never repeatedly. The `controllerchange` listener is registered once at page load (not inside the click handler) and reloads only after the user accepted the update; if no worker is waiting, or no takeover arrives within 5 s, the page reloads anyway, so "Update Now" never hangs |
 
 ### Service Worker Lifecycle
@@ -27387,18 +27407,12 @@ async function offlineFallbackResponse(url) {
 1. User visits app
 2. Browser checks for new sw.js
 3. If changed → install event fires
-4. New SW waits until the user accepts the update prompt (the page sends `SKIP_WAITING`) or the old SW's pages close; a first install has nothing to wait for
+4. New SW waits until the user accepts the update prompt (the page sends `SKIP_WAITING`), the old SW's pages close, or the next page load, which activates a waiting worker at once; a first install has nothing to wait for
 5. activate event fires → clean old caches
 6. New SW controls all pages
 ```
 
-**Force update check:**
-```javascript
-// Check for updates every hour when app is active
-setInterval(() => {
-  navigator.serviceWorker.ready.then(reg => reg.update());
-}, 60 * 60 * 1000);
-```
+**Force update check:** `registration.update()` runs from the registration code above (page load, `visibilitychange`, `online` and hourly), never from a second timer.
 
 ### App Update Notification
 
@@ -28229,7 +28243,7 @@ Screenshots are optional. Include screenshot files only when `manifest.json` ref
 | Viewport meta | ◻️ | Responsive |
 | No install wording outside `/server/help#install` | ◻️ | "Install Action" |
 | Update notification | ◻️ | New SW prompt |
-| Update never hangs or needs a cache clear | ◻️ | Bounded navigation wait (`NAV_TIMEOUT_MS`), no redirected or error response cached, `controllerchange` listener registered once, "Update Now" always ends in a reload |
+| Update never hangs or needs a cache clear | ◻️ | Bounded navigation wait (`NAV_TIMEOUT_MS`), no redirected or error response cached, `controllerchange` listener registered once, "Update Now" always ends in a reload, update discovery at load, visibility, `online` and hourly, a waiting worker activated at the next load, `/sw.js` always `200` (a kill-switch when the project ships no worker), the stale-worker test passes |
 | Offline indicator | ◻️ | Connection status |
 | Background sync | ◻️ | If needed |
 | Geolocation | ◻️ | If needed |
