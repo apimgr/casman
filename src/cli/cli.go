@@ -47,6 +47,7 @@ import (
 	"github.com/casapps/casman/src/server/store"
 	"github.com/casapps/casman/src/service"
 	"github.com/casapps/casman/src/updater"
+	"github.com/gofrs/flock"
 	"golang.org/x/term"
 	"gopkg.in/yaml.v3"
 )
@@ -2005,7 +2006,7 @@ func handleMaintenancePGPWithAuthorization(cfg *CLIConfig, appCfg *config.Config
 			fmt.Fprintln(os.Stderr, pgpMaintenanceText(language, "private_key_read_failed", map[string]string{"error": err.Error()}))
 			return 1
 		}
-		providedIdentity, err := securityreport.PrivateKeyIdentity(string(armored))
+		providedIdentities, err := securityreport.PrivateKeyIdentities(string(armored))
 		if err != nil {
 			fmt.Fprintln(os.Stderr, pgpMaintenanceText(language, "private_key_import_failed", map[string]string{"error": err.Error()}))
 			return 1
@@ -2014,11 +2015,8 @@ func handleMaintenancePGPWithAuthorization(cfg *CLIConfig, appCfg *config.Config
 		if expectedEmail == "" {
 			expectedEmail = appCfg.Server.Contact.Admin.Email
 		}
-		if expectedEmail != "" && !strings.Contains(providedIdentity, "<"+expectedEmail+">") {
-			fmt.Fprintln(os.Stderr, pgpMaintenanceText(language, "identity_mismatch_warning", map[string]string{"identity": providedIdentity, "email": expectedEmail}))
-			if !confirmMaintenanceOperation("IMPORT MISMATCHED PGP KEY", root, appCfg.Paths.ConfigDir, language) {
-				return 1
-			}
+		if !confirmPGPImportIdentity(providedIdentities, expectedEmail, root, appCfg.Paths.ConfigDir, language, confirmMaintenanceOperation) {
+			return 1
 		}
 		store, installationSecret, err := openPGPStore(appCfg)
 		if err != nil {
@@ -2284,6 +2282,20 @@ func exportPGPPublic(publicPath string, args []string, language string) int {
 	return 0
 }
 
+func confirmPGPImportIdentity(providedIdentities []string, expectedEmail string, root bool, configDir, language string, confirm func(string, bool, string, string) bool) bool {
+	if expectedEmail == "" {
+		return true
+	}
+	for _, identity := range providedIdentities {
+		if strings.Contains(identity, "<"+expectedEmail+">") {
+			return true
+		}
+	}
+	providedIdentity := strings.Join(providedIdentities, "; ")
+	fmt.Fprintln(os.Stderr, pgpMaintenanceText(language, "identity_mismatch_warning", map[string]string{"identity": providedIdentity, "email": expectedEmail}))
+	return confirm("IMPORT MISMATCHED PGP KEY", root, configDir, language)
+}
+
 func exportPGPPrivate(appCfg *config.Config, privatePath, outputPath string, root bool, language string) int {
 	return exportPGPPrivateWithInput(appCfg, privatePath, outputPath, root, language, bufio.NewReader(os.Stdin), func(phrase string, root bool, configDir, language string, input *bufio.Reader) bool {
 		return confirmMaintenanceOperationWithInput(phrase, root, configDir, language, input, promptOperatorToken)
@@ -2298,9 +2310,28 @@ func exportPGPPrivateWithInput(appCfg *config.Config, privatePath, outputPath st
 	}
 	operatorHash := sha256.Sum256([]byte(operatorID))
 	ratePath := filepath.Join(appCfg.Paths.ConfigDir, "security", "pgp-export-"+fmt.Sprintf("%x", operatorHash[:8])+".state")
+	if err := os.MkdirAll(filepath.Dir(ratePath), 0o700); err != nil {
+		fmt.Fprintln(os.Stderr, pgpPrivateExportText(language, "rate_limit_read_failed", map[string]string{"error": err.Error()}))
+		return 1
+	}
+	lockPath := ratePath + ".lock"
+	lock := flock.New(lockPath)
+	if err := lock.Lock(); err != nil {
+		fmt.Fprintln(os.Stderr, pgpPrivateExportText(language, "rate_limit_read_failed", map[string]string{"error": err.Error()}))
+		return 1
+	}
+	defer func() { _ = lock.Unlock() }()
+	if err := os.Chmod(lockPath, 0o600); err != nil {
+		fmt.Fprintln(os.Stderr, pgpPrivateExportText(language, "rate_limit_read_failed", map[string]string{"error": err.Error()}))
+		return 1
+	}
 	if data, err := os.ReadFile(ratePath); err == nil {
 		last, parseErr := time.Parse(time.RFC3339, strings.TrimSpace(string(data)))
-		if parseErr == nil && time.Since(last) < time.Hour {
+		if parseErr != nil {
+			fmt.Fprintln(os.Stderr, pgpPrivateExportText(language, "rate_limit_read_failed", map[string]string{"error": parseErr.Error()}))
+			return 1
+		}
+		if time.Since(last) < time.Hour {
 			fmt.Fprintln(os.Stderr, pgpPrivateExportText(language, "rate_limited", nil))
 			return 1
 		}
@@ -2337,11 +2368,7 @@ func exportPGPPrivateWithInput(appCfg *config.Config, privatePath, outputPath st
 		fmt.Fprintln(os.Stderr, pgpPrivateExportText(language, "write_failed", map[string]string{"error": err.Error()}))
 		return 1
 	}
-	if err := os.MkdirAll(filepath.Dir(ratePath), 0o700); err != nil {
-		fmt.Fprintln(os.Stderr, pgpPrivateExportText(language, "rate_limit_write_failed", map[string]string{"error": err.Error()}))
-		return 1
-	}
-	if err := os.WriteFile(ratePath, []byte(time.Now().UTC().Format(time.RFC3339)+"\n"), 0o600); err != nil {
+	if err := os.WriteFile(ratePath, []byte(time.Now().UTC().Format(time.RFC3339Nano)+"\n"), 0o600); err != nil {
 		_ = os.Remove(outputPath)
 		fmt.Fprintln(os.Stderr, pgpPrivateExportText(language, "rate_limit_write_failed", map[string]string{"error": err.Error()}))
 		return 1

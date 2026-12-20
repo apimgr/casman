@@ -58,6 +58,38 @@ func TestPGPExportPublicCLIUsesAuthorizedOutput(t *testing.T) {
 	}
 }
 
+func TestPGPImportIdentityMismatchRequiresExplicitOverride(t *testing.T) {
+	tests := []struct {
+		name        string
+		identities  []string
+		expected    string
+		confirm     bool
+		wantAllowed bool
+		wantPrompts int
+	}{
+		{name: "matching identity", identities: []string{"Project Security <security@example.test>"}, expected: "security@example.test", wantAllowed: true},
+		{name: "matching secondary identity", identities: []string{"Project Security <other@example.test>", "Project Security <security@example.test>"}, expected: "security@example.test", wantAllowed: true},
+		{name: "no expected email", identities: []string{"Project Security <other@example.test>"}, wantAllowed: true},
+		{name: "mismatch rejected", identities: []string{"Project Security <other@example.test>"}, expected: "security@example.test", wantPrompts: 1},
+		{name: "mismatch explicitly accepted", identities: []string{"Project Security <other@example.test>"}, expected: "security@example.test", confirm: true, wantAllowed: true, wantPrompts: 1},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			prompts := 0
+			got := confirmPGPImportIdentity(test.identities, test.expected, true, "/config", "en", func(phrase string, root bool, configDir, language string) bool {
+				prompts++
+				if phrase != "IMPORT MISMATCHED PGP KEY" || !root || configDir != "/config" || language != "en" {
+					t.Fatalf("mismatch confirmation = phrase %q root %t config %q language %q", phrase, root, configDir, language)
+				}
+				return test.confirm
+			})
+			if got != test.wantAllowed || prompts != test.wantPrompts {
+				t.Fatalf("identity confirmation = %t with %d prompts, want %t with %d", got, prompts, test.wantAllowed, test.wantPrompts)
+			}
+		})
+	}
+}
+
 func TestPGPPrivateExportReauthorizesAndAudits(t *testing.T) {
 	root := t.TempDir()
 	appCfg := &config.Config{Paths: config.PathConfig{
@@ -148,6 +180,107 @@ func TestPGPPrivateExportReauthorizesAndAudits(t *testing.T) {
 	details, _ := auditEntry["details"].(map[string]any)
 	if details["reason"] != "rotate signing key" || details["operator"] == "" {
 		t.Fatalf("private export audit details = %#v", details)
+	}
+
+	secondOutputPath := filepath.Join(root, "second-private.asc")
+	confirmCalls := 0
+	_, status = capturePGPCLIOutput(t, func() int {
+		return exportPGPPrivateWithInput(
+			appCfg,
+			filepath.Join(appCfg.Paths.ConfigDir, "security", "pgp.priv.asc.enc"),
+			secondOutputPath, false, "en", bufio.NewReader(strings.NewReader("another reason\nEXPORT PGP PRIVATE KEY\n")),
+			func(string, bool, string, string, *bufio.Reader) bool {
+				confirmCalls++
+				return true
+			},
+		)
+	})
+	if status == 0 || confirmCalls != 0 {
+		t.Fatalf("second private export = status %d after %d confirmation calls; want rate-limit rejection before confirmation", status, confirmCalls)
+	}
+	if _, err := os.Stat(secondOutputPath); !os.IsNotExist(err) {
+		t.Fatalf("rate-limited private export created a file: %v", err)
+	}
+}
+
+func TestPGPPrivateExportSerializesConcurrentAttempts(t *testing.T) {
+	root := t.TempDir()
+	appCfg := &config.Config{Paths: config.PathConfig{
+		ConfigDir: filepath.Join(root, "config"), DatabaseDir: filepath.Join(root, "data"),
+		LogDir: filepath.Join(root, "log"),
+	}}
+	for _, directory := range []string{appCfg.Paths.DatabaseDir, appCfg.Paths.LogDir} {
+		if err := os.MkdirAll(directory, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	pgpStore, installationSecret, err := openPGPStore(appCfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := securityreport.GenerateKeypair(appCfg.Paths.ConfigDir, "Project Security", "security@example.test", installationSecret); err != nil {
+		t.Fatal(err)
+	}
+	if err := pgpStore.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	privatePath := filepath.Join(appCfg.Paths.ConfigDir, "security", "pgp.priv.asc.enc")
+	firstConfirmed := make(chan struct{})
+	releaseFirst := make(chan struct{})
+	firstDone := make(chan int, 1)
+	go func() {
+		firstDone <- exportPGPPrivateWithInput(
+			appCfg, privatePath, filepath.Join(root, "first-private.asc"), true, "en",
+			bufio.NewReader(strings.NewReader("first export\n")),
+			func(string, bool, string, string, *bufio.Reader) bool {
+				close(firstConfirmed)
+				<-releaseFirst
+				return true
+			},
+		)
+	}()
+	select {
+	case <-firstConfirmed:
+	case <-time.After(5 * time.Second):
+		close(releaseFirst)
+		t.Fatal("first export did not reach confirmation")
+	}
+
+	secondConfirmed := make(chan struct{}, 1)
+	secondStarted := make(chan struct{})
+	secondDone := make(chan int, 1)
+	go func() {
+		close(secondStarted)
+		secondDone <- exportPGPPrivateWithInput(
+			appCfg, privatePath, filepath.Join(root, "second-private.asc"), true, "en",
+			bufio.NewReader(strings.NewReader("second export\n")),
+			func(string, bool, string, string, *bufio.Reader) bool {
+				secondConfirmed <- struct{}{}
+				return true
+			},
+		)
+	}()
+	<-secondStarted
+	select {
+	case <-secondConfirmed:
+		close(releaseFirst)
+		<-firstDone
+		<-secondDone
+		t.Fatal("concurrent export reached confirmation before the first export recorded its rate state")
+	case <-time.After(200 * time.Millisecond):
+	}
+	close(releaseFirst)
+	if status := <-firstDone; status != 0 {
+		t.Fatalf("first concurrent export status = %d, want 0", status)
+	}
+	if status := <-secondDone; status == 0 {
+		t.Fatal("second concurrent export was not rate limited")
+	}
+	select {
+	case <-secondConfirmed:
+		t.Fatal("rate-limited concurrent export reached confirmation")
+	default:
 	}
 }
 

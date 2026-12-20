@@ -120,6 +120,17 @@ func TestPrivateKeyEncryptionAuthenticatesCiphertext(t *testing.T) {
 	}
 }
 
+func TestPrivateKeyIdentitiesUseStableOrder(t *testing.T) {
+	identities := map[string]*openpgp.Identity{
+		"Zeta <zeta@example.test>":   nil,
+		"Alpha <alpha@example.test>": nil,
+	}
+	got := sortedOpenPGPIdentities(identities)
+	if len(got) != 2 || got[0] != "Alpha <alpha@example.test>" || got[1] != "Zeta <zeta@example.test>" {
+		t.Fatalf("sorted OpenPGP identities = %#v", got)
+	}
+}
+
 func TestInstallStagedPairStartsRetiredKeyGraceAtRotation(t *testing.T) {
 	dir := t.TempDir()
 	activePrivate := filepath.Join(dir, "pgp.priv.asc.enc")

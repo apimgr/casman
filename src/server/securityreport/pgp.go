@@ -16,6 +16,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 
@@ -495,19 +496,38 @@ func StageImportedPrivateKey(configDir, armored string, installationSecret []byt
 	return public, identity, fingerprint, nil
 }
 
-// PrivateKeyIdentity returns the primary user ID of one armored private key.
+// PrivateKeyIdentity returns the first user ID in stable order for one armored private key.
 func PrivateKeyIdentity(armored string) (string, error) {
+	identities, err := PrivateKeyIdentities(armored)
+	if err != nil {
+		return "", err
+	}
+	return identities[0], nil
+}
+
+// PrivateKeyIdentities returns all user IDs of one armored private key in a stable order.
+func PrivateKeyIdentities(armored string) ([]string, error) {
 	entities, err := openpgp.ReadArmoredKeyRing(strings.NewReader(armored))
 	if err != nil || len(entities) != 1 || entities[0].PrivateKey == nil {
-		return "", fmt.Errorf("invalid armored OpenPGP private key")
+		return nil, fmt.Errorf("invalid armored OpenPGP private key")
 	}
 	if _, ok := entities[0].EncryptionKey(time.Now()); !ok {
-		return "", fmt.Errorf("OpenPGP private key has no valid encryption subkey")
+		return nil, fmt.Errorf("OpenPGP private key has no valid encryption subkey")
 	}
-	for identity := range entities[0].Identities {
-		return identity, nil
+	identities := sortedOpenPGPIdentities(entities[0].Identities)
+	if len(identities) == 0 {
+		return nil, fmt.Errorf("OpenPGP private key has no user identity")
 	}
-	return "", fmt.Errorf("OpenPGP private key has no user identity")
+	return identities, nil
+}
+
+func sortedOpenPGPIdentities(identities map[string]*openpgp.Identity) []string {
+	names := make([]string, 0, len(identities))
+	for identity := range identities {
+		names = append(names, identity)
+	}
+	sort.Strings(names)
+	return names
 }
 
 func armorBytes(keyType string, value []byte) (string, error) {

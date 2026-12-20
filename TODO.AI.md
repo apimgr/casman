@@ -421,10 +421,13 @@ coverage before synchronizing the sitemap and user documentation.
   transient/permanent failure handling, the eight-attempt exponential retry
   cap, restart durability, crash-safe attempt reservation, and serialization
   across concurrent publishers also pass. Remaining contact/security-report
-  acceptance covers other documented PGP behavior, rotation failure recovery,
-  and the broader provider matrix. Token-authorized PGP CLI output now has
+  acceptance covers other documented PGP behavior and the broader provider
+  matrix. Token-authorized PGP CLI output now has
   regressions for private-key re-prompt, protected export permissions, audit
-  identity/reason, and authorization rejection. A cross-process
+  identity/reason, authorization rejection, concurrent one-per-hour rate
+  limiting, and explicit override of an imported-key identity mismatch. Import
+  checks all PGP user IDs in stable order, with regressions for a matching
+  secondary identity and deterministic sorting. A cross-process
   lock now serializes final report submissions with PGP key mutations, and a
   running server reloads the active
   public key after acquiring that lock. The researcher status route now has a
