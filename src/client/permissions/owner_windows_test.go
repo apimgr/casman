@@ -26,6 +26,10 @@ func TestVerifyOwnerAcceptsProcessCreatedFile(t *testing.T) {
 		if tokenUser, tokenErr := windows.GetCurrentProcessToken().GetTokenUser(); tokenErr == nil && tokenUser != nil && tokenUser.User.Sid != nil {
 			userSID = tokenUser.User.Sid.String()
 		}
-		t.Fatalf("VerifyOwner rejected a process-created file: owner SID %s, current user SID %s: %v", ownerSID, userSID, err)
+		tokenOwnerSID := "unavailable"
+		if tokenOwner, tokenErr := currentTokenOwner(windows.GetCurrentProcessToken()); tokenErr == nil && tokenOwner != nil {
+			tokenOwnerSID = tokenOwner.String()
+		}
+		t.Fatalf("VerifyOwner rejected a process-created file: owner SID %s, current user SID %s, token owner SID %s: %v", ownerSID, userSID, tokenOwnerSID, err)
 	}
 }
