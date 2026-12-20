@@ -310,14 +310,26 @@ func RecoverPGPRotation(configDir string, reports *Store) error {
 	securityDir := filepath.Join(configDir, "security")
 	stagedPublic := filepath.Join(securityDir, "pgp.pub.asc.new")
 	stagedPrivate := filepath.Join(securityDir, "pgp.priv.asc.enc.new")
-	if _, err := os.Stat(stagedPublic); os.IsNotExist(err) {
-		if _, privateErr := os.Stat(stagedPrivate); os.IsNotExist(privateErr) {
-			return nil
-		}
-	}
+	activePublic := filepath.Join(securityDir, "pgp.pub.asc")
+	stagedSignature := activePublic + ".sig.new"
 	public, err := os.ReadFile(stagedPublic)
+	publicWasInstalled := false
+	if errors.Is(err, os.ErrNotExist) {
+		if _, privateErr := os.Stat(stagedPrivate); privateErr == nil {
+			return fmt.Errorf("staged OpenPGP private key exists without its staged public key")
+		} else if !errors.Is(privateErr, os.ErrNotExist) {
+			return fmt.Errorf("inspect staged OpenPGP private key: %w", privateErr)
+		}
+		if _, signatureErr := os.Stat(stagedSignature); errors.Is(signatureErr, os.ErrNotExist) {
+			return nil
+		} else if signatureErr != nil {
+			return fmt.Errorf("inspect staged OpenPGP signature: %w", signatureErr)
+		}
+		public, err = os.ReadFile(activePublic)
+		publicWasInstalled = true
+	}
 	if err != nil {
-		return fmt.Errorf("read staged OpenPGP public key: %w", err)
+		return fmt.Errorf("read OpenPGP public key during rotation recovery: %w", err)
 	}
 	entity, err := ParsePublicKey(string(public))
 	if err != nil {
@@ -329,6 +341,9 @@ func RecoverPGPRotation(configDir string, reports *Store) error {
 		return err
 	}
 	if committed != fingerprint {
+		if publicWasInstalled {
+			return fmt.Errorf("installed OpenPGP public key fingerprint does not match the database commit marker")
+		}
 		for _, path := range []string{stagedPublic, stagedPrivate, stagedPublic + ".sig.new"} {
 			if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
 				return fmt.Errorf("discard uncommitted OpenPGP rotation file %q: %w", path, err)

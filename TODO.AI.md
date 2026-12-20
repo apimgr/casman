@@ -446,13 +446,13 @@ coverage before synchronizing the sitemap and user documentation.
   are now normalized and stored encrypted with the contact record, allowing
   later CLI status notices to encrypt the subject and body to the researcher's
   key; a focused encryption regression was added. Overrides remain literal
-  and hot-reloaded. PGP rotation recovery now has a regression for a crash
-  after the private key is installed but before the staged public key is
-  installed; it verifies the active pair, preserved retired key, and staged
-  file cleanup. A second-rotation regression confirms the prior retired key is
+  and hot-reloaded. PGP rotation recovery now has regressions for crashes after
+  retiring the old private key, after installing the new private key, and after
+  renaming the new public key but before installing its detached signature.
+  These verify the active key pair, preserved retired key, and signature
+  installation. A second-rotation regression confirms the prior retired key is
   replaced by the key being retired and the new public/private pair becomes
-  active. Remaining: verify other documented PGP behavior and rotation recovery
-  at every file-replacement failure boundary.
+  active. Remaining: verify other documented PGP behavior.
   Root-authorized security CLI
   regressions now verify six safe list columns, body-free show output,
   ciphertext-only mode-0600 export with an ID-only audit entry, and rejection

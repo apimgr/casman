@@ -1010,6 +1010,127 @@ func TestRecoverPGPRotationCompletesAfterPrivateKeyInstall(t *testing.T) {
 	}
 }
 
+func TestRecoverPGPRotationInstallsSignatureAfterPublicKeyRename(t *testing.T) {
+	root := t.TempDir()
+	store, installationSecret, err := Open(filepath.Join(root, "server.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = store.Close() }()
+	configDir := filepath.Join(root, "config")
+	_, oldFingerprint, err := GenerateKeypair(configDir, "Project Security", "security@example.test", installationSecret)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.SetPGPMetadata(oldFingerprint, time.Now().UTC()); err != nil {
+		t.Fatal(err)
+	}
+	newPublic, newFingerprint, err := StageKeypair(configDir, "Project Security", "security@example.test", installationSecret)
+	if err != nil {
+		t.Fatal(err)
+	}
+	oldPrivatePath := filepath.Join(configDir, "security", "pgp.priv.asc.enc")
+	oldCiphertext, err := os.ReadFile(oldPrivatePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	oldPrivate, err := DecryptPrivateKey(installationSecret, oldCiphertext)
+	if err != nil {
+		t.Fatal(err)
+	}
+	signature, err := SignRotatedPublicKey(oldPrivate, []byte(newPublic))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := StageKeySignature(configDir, signature); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.RotatePGPKey(oldPrivate, []byte(newPublic), newFingerprint, time.Now().UTC()); err != nil {
+		t.Fatal(err)
+	}
+
+	securityDir := filepath.Join(configDir, "security")
+	if err := os.Rename(oldPrivatePath, filepath.Join(securityDir, "pgp.priv.old.asc.enc")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(oldPrivatePath+".new", oldPrivatePath); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(filepath.Join(securityDir, "pgp.pub.asc.new"), filepath.Join(securityDir, "pgp.pub.asc")); err != nil {
+		t.Fatal(err)
+	}
+	if err := RecoverPGPRotation(configDir, store); err != nil {
+		t.Fatalf("recover rotation after public key rename: %v", err)
+	}
+	installedSignature, err := os.ReadFile(filepath.Join(securityDir, "pgp.pub.asc.sig"))
+	if err != nil || !bytes.Equal(installedSignature, signature) {
+		t.Fatalf("installed rotation signature = %q, err=%v", installedSignature, err)
+	}
+	if _, err := os.Stat(filepath.Join(securityDir, "pgp.pub.asc.sig.new")); !os.IsNotExist(err) {
+		t.Fatalf("staged rotation signature remains after recovery: %v", err)
+	}
+}
+
+func TestRecoverPGPRotationCompletesAfterRetiringOldPrivateKey(t *testing.T) {
+	root := t.TempDir()
+	store, installationSecret, err := Open(filepath.Join(root, "server.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = store.Close() }()
+	configDir := filepath.Join(root, "config")
+	_, oldFingerprint, err := GenerateKeypair(configDir, "Project Security", "security@example.test", installationSecret)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.SetPGPMetadata(oldFingerprint, time.Now().UTC()); err != nil {
+		t.Fatal(err)
+	}
+	newPublic, newFingerprint, err := StageKeypair(configDir, "Project Security", "security@example.test", installationSecret)
+	if err != nil {
+		t.Fatal(err)
+	}
+	oldPrivatePath := filepath.Join(configDir, "security", "pgp.priv.asc.enc")
+	oldCiphertext, err := os.ReadFile(oldPrivatePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	oldPrivate, err := DecryptPrivateKey(installationSecret, oldCiphertext)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.RotatePGPKey(oldPrivate, []byte(newPublic), newFingerprint, time.Now().UTC()); err != nil {
+		t.Fatal(err)
+	}
+	securityDir := filepath.Join(configDir, "security")
+	retiredPrivate := filepath.Join(securityDir, "pgp.priv.old.asc.enc")
+	if err := os.Rename(oldPrivatePath, retiredPrivate); err != nil {
+		t.Fatal(err)
+	}
+	if err := RecoverPGPRotation(configDir, store); err != nil {
+		t.Fatalf("recover rotation after retiring old private key: %v", err)
+	}
+	activePrivate, err := os.ReadFile(oldPrivatePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := DecryptPrivateKey(installationSecret, activePrivate); err != nil {
+		t.Fatalf("active private key is not decryptable: %v", err)
+	}
+	activePublic, err := os.ReadFile(filepath.Join(securityDir, "pgp.pub.asc"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	activeFingerprint, err := PublicKeyFingerprint(string(activePublic))
+	if err != nil || activeFingerprint != newFingerprint {
+		t.Fatalf("active public fingerprint = %q, err=%v; want %q", activeFingerprint, err, newFingerprint)
+	}
+	retired, err := os.ReadFile(retiredPrivate)
+	if err != nil || !bytes.Equal(retired, oldCiphertext) {
+		t.Fatalf("retired private key changed during recovery: err=%v", err)
+	}
+}
+
 func TestCleanupCaptchasRemovesExpiredRows(t *testing.T) {
 	store, _, err := Open(filepath.Join(t.TempDir(), "server.db"))
 	if err != nil {
