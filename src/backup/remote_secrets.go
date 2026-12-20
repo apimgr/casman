@@ -134,13 +134,8 @@ func (m *Manager) ConfigureRemoteDatabase(database config.DatabaseConfig) {
 				return err
 			}
 		}
-		db, err := store.NewWithDatabaseConfig(remoteStoreConfig(database), nil)
-		if err != nil {
-			return fmt.Errorf("open remote database for restore: %w", err)
-		}
-		defer func() { _ = db.Close() }()
 		if sourcePath != "" {
-			seeded, err := db.SeedFromSQLiteWithAppSecrets(ctx, sourcePath, contents)
+			seeded, err := store.SeedRemoteDatabaseFromSQLite(ctx, remoteStoreConfig(database), sourcePath, contents)
 			if err != nil {
 				return err
 			}
@@ -149,6 +144,11 @@ func (m *Manager) ConfigureRemoteDatabase(database config.DatabaseConfig) {
 			}
 			log.Printf("INFO: remote database contains application data; SQLite backup database was left unapplied")
 		}
+		db, err := store.NewWithDatabaseConfig(remoteStoreConfig(database), nil)
+		if err != nil {
+			return fmt.Errorf("open remote database for restore: %w", err)
+		}
+		defer func() { _ = db.Close() }()
 		return restoreRemoteAppSecrets(ctx, db, contents)
 	}
 }

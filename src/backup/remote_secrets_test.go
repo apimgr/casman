@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/apimgr/casman/src/config"
+	"github.com/apimgr/casman/src/server/model"
 	"github.com/apimgr/casman/src/server/store"
 )
 
@@ -67,7 +68,7 @@ func TestRemoteStoreConfigPreservesConnectionFields(t *testing.T) {
 	}
 }
 
-func TestRemoteAppSecretsHandlersWithSqld(t *testing.T) {
+func TestRemoteSQLiteRestoreSeedsSqldWithAppSecrets(t *testing.T) {
 	remoteURL := strings.TrimSpace(os.Getenv("CASMAN_TEST_LIBSQL_URL"))
 	if remoteURL == "" {
 		t.Skip("CASMAN_TEST_LIBSQL_URL is unset")
@@ -89,8 +90,26 @@ func TestRemoteAppSecretsHandlersWithSqld(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := manager.restoreRemoteDatabase(ctx, "", seedData); err != nil {
-		t.Fatalf("restore into empty remote database: %v", err)
+	sourcePath := filepath.Join(t.TempDir(), "server.db")
+	source, err := store.New(sourcePath)
+	if err != nil {
+		t.Fatalf("create SQLite archive source: %v", err)
+	}
+	page := &model.ManPage{
+		Name: "sqld-restore-fixture", Section: "1", Title: "SQLite archive fixture", Platform: "linux", Language: "en",
+		SourceFormat: "groff", SourceRaw: ".TH sqld-restore-fixture", ContentHTML: "<p>archive row</p>",
+		ContentText: "archive row", ContentMarkdown: "# archive row", Synopsis: "archive row",
+		Description: "SQLite archive restore fixture", SearchText: "sqld restore archive fixture",
+	}
+	if err := source.InsertManPage(page); err != nil {
+		_ = source.Close()
+		t.Fatalf("insert SQLite archive fixture: %v", err)
+	}
+	if err := source.Close(); err != nil {
+		t.Fatalf("close SQLite archive source: %v", err)
+	}
+	if err := manager.restoreRemoteDatabase(ctx, sourcePath, seedData); err != nil {
+		t.Fatalf("seed empty sqld database from SQLite archive: %v", err)
 	}
 	exported, err := manager.exportAppSecrets(ctx)
 	if err != nil {
@@ -112,12 +131,44 @@ func TestRemoteAppSecretsHandlersWithSqld(t *testing.T) {
 	if !found {
 		t.Fatal("export omitted restored installation_secret")
 	}
+	remote, err := store.NewWithDatabaseConfig(remoteStoreConfig(database), nil)
+	if err != nil {
+		t.Fatalf("open seeded sqld database: %v", err)
+	}
+	seededPage, err := remote.GetManPageByName(page.Name, page.Section, page.Platform)
+	if err != nil {
+		_ = remote.Close()
+		t.Fatalf("read seeded sqld archive row: %v", err)
+	}
+	if seededPage == nil {
+		_ = remote.Close()
+		t.Fatal("SQLite archive row was not seeded into sqld")
+	}
+	if seededPage.Title != page.Title {
+		_ = remote.Close()
+		t.Fatalf("seeded sqld title = %q, want %q", seededPage.Title, page.Title)
+	}
+	if err := remote.Close(); err != nil {
+		t.Fatalf("close seeded sqld database: %v", err)
+	}
+	source, err = store.New(sourcePath)
+	if err != nil {
+		t.Fatalf("reopen SQLite archive source: %v", err)
+	}
+	page.Title = "Changed source archive title"
+	if err := source.InsertManPage(page); err != nil {
+		_ = source.Close()
+		t.Fatalf("update SQLite archive fixture: %v", err)
+	}
+	if err := source.Close(); err != nil {
+		t.Fatalf("close changed SQLite archive source: %v", err)
+	}
 	seed[0].Value = "bmV3LWtleQ=="
 	changedData, err := json.Marshal(seed)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := manager.restoreRemoteDatabase(ctx, "", changedData); err != nil {
+	if err := manager.restoreRemoteDatabase(ctx, sourcePath, changedData); err != nil {
 		t.Fatalf("restore into populated remote database: %v", err)
 	}
 	exported, err = manager.exportAppSecrets(ctx)
@@ -132,6 +183,22 @@ func TestRemoteAppSecretsHandlersWithSqld(t *testing.T) {
 		if secret.Name == "installation_secret" && secret.Value != seedValue {
 			t.Fatalf("restore overwrote existing remote secret: %+v", secret)
 		}
+	}
+	remote, err = store.NewWithDatabaseConfig(remoteStoreConfig(database), nil)
+	if err != nil {
+		t.Fatalf("reopen seeded sqld database: %v", err)
+	}
+	seededPage, err = remote.GetManPageByName(page.Name, page.Section, page.Platform)
+	if err != nil {
+		_ = remote.Close()
+		t.Fatalf("re-read seeded sqld archive row: %v", err)
+	}
+	if seededPage == nil || seededPage.Title != "SQLite archive fixture" {
+		_ = remote.Close()
+		t.Fatalf("existing sqld archive row changed after restore: %#v", seededPage)
+	}
+	if err := remote.Close(); err != nil {
+		t.Fatalf("close re-opened sqld database: %v", err)
 	}
 }
 

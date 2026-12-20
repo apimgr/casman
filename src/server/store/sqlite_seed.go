@@ -179,6 +179,24 @@ func (db *DB) SeedFromSQLiteWithAppSecrets(ctx context.Context, sourcePath strin
 	return true, nil
 }
 
+// SeedRemoteDatabaseFromSQLite seeds an empty remote database without first
+// running the application migrations that would make it appear populated.
+func SeedRemoteDatabaseFromSQLite(ctx context.Context, cfg DatabaseConfig, sourcePath string, appSecrets []byte) (bool, error) {
+	connection, dialectName, err := OpenRemoteConnection(cfg)
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = connection.Close() }()
+	db := &DB{
+		conn:      connection,
+		readConn:  connection,
+		writeConn: connection,
+		remote:    true,
+		dialect:   sqlDialect(dialectName),
+	}
+	return db.SeedFromSQLiteWithAppSecrets(ctx, sourcePath, appSecrets)
+}
+
 func isMySQLPrimaryTokenPartialIndex(statement string) bool {
 	tokens := lexSQL(statement)
 	if len(tokens) < 6 || !tokenIs(tokens[0], "CREATE") || !tokenIs(tokens[1], "UNIQUE") {
