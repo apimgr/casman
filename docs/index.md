@@ -26,7 +26,7 @@ docker run --rm --name "casman-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \
 - **REST API** - Programmatic access to the embedded catalog
 - **GraphQL** - Read-only query endpoint with JSON and browser form access
 - **CLI Client** - Terminal interface with TUI mode
-- **PWA Support** - Cached static assets and a synthesized offline fallback for eligible public pages
+- **PWA Support** - Installed apps cache static assets and eligible public pages for offline use
 - **Translations** - Exact stored translations by language, platform, section, and page
 - **Interface languages** - Embedded English, Spanish, French, German, Italian, and Arabic catalogues
 - **Guest Preferences** - Cookie-backed theme, language, and consent settings, with cross-device sync and reset

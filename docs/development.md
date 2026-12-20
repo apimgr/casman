@@ -209,15 +209,15 @@ being skipped. VM image boot and Secure Boot settings are backend dependent.
 Both Docker and Incus tiers test every operator route with missing, wrong,
 owner, linked, and server credentials, plus a token in the query string. They
 also exercise linked-token CLI health, two read commands, and an unknown-page
-failure. Each script builds only the host-platform debug binaries in the Go
+failure. Each script builds only the local-platform debug binaries in the Go
 toolchain container and uses a private per-run binary directory.
 `make test` runs vet, static analysis, vulnerability checks, shell checks, and
 the Go unit suite in the Go container, enforces at least 60% total coverage,
-then runs the basic binary checks. The Docker tier builds the host-platform
+then runs the basic binary checks. The Docker tier builds the local-platform
 server and CLI debug binaries directly in the Go toolchain container and
 exercises them in Alpine. Runtime test data lives under a
 project-scoped OS temporary directory that the script removes when it exits.
-The Incus tier uses Docker for the host-platform build and the Debian/systemd
+The Incus tier uses Docker for the local-platform build and the Debian/systemd
 plus Alpine/OpenRC containers for service checks.
 
 ## Project Structure

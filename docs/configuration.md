@@ -1017,7 +1017,7 @@ key. For a remote libSQL/Turso database, set `db.driver: libsql`, provide a
 Legacy URL tokens (`authToken`, `auth_token`, or `jwt`) are moved to the
 separate token field during configuration loading; the saved URL no longer
 contains them. The driver rejects those token parameters and `tls` in its URL.
-Private CA certificates for HTTPS libSQL endpoints must be in the host system
+Private CA certificates for HTTPS libSQL endpoints must be in the operating system
 trust store; `tls_ca` does not configure the pure-Go libSQL driver. The
 `turso` driver name is an alias. Connection-pool settings apply to both drivers;
 invalid values use the defaults shown above. Remote libSQL connections are
@@ -1107,7 +1107,7 @@ restricted rows. They cannot grant access. GeoIP country rules can reject
 requests but never replace authentication or authorization. The
 server also attempts Tor startup when the
 `tor` executable is available on `PATH`. I2P is enabled by default in an
-application container and disabled on a host or VM; set `server.i2p.enabled`,
+application container and disabled on the local platform or a VM; set `server.i2p.enabled`,
 `I2P_ENABLED`, or `--i2p` to change it. When enabled, casman manages an
 available `i2pd` process or uses a reachable SAM bridge, and stores the
 destination key under `{data_dir}/i2p/site/`. Both overlay addresses remain
@@ -1180,7 +1180,7 @@ Loki sink, not a query or push API. It reports `enabled`, `state`, `queue_depth`
 never returns log content, a target URL, tenant ID, credentials, or raw errors.
 Prometheus exposes the cumulative dropped-event count for each remote sink.
 
-When enabled, a host-resource collector samples CPU, memory, and the filesystem
+When enabled, a system-resource collector samples CPU, memory, and the filesystem
 containing the configured data directory every 30 seconds. Runtime metrics use
 the Go Prometheus collector. Scheduler metrics report run status, duration,
 currently running tasks, and last-run timestamps. Business metrics expose the

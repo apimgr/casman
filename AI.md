@@ -1485,6 +1485,7 @@ paths:
 | Question | Answer | Reference |
 |----------|--------|-----------|
 | Password hashing? | Login passwords (only where a project defines account login): Argon2id (NEVER bcrypt); the backup password is encrypted, not hashed | PART 11 |
+| Is it quantum-safe? | Symmetric keys and hashes stay (256-bit); TLS key exchange is hybrid; signatures follow the libraries ("Post-Quantum Readiness") | PART 11 |
 | Where is Dockerfile? | `docker/Dockerfile` (NEVER root) | PART 26 |
 | CGO enabled? | NEVER (CGO_ENABLED=0 always) | PART 7 |
 | Premium features? | NEVER (all features free) | PART 1 |
@@ -16218,6 +16219,33 @@ The root secret all other derived material hangs off. Without it, in-flight HMAC
 - Stored in `server.db`, or in the remote database when the primary is remote, and nowhere else in plaintext. The allowed copies are the local SQLite mirror of a remote primary (the rows are encrypted there under `security.encryption_key`, the `enc:v1:` form, PART 8 → "Local SQLite Mirror") and the backup archive (`app_secrets.json`, PART 21); a config file, a log, an API response or a support bundle never holds one.
 - Always included in backups (PART 21 → "Backup Contents").
 - Restored verbatim from a backup into SQLite (a restore into a remote database applies them only when its `app_secrets` rows are absent and keeps the live ones otherwise, PART 21). Restoring partially (e.g., DB without these secrets) is rejected by the restore flow — the manifest verifies all secrets are present.
+
+## Post-Quantum Readiness
+
+**Protect what must stay secret for years against a future quantum computer, without waiting for one.** A quantum computer breaks the public-key algorithms (RSA and elliptic curves, by Shor's algorithm) but only halves the strength of symmetric keys and hashes (Grover's algorithm). Traffic and data recorded today can be decrypted later ("harvest now, decrypt later"), so key exchange and stored encrypted data come first and signatures follow when the libraries are stable.
+
+**Symmetric and hash choices stay.** They keep about 128 bits of strength against a quantum attacker because every key and output is 256 bits:
+
+| Use | Choice | Rule |
+|-----|--------|------|
+| Password hash | Argon2id, 32-byte output | Stays |
+| Encryption at rest | AES-256-GCM | Stays; no AES-128 and no 128-bit key for anything that must last |
+| Hashes and checksums | SHA-256 and longer | Stays; no SHA-1 and no MD5 (the SHA-1 fingerprint of an OpenPGP v4 key is the one inherited exception) |
+| HMAC, tokens, secrets | HMAC-SHA-256, 32 random bytes | Stays; no truncation below 256 bits |
+
+**Public-key uses.** Every use of RSA, elliptic curves or Diffie-Hellman in this specification, its quantum risk and what the template requires now:
+
+| Use | Today | Risk | Required now | Moves when |
+|-----|-------|------|--------------|------------|
+| TLS key exchange | X25519 | A recorded session can be decrypted later | Negotiate the hybrid `X25519MLKEM768` with a client that offers it. Go: `crypto/tls` offers and accepts the hybrid `X25519MLKEM768` by default since Go 1.24, on the listener and on every outbound client; the project never sets `tls.Config.CurvePreferences` and never sets `GODEBUG=tlsmlkem=0` | Now |
+| TLS certificates (ACME) | Whatever the CA issues (RSA or ECDSA) | Forgery matters only once a quantum computer exists; nothing recorded is exposed | Nothing is pinned: the ACME client installs what the CA issues, and no code names a certificate algorithm | CAs issue post-quantum certificates and browsers accept them |
+| Security-report PGP keypair ("GPG Keypair Management") | Ed25519 + Curve25519 | Reports stay encrypted to it for the retention period, so they can be harvested | Keep it. The rotation already re-encrypts every stored body to the new key, so a move is a rotation | The project's OpenPGP library implements the OpenPGP post-quantum composite keys (ML-KEM with X25519, ML-DSA with Ed25519) |
+| Tor v3 and I2P keys | Ed25519 | Defined by Tor and I2P, not by this template | Follow those networks | They change |
+| Passkeys, OIDC, SAML and JWT signatures | Chosen by the browser, the identity provider or the library | Follows them | Algorithm lists are the library's defaults or configuration, never a hardcoded list that would exclude a newer algorithm | The browser or the provider changes |
+
+**Algorithm agility.** Every stored or transmitted object that depends on an algorithm names it: `enc:v1:` for encrypted values, `alg` and `kid` for signatures, `$argon2id$` for password hashes. A verifier accepts a closed list and rejects any other name. A new algorithm is a new value; an existing value never changes its meaning. A post-quantum algorithm is used as a HYBRID with the classical one (both must hold) until the standards and the libraries have settled. No project implements its own post-quantum cryptography.
+
+**Test.** A TLS test starts the listener, connects with a client that offers `X25519MLKEM768` and asserts that group is negotiated; a second connection from a client offering only classical groups succeeds. The test fails when a configuration removes the hybrid group.
 
 ## Security Headers
 
@@ -55032,6 +55060,7 @@ make docker
 | Argon2id | Password hashing |
 | SHA-256 | Token hashing, checksums |
 | Ed25519 | Signing (if needed) |
+| ML-KEM hybrid (`X25519MLKEM768`) | TLS key exchange, from the TLS library's default ("Post-Quantum Readiness") |
 | AES-256-GCM | Encryption (if needed) |
 
 **File Locations:**
@@ -55465,6 +55494,7 @@ make docker
 
 - [ ] No hardcoded credentials in code
 - [ ] Config passwords hashed with Argon2id (NEVER bcrypt); the backup password is key material (not hashed, redacted everywhere); API tokens hashed with SHA-256
+- [ ] Post-quantum readiness: 256-bit symmetric keys and hash outputs, hybrid TLS key exchange negotiated, an algorithm name on every signed or encrypted object ("Post-Quantum Readiness")
 - [ ] API tokens are cryptographically random (CSPRNG)
 - [ ] CSRF protection on all forms
 - [ ] API authentication on all protected endpoints

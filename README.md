@@ -22,7 +22,7 @@ casman is a self-contained man page application with an embedded collection of 6
 - **History** - Track recently viewed pages
 - **Export** - Download PDF, EPUB, MOBI, or standalone HTML with a no-JavaScript options form for TOC, TLDR, SEE ALSO pages, platform bundles, and catalog languages; create a local HTML book from bookmarked pages already saved for offline use
 - **Update Feeds** - Atom and JSON feeds
-- **PWA Support** - Installable with versioned static assets and a synthesized offline fallback for eligible public pages
+- **PWA Support** - Installable; installed apps cache eligible public pages and use a synthesized offline fallback
 - **Theme** - Dark by default, with light and system-following modes
 - **Guest Preferences** - Cookie-backed theme, language, and consent settings, with reset and cross-device sync
 - **Reliable Forms** - State-changing browser forms work without JavaScript and prevent duplicate actions while showing submission progress
@@ -281,17 +281,17 @@ the hypervisor's default Secure Boot setting. The runner exits with status 69
 and the detected reasons when no requested backend is usable.
 Both tiers run the operator-route credential matrix and check the linked-token
 CLI health, two read commands, and unknown-page failure. They build only the
-host-platform debug server and client in the Go toolchain container, using a
+local-platform debug server and client in the Go toolchain container, using a
 private binary directory for each run.
 `make test` runs the static-analysis and vulnerability gates, Go tests, the
 60% coverage threshold, and the basic binary checks. It also provisions
 PostgreSQL, MariaDB, and SQL Server containers for live remote-SQL integration
 tests, then removes those containers and their network. The Docker tier builds
-the host-platform server and CLI debug binaries directly in the Go toolchain
+the local-platform server and CLI debug binaries directly in the Go toolchain
 container, then checks their binaries and HTTP behavior in Alpine. Runtime test
 data lives under a project-scoped OS temporary directory that the script
 removes when it exits. The Incus tier also needs Docker for
-the host-platform build and runs service checks in Debian/systemd and
+the local-platform build and runs service checks in Debian/systemd and
 Alpine/OpenRC containers by default.
 
 ### Container-Only Development

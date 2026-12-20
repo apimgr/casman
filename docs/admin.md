@@ -55,7 +55,7 @@ container start does not print the token; it remains in the private
   outbound delivery status (`enabled`, `state`, `queue_depth`,
   `last_success_at`, and `last_failure_code`); it never exposes log content,
   destination details, or credentials. Prometheus also
-  exports host-resource, scheduler, catalog-size, and man-page API request
+  exports system-resource, scheduler, catalog-size, and man-page API request
   metrics, plus Go runtime and garbage-collection totals when enabled; the
   generated Grafana dashboard includes panels for those families.
 

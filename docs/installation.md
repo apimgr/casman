@@ -55,8 +55,9 @@ sudo ./casman --service --install
 ```
 
 Installation creates and enables the service and starts it immediately. On a
-systemd host use `--service start`, `restart`, `stop`, or `status` to manage it.
-Alpine/OpenRC hosts use the same CLI commands with the generated OpenRC service.
+On a systemd installation use `--service start`, `restart`, `stop`, or `status`
+to manage it. Alpine/OpenRC installations use the same CLI commands with the
+generated OpenRC service.
 
 ## Configuration
 

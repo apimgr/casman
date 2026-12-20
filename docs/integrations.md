@@ -31,11 +31,11 @@ does not generate a drop-in for the default content.
 
 ## Browser and discovery
 
-- `/manifest.json` and `/service-worker.js` provide the installable web app
+- `/manifest.json` provides the installable web app; `/service-worker.js` is registered only by installed apps
   metadata and static asset caching. The home page offers the browser's native
   install prompt when available and displays iOS Add to Home Screen guidance on
   supported Apple devices. Previously viewed public man pages and
-  public information pages can be used offline when requested without a
+  public information pages can be used offline in the installed app when requested without a
   visitor cookie or Authorization header. The worker synthesizes a translated
   offline page when no eligible cached page is available; there is no static
   offline HTML page, and API responses are never cached. The worker caps its
@@ -62,7 +62,8 @@ Tor hidden-service startup is attempted automatically when a `tor` executable
 is available on `PATH`; its data directory, virtual port, and bootstrap timeout
 are configured in `server.d/tor.yml`. I2P serves an eepsite at an `http://`
 `.b32.i2p` address. Configure its settings in `server.d/i2p.yml`;
-`server.i2p.enabled` (or `I2P_ENABLED` / `--i2p`) opts in on a host or VM. It
+`server.i2p.enabled` (or `I2P_ENABLED` / `--i2p`) opts in on the local platform
+or a VM. It
 defaults on in an application container and off elsewhere. When enabled,
 casman manages a dedicated `i2pd` process if available, otherwise it can use a
 reachable SAM bridge. The destination key persists under `{data_dir}/i2p/site/`.
