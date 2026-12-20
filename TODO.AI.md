@@ -427,10 +427,10 @@ coverage before synchronizing the sitemap and user documentation.
   across concurrent publishers also pass. Remaining contact/security-report
   acceptance covers other documented PGP behavior and the broader provider
   matrix. CLI lifecycle regressions now cover successful PGP key generation,
-  import, rotation, deletion, and retired-key grace-period cleanup. Token-
-  authorized PGP deletion removes active, retired, and staged key material;
-  CLI output now has
-  regressions for private-key re-prompt, protected export permissions, audit
+  import, rotation, publication, deletion, and retired-key grace-period cleanup.
+  Token-authorized PGP deletion removes active, retired, and staged key
+  material. CLI output regressions cover private-key re-prompt, protected
+  export permissions, audit
   identity/reason, authorization rejection, concurrent one-per-hour rate
   limiting, and explicit override of an imported-key identity mismatch. Import
   checks all PGP user IDs in stable order, with regressions for a matching

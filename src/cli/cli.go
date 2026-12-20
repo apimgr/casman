@@ -1949,10 +1949,10 @@ func handleMaintenancePGP(cfg *CLIConfig, appCfg *config.Config) int {
 }
 
 func handleMaintenancePGPWithAuthorization(cfg *CLIConfig, appCfg *config.Config, authorize func(string, string) (bool, error)) int {
-	return handleMaintenancePGPWithCallbacks(cfg, appCfg, authorize, confirmMaintenanceOperation)
+	return handleMaintenancePGPWithCallbacks(cfg, appCfg, authorize, confirmMaintenanceOperation, securityreport.PublishKey)
 }
 
-func handleMaintenancePGPWithCallbacks(cfg *CLIConfig, appCfg *config.Config, authorize func(string, string) (bool, error), confirm func(string, bool, string, string) bool) int {
+func handleMaintenancePGPWithCallbacks(cfg *CLIConfig, appCfg *config.Config, authorize func(string, string) (bool, error), confirm func(string, bool, string, string) bool, publish func(string, []string, []byte, string, time.Time) error) int {
 	language := maintenanceLanguage(cfg, appCfg)
 	if len(cfg.MaintenanceArgs) == 0 {
 		fmt.Fprintln(os.Stderr, pgpMaintenanceText(language, "usage", nil))
@@ -2255,7 +2255,7 @@ func handleMaintenancePGPWithCallbacks(cfg *CLIConfig, appCfg *config.Config, au
 			return 1
 		}
 		defer func() { _ = store.Close() }()
-		publishErr := securityreport.PublishKey(appCfg.Paths.ConfigDir, appCfg.Web.Security.Keyservers, public, fingerprint, time.Now().UTC())
+		publishErr := publish(appCfg.Paths.ConfigDir, appCfg.Web.Security.Keyservers, public, fingerprint, time.Now().UTC())
 		if err := syncPGPKeyserverMetadata(store, appCfg.Paths.ConfigDir, fingerprint); err != nil {
 			fmt.Fprintln(os.Stderr, pgpMaintenanceText(language, "metadata_save_failed", map[string]string{"error": err.Error()}))
 			return 1

@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"io"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -18,6 +19,12 @@ import (
 	"github.com/apimgr/casman/src/secret"
 	"github.com/apimgr/casman/src/server/securityreport"
 )
+
+type pgpRoundTripper func(*http.Request) (*http.Response, error)
+
+func (roundTripper pgpRoundTripper) RoundTrip(request *http.Request) (*http.Response, error) {
+	return roundTripper(request)
+}
 
 func TestPGPExportPublicCLIUsesAuthorizedOutput(t *testing.T) {
 	root := t.TempDir()
@@ -114,6 +121,7 @@ func TestPGPCLIGenerateRotateDeleteLifecycle(t *testing.T) {
 				&CLIConfig{MaintenanceArgs: args, Language: "en"}, appCfg,
 				func(string, string) (bool, error) { return true, nil },
 				func(string, bool, string, string) bool { return true },
+				securityreport.PublishKey,
 			)
 		})
 	}
@@ -238,6 +246,7 @@ func TestPGPCLIImportsPrivateKey(t *testing.T) {
 			&CLIConfig{MaintenanceArgs: []string{"import", importPath}, Language: "en"}, appCfg,
 			func(string, string) (bool, error) { return true, nil },
 			func(string, bool, string, string) bool { return true },
+			securityreport.PublishKey,
 		)
 	})
 	if status != 0 || !strings.Contains(output, "Imported PGP key") {
@@ -250,6 +259,96 @@ func TestPGPCLIImportsPrivateKey(t *testing.T) {
 	}
 	if info, err := os.Stat(privatePath); err != nil || info.Mode().Perm() != 0o600 {
 		t.Fatalf("imported private key info = %v, stat error = %v", info, err)
+	}
+}
+
+func TestPGPCLIPublishesPublicKey(t *testing.T) {
+	root := t.TempDir()
+	appCfg := &config.Config{
+		Paths: config.PathConfig{
+			ConfigDir:   filepath.Join(root, "config"),
+			DatabaseDir: filepath.Join(root, "data"),
+			LogDir:      filepath.Join(root, "log"),
+		},
+	}
+	for _, directory := range []string{appCfg.Paths.ConfigDir, appCfg.Paths.DatabaseDir, appCfg.Paths.LogDir} {
+		if err := os.MkdirAll(directory, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	appCfg.Server.Branding.Title = "Project"
+	appCfg.Server.Contact.Security.Email = "security@example.test"
+	generate := func() int {
+		return handleMaintenancePGPWithCallbacks(
+			&CLIConfig{MaintenanceArgs: []string{"generate"}, Language: "en"}, appCfg,
+			func(string, string) (bool, error) { return true, nil },
+			func(string, bool, string, string) bool { return true },
+			securityreport.PublishKey,
+		)
+	}
+	if _, status := capturePGPCLIOutput(t, generate); status != 0 {
+		t.Fatalf("PGP generate status = %d", status)
+	}
+	publicPath := filepath.Join(appCfg.Paths.ConfigDir, "security", "pgp.pub.asc")
+	public, err := os.ReadFile(publicPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fingerprint, err := securityreport.PublicKeyFingerprint(string(public))
+	if err != nil {
+		t.Fatal(err)
+	}
+	hosts := []string{"keys.openpgp.org"}
+	appCfg.Web.Security.Keyservers = hosts
+	called := false
+	publish := func(configDir string, configuredHosts []string, armored []byte, gotFingerprint string, now time.Time) error {
+		if configDir != appCfg.Paths.ConfigDir || len(configuredHosts) != 1 || configuredHosts[0] != hosts[0] || string(armored) != string(public) || gotFingerprint != fingerprint || now.IsZero() {
+			t.Fatalf("publish arguments = %q, %v, fingerprint %q, timestamp %v", configDir, configuredHosts, gotFingerprint, now)
+		}
+		called = true
+		return securityreport.PublishKeyWithClient(configDir, configuredHosts, armored, gotFingerprint, now, &http.Client{
+			Transport: pgpRoundTripper(func(request *http.Request) (*http.Response, error) {
+				if request.Method != http.MethodPost || request.URL.Host != "keys.openpgp.org" || request.URL.Path != "/vks/v1/upload" || request.Header.Get("Content-Type") != "application/json" {
+					t.Errorf("keyserver request = %s %s content-type %q", request.Method, request.URL, request.Header.Get("Content-Type"))
+				}
+				body, err := io.ReadAll(request.Body)
+				if err != nil {
+					return nil, err
+				}
+				var payload map[string]string
+				if err := json.Unmarshal(body, &payload); err != nil || payload["keytext"] != string(public) {
+					t.Errorf("keyserver payload keytext mismatch: error = %v", err)
+				}
+				confirmation, err := json.Marshal(map[string]string{"key_fpr": fingerprint, "status": "ok"})
+				if err != nil {
+					return nil, err
+				}
+				return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(string(confirmation))), Request: request}, nil
+			}),
+		})
+	}
+	output, status := capturePGPCLIOutput(t, func() int {
+		return handleMaintenancePGPWithCallbacks(
+			&CLIConfig{MaintenanceArgs: []string{"publish"}, Language: "en"}, appCfg,
+			func(string, string) (bool, error) { return true, nil },
+			func(string, bool, string, string) bool { return true },
+			publish,
+		)
+	})
+	if status != 0 || output != "" || !called {
+		t.Fatalf("PGP publish = status %d, output %q, called %t", status, output, called)
+	}
+	store, _, err := openPGPStore(appCfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = store.Close() }()
+	metadata, err := store.GetPGPKeyMetadata()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(metadata.KeyserversPublished) != 1 || metadata.KeyserversPublished[0].Host != hosts[0] {
+		t.Fatalf("published keyservers = %#v", metadata.KeyserversPublished)
 	}
 }
 
