@@ -5,7 +5,6 @@ package permissions
 import (
 	"errors"
 	"os"
-	"unsafe"
 
 	"golang.org/x/sys/windows"
 )
@@ -27,29 +26,28 @@ func VerifyOwner(path string) error {
 	if err != nil {
 		return err
 	}
-	tokenOwner, err := currentTokenOwner(token)
+	groups, err := token.GetTokenGroups()
 	if err != nil {
 		return err
 	}
-	if owner == nil || tokenUser == nil || tokenUser.User.Sid == nil || tokenOwner == nil ||
-		(!owner.Equals(tokenUser.User.Sid) && !owner.Equals(tokenOwner)) {
+	if owner == nil || tokenUser == nil || tokenUser.User.Sid == nil || !ownerMatchesToken(owner, tokenUser.User.Sid, groups) {
 		return errors.New("not owned by the current Windows user")
 	}
 	return nil
 }
 
-func currentTokenOwner(token windows.Token) (*windows.SID, error) {
-	var size uint32
-	if err := windows.GetTokenInformation(token, windows.TokenOwner, nil, 0, &size); err != windows.ERROR_INSUFFICIENT_BUFFER {
-		return nil, err
+func ownerMatchesToken(owner, user *windows.SID, groups *windows.Tokengroups) bool {
+	if owner.Equals(user) {
+		return true
 	}
-	buffer := make([]byte, size)
-	if err := windows.GetTokenInformation(token, windows.TokenOwner, &buffer[0], size, &size); err != nil {
-		return nil, err
+	if groups == nil {
+		return false
 	}
-	owner := *(**windows.SID)(unsafe.Pointer(&buffer[0]))
-	if owner == nil {
-		return nil, errors.New("current Windows token has no owner SID")
+	for _, group := range groups.AllGroups() {
+		if group.Sid != nil && group.Sid.Equals(owner) &&
+			group.Attributes&windows.SE_GROUP_ENABLED != 0 && group.Attributes&windows.SE_GROUP_OWNER != 0 {
+			return true
+		}
 	}
-	return owner, nil
+	return false
 }
