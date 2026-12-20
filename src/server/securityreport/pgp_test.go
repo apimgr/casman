@@ -149,6 +149,40 @@ func TestInstallStagedPairStartsRetiredKeyGraceAtRotation(t *testing.T) {
 	}
 }
 
+func TestInstallStagedPairReplacesPreviouslyRetiredKey(t *testing.T) {
+	dir := t.TempDir()
+	activePrivate := filepath.Join(dir, "pgp.priv.asc.enc")
+	retiredPrivate := filepath.Join(dir, "pgp.priv.old.asc.enc")
+	if err := os.WriteFile(activePrivate, []byte("current"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(retiredPrivate, []byte("previously retired"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(activePrivate+".new", []byte("next"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	public := filepath.Join(dir, "pgp.pub.asc")
+	if err := os.WriteFile(public+".new", []byte("next public"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := installStagedPair(dir); err != nil {
+		t.Fatal(err)
+	}
+	active, err := os.ReadFile(activePrivate)
+	if err != nil || string(active) != "next" {
+		t.Fatalf("active private key = %q, err=%v", active, err)
+	}
+	retired, err := os.ReadFile(retiredPrivate)
+	if err != nil || string(retired) != "current" {
+		t.Fatalf("retired private key = %q, err=%v; want the previously active key", retired, err)
+	}
+	installedPublic, err := os.ReadFile(public)
+	if err != nil || string(installedPublic) != "next public" {
+		t.Fatalf("active public key = %q, err=%v", installedPublic, err)
+	}
+}
+
 func TestParsePublicKeyRejectsInvalidAndOversizedInput(t *testing.T) {
 	if _, err := ParsePublicKey("not an OpenPGP key"); err == nil {
 		t.Fatal("invalid key was accepted")
