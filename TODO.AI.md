@@ -589,9 +589,12 @@ coverage before synchronizing the sitemap and user documentation.
   on 2026-12-21. Request Flood now normalizes configured class limits to the
   fixed 60-second abuse window before applying its multiplier; a regression
   covers a 15-minute configured read window and rounded-up per-minute limit.
-  API Abuse still lacks its valid-token counter, throttle, and alert producer;
-  its throttle duration needs clarification because AI.md defines no duration
-  for this action.
+  API Abuse now counts valid-token requests by endpoint class in the fixed
+  60-second window, including requests already rejected by other rate limits.
+  Crossing 10 times the normalized class limit starts a token-only one-hour
+  throttle and emits a `security.alert`; a regression verifies the alert and
+  that another token on the same IP remains usable. AI.md's fixed abuse
+  `block_duration` supplies the one-hour throttle duration.
   Database and disk-space notification producers now run as configurable
   scheduler checks: read/write database probes use separate two-second
   deadlines, threshold and repeat notices are deduplicated, recovery resets

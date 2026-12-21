@@ -2094,6 +2094,68 @@ func TestRateLimitKeyClassifiesHealthWritesAndTokenHashes(t *testing.T) {
 	}
 }
 
+func TestAPIAbuseThrottlesOnlyOffendingValidTokenAndAlerts(t *testing.T) {
+	limiter := &RateLimiter{
+		counters: make(map[string]*rateLimitEntry),
+		limits: map[string]rateLimitConfig{
+			"global_burst": {limit: 100, window: time.Minute},
+			"read":         {limit: 1, window: time.Minute},
+			"write":        {limit: 10, window: time.Minute},
+			"health":       {limit: 10, window: time.Minute},
+		},
+		credentialID: func(r *http.Request) string {
+			token := bearerTokenForRateLimit(r.Header.Get("Authorization"))
+			if token == "valid-one" || token == "valid-two" {
+				return "token:" + token
+			}
+			return ""
+		},
+	}
+	var alerts []serverlogging.SecurityEvent
+	limiter.SetSecurityLogger(func(event serverlogging.SecurityEvent) error {
+		alerts = append(alerts, event)
+		return nil
+	})
+	handler := RateLimitMiddleware(limiter)(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	request := func(token string) int {
+		req := httptest.NewRequest(http.MethodGet, "/api/v1/search", nil)
+		req.RemoteAddr = "203.0.113.28:443"
+		req.Header.Set("Authorization", "Bearer "+token)
+		response := httptest.NewRecorder()
+		handler.ServeHTTP(response, req)
+		return response.Code
+	}
+	for attempt := 1; attempt <= 10; attempt++ {
+		want := http.StatusTooManyRequests
+		if attempt == 1 {
+			want = http.StatusNoContent
+		}
+		if got := request("valid-one"); got != want {
+			t.Fatalf("valid token request %d status = %d, want %d", attempt, got, want)
+		}
+	}
+	if got := request("valid-one"); got != http.StatusTooManyRequests {
+		t.Fatalf("threshold request status = %d, want 429", got)
+	}
+	if got := request("valid-one"); got != http.StatusTooManyRequests {
+		t.Fatalf("throttled token status = %d, want 429", got)
+	}
+	if got := request("valid-two"); got != http.StatusNoContent {
+		t.Fatalf("other token behind shared IP status = %d, want 204", got)
+	}
+	var abuseAlerts []serverlogging.SecurityEvent
+	for _, event := range alerts {
+		if event.Name == "security.alert" && event.Reason == "api_abuse" {
+			abuseAlerts = append(abuseAlerts, event)
+		}
+	}
+	if len(abuseAlerts) != 1 || abuseAlerts[0].RemoteIP != "203.0.113.28" || abuseAlerts[0].Details["throttle_duration"] != "1h" {
+		t.Fatalf("API abuse alerts = %#v, want one token-scoped abuse alert", abuseAlerts)
+	}
+}
+
 func TestRateLimitAuthFailuresLockOutIP(t *testing.T) {
 	rl := &RateLimiter{
 		counters: make(map[string]*rateLimitEntry),

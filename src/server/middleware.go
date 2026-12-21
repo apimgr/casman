@@ -1359,6 +1359,13 @@ type RateLimiter struct {
 	backendWarn     sync.Once
 	metrics         *metrics.Metrics
 	securityLogger  func(serverlogging.SecurityEvent) error
+	apiAbuse        map[string]*apiAbuseWindow
+}
+
+type apiAbuseWindow struct {
+	times       []time.Time
+	throttleEnd time.Time
+	reportedAt  time.Time
 }
 
 // SetSecurityLogger routes rate-limit events to the configured security log.
@@ -1366,6 +1373,39 @@ func (rl *RateLimiter) SetSecurityLogger(logger func(serverlogging.SecurityEvent
 	if rl != nil {
 		rl.securityLogger = logger
 	}
+}
+
+func (rl *RateLimiter) observeAPIAbuse(tokenID, class string, now time.Time) (time.Time, bool, int) {
+	if tokenID == "" || now.IsZero() {
+		return time.Time{}, false, 0
+	}
+	rl.mu.Lock()
+	defer rl.mu.Unlock()
+	limit, ok := rl.limits[class]
+	if !ok || limit.limit < 1 || limit.window <= 0 {
+		return time.Time{}, false, 0
+	}
+	perMinute := (limit.limit*int(time.Minute) + int(limit.window) - 1) / int(time.Minute)
+	if perMinute < 1 {
+		perMinute = 1
+	}
+	if rl.apiAbuse == nil {
+		rl.apiAbuse = make(map[string]*apiAbuseWindow)
+	}
+	key := tokenID + ":" + class
+	state := rl.apiAbuse[key]
+	if state == nil {
+		state = &apiAbuseWindow{}
+		rl.apiAbuse[key] = state
+	}
+	state.times = pruneRequestTimes(state.times, now.Add(-time.Minute))
+	state.times = append(state.times, now)
+	triggered := len(state.times) > perMinute*10 && state.reportedAt.Before(now.Add(-time.Minute))
+	if triggered {
+		state.throttleEnd = now.Add(time.Hour)
+		state.reportedAt = now
+	}
+	return state.throttleEnd, triggered, perMinute
 }
 
 type rateLimitBackend interface {
@@ -1537,6 +1577,11 @@ func (rl *RateLimiter) cleanup() {
 			}
 			if now.Sub(entry.windowStart) > cfg.window {
 				delete(rl.counters, key)
+			}
+		}
+		for key, state := range rl.apiAbuse {
+			if len(state.times) == 0 || now.Sub(state.times[len(state.times)-1]) > time.Minute && !now.Before(state.throttleEnd) {
+				delete(rl.apiAbuse, key)
 			}
 		}
 		backend := rl.backend
@@ -2176,15 +2221,38 @@ func RateLimitMiddleware(rl *RateLimiter) func(http.Handler) http.Handler {
 				return
 			}
 			ip := rateLimitClientKey(r)
+			credentialID := ""
+			if rl.credentialID != nil && bearerTokenForRateLimit(r.Header.Get("Authorization")) != "" {
+				credentialID = rl.credentialID(r)
+			}
+			if credentialID != "" {
+				class := "write"
+				if r.URL.Path == "/healthz" || strings.HasSuffix(r.URL.Path, "/healthz") {
+					class = "health"
+				} else if isSafeMethod(r.Method) {
+					class = "read"
+				}
+				throttleEnd, triggered, classLimit := rl.observeAPIAbuse(credentialID, class, time.Now())
+				if triggered && rl.securityLogger != nil {
+					if err := rl.securityLogger(serverlogging.SecurityEvent{
+						Name: "security.alert", RemoteIP: ip, Endpoint: r.URL.Path,
+						Reason:  "api_abuse",
+						Details: map[string]string{"request_class": class, "class_limit_per_minute": strconv.Itoa(classLimit), "multiplier": "10", "window": "60s", "throttle_duration": "1h"},
+					}); err != nil {
+						log.Printf("WARN: API abuse alert could not be recorded: %v", err)
+					}
+				}
+				if throttleEnd.After(time.Now()) {
+					retryAfter := rateLimitRetryAfter(throttleEnd)
+					writeRateLimitError(w, r, http.StatusTooManyRequests, "RATE_LIMITED", "Too many requests", retryAfter)
+					return
+				}
+			}
 			if locked, resetTime := rl.Exceeded("auth_failures", ip); locked {
 				retryAfter := rateLimitRetryAfter(resetTime)
 				logRateLimitHit(r, ip, rl, "auth_failures")
 				writeRateLimitError(w, r, http.StatusTooManyRequests, "RATE_LIMITED", "Too many requests", retryAfter)
 				return
-			}
-			credentialID := ""
-			if rl.credentialID != nil && bearerTokenForRateLimit(r.Header.Get("Authorization")) != "" {
-				credentialID = rl.credentialID(r)
 			}
 			globalIdentifier := ip
 			if credentialID != "" {
