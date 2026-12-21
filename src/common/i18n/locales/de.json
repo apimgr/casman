@@ -270,7 +270,9 @@
       "invalid_size": "{setting} muss eine positive Byte-Größe sein, zum Beispiel 100MB.",
       "unsupported_format": "Nicht unterstütztes Ausgabeformat {format}.",
       "json_encoding_failed": "JSON-Ausgabe konnte nicht codiert werden: {error}",
-      "windows_environment_missing": "Die erforderliche Windows-Umgebungsvariable {name} ist nicht konfiguriert."
+      "windows_environment_missing": "Die erforderliche Windows-Umgebungsvariable {name} ist nicht konfiguriert.",
+      "not_regular_file": "Die CLI-Konfigurationsdatei {path} muss eine reguläre Datei sein.",
+      "not_regular_nonsymlink_file": "Die CLI-Konfigurationsdatei {path} muss eine reguläre Datei ohne symbolischen Link sein."
     },
     "command_usage": {
       "man": "Verwendung: {binary} man [ABSCHNITT] NAME",

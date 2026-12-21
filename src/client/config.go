@@ -24,6 +24,18 @@ type clientEnvUnsetError string
 
 func (err clientEnvUnsetError) Error() string { return string(err) + " is not set" }
 
+type clientConfigNotRegularError string
+
+func (err clientConfigNotRegularError) Error() string {
+	return fmt.Sprintf("CLI config %s must be a regular file", string(err))
+}
+
+type clientConfigUnsafeFileError string
+
+func (err clientConfigUnsafeFileError) Error() string {
+	return fmt.Sprintf("CLI config %s must be a regular non-symlink file", string(err))
+}
+
 func clientRequiredEnv(name string) (string, error) {
 	root := os.Getenv(name)
 	if root == "" {
@@ -214,7 +226,7 @@ func loadClientConfig(path string, languageOverride ...string) (clientConfigFile
 		return clientConfigFile{}, fmt.Errorf("read CLI config %s: %w", path, err)
 	}
 	if !info.Mode().IsRegular() {
-		return clientConfigFile{}, fmt.Errorf("CLI config %s must be a regular file", path)
+		return clientConfigFile{}, clientConfigNotRegularError(path)
 	}
 	if err := permissions.VerifyOwner(path); err != nil {
 		return clientConfigFile{}, fmt.Errorf("verify CLI config owner %s: %w", path, err)
@@ -330,7 +342,7 @@ func saveClientConfig(path string, config clientConfigFile) error {
 	}
 	if info, err := os.Lstat(path); err == nil {
 		if info.Mode()&os.ModeSymlink != 0 || !info.Mode().IsRegular() {
-			return fmt.Errorf("CLI config %s must be a regular non-symlink file", path)
+			return clientConfigUnsafeFileError(path)
 		}
 		if err := permissions.VerifyOwner(path); err != nil {
 			return fmt.Errorf("verify CLI config owner: %w", err)

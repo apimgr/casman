@@ -83,6 +83,14 @@ func clientGenericError(language string, err error) string {
 	if errors.As(err, &missingEnv) {
 		err = errors.New(i18n.TranslateFormat(language, "cli.client_config.windows_environment_missing", map[string]string{"name": string(missingEnv)}))
 	}
+	var notRegular clientConfigNotRegularError
+	if errors.As(err, &notRegular) {
+		err = errors.New(i18n.TranslateFormat(language, "cli.client_config.not_regular_file", map[string]string{"path": string(notRegular)}))
+	}
+	var unsafeFile clientConfigUnsafeFileError
+	if errors.As(err, &unsafeFile) {
+		err = errors.New(i18n.TranslateFormat(language, "cli.client_config.not_regular_nonsymlink_file", map[string]string{"path": string(unsafeFile)}))
+	}
 	return i18n.TranslateFormat(language, "cli.client_error_generic", map[string]string{"error": err.Error()})
 }
 

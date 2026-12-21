@@ -270,7 +270,9 @@
       "invalid_size": "يجب أن تكون قيمة {setting} حجمًا موجبًا بالبايت، مثل 100MB.",
       "unsupported_format": "تنسيق الإخراج غير مدعوم: {format}.",
       "json_encoding_failed": "تعذر ترميز إخراج JSON: {error}",
-      "windows_environment_missing": "متغير بيئة Windows المطلوب {name} غير مُعد."
+      "windows_environment_missing": "متغير بيئة Windows المطلوب {name} غير مُعد.",
+      "not_regular_file": "يجب أن يكون ملف إعداد CLI ‏{path} ملفًا عاديًا.",
+      "not_regular_nonsymlink_file": "يجب أن يكون ملف إعداد CLI ‏{path} ملفًا عاديًا بلا رابط رمزي."
     },
     "command_usage": {
       "man": "الاستخدام: {binary} man [القسم] الاسم",

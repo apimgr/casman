@@ -270,7 +270,9 @@
       "invalid_size": "{setting} must be a positive byte size, such as 100MB.",
       "unsupported_format": "Unsupported output format {format}.",
       "json_encoding_failed": "Could not encode JSON output: {error}",
-      "windows_environment_missing": "The required Windows environment variable {name} is not configured."
+      "windows_environment_missing": "The required Windows environment variable {name} is not configured.",
+      "not_regular_file": "CLI config {path} must be a regular file.",
+      "not_regular_nonsymlink_file": "CLI config {path} must be a regular non-symlink file."
     },
     "command_usage": {
       "man": "Usage: {binary} man [SECTION] NAME",

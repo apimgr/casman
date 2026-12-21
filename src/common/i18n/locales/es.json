@@ -270,7 +270,9 @@
       "invalid_size": "{setting} debe ser un tamaño positivo en bytes, como 100MB.",
       "unsupported_format": "Formato de salida no compatible: {format}.",
       "json_encoding_failed": "No se pudo codificar la salida JSON: {error}",
-      "windows_environment_missing": "La variable de entorno de Windows {name} requerida no está configurada."
+      "windows_environment_missing": "La variable de entorno de Windows {name} requerida no está configurada.",
+      "not_regular_file": "El archivo de configuración CLI {path} debe ser un archivo regular.",
+      "not_regular_nonsymlink_file": "El archivo de configuración CLI {path} debe ser un archivo regular sin enlace simbólico."
     },
     "command_usage": {
       "man": "Uso: {binary} man [SECCIÓN] NOMBRE",

@@ -98,6 +98,41 @@ func TestMissingWindowsEnvironmentErrorsUseSelectedLanguage(t *testing.T) {
 	}
 }
 
+func TestClientConfigDirectoryErrorUsesSelectedLanguage(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.yml")
+	if err := os.Mkdir(path, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	_, _, err := resolveCLIConfig([]string{"--config", path, "--lang", "es", "health"})
+	if err == nil {
+		t.Fatal("directory was accepted as a CLI config file")
+	}
+	got := clientGenericError("es", err)
+	if !strings.Contains(got, "El archivo de configuración CLI "+path+" debe ser un archivo regular") || strings.Contains(got, "must be a regular file") {
+		t.Fatalf("localized config path error = %q", got)
+	}
+}
+
+func TestClientConfigSaveSymlinkErrorUsesSelectedLanguage(t *testing.T) {
+	dir := t.TempDir()
+	target := filepath.Join(dir, "target.yml")
+	path := filepath.Join(dir, "config.yml")
+	if err := os.WriteFile(target, []byte("server:\n  primary: https://configured.example\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, path); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	err := saveClientConfig(path, defaultClientConfig())
+	if err == nil {
+		t.Fatal("symlink config path was accepted for saving")
+	}
+	got := clientGenericError("es", err)
+	if !strings.Contains(got, "El archivo de configuración CLI "+path+" debe ser un archivo regular sin enlace simbólico") || strings.Contains(got, "regular non-symlink file") {
+		t.Fatalf("localized config save path error = %q", got)
+	}
+}
+
 func TestResolveCLIConfigPrecedenceAndPersistence(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "cli.yml")
 	if err := os.WriteFile(path, []byte("server:\n  primary: https://configured.example\nauth:\n  token: configured-token\noutput:\n  format: json\n"), 0o600); err != nil {
