@@ -52,8 +52,16 @@ coverage before synchronizing the sitemap and user documentation.
   write began, returning HTTP 500 instead of journaling locally. The cache now
   cancels that sync and serializes offline writes behind its release; a focused
   regression was added. The full wrapped `make test` and Go lint gates now pass;
-  an order-sensitive startup test across fresh and previous-release installs
-  remains required by AI.md.
+  `TestStartupSequence_PermissionsBeforePrivilegeDrop` now records service
+  identity, directory creation, ownership, permissions, privileged binding,
+  and privilege-drop order with fake operations on empty and previous-release
+  fixtures. The root-container binary test verifies the running service UID
+  and that the service account owns and can write each runtime directory,
+  including the configured backup path. Focused startup tests, Docker binary
+  integration, Darwin/FreeBSD server test cross-compilation, full wrapped
+  `make test`, Go lint, and ShellCheck pass. The remaining startup work is an
+  order-sensitive test of the complete CLI sequence across every entry path,
+  plus native BSD runtime acceptance.
   The initial prescribed Docker `make test` gate passed on 2026-12-01 at
   62.9% coverage, including staticcheck, govulncheck, shell checks, and
   binary/API/Tor/I2P validation. The latest prescribed Docker `make test` run

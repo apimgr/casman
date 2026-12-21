@@ -126,6 +126,7 @@ docker run --rm --interactive --name "$TEST_CONTAINER" --network "$TEST_NETWORK"
   -v "$TEST_ROOT:/test" \
   -v "$PROJECT_DIR/tests/operator_routes.sh:/test/operator_routes.sh:ro" \
   -e PROJECT_NAME="$PROJECT_NAME" \
+  -e SERVICE_ACCOUNT="${INTERNAL_NAME,,}" \
   alpine:latest sh -c 'apk add --no-cache curl bash file jq tor i2pd iproute2 tzdata ca-certificates >/dev/null && exec bash -s' <<'CONTAINER_SCRIPT'
         set -e
         . /test/operator_routes.sh
@@ -292,6 +293,36 @@ RATE_LIMITS
             grep -Ei "ERROR|FATAL|WARN|database|catalog|migration" /test/server.log | tail -n 40 | \
                 sed -E "s/(adm|own)_[A-Za-z0-9_-]+/\\1_REDACTED/g" >&2 || true
         else
+            SERVICE_UID=$(id -u "$SERVICE_ACCOUNT") || {
+                __fail "service account exists after root startup"
+                SERVICE_UID=-1
+            }
+            SERVICE_GID=$(id -g "$SERVICE_ACCOUNT") || {
+                __fail "service group exists after root startup"
+                SERVICE_GID=-1
+            }
+            RUNNING_UID=$(awk '/^Uid:/ {print $2}' "/proc/$SERVER_PID/status")
+            if [ "$RUNNING_UID" != "$SERVICE_UID" ]; then
+                __fail "root startup drops to the service account"
+            else
+                printf '%s\n' 'PASS: root startup drops to the service account'
+            fi
+            for directory in /test/config /test/data /test/cache /test/log /test/data/db /test/data/security /test/data/tor /test/data/tor/site /data/backups; do
+                if [ ! -d "$directory" ]; then
+                    __fail "service runtime directory exists: $directory"
+                    continue
+                fi
+                owner=$(stat -c '%u:%g' "$directory")
+                if [ "$owner" != "$SERVICE_UID:$SERVICE_GID" ]; then
+                    __fail "service owns runtime directory $directory"
+                    continue
+                fi
+                if su -s /bin/sh "$SERVICE_ACCOUNT" -c "probe='$directory/.startup-write-probe-$$'; : > \"\$probe\" && rm -- \"\$probe\"" >/dev/null 2>&1; then
+                    printf 'PASS: service user owns and can write %s\n' "$directory"
+                else
+                    __fail "service user owns and can write $directory"
+                fi
+            done
             __run_operator_route_tests "$BASE" /test/config/secrets.yml || __fail "operator route authentication matrix"
             __check_health "health endpoint" curl -q -LSsf -H "Accept: application/json" "$BASE/server/healthz"
             __check_output "API health text response" "checks.database: ok" curl -q -LSsf "$BASE/api/v1/server/healthz"

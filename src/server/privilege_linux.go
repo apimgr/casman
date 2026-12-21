@@ -26,29 +26,97 @@ type StartupPlan struct {
 	uid       int
 	gid       int
 	prepared  bool
+	ops       startupPrivilegeOps
+}
+
+type startupPrivilegeOps struct {
+	listen          func(string) (net.Listener, error)
+	setGroups       func([]int) error
+	setGID          func(int) error
+	setUID          func(int) error
+	uid             func() int
+	gid             func() int
+	prepareIdentity func(string) (service.RuntimeIdentity, error)
+	prepareUserDirs func(config.PathConfig) error
+	mkdirAll        func(string, os.FileMode) error
+	chmod           func(string, os.FileMode) error
+	lchown          func(string, int, int) error
+	walkDir         func(string, func(string, bool, error) error) error
+}
+
+func systemStartupPrivilegeOps() startupPrivilegeOps {
+	return startupPrivilegeOps{
+		listen: func(address string) (net.Listener, error) { return listenTCPWithIPv6Fallback(address, net.Listen) },
+		setGroups: func(groups []int) error {
+			_, _, errno := syscall.AllThreadsSyscall(syscall.SYS_SETGROUPS, uintptr(len(groups)), uintptr(unsafe.Pointer(&groups[0])), 0)
+			if errno != 0 {
+				return errno
+			}
+			return nil
+		},
+		setGID: func(gid int) error {
+			_, _, errno := syscall.AllThreadsSyscall(syscall.SYS_SETRESGID, uintptr(gid), uintptr(gid), uintptr(gid))
+			if errno != 0 {
+				return errno
+			}
+			return nil
+		},
+		setUID: func(uid int) error {
+			_, _, errno := syscall.AllThreadsSyscall(syscall.SYS_SETRESUID, uintptr(uid), uintptr(uid), uintptr(uid))
+			if errno != 0 {
+				return errno
+			}
+			return nil
+		},
+		uid: os.Geteuid, gid: os.Getegid,
+		prepareIdentity: func(language string) (service.RuntimeIdentity, error) {
+			manager := service.New(config.ProjectName, config.ProjectOrg)
+			if language != "" {
+				manager.WithLanguage(language)
+			}
+			return manager.PrepareForStartup()
+		},
+		prepareUserDirs: prepareUserRuntimePaths,
+		mkdirAll:        os.MkdirAll,
+		chmod:           os.Chmod,
+		lchown:          os.Lchown,
+		walkDir: func(root string, visit func(string, bool, error) error) error {
+			return filepath.WalkDir(root, func(path string, entry os.DirEntry, err error) error {
+				if entry == nil {
+					return visit(path, false, err)
+				}
+				return visit(path, entry.IsDir(), err)
+			})
+		},
+	}
 }
 
 // PrepareStartupPaths creates the service identity and secures runtime paths.
 func PrepareStartupPaths(paths config.PathConfig, language ...string) (*StartupPlan, error) {
-	plan := &StartupPlan{listeners: make(map[string]net.Listener)}
-	if os.Geteuid() != 0 {
-		if err := prepareUserRuntimePaths(paths); err != nil {
+	ops := systemStartupPrivilegeOps()
+	lang := ""
+	if len(language) > 0 {
+		lang = language[0]
+	}
+	return prepareStartupPlan(paths, lang, ops)
+}
+
+func prepareStartupPlan(paths config.PathConfig, language string, ops startupPrivilegeOps) (*StartupPlan, error) {
+	plan := &StartupPlan{listeners: make(map[string]net.Listener), ops: ops}
+	if ops.uid() != 0 {
+		if err := ops.prepareUserDirs(paths); err != nil {
 			return nil, err
 		}
 		return plan, nil
 	}
-	manager := service.New(config.ProjectName, config.ProjectOrg)
-	if len(language) > 0 {
-		manager.WithLanguage(language[0])
-	}
-	identity, err := manager.PrepareForStartup()
+	identity, err := ops.prepareIdentity(language)
 	if err != nil {
 		return nil, err
 	}
 	if !identity.DropPrivileges {
 		return plan, nil
 	}
-	if err := prepareRuntimePaths(paths, identity.UID, identity.GID); err != nil {
+	if err := prepareRuntimePathsWithOps(paths, identity.UID, identity.GID, ops); err != nil {
 		return nil, err
 	}
 	plan.paths, plan.uid, plan.gid, plan.prepared = paths, identity.UID, identity.GID, true
@@ -77,12 +145,16 @@ func prepareUserRuntimePaths(paths config.PathConfig) error {
 // BindAndDropStartup binds privileged sockets and drops root after early config
 // has been read from the secured paths.
 func BindAndDropStartup(plan *StartupPlan, address, portSpec, language string) error {
+	return bindAndDropStartup(plan, address, portSpec, language)
+}
+
+func bindAndDropStartup(plan *StartupPlan, address, portSpec, language string) error {
 	if plan == nil || !plan.prepared {
 		return nil
 	}
 	address = listenHost(address)
 	for _, port := range privilegedPorts(portSpec) {
-		listener, err := listenTCPWithIPv6Fallback(net.JoinHostPort(address, port), net.Listen)
+		listener, err := plan.ops.listen(net.JoinHostPort(address, port))
 		if err != nil {
 			plan.Close()
 			return fmt.Errorf("bind privileged port %s: %w", port, err)
@@ -90,24 +162,21 @@ func BindAndDropStartup(plan *StartupPlan, address, portSpec, language string) e
 		plan.listeners[port] = listener
 	}
 	groupIDs := []int{plan.gid}
-	_, _, errno := syscall.AllThreadsSyscall(syscall.SYS_SETGROUPS, uintptr(len(groupIDs)), uintptr(unsafe.Pointer(&groupIDs[0])), 0)
-	if errno != 0 {
+	if err := plan.ops.setGroups(groupIDs); err != nil {
 		plan.Close()
-		return fmt.Errorf("set service supplementary groups: %w", errno)
+		return fmt.Errorf("set service supplementary groups: %w", err)
 	}
-	_, _, errno = syscall.AllThreadsSyscall(syscall.SYS_SETRESGID, uintptr(plan.gid), uintptr(plan.gid), uintptr(plan.gid))
-	if errno != 0 {
+	if err := plan.ops.setGID(plan.gid); err != nil {
 		plan.Close()
-		return fmt.Errorf("drop to service group: %w", errno)
+		return fmt.Errorf("drop to service group: %w", err)
 	}
-	_, _, errno = syscall.AllThreadsSyscall(syscall.SYS_SETRESUID, uintptr(plan.uid), uintptr(plan.uid), uintptr(plan.uid))
-	if errno != 0 {
+	if err := plan.ops.setUID(plan.uid); err != nil {
 		plan.Close()
-		return fmt.Errorf("drop to service user: %w", errno)
+		return fmt.Errorf("drop to service user: %w", err)
 	}
-	if os.Geteuid() != plan.uid || os.Getegid() != plan.gid {
+	if plan.ops.uid() != plan.uid || plan.ops.gid() != plan.gid {
 		plan.Close()
-		return fmt.Errorf("privilege drop verification failed: effective uid/gid is %d/%d, want %d/%d", os.Geteuid(), os.Getegid(), plan.uid, plan.gid)
+		return fmt.Errorf("privilege drop verification failed: effective uid/gid is %d/%d, want %d/%d", plan.ops.uid(), plan.ops.gid(), plan.uid, plan.gid)
 	}
 	if err := verifyBackupDirectory(plan.paths.BackupDir, plan.uid, plan.gid); err != nil {
 		log.Printf("ERROR: %v", err)
@@ -227,13 +296,14 @@ func (p *StartupPlan) Close() {
 	}
 }
 
-func prepareRuntimePaths(paths config.PathConfig, uid, gid int) error {
+func prepareRuntimePathsWithOps(paths config.PathConfig, uid, gid int, ops startupPrivilegeOps) error {
 	privateDirs := []string{config.ConfigAreaDir(paths.ConfigDir), filepath.Join(paths.ConfigDir, "assets"), filepath.Join(paths.ConfigDir, "ssl"), filepath.Join(paths.ConfigDir, "tor"), filepath.Join(paths.ConfigDir, "i2p"), filepath.Join(paths.DataDir, "assets"), filepath.Join(paths.DataDir, "security"), filepath.Join(paths.DataDir, "tor"), filepath.Join(paths.DataDir, "tor", "site")}
 	generalDirs := []string{paths.ConfigDir, paths.DataDir, paths.CacheDir, paths.LogDir, paths.BackupDir, paths.DatabaseDir, filepath.Join(paths.DataDir, "db")}
 	if paths.PIDFile != "" {
 		generalDirs = append(generalDirs, filepath.Dir(paths.PIDFile))
 	}
-	for _, dir := range append(generalDirs, privateDirs...) {
+	directories := append(generalDirs, privateDirs...)
+	for _, dir := range directories {
 		if dir == "" {
 			continue
 		}
@@ -244,15 +314,27 @@ func prepareRuntimePaths(paths config.PathConfig, uid, gid int) error {
 				break
 			}
 		}
-		if err := os.MkdirAll(dir, mode); err != nil {
+		if err := ops.mkdirAll(dir, mode); err != nil {
 			return fmt.Errorf("create runtime directory %s: %w", dir, err)
 		}
-		if err := os.Chmod(dir, mode); err != nil {
+	}
+	if err := chownRuntimePathsWithOps(paths, uid, gid, ops); err != nil {
+		return err
+	}
+	for _, dir := range directories {
+		if dir == "" {
+			continue
+		}
+		mode := os.FileMode(0o755)
+		for _, privateDir := range privateDirs {
+			if pathWithin(dir, privateDir) {
+				mode = 0o700
+				break
+			}
+		}
+		if err := ops.chmod(dir, mode); err != nil {
 			return fmt.Errorf("set runtime directory mode %s: %w", dir, err)
 		}
-	}
-	if err := chownRuntimePaths(paths, uid, gid); err != nil {
-		return err
 	}
 	if err := config.EnforcePrivatePaths(paths); err != nil {
 		return err
@@ -261,6 +343,10 @@ func prepareRuntimePaths(paths config.PathConfig, uid, gid int) error {
 }
 
 func chownRuntimePaths(paths config.PathConfig, uid, gid int) error {
+	return chownRuntimePathsWithOps(paths, uid, gid, systemStartupPrivilegeOps())
+}
+
+func chownRuntimePathsWithOps(paths config.PathConfig, uid, gid int, ops startupPrivilegeOps) error {
 	backupDir := filepath.Clean(paths.BackupDir)
 	roots := []string{paths.ConfigDir, paths.DataDir, paths.CacheDir, paths.LogDir, paths.DatabaseDir}
 	if paths.PIDFile != "" {
@@ -288,20 +374,17 @@ func chownRuntimePaths(paths config.PathConfig, uid, gid int) error {
 		}
 	}
 	for _, root := range cleanRoots {
-		if err := os.MkdirAll(root, 0o700); err != nil {
-			return fmt.Errorf("create runtime path %s: %w", root, err)
-		}
-		if err := filepath.WalkDir(root, func(path string, entry os.DirEntry, err error) error {
+		if err := ops.walkDir(root, func(path string, isDir bool, err error) error {
 			if err != nil {
 				return err
 			}
 			if backupDir != "." && pathWithin(path, backupDir) {
-				if entry.IsDir() {
+				if isDir {
 					return filepath.SkipDir
 				}
 				return nil
 			}
-			if err := os.Lchown(path, uid, gid); err != nil {
+			if err := ops.lchown(path, uid, gid); err != nil {
 				return fmt.Errorf("set ownership for %s: %w", path, err)
 			}
 			return nil
@@ -310,10 +393,7 @@ func chownRuntimePaths(paths config.PathConfig, uid, gid int) error {
 		}
 	}
 	if paths.BackupDir != "" {
-		if err := os.MkdirAll(paths.BackupDir, 0o755); err != nil {
-			return fmt.Errorf("create backup directory %s: %w", paths.BackupDir, err)
-		}
-		if err := os.Lchown(paths.BackupDir, uid, gid); err != nil {
+		if err := ops.lchown(paths.BackupDir, uid, gid); err != nil {
 			log.Printf("WARN: cannot set backup directory ownership for %s: %v", paths.BackupDir, err)
 		}
 	}
