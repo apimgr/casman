@@ -1210,14 +1210,32 @@ func TestStartupSequence_EmptyAndPreviousReleaseFixtures(t *testing.T) {
 }
 
 func TestStartupSequence_ImmediateExitSkipsStartupPhases(t *testing.T) {
-	called := false
-	status := runWithStartupObserver("casman", []string{"--version"}, BuildMetadata{Version: "1.2.3"}, nil, nil, func(startupPhase) {
-		called = true
-	})
-	if status != 0 {
-		t.Fatalf("version action status = %d, want 0", status)
-	}
-	if called {
-		t.Fatal("version action entered server startup phases")
+	for _, test := range []struct {
+		name string
+		args []string
+		want int
+	}{
+		{name: "help", args: []string{"--help"}},
+		{name: "version", args: []string{"--version"}},
+		{name: "shell help", args: []string{"--shell"}},
+		{name: "shell completions", args: []string{"--shell", "completions", "bash"}},
+		{name: "shell init", args: []string{"--shell", "init", "bash"}},
+		{name: "service help", args: []string{"--service", "--help"}},
+		{name: "maintenance help", args: []string{"--maintenance", "--help"}},
+		{name: "update help", args: []string{"--update", "--help"}},
+		{name: "invalid argument", args: []string{"--invalid-option"}, want: 2},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			called := false
+			status := runWithStartupObserver("casman", test.args, BuildMetadata{Version: "1.2.3"}, nil, nil, func(startupPhase) {
+				called = true
+			})
+			if status != test.want {
+				t.Fatalf("action status = %d, want %d", status, test.want)
+			}
+			if called {
+				t.Fatal("immediate action entered server startup phases")
+			}
+		})
 	}
 }
