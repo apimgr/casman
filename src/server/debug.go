@@ -12,6 +12,7 @@ import (
 	"runtime"
 	"strings"
 
+	"github.com/apimgr/casman/src/common/i18n"
 	"github.com/apimgr/casman/src/server/template"
 	"github.com/go-chi/chi/v5"
 )
@@ -84,39 +85,40 @@ func debugVars(w http.ResponseWriter, _ *http.Request) {
 	_ = json.NewEncoder(w).Encode(values)
 }
 
-func (s *Server) debugConfig(w http.ResponseWriter, _ *http.Request) {
+func (s *Server) debugConfig(w http.ResponseWriter, r *http.Request) {
 	if s == nil || s.configManager == nil || s.configManager.Current() == nil {
-		writeDebugJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "configuration unavailable"})
+		writeDebugErrorJSON(w, http.StatusServiceUnavailable, s, r, "server_ui.http_errors.configuration_unavailable")
 		return
 	}
-	writeDebugJSON(w, http.StatusOK, redactDebugValue(s.configManager.Current()))
+	message := debugErrorMessage(s, r, "server_ui.http_errors.configuration_unavailable")
+	writeDebugJSON(w, http.StatusOK, redactDebugValue(s.configManager.Current(), message))
 }
 
-func (s *Server) debugRoutes(w http.ResponseWriter, _ *http.Request) {
+func (s *Server) debugRoutes(w http.ResponseWriter, r *http.Request) {
 	routes := make([]map[string]string, 0)
 	err := chi.Walk(s.router, func(method, route string, _ http.Handler, _ ...func(http.Handler) http.Handler) error {
 		routes = append(routes, map[string]string{"method": method, "path": route})
 		return nil
 	})
 	if err != nil {
-		writeDebugJSON(w, http.StatusInternalServerError, map[string]string{"error": "route inventory unavailable"})
+		writeDebugErrorJSON(w, http.StatusInternalServerError, s, r, "server_ui.http_errors.route_inventory_unavailable")
 		return
 	}
 	writeDebugJSON(w, http.StatusOK, map[string]any{"count": len(routes), "routes": routes})
 }
 
-func (s *Server) debugCache(w http.ResponseWriter, _ *http.Request) {
+func (s *Server) debugCache(w http.ResponseWriter, r *http.Request) {
 	if s.cache == nil {
-		writeDebugJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "cache unavailable"})
+		writeDebugErrorJSON(w, http.StatusServiceUnavailable, s, r, "server_ui.http_errors.cache_unavailable")
 		return
 	}
 	writeDebugJSON(w, http.StatusOK, s.cache.Diagnostics())
 }
 
-func (s *Server) debugDB(w http.ResponseWriter, _ *http.Request) {
+func (s *Server) debugDB(w http.ResponseWriter, r *http.Request) {
 	db := s.handlers.Database()
 	if db == nil {
-		writeDebugJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "database unavailable"})
+		writeDebugErrorJSON(w, http.StatusServiceUnavailable, s, r, "server_ui.http_errors.database_unavailable")
 		return
 	}
 	stats := db.ConnectionStats()
@@ -127,9 +129,9 @@ func (s *Server) debugDB(w http.ResponseWriter, _ *http.Request) {
 	})
 }
 
-func (s *Server) debugScheduler(w http.ResponseWriter, _ *http.Request) {
+func (s *Server) debugScheduler(w http.ResponseWriter, r *http.Request) {
 	if s.scheduler == nil {
-		writeDebugJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "scheduler unavailable"})
+		writeDebugErrorJSON(w, http.StatusServiceUnavailable, s, r, "server_ui.http_errors.scheduler_unavailable")
 		return
 	}
 	tasks := s.scheduler.GetTasks()
@@ -328,14 +330,25 @@ func writeDebugJSON(w http.ResponseWriter, status int, value any) {
 	_ = json.NewEncoder(w).Encode(value)
 }
 
-func redactDebugValue(value any) any {
+func writeDebugErrorJSON(w http.ResponseWriter, status int, s *Server, r *http.Request, key string) {
+	writeDebugJSON(w, status, map[string]string{"error": debugErrorMessage(s, r, key)})
+}
+
+func debugErrorMessage(s *Server, r *http.Request, key string) string {
+	if s != nil && s.handlers != nil {
+		return i18n.Translate(s.handlers.LanguageForRequest(r), key)
+	}
+	return i18n.Translate(i18n.LangFromRequest(r), key)
+}
+
+func redactDebugValue(value any, unavailableMessage string) any {
 	encoded, err := json.Marshal(value)
 	if err != nil {
-		return map[string]string{"error": "configuration unavailable"}
+		return map[string]string{"error": unavailableMessage}
 	}
 	var decoded any
 	if json.Unmarshal(encoded, &decoded) != nil {
-		return map[string]string{"error": "configuration unavailable"}
+		return map[string]string{"error": unavailableMessage}
 	}
 	return redactDebugJSON(decoded)
 }

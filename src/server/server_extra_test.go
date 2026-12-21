@@ -1116,7 +1116,7 @@ func TestDebugConfigRedactsSensitiveValues(t *testing.T) {
 	cfg.Server.Contact.Security.Webhooks = map[string]string{
 		"generic": "https://hooks.example/private-webhook-url", "generic_secret": "webhook-signing-secret",
 	}
-	encoded, err := json.Marshal(redactDebugValue(cfg))
+	encoded, err := json.Marshal(redactDebugValue(cfg, "Configuration unavailable"))
 	if err != nil {
 		t.Fatalf("marshal sanitized config: %v", err)
 	}

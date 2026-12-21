@@ -176,6 +176,7 @@ credentials.
 - Get specific man page by name/section/OS
 - List available pages with pagination
 - GraphQL endpoint for complex queries
+- Operator debug diagnostics use the resolved request language for error messages.
 
 #### CLI Client
 - `casman-cli man <page>` - view man page

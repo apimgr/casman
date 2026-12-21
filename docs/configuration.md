@@ -427,7 +427,8 @@ enables them with `--debug`, `DEBUG=true`, or `MODE=debug` (unless `DEBUG` is
 explicitly set to false). Every enabled `/debug/*` route requires the operator
 token as a Bearer credential. `server.debug.pprof` gates pprof routes and
 `runtime_endpoints` gates runtime diagnostics; query, cache, body logging, and
-profiling settings apply only while debug is enabled. Branding and SEO belong
+profiling settings apply only while debug is enabled. Unavailable debug JSON
+responses use the resolved request language. Branding and SEO belong
 in any configuration layer, including `server.yml` and drop-ins. Descriptive
 drop-in filenames such as `branding.yml`, `web.yml`, `security.yml`,
 `pages.yml`, `maintenance.yml`, and `notifications.yml` are conventions only;
