@@ -1164,7 +1164,10 @@ coverage before synchronizing the sitemap and user documentation.
   navigation landmarks, image alt attributes, one visible `h1`, and no skipped
   heading levels on registered HTML routes. The full browser E2E suite passed
   on 2026-12-21; the updated matrix verifies both skip links in Tab order and
-  activation of the navigation link with Enter.
+  activation of the navigation link with Enter. Axe WCAG 2.1 A/AA audits now
+  run at all three mobile viewports (320, 375, and 390 pixels); the full
+  containerized `make test E2E_ONLY=1` suite passed on 2026-12-21 after this
+  expansion.
   Manual screen-reader acceptance and full WCAG conformance are not claimed
   complete.
   Startup CLI, daemon, and root service-directory ownership messages have

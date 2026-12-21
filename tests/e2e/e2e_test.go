@@ -4422,7 +4422,7 @@ func TestPart16BrowserReviewMatrix(t *testing.T) {
 						}
 						failures++
 					}
-					if viewport.name == "mobile-375" {
+					if strings.HasPrefix(viewport.name, "mobile-") {
 						if _, err := chromedp.Run(ctx, chromedp.Evaluate[chromedp.Void](axeCoreScript)); err != nil {
 							t.Fatalf("inject axe-core on %s: %v", route, err)
 						}
