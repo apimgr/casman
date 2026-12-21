@@ -4337,6 +4337,38 @@ func TestPart16BrowserReviewMatrix(t *testing.T) {
 						}
 					}
 					if route == "/" && theme == "dark" && language == "en" && viewport.name == "mobile-320" {
+						if _, err := chromedp.Run(ctx, chromedp.Navigate(browserURL+"/")); err != nil {
+							t.Fatalf("reload the root page before skip-link keyboard checks: %v", err)
+						}
+						if err := chromedp.Do(ctx, chromedp.KeyEvent(kb.Tab)); err != nil {
+							t.Fatalf("tab to the first skip link: %v", err)
+						}
+						firstSkipFocused, err := chromedp.Run(ctx, chromedp.Evaluate[bool](`document.activeElement.matches('body > a.skip-link[href="#main-content"]')`))
+						if err != nil || !firstSkipFocused {
+							t.Errorf("first Tab did not focus the main-content skip link: %v", err)
+							failures++
+						}
+						if err := chromedp.Do(ctx, chromedp.KeyEvent(kb.Tab)); err != nil {
+							t.Fatalf("tab to the navigation skip link: %v", err)
+						}
+						secondSkipFocused, err := chromedp.Run(ctx, chromedp.Evaluate[bool](`document.activeElement.matches('body > a.skip-link[href="#navigation"]')`))
+						if err != nil || !secondSkipFocused {
+							t.Errorf("second Tab did not focus the navigation skip link: %v", err)
+							failures++
+						} else {
+							if err := chromedp.Do(ctx, chromedp.KeyEvent(kb.Enter)); err != nil {
+								t.Fatalf("activate the navigation skip link: %v", err)
+							}
+							navigationState, err := chromedp.Run(ctx, chromedp.Evaluate[struct {
+								Hash     string `json:"hash"`
+								FocusID  string `json:"focusID"`
+								TargetID string `json:"targetID"`
+							}](`(() => ({hash:location.hash,focusID:document.activeElement.id,targetID:document.querySelector('#navigation')?.id || ''}))()`))
+							if err != nil || navigationState.Hash != "#navigation" {
+								t.Errorf("Enter did not activate the navigation skip link: state=%#v error=%v", navigationState, err)
+								failures++
+							}
+						}
 						drawer, err := chromedp.Run(ctx, chromedp.Evaluate[bool](`(() => {
 							const toggle = document.getElementById('nav-toggle');
 							const panel = document.getElementById('nav-panel');
@@ -4586,8 +4618,11 @@ const part16LayoutAuditScript = `(() => {
 	}
 	const main = document.querySelector('main');
 	const skipLink = document.querySelector('body > a.skip-link');
+	const navigation = document.querySelector('#navigation');
+	const navigationSkipLink = document.querySelector('body > a.skip-link[href="#navigation"]');
 	if (!main || main.id !== 'main-content') failures.push('main landmark is missing or has no main-content target');
-	if (!document.querySelector('nav')) failures.push('navigation landmark is missing');
+	if (!navigation || !navigation.matches('nav')) failures.push('navigation landmark is missing or has no navigation target');
+	if (!navigationSkipLink) failures.push('navigation skip link is missing or does not target the navigation landmark');
 	if (!skipLink || skipLink.getAttribute('href') !== '#main-content' || !main) {
 		failures.push('skip link is missing or does not target the main landmark');
 	} else {

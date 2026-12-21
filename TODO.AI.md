@@ -1101,8 +1101,9 @@ coverage before synchronizing the sitemap and user documentation.
   `aria-describedby`, and has field-identification and template regressions.
   Automated browser checks now also assert a skip link and target, main and
   navigation landmarks, image alt attributes, one visible `h1`, and no skipped
-  heading levels on registered HTML routes; the updated browser matrix remains
-  to be rerun.
+  heading levels on registered HTML routes. The full browser E2E suite passed
+  on 2026-12-21; the updated matrix verifies both skip links in Tab order and
+  activation of the navigation link with Enter.
   Manual screen-reader acceptance and full WCAG conformance are not claimed
   complete.
   Startup CLI, daemon, and root service-directory ownership messages have
