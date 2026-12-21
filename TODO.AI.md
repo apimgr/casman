@@ -375,7 +375,12 @@ coverage before synchronizing the sitemap and user documentation.
   full browser E2E suite passed, including the PART 16 matrix. Hosted acceptance
   remains open for GitLab and Jenkins because this checkout has only a GitHub
   origin; GitLab binary and image schedules (`SCHEDULE_TARGET=binary` and
-  `image`) have not been run.
+  `image`) have not been run. On 2026-12-20, GitLab CI removed workspace-local
+  cache overrides and its cache declaration, resolves Go caches under the
+  canonical project temp path, and reads only the first `site.txt` line before
+  validating and passing `OFFICIAL_SITE`. Ruby YAML parsing and
+  `git diff --check` pass; the full wrapped Docker test and lint gates pass.
+  GitLab hosted-pipeline acceptance remains open.
 - [ ] Finish verification of the AI.md contact and security-report flows.
   `/server/contact` now renders configured abuse, DMCA, privacy, and security
   forms with field descriptors, CAPTCHA/form tokens, validation, antispam,
