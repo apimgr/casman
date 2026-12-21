@@ -125,6 +125,14 @@ forms are inventoried in AI.md.
 | `/server/preferences/bookmarks/import` | POST | Import a browser-owned bookmark document. |
 | `/server/preferences/bookmarks/manage` | POST | Apply a browser-owned bookmark action. |
 
+### Well-known routes
+
+| Path | Methods | Availability and behavior |
+|------|---------|---------------------------|
+| `/.well-known/pgp-key.asc` | GET, HEAD | Serve the generated security-report PGP public key while a keypair exists; otherwise return 404. |
+| `/.well-known/openpgpkey/hu/{hash}` | GET, HEAD | Serve the unarmored transferable WKD key only when the PGP key exists and the configured security contact domain matches the served host. `{hash}` is z-base-32(SHA-1(lowercase email local part)); every other hash or host returns 404. |
+| `/.well-known/openpgpkey/policy` | GET, HEAD | Return an empty `application/octet-stream` response only when the PGP key exists and the configured security contact domain matches the served host; otherwise return 404. |
+
 ### MCP integration
 
 The remote MCP Streamable HTTP endpoint exposes eligible API operations as

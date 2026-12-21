@@ -72,6 +72,28 @@ func TestParsePublicKeyAndEncryptArmored(t *testing.T) {
 	}
 }
 
+func TestPublicKeyBinaryReturnsUnarmoredTransferableKey(t *testing.T) {
+	entity, err := openpgp.NewEntity("WKD", "", "security@example.test", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	armored, err := serializeEntity(entity, false, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	binary, err := PublicKeyBinary(armored)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bytes.HasPrefix(binary, []byte("-----BEGIN PGP PUBLIC KEY BLOCK-----")) {
+		t.Fatal("WKD key contains ASCII armor")
+	}
+	entities, err := openpgp.ReadKeyRing(bytes.NewReader(binary))
+	if err != nil || len(entities) != 1 {
+		t.Fatalf("read unarmored WKD key ring: entities=%d error=%v", len(entities), err)
+	}
+}
+
 func TestGeneratedProjectKeyUsesEncryptedPrivateStorage(t *testing.T) {
 	secret := []byte("0123456789abcdef0123456789abcdef")
 	configDir := t.TempDir()

@@ -191,6 +191,12 @@ Configure `server.contact.security.email` before generating or rotating a key.
 Generation creates an OpenPGP keypair; the encrypted private key and public
 key are kept under `{config_dir}/security/`. The public key is served at
 `/.well-known/pgp-key.asc` and is advertised by `security.txt` when available.
+When the configured security email uses the served host, the same key is also
+available through the Web Key Directory direct method at
+`/.well-known/openpgpkey/hu/{hash}`, where `{hash}` is z-base-32 of the SHA-1
+of the lowercased email local part. WKD serves the unarmored transferable
+public key. The matching `policy` endpoint returns an empty response; other
+addresses and hosts are not disclosed.
 Rotation re-encrypts retained PGP-protected reports with the new key and keeps
 the retired key encrypted for in-flight messages. Import and delete operations
 are sensitive operations and require typed confirmation. Private-key export

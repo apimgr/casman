@@ -51,6 +51,8 @@ does not generate a drop-in for the default content.
 - `/.well-known/security.txt` publishes vulnerability reporting information.
 - `/.well-known/pgp-key.asc` publishes the instance's OpenPGP security-report
   encryption key when one is configured.
+- `/.well-known/openpgpkey/` serves direct-method WKD only when the security
+  contact address belongs to the served host.
 - `/.well-known/llms.txt` and `/llms.txt` list live API operations with their
   OpenAPI summaries and request-specific API/MCP URLs for machine clients.
 - Feed and sitemap responses support `ETag`, `Last-Modified`, and conditional

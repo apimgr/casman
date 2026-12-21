@@ -1,9 +1,12 @@
 package handler
 
 import (
+	"crypto/sha1"
+	"encoding/base32"
 	"io"
 	"log"
 	"net/http"
+	"net/mail"
 	"net/url"
 	"strings"
 	"time"
@@ -11,7 +14,9 @@ import (
 	"github.com/apimgr/casman/src/common/i18n"
 	"github.com/apimgr/casman/src/server/model"
 	"github.com/apimgr/casman/src/server/requestinfo"
+	"github.com/apimgr/casman/src/server/securityreport"
 	"github.com/apimgr/casman/src/server/template"
+	"github.com/go-chi/chi/v5"
 )
 
 func (h *Handlers) ContactAPI(w http.ResponseWriter, r *http.Request) {
@@ -219,6 +224,75 @@ func (h *Handlers) ProjectPGPKey(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/pgp-keys; charset=utf-8")
 	w.Header().Set("Cache-Control", "public, max-age=3600")
 	_, _ = io.WriteString(w, publicKey)
+}
+
+// ProjectPGPWebKey serves the direct-method Web Key Directory key for the
+// configured security contact on the request's public host.
+func (h *Handlers) ProjectPGPWebKey(w http.ResponseWriter, r *http.Request) {
+	publicKey, expectedHash, ok := h.projectPGPWebKey(r)
+	if !ok || chi.URLParam(r, "hash") != expectedHash {
+		h.renderError(w, r, http.StatusNotFound, i18n.Translate(h.LanguageForRequest(r), "errors.not_found"))
+		return
+	}
+	w.Header().Set("Content-Type", "application/octet-stream")
+	w.Header().Set("Cache-Control", "public, max-age=3600")
+	_, _ = w.Write(publicKey)
+}
+
+// ProjectPGPWebKeyPolicy serves the empty direct-method WKD policy response.
+func (h *Handlers) ProjectPGPWebKeyPolicy(w http.ResponseWriter, r *http.Request) {
+	_, _, ok := h.projectPGPWebKey(r)
+	if !ok {
+		h.renderError(w, r, http.StatusNotFound, i18n.Translate(h.LanguageForRequest(r), "errors.not_found"))
+		return
+	}
+	w.Header().Set("Content-Type", "application/octet-stream")
+	w.Header().Set("Cache-Control", "public, max-age=3600")
+	w.WriteHeader(http.StatusOK)
+}
+
+func (h *Handlers) projectPGPWebKey(r *http.Request) ([]byte, string, bool) {
+	if h.contact == nil {
+		return nil, "", false
+	}
+	if err := h.contact.refreshProjectPGP(); err != nil {
+		log.Printf("WARN: refresh project OpenPGP key for Web Key Directory: %v", err)
+	}
+	publicKey, available := h.contact.projectPGPPublicSnapshot()
+	if !available {
+		return nil, "", false
+	}
+	address, err := mail.ParseAddress(strings.TrimSpace(h.contact.contacts.Security.Email))
+	if err != nil {
+		return nil, "", false
+	}
+	local, domain, found := strings.Cut(address.Address, "@")
+	if !found || local == "" || domain == "" {
+		return nil, "", false
+	}
+	base, err := url.Parse(h.siteBaseURL(r))
+	if err != nil || base.Hostname() == "" || !strings.EqualFold(strings.TrimSuffix(domain, "."), strings.TrimSuffix(base.Hostname(), ".")) {
+		return nil, "", false
+	}
+	binaryKey, err := securityreport.PublicKeyBinary(publicKey)
+	if err != nil {
+		log.Printf("WARN: decode project OpenPGP key for Web Key Directory: %v", err)
+		return nil, "", false
+	}
+	sum := sha1.Sum([]byte(strings.ToLower(local)))
+	encoded := base32.StdEncoding.WithPadding(base32.NoPadding).EncodeToString(sum[:])
+	const standard = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567"
+	const zbase32 = "ybndrfg8ejkmcpqxot1uwisza345h769"
+	var hash strings.Builder
+	hash.Grow(len(encoded))
+	for _, char := range encoded {
+		index := strings.IndexRune(standard, char)
+		if index < 0 {
+			return nil, "", false
+		}
+		hash.WriteByte(zbase32[index])
+	}
+	return binaryKey, hash.String(), true
 }
 
 func securityExpiry(e *contactEngine, now time.Time) string {

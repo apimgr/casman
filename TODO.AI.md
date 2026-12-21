@@ -526,6 +526,12 @@ coverage before synchronizing the sitemap and user documentation.
   uncommitted key files when metadata persistence fails, with a forced failure
   regression. The full Docker test gate passed at 65.5% coverage, including
   live remote SQL and service checks; the CI-equivalent Docker lint job passed.
+  The Web Key Directory direct method now serves the PGP key only for the
+  configured security email local-part hash on its matching public host; its
+  key is served as the unarmored transferable OpenPGP key, its policy response
+  is empty, and both endpoints return 404 when the key is absent or the
+  address, host, or hash does not match. IDEA route inventory
+  and security documentation record the feature, with focused route tests.
   Remaining: verify other documented PGP behavior and the broader provider
   matrix.
   Root-authorized security CLI

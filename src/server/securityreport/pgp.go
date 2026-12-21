@@ -798,6 +798,22 @@ func PublicKeyFingerprint(armored string) (string, error) {
 	return strings.ToUpper(hex.EncodeToString(entity.PrimaryKey.Fingerprint[:])), nil
 }
 
+// PublicKeyBinary returns the unarmored transferable public key for WKD.
+func PublicKeyBinary(armored string) ([]byte, error) {
+	if len(armored) == 0 || len(armored) > 16384 {
+		return nil, fmt.Errorf("OpenPGP public key size is invalid")
+	}
+	entities, err := openpgp.ReadArmoredKeyRing(strings.NewReader(armored))
+	if err != nil || len(entities) != 1 {
+		return nil, fmt.Errorf("invalid OpenPGP public key")
+	}
+	var public bytes.Buffer
+	if err := entities[0].Serialize(&public); err != nil {
+		return nil, fmt.Errorf("serialize OpenPGP public key for WKD: %w", err)
+	}
+	return public.Bytes(), nil
+}
+
 // SamePublicKey checks the complete public entity, including subkeys, so a
 // stable primary fingerprint cannot hide a changed encryption key.
 func SamePublicKey(first, second string) (bool, error) {

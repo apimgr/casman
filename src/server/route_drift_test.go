@@ -679,6 +679,7 @@ func TestWellKnownRouteInventoryUsesFixedMethodsAndFeatureConditions(t *testing.
 		"| `/.well-known/security.txt` | Always | All projects | Generated | text/plain | RFC 9116 |",
 		"| `/.well-known/llms.txt` | Always | All projects | Generated | text/plain | AI discovery file (also served at `/llms.txt`) |",
 		"| `/.well-known/pgp-key.asc` | With feature | Keypair exists | Generated | text/plain | PGP public key |",
+		"| `/.well-known/openpgpkey/hu/{hash}` and `/.well-known/openpgpkey/policy` | When defined | PGP key and same-host security contact | Generated | application/octet-stream | WKD direct method |",
 		"| `/.well-known/est/**` | When defined | EST service | Dynamic | per method | EST |",
 	}, "\n")
 	got := parseWellKnownRouteInventory(ai, "No optional integrations are defined.")
@@ -694,10 +695,21 @@ func TestWellKnownRouteInventoryUsesFixedMethodsAndFeatureConditions(t *testing.
 	}
 	for _, route := range []string{
 		"GET /.well-known/pgp-key.asc", "GET /.well-known/est/cacerts",
+		"GET /.well-known/openpgpkey/hu/{hash}", "GET /.well-known/openpgpkey/policy",
 		"POST /.well-known/est/simpleenroll", "POST /.well-known/est/simplereenroll",
 	} {
 		if _, ok := got.methods[route]; ok {
 			t.Errorf("disabled well-known feature unexpectedly added %q", route)
+		}
+	}
+	enabledPGP := parseWellKnownRouteInventory(ai, "This project has a PGP security key and contact.")
+	for _, route := range []string{
+		"GET /.well-known/pgp-key.asc", "HEAD /.well-known/pgp-key.asc",
+		"GET /.well-known/openpgpkey/hu/{hash}", "HEAD /.well-known/openpgpkey/hu/{hash}",
+		"GET /.well-known/openpgpkey/policy", "HEAD /.well-known/openpgpkey/policy",
+	} {
+		if _, ok := enabledPGP.methods[route]; !ok {
+			t.Errorf("enabled PGP inventory is missing %q", route)
 		}
 	}
 	enabledEST := parseWellKnownRouteInventory(ai, "This project runs an EST service.")
