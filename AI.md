@@ -11541,7 +11541,7 @@ One table for every binary and script of every project. Codes `65`-`78` are the 
 | **Most specific code** | A command returns the most specific code above; `1` is the fallback. `64` (`EX_USAGE`) is not used: `2` is the usage code |
 | **Reserved** | `126` (found but not executable), `127` (not found) and `128+n` (killed by signal `n`, for example `130` Ctrl+C and `143` SIGTERM) belong to the shell; a program never returns them on purpose |
 | **Container health** | `--status` returns only `0` or `1`: Docker's `HEALTHCHECK` defines exactly `0` healthy and `1` unhealthy, and reserves `2` |
-| **Documented** | `--help` lists every code above `2` that the command can return, in an `Exit Codes` block at the end of its help text, as the sample outputs of "--help Output" show: the top-level `--help` of a binary lists the codes of the whole binary, and a command's own `--help` (`--maintenance --help`, `--service --help`) lists the codes of that command |
+| **Documented** | `--help` lists every code above `2` that the command can return, in an `Exit Codes` block that is the last thing its help text prints (a closing line such as the `Run '...' --help` pointer or the `Shells:` note comes before the block, never after it; a command that can return no code above `2`, such as `--shell`, prints no block), as the sample outputs of "--help Output" show: the top-level `--help` of a binary lists the codes of the whole binary, and a command's own `--help` (`--maintenance --help`, `--service --help`) lists the codes of that command |
 | **Init scripts** | SysV and OpenRC init scripts follow the LSB action codes: `status` returns `0` running and `3` not running, and an unknown action prints the usage to stderr and returns `2` |
 | **Scripts** | `0` every check passed; `1` one or more checks failed (the script runs every check, then exits `1` and names the count: a failure is never only printed); `2` usage; `69` the script cannot run here (no Docker, Incus, hypervisor or `/dev/kvm`), with the reason on stderr |
 | **SKIP** | One check that cannot run in this environment (for example no outbound network) prints `SKIP: {reason}` on stderr and does not fail; the opt-in `REQUIRE_*=1` variable of that check turns the skip into a failure. A whole script that cannot run at all exits `69`, never `0` |
@@ -11741,13 +11741,13 @@ Service Management:
 --maintenance CMD                      - Maintenance operations (run --maintenance --help for details)
 --update [CMD]                         - Check/perform updates (run --update --help for details)
 
+Run '{project_name} <flag> --help' (for example `--service --help`) for detailed help on any command flag.
+
 Exit Codes (0 success, 1 error, 2 usage; the codes above 2 this binary can return):
 65  invalid input data              66  input not found
 69  service unavailable             74  I/O error
 75  temporary failure, retry        77  permission denied
 78  configuration cannot be used
-
-Run '{project_name} <flag> --help' (for example `--service --help`) for detailed help on any command flag.
 ```
 
 ## Directory Flags
@@ -15127,47 +15127,64 @@ func logError(ctx context.Context, err *AppError) {
 | 5 | 8s | 15s |
 | Max | 30s | - |
 
-**Retry scope.** Only idempotent operations are retried automatically (`GET`, `HEAD`, `PUT`, `DELETE`, and any call that carries an idempotency key the receiver honors, such as a webhook delivery id). A non-idempotent `POST` (an email send, a notification delivery without a delivery id) is retried only when the request provably never reached the peer (DNS failure, connection refused, TLS failure before the request is written); a timeout or reset after the request was sent is never retried blindly, because the effect may already have happened. Other 4xx answers are never retried; the exceptions are `408` and `429` (retried, honoring `Retry-After`), which the webhook failure rules below also treat as retryable.
+**Retry scope.** Only idempotent operations are retried automatically (`GET`, `HEAD`, `PUT`, `DELETE`, and any call that carries an idempotency key the receiver honors, such as a webhook delivery id). A non-idempotent `POST` (an email send, a notification delivery without a delivery id) is retried only when the request provably never reached the peer (DNS failure, connection refused, TLS failure before the request is written); a timeout or reset after the request was sent is never retried blindly, because the effect may already have happened. **One retry set everywhere.** A failure is retried only when it is a network error (DNS failure, connection refused or reset before a response, TLS failure, timeout) or the HTTP status `408`, `429`, `502`, `503` or `504`; every other status is final (no other 4xx, no `500`, no `501`). `server.retry` is the number of retries after the first attempt (`3` means at most 4 attempts, which uses rows 1 to 4 of the table above). The wait before retry n is `server.retry_delay` times 2^(n-1), capped at 30 seconds, with jitter (a random wait between half and the full computed value). A `Retry-After` header (seconds or an HTTP date) replaces the computed wait; a wait that would pass the context deadline ends the call at once with the last error. The retry helper never parses error text: the caller returns an error type that carries the status and the parsed `Retry-After` (`HTTPStatusError{Status, RetryAfter}` found with `errors.As` in Go; the `is_retryable` and `retry_after` methods of the `IsRetryable` trait in Rust). The webhook failure rules below keep their own longer schedule over this set plus every `5xx`.
 
 ```go
-func withRetry(ctx context.Context, fn func() error) error {
-    backoff := []time.Duration{0, 1*time.Second, 2*time.Second, 4*time.Second, 8*time.Second}
-    maxBackoff := 30 * time.Second
-
-    var lastErr error
-    for attempt := 0; attempt < len(backoff); attempt++ {
-        if attempt > 0 {
-            wait := backoff[attempt]
-            if wait > maxBackoff {
-                wait = maxBackoff
-            }
-            select {
-            case <-ctx.Done():
-                return ctx.Err()
-            case <-time.After(wait):
-            }
-        }
-
-        if err := fn(); err != nil {
-            if !isRetryable(err) {
-                return err
-            }
-            lastErr = err
-            continue
-        }
-        return nil
-    }
-    return lastErr
+// HTTPStatusError is returned by an HTTP caller so the helper sees the status and Retry-After
+type HTTPStatusError struct {
+    Status     int
+    RetryAfter time.Duration
 }
 
-func isRetryable(err error) bool {
-    // Network errors, timeouts, 503s are retryable
-    // 4xx errors are NOT retryable
-    return errors.Is(err, context.DeadlineExceeded) ||
-           errors.Is(err, syscall.ECONNREFUSED) ||
-           isHTTPStatus(err, 503)
+func (e *HTTPStatusError) Error() string { return fmt.Sprintf("http status %d", e.Status) }
+
+// isRetryable reports whether err is in the retry set and the Retry-After it carried (0 when none)
+func isRetryable(err error) (bool, time.Duration) {
+    var he *HTTPStatusError
+    if errors.As(err, &he) {
+        switch he.Status {
+        case 408, 429, 502, 503, 504:
+            return true, he.RetryAfter
+        }
+        return false, 0
+    }
+    var ne net.Error
+    return errors.As(err, &ne) || errors.Is(err, syscall.ECONNREFUSED) || errors.Is(err, syscall.ECONNRESET), 0
+}
+
+// withRetry makes one attempt plus up to retries more (server.retry); delay is server.retry_delay
+func withRetry(ctx context.Context, retries int, delay time.Duration, fn func() error) error {
+    const maxBackoff = 30 * time.Second
+    var err error
+    for attempt := 0; attempt <= retries; attempt++ {
+        if err = fn(); err == nil {
+            return nil
+        }
+        retry, retryAfter := isRetryable(err)
+        if !retry || attempt == retries {
+            return err
+        }
+        wait := delay << attempt
+        if wait > maxBackoff || wait <= 0 {
+            wait = maxBackoff
+        }
+        wait = wait/2 + rand.N(wait/2+1)
+        if retryAfter > 0 {
+            wait = retryAfter
+        }
+        if dl, ok := ctx.Deadline(); ok && time.Until(dl) < wait {
+            return err
+        }
+        select {
+        case <-ctx.Done():
+            return ctx.Err()
+        case <-time.After(wait):
+        }
+    }
+    return err
 }
 ```
+
 
 ---
 
@@ -16236,7 +16253,7 @@ The root secret all other derived material hangs off. Without it, in-flight HMAC
 |-----|--------|------|
 | Password hash | Argon2id, 32-byte output | Stays |
 | Encryption at rest | AES-256-GCM | Stays; no AES-128 and no 128-bit key for anything that must last |
-| Hashes and checksums | SHA-256 and longer | Stays; no SHA-1 and no MD5 (the SHA-1 fingerprint of an OpenPGP v4 key is the one inherited exception) |
+| Hashes and checksums | SHA-256 and longer | Stays; no SHA-1 and no MD5 (two inherited exceptions, both fixed by the OpenPGP protocols: the SHA-1 fingerprint of an OpenPGP v4 key, and the Web Key Directory file name of the well-known table; each is an identifier or a file name, never an integrity or authentication check) |
 | HMAC, tokens, secrets | HMAC-SHA-256, 32 random bytes | Stays; no truncation below 256 bits |
 
 **Public-key uses.** Every use of RSA, elliptic curves or Diffie-Hellman in this specification, its quantum risk and what the template requires now:
@@ -16791,7 +16808,7 @@ func extractContextFromPath(path string) (*Context, error) {
 | `/.well-known/oauth-protected-resource` | When defined | Project enables OAuth for MCP or its API (PART 11 → "MCP Endpoint") | Dynamic handler, built per request | `application/json` | RFC 9728 resource metadata: `resource` (the canonical MCP URL), `authorization_servers` (the project's configured issuer URLs) and `bearer_methods_supported: ["header"]`; the `401` challenge's `resource_metadata` parameter points here |
 | `/.well-known/oauth-authorization-server` | When defined | Project is itself an OAuth authorization server (and not an OIDC provider) | Dynamic handler, built per request | `application/json` | RFC 8414 issuer metadata; MUST stay disabled for projects that only use static tokens or are OAuth clients |
 | `/.well-known/gpc.json` | When defined | Project honors the Global Privacy Control signal (PART 11 → privacy and consent) | Generated | `application/json` | `{"gpc": true, "lastUpdate": "{build date}"}`; the date is the ISO 8601 date of the running build; served only while the signal is actually honored |
-| `/.well-known/openpgpkey/hu/{hash}` and `/.well-known/openpgpkey/policy` | When defined | The security PGP key exists and the security contact address is at the served host | Generated from the stored public key | `application/octet-stream` (key), empty body (policy) | Web Key Directory, direct method: `{hash}` is the z-base-32 SHA-1 of the lowercased local part of that address; no other address is ever answered |
+| `/.well-known/openpgpkey/hu/{hash}` and `/.well-known/openpgpkey/policy` | When defined | The security PGP key exists and the security contact address is at the served host | Generated from the stored public key | `application/octet-stream` (key), empty body (policy) | Web Key Directory, direct method: `{hash}` is the z-base-32 encoding (the 32-character alphabet `ybndrfg8ejkmcpqxot1uwisza345h769`, no padding) of the SHA-1 of the UTF-8 octets of the local part of that address, with only the ASCII letters `A`-`Z` lowercased and every other octet unchanged (the domain is not hashed, no `+tag` or dot is removed); this is the hash of the Web Key Directory protocol itself, one of the two SHA-1 exceptions of the hash rule ("Post-Quantum Readiness"), and the key's own signatures, not the hash, protect its content. The optional `l` query parameter is ignored: only the hash selects the key. No other address is ever answered |
 | `/.well-known/openid-configuration` | When defined | Project itself is an OIDC provider in `IDEA.md` | Dynamic handler | `application/json` | Provider metadata; MUST NOT exist for OIDC client-only apps |
 | `/.well-known/assetlinks.json` | When defined | Android App Links / native credential association is enabled | Config or file-backed | `application/json` | Android digital asset links |
 | `/.well-known/apple-app-site-association` | When defined | Apple Universal Links / WebCredentials / App Clips are enabled | Config or file-backed | `application/json` | Apple app/site association file; no `.json` suffix |
@@ -18831,7 +18848,13 @@ if !subtle.ConstantTimeCompare([]byte(got), []byte(want)) {
 }
 ```
 
-**Inbound webhooks (only the receivers IDEA.md declares).** The template defines no inbound route; a receiver that IDEA.md names (a CI or git-host event, for example) follows this contract and its own request and response contract ("Routes that only IDEA.md names"). The per-webhook route is `POST /hooks/{webhook_id}` unless IDEA.md names another path for the receiver (for example `/api/{api_version}/webhooks/{provider}/{webhook_id}`). A named per-webhook path changes only where the route is mounted, never the model: it always ends in `{webhook_id}`, and a `{provider}` segment only selects the signature scheme below and must equal the provider stored with the webhook (otherwise `404`). The route is unauthenticated by session and exempt from CSRF like every machine route: `{webhook_id}` is an opaque random identifier that selects the webhook, its owning account and its secret, never anything read from the body. There are two shapes, and every secret belongs to exactly one webhook, never to `server.yml` and never to a code constant. **Per webhook** (`.../{webhook_id}`, for receivers that several accounts register): a row per webhook with its owner and secret, created, rotated and revoked through the routes IDEA.md declares with their full contract; a per-webhook receiver whose IDEA.md names no such registration is not built, and the gap is reported like any incomplete route ("Routes that only IDEA.md names"). **One per provider** (`/api/{api_version}/webhooks/{provider}`, with no `{webhook_id}`): the installation has ONE webhook for that provider, `{provider}` selects the webhook, its signature scheme and its secret, and its owner is the installation (the Server Admins), never an account. Its secret is the project-specific secret `webhooks.{provider}.secret` of `secrets.yml` ("Secrets File"): generated by the server at start when absent (32 random bytes), rotated or revoked by blanking the key and restarting, shared by every node of a cluster like every key of that file, and compared in constant time; the route answers `404` until the secret exists. IDEA.md need declare no registration routes for this shape, only the provider and its events. The secret is 32 random bytes generated by the server, shown once at creation and stored as an `enc:v1:` value with the webhook row, never in a log or a response afterwards. Verification runs on the RAW body bytes before any parsing and compares in constant time: GitHub `X-Hub-Signature-256` (`sha256=` plus the hex HMAC-SHA256 of the body), Gitea and Forgejo `X-Gitea-Signature` or `X-Forgejo-Signature` (the hex HMAC-SHA256 of the body), GitLab `X-Gitlab-Token` (equal to the secret); any other provider uses its documented scheme as declared in IDEA.md. The body is at most 1 MiB (`413`) and its type is `application/json` (`415`). A delivery id header (`X-GitHub-Delivery`, `X-Gitea-Delivery`, `X-Forgejo-Delivery` or `X-Gitlab-Event-UUID`) is remembered for 24 hours and a repeat answers `200` without being processed again. Answers: `404` for an unknown `{webhook_id}`, `401` with an empty body for a missing or wrong signature, `202` once the event is queued; the limits of the failed-authentication class apply per IP and per webhook. Rotation creates a new secret and keeps the previous one valid for 10 minutes; revoking deletes the webhook and later deliveries answer `404`. A rejected delivery is audited as `webhook.inbound_rejected` with the reason and the webhook id, never the body or the signature.
+**Inbound webhooks (only the receivers IDEA.md declares).** The template defines no inbound route; a receiver that IDEA.md names (a CI or git-host event, for example) follows this contract and its own request and response contract ("Routes that only IDEA.md names"). The per-webhook route is `POST /hooks/{webhook_id}` unless IDEA.md names another path for the receiver (for example `/api/{api_version}/webhooks/{provider}/{webhook_id}`). A named per-webhook path changes only where the route is mounted, never the model: it always ends in `{webhook_id}`, and a `{provider}` segment only selects the signature scheme below and must equal the provider stored with the webhook (otherwise `404`). The route is unauthenticated by session and exempt from CSRF like every machine route. There are two shapes; every secret belongs to exactly one webhook and never to `server.yml` or a code constant.
+
+**Per webhook** (`.../{webhook_id}`, for receivers that several accounts register): `{webhook_id}` is an opaque random identifier that selects the webhook, its owning account and its secret, never anything read from the body. The secret is 32 random bytes generated by the server, shown once at creation and stored as an `enc:v1:` value in the webhook's row, never in a log or a response afterwards. IDEA.md declares the creation, rotation and revocation routes with their full contract; a per-webhook receiver whose IDEA.md names no such registration is not built, and the gap is reported like any incomplete route ("Routes that only IDEA.md names"). Rotation creates a new secret and keeps the previous one valid for 10 minutes; revoking deletes the webhook, and later deliveries and an unknown `{webhook_id}` answer `404`.
+
+**One per provider** (`/api/{api_version}/webhooks/{provider}`, with no `{webhook_id}`): the installation has ONE webhook for that provider; `{provider}` selects the webhook, its signature scheme and its secret, and its owner is the installation (the Server Admins), never an account. The secret is the project-specific secret `webhooks.{provider}.secret` of `secrets.yml` ("Secrets File"), its ONLY storage: the server generates it at start when the key is absent (32 random bytes), so the route is live from the first start; it is read only from `secrets.yml` as root (no API, page or log ever shows it), is shared by every node of a cluster like every key of that file, and is compared in constant time. Rotation and the revocation of a leaked value are the same step: blank the key and restart; the new value replaces the old one at that restart with no grace period, so the provider's configuration is updated right after. A `{provider}` that IDEA.md does not name answers `404`. IDEA.md declares no registration routes for this shape, only the provider and its events.
+
+**Both shapes.** Verification runs on the RAW body bytes before any parsing and compares in constant time: GitHub `X-Hub-Signature-256` (`sha256=` plus the hex HMAC-SHA256 of the body), Gitea and Forgejo `X-Gitea-Signature` or `X-Forgejo-Signature` (the hex HMAC-SHA256 of the body), GitLab `X-Gitlab-Token` (equal to the secret); any other provider uses its documented scheme as declared in IDEA.md. The body is at most 1 MiB (`413`) and its type is `application/json` (`415`). A delivery id header (`X-GitHub-Delivery`, `X-Gitea-Delivery`, `X-Forgejo-Delivery` or `X-Gitlab-Event-UUID`) is remembered for 24 hours and a repeat answers `200` without being processed again. Answers: `401` with an empty body for a missing or wrong signature and `202` once the event is queued; the limits of the failed-authentication class apply per IP and per webhook (per provider in the one-per-provider shape). A rejected delivery is audited as `webhook.inbound_rejected` with the reason and the webhook id (the provider in the one-per-provider shape), never the body or the signature.
 
 **Failure handling:** a `2xx` answer is delivered. A timeout, a connection error, `408`, `429` and every `5xx` answer are retried with exponential backoff (1m, 5m, 15m, 1h, 6h, 24h — then drops); a `Retry-After` longer than the next step delays that attempt. Every other answer (`3xx` and the remaining `4xx`, for example `400`, `401`, `403`, `404`, `410`, `422`) is permanent: it is not retried and is logged at once as `notify.webhook_failed`. Retries reuse the same `X-Webhook-ID` so the receiver can dedupe. Permanent failures are logged as `notify.webhook_failed`, rate-limited per `{role}.{transport}` (at most one line per minute for each), because a background delivery has no request IP; a broken receiver therefore never floods the logs.
 
@@ -21903,7 +21926,7 @@ func renderNoJSHTML(w http.ResponseWriter, data interface{}) {
 | Rule | Description |
 |------|-------------|
 | **Sync with project** | Both MUST reflect current project API at all times |
-| **Sync with each other** | Both describe the same API: GraphQL is query-only (reads, per the route contract), so every public read operation a client may call appears in both. GraphQL has no authentication context and carries public data only: owner, operator and token-gated reads exist in REST only. In particular, operator-only `alerts` and token-gated `alert(manageToken:)` and `alertFeed(rssToken:)` are not GraphQL fields. GraphQL responses containing public data use the public API cache policy (`public, max-age=30`); the route does not require `private, no-store`. Write operations (POST, PUT, PATCH, DELETE) exist in REST and Swagger only. Not every read is a GraphQL field: a route declared `Binary` (an image or a file, which a GraphQL response cannot carry) appears as its metadata and URL only, and the `service`-auth routes and the routes with `Internal` set (metrics, debug) are in neither GraphQL nor MCP (the GraphQL endpoint's own `GET /api/{api_version}/server/graphql` is the transport, never a field: a field for it would call itself) GraphQL cannot declare keys that vary per project, so the health `checks` and `stats` objects (including their dynamic dataset, dependency and project keys) are exposed as lists of `{name, status, message}` and `{name, value}` entries on a single `health` query field; each REST key becomes one entry whose `name` is that key. |
+| **Sync with each other** | Both describe the same API: GraphQL is query-only (reads, per the route contract), so every public read operation a client may call appears in both. GraphQL has no authentication context and carries public data only: owner, operator and token-gated reads exist in REST only. In particular, operator-only `alerts` and token-gated `alert(manageToken:)` and `alertFeed(rssToken:)` are not GraphQL fields. A GraphQL response follows the REST split ("HTTP Cache Headers"): it uses the public policy (`public, max-age=30`) only when every field it returns is identical for every visitor, and it is `private, no-store` when it contains the `health` field (its `uptime` and `timestamp` differ per request) or any other per-request value; a query that mixes both is `private, no-store`. Write operations (POST, PUT, PATCH, DELETE) exist in REST and Swagger only. Not every read is a GraphQL field: a route declared `Binary` (an image or a file, which a GraphQL response cannot carry) appears as its metadata and URL only, and the `service`-auth routes and the routes with `Internal` set (metrics, debug) are in neither GraphQL nor MCP (the GraphQL endpoint's own `GET /api/{api_version}/server/graphql` is the transport, never a field: a field for it would call itself) GraphQL cannot declare keys that vary per project, so the health `checks` and `stats` objects (including their dynamic dataset, dependency and project keys) are exposed as lists of `{name, status, message}` and `{name, value}` entries on a single `health` query field; each REST key becomes one entry whose `name` is that key. |
 | **GraphQL mapping (the contract for every public read)** | Each public read operation is ONE `Query` field, derived the same way for every route so the schema is predictable. **Name:** the route's `operationId` (required and unique in the OpenAPI document) in lowerCamelCase with a leading `get`, `list`, `read` or `fetch` removed (`getHealth` is `health`, `listItems` is `items`, `getItem` is `item`); a collision, or a removal that would leave an empty name, keeps the verb (an operationId of just `get` is the field `get`). **Health exception:** every public health read (`/healthz`, `/api/{api_version}/server/healthz` and their aliases, whatever their operationIds) is the ONE `health` field, whose result is the bare health payload of `GET /api/{api_version}/server/healthz` (the health response has no `{ "ok", "data" }` envelope, so nothing is unwrapped) with `checks` and `stats` as the entry lists described above; no other field is derived from a health route. **State-changing GET exception:** the sanctioned GETs that write the visitor's preference cookies (`GET /server/preferences/sync/import` and its API mirror) are never fields, because a GraphQL query never mutates. **Personalized read exception:** a GET whose result depends on the requesting visitor's own cookies (`GET /server/preferences`, `GET /server/preferences/sync` and their API mirrors) is never a field, because GraphQL carries public data only and its responses are cached as `public`. **Arguments:** every path and query parameter is an argument with the same name in lowerCamelCase and the type of its OpenAPI schema; required ones are non-null. **Result:** the `data` object of the response, typed from the OpenAPI response schema (an object is a GraphQL object type, an array a list, with the same field names in lowerCamelCase; a map whose keys are data rather than a fixed schema, OpenAPI `additionalProperties`, is a list of `{ key, value }` entries in key order, `key: String!` and `value` typed from the map's value schema, the same pattern as the health `checks` and `stats` lists; no JSON scalar is used). **Scalars:** an OpenAPI `integer` of format `int64` or `uint64` is the output-only custom scalar `Int64` or `UInt64`, serialized as a JSON number (a 32-bit GraphQL `Int` would overflow); `int32` and an unformatted integer are `Int`; `number` is `Float`. **Open or mixed schemas:** an OpenAPI schema of `any`, free-form `object` or a heterogeneous array is never exposed through a JSON scalar: the response is normalized to one fixed OpenAPI model first, and a `oneOf` of object schemas that the document declares with a discriminator becomes a GraphQL union; a read whose result stays arbitrary JSON is a `Document` row, not a field. The `{ "ok", "data" }` envelope is not part of the result. **Errors:** a failure is a GraphQL error whose `extensions.code` is the REST error code and whose `extensions.status` is the HTTP status, with the field `null`. **Where declared:** the template's public reads follow this rule and need no table here (a template read that matches one of the reasons below, such as `GET /server/contact`, or the OpenAPI JSON, is not a field); each project-defined public read lists its field in the IDEA.md `### API routes` inventory (a `GraphQL field` column, or `-` for a read that is not a field, with the reason: `Binary`, `service` auth, `Internal`, `Authenticated` (an owner, operator or token-gated read, which GraphQL never carries), `Transport` (the GraphQL endpoint's own GET route, which is the transport itself and has no field) `Cookie write` (a sanctioned GET that writes preference cookies) `Personalized` (a read whose result depends on the visitor's own cookies) `Redirect` (a GET whose only documented response is a `3xx` redirect, a project route that only redirects; the trailing-slash `/api/{api_version}/` is not a route at all, PART 16 normalization answers it, and `GET /api/{api_version}` itself returns data and IS a field), `Document` (an API description document, the OpenAPI JSON and the GraphQL schema, whose content is a schema of arbitrary JSON rather than typed data), `Compatibility` (a third-party compatibility path, whose body is the other service's native format) or `Stateful` (a read that issues a one-use value such as a form token or a CAPTCHA challenge, which is never cacheable as `public`, for example `GET /server/contact`)). The generated `schema.graphql` is compared with this derivation by the drift test, so a read without its field, or a field with no read, fails the build |
 | **Auto-generated** | Both specs generated from code (annotations, comments, or schema) |
 | **Never manual** | NEVER manually edit the generated OpenAPI JSON or generated GraphQL output (code-first: the schema built from the code; schema-first: the generated Go types). In schema-first the hand-written `schema.graphqls` is the one source and IS edited |
@@ -25552,7 +25575,7 @@ No other stylesheet is written by hand: a project never adds a file per page. Th
 | `.grid` | Responsive columns, no media query: `repeat(auto-fit, minmax(min(var(--grid-min), 100%), 1fr))` | `--grid-min` (default `16rem`) |
 | `.section-card` | Card surface (`--color-bg-card`), `--radius-lg`, padding `--space-6`, declares `container-type: inline-size` | `.section-card--flush` removes padding for tables |
 | `.page-header` | The `<h1>` block with the optional back link: its `<h1>` carries `.page-title` and the optional lead paragraph `.page-lead` | `.page-header--hero`: the homepage lead, with a larger title and more space ("Shared Patterns") |
-| `.breadcrumb` | The back link of a sub-page: one link to its hub, above the `<h1>` | none |
+| `.breadcrumb` | The back link of a sub-page (one link to its hub) or the admin trail, above the `<h1>`; defined per area by the "Back link" rule of the page shell | none |
 | `.form-actions` | The action row of a form: a `.cluster` that is followed by `--space-6` | none |
 | `.table-wrapper` | Horizontal scroll container for a table | none |
 
@@ -31646,7 +31669,7 @@ func trackingScript(r *http.Request) template.HTML {
 |------|--------|
 | **Container** | `.container` plus ONE width modifier: `container-sm` (forms, 40rem), `container-md` (default, 56rem) or `container-lg` (data tables, 72rem). A page never sets its own width |
 | **Headings** | Exactly one `<h1 class="page-title">`; one `<h2>` per card; `<h3>` inside a card; levels are never skipped; the page title is never repeated in a card |
-| **Back link** | Every sub-page has the `.breadcrumb` with one link to its hub (`← Preferences`, `← Help`), above the `<h1>`; the text is one translation key. Hubs have none |
+| **Back link** | The `.breadcrumb` sits above the `<h1>` and its text is translation keys. It is defined for three areas, and a page outside them has none: (1) the public hubs: every registered page below `/server/preferences` has ONE link to `/server/preferences` (`← Preferences`) and every one below `/server/help` ONE link to `/server/help` (`← Help`); (2) the account hub, when the project implements PART 34: `/users/settings` is the hub and has none, every page below it (`/users/settings/privacy`, `/users/settings/appearance`, the email, password and 2FA pages) has ONE link `← Account settings` to `/users/settings`; every other account page (the profile, the tokens, the sessions) is reached from the account menu and has none; (3) the admin pages: no page has a back link, the `.breadcrumb` holds the trail `Dashboard > {section} > {page}`, built by the layout from the route: `Dashboard` links to `/server/{admin_path}`, `{section}` is the first segment after `{admin_path}` (a name of `validAdminRootPaths`, shown as its sidebar group label) and links to the section's own page when the hierarchy lists one (`/server/{admin_path}/settings`) and is plain text otherwise (`/server/{admin_path}/network/`), and `{page}` is the current page (plain text); the admin's own pages `/server/{admin_path}/{admin_username}/*` use `Dashboard > {admin_username} > {page}` with the middle item plain text. The hubs themselves, the dashboard and every other page have none |
 | **Cards** | Content lives in `.section-card`, one concern per card, each labelled by its `<h2>` (`aria-labelledby`). No bare `<h2>` sections on the page background, no card inside a card, no card without a heading. This rule is for the `/server/*` pages only: the homepage `/` follows "Homepage Rendering" and never wraps the project's tool or its results in cards |
 | **Classes** | Only the shared theme classes (see "Shared Theme Classes"). A page never borrows a wrapper class from another page type (a help page is not a `search-section`, a preferences page is not a `paste-view`) and never invents a page-specific wrapper or a class that styles anything. A hook-only name is allowed: a semantic scope or content class such as `about-page`, `privacy-policy`, `tagline` or `key-point` that has NO rule of its own in any stylesheet (it exists for anchors, tests and readable markup; every look comes from the shared classes and components). A hook-only name is only ever ADDED to an element that already carries the catalog class giving it its look: no section, card, grid, button row or code block relies on a hook-only name for its layout, because nothing styles it ("Homepage Rendering") |
 | **Frontend rules** | The "HTML5 & CSS Over JavaScript", "CSS Rules", "JavaScript Rules", "Template Rules" and "CSRF" sections apply unchanged: semantic HTML5 first, no inline `style`, executable `<script>` body (the `application/ld+json` data block is the one exception) or `on*` handler, every state-changing form is a `POST` with the CSRF token, and the page is fully usable without JavaScript |
@@ -31772,7 +31795,7 @@ func trackingScript(r *http.Request) template.HTML {
 
 **Polish standard (what "uniform and professional" means, all measurable):** spacing only from the `--space-*` tokens and corners from the `--radius-*` tokens; one type scale; prose lines at most `70ch`; the same card padding, border and radius everywhere; destructive actions visually separate from safe ones and always behind a confirmation popover; sentence-case labels without trailing punctuation; the same word for the same thing on every page ("token", "revoke", "sync"); no layout shift on load; visible focus rings; contrast from the token pairs only; phone, tablet and desktop layouts defined per page type (one column on phones, content never wider than its container modifier).
 
-**Page conformance test (required, runs in CI).** For every registered page (see below) and every error page the test renders the HTML and asserts: exactly one `<main>` and one `<h1>`; the skip links come first; no inline `style` attribute, no `<style>` element, no executable `<script>` body (the one exception is the `<script type="application/ld+json">` structured-data block, which is data and is never executed), and no `on*` attribute; every `<img>` has `alt`; every form control has a label; every `POST` form carries `csrf_token`; every `<table>` has a `<thead>` and sits in `.table-wrapper`; every internal link resolves; the header contains only the elements allowed by "Header and Navigation Conformance"; no install wording or install control appears on any page except the `#install` card of `/server/help`; a sub-page has exactly one breadcrumb link to its hub and a hub has none. The same test asserts the `<body>` child order of "Body and Page-Chrome Conformance", that every header and drawer name of header rule 9 exists in the markup and has a CSS rule, that every drawer selector matches a rendered element, that no stylesheet selects a bare `header`, `footer`, `nav` or `main` element, and that no page is wider than a 320 px viewport. For a data page it also asserts the three side-column, label and command-block rules of the layout contract at 1024, 1200 and 1440 px. **The test works from the rendered page, never from a description or a screenshot:** it requests every registered page over HTTP (and in a headless browser for layout) and compares what comes back with the HTML example of the template section that defines the page, so a person never has to supply a screenshot for a defect to be found. For `/server/healthz` it asserts the "Health page rendering contract" (no `health.check.unknown` text, every finite key with its `health.check.{key}` and every dynamic kind with its `health.check_kind.{kind}`, no label without its emoji, every status cell with its icon and `status-*` class, the `dl.info-list` statistics, the `Refresh` link and, in the JavaScript run, the `auto-refresh` line with its `Pause` button, and no `<meta http-equiv="refresh">`); for every page it asserts the footer rows of "Default Application Footer" with their exact link labels (`About`, `Privacy`, `Terms`, `Help`, `API`, `Preferences`, the language name), and that an address row's icon link lies on the same line as its address, to its left in a left-to-right language, at 320, 768 and 1280 px.
+**Page conformance test (required, runs in CI).** For every registered page (see below) and every error page the test renders the HTML and asserts: exactly one `<main>` and one `<h1>`; the skip links come first; no inline `style` attribute, no `<style>` element, no executable `<script>` body (the one exception is the `<script type="application/ld+json">` structured-data block, which is data and is never executed), and no `on*` attribute; every `<img>` has `alt`; every form control has a label; every `POST` form carries `csrf_token`; every `<table>` has a `<thead>` and sits in `.table-wrapper`; every internal link resolves; the header contains only the elements allowed by "Header and Navigation Conformance"; no install wording or install control appears on any page except the `#install` card of `/server/help`; a sub-page of a hub has exactly one breadcrumb link to its hub, a hub has none, and an admin page has the trail of the "Back link" rule. The same test asserts the `<body>` child order of "Body and Page-Chrome Conformance", that every header and drawer name of header rule 9 exists in the markup and has a CSS rule, that every drawer selector matches a rendered element, that no stylesheet selects a bare `header`, `footer`, `nav` or `main` element, and that no page is wider than a 320 px viewport. For a data page it also asserts the three side-column, label and command-block rules of the layout contract at 1024, 1200 and 1440 px. **The test works from the rendered page, never from a description or a screenshot:** it requests every registered page over HTTP (and in a headless browser for layout) and compares what comes back with the HTML example of the template section that defines the page, so a person never has to supply a screenshot for a defect to be found. For `/server/healthz` it asserts the "Health page rendering contract" (no `health.check.unknown` text, every finite key with its `health.check.{key}` and every dynamic kind with its `health.check_kind.{kind}`, no label without its emoji, every status cell with its icon and `status-*` class, the `dl.info-list` statistics, the `Refresh` link and, in the JavaScript run, the `auto-refresh` line with its `Pause` button, and no `<meta http-equiv="refresh">`); for every page it asserts the footer rows of "Default Application Footer" with their exact link labels (`About`, `Privacy`, `Terms`, `Help`, `API`, `Preferences`, the language name), and that an address row's icon link lies on the same line as its address, to its left in a left-to-right language, at 320, 768 and 1280 px.
 
 ### Preferences and Help Hubs (page registry)
 
@@ -34456,7 +34479,7 @@ metrics:
 
 | Label | Values | Notes |
 |-------|--------|-------|
-| `method` | `GET`, `POST`, `PUT`, `DELETE`, `PATCH`, `OPTIONS`, `HEAD` | HTTP method |
+| `method` | `GET`, `POST`, `PUT`, `DELETE`, `PATCH`, `OPTIONS`, `HEAD`, `OTHER` | HTTP method; any other method (`TRACE`, `CONNECT`, an extension or a malformed token) is counted as `OTHER`, never as its raw value, so a client cannot create new series |
 | `path` | Normalized path | UUIDs/IDs replaced with `:id` |
 | `status` | `200`, `201`, `400`, `401`, `404`, `500`, etc. | HTTP status code |
 
@@ -37197,6 +37220,9 @@ Current status:
   State:      running / stopped / disabled
   Auto-start: enabled / disabled
   PID:        {pid} (if running)
+
+Exit Codes (0 success, 1 error, 2 usage; the codes above 2 this command can return):
+69  service manager unavailable     77  permission denied
 ```
 
 ## Maintenance Help Output
@@ -37268,6 +37294,12 @@ Examples:
   {project_name} --maintenance update yes
   {project_name} --maintenance mode development
   {project_name} --maintenance setup
+
+Exit Codes (0 success, 1 error, 2 usage; the codes above 2 this command can return):
+65  invalid input data              66  input not found
+69  service unavailable             74  I/O error
+75  temporary failure, retry        77  permission denied
+78  configuration cannot be used
 ```
 
 ## Shell Help Output
@@ -50302,7 +50334,7 @@ func enforcePrivate(path string, mode os.FileMode) error {
 - **"No REST API for Tor configuration" means no *public* REST API** — nothing under `/server/tor/*` is documented, versioned, advertised in `FeaturesInfo`, or reachable through `/api/{api_version}/**`. It is exactly as internal as `/server/metrics`, and it is authorized twice, matching the maintenance-command table: the request must come from loopback (below) AND carry the operator token, `Authorization: Bearer {server.token}`. The CLI sends that token: run as root it reads `server.token` from `secrets.yml`, otherwise the caller supplies it (the `server.token` OR root authorization of `--maintenance tor`); a missing or wrong token is the same `404` as a non-loopback peer.
 - **Loopback-gated, not public-gated**: handlers only accept requests whose immediate TCP peer is `127.0.0.1`/`::1` — same "trusted" address set as PART 12 → "Trusted Proxies". A request arriving from any other address is rejected (404, not 403 — the endpoint must not be discoverable).
 - **CLI resolution of the server's port**: identical to how `--status` locates the running server (the PID file `{pid_file}` of PART 3, native installs only, plus the configured bind port from `server.yml`/env; a containerized server writes no PID file, so the CLI probes `/server/healthz` instead) — no new discovery mechanism is introduced. The CLI always CONNECTS over loopback (`127.0.0.1`, then `::1`) on the configured port, never to the configured bind address, so the peer is loopback. A wildcard bind (`[::]`, `0.0.0.0`) already includes loopback; a server bound only to specific non-loopback addresses also binds the same port on `127.0.0.1` for its INTERNAL routes only (`/server/tor/*` and `/server/healthz`; every other path there is `404`), so the control channel works without widening the public listener.
-- **No running server**: `tor restart`/`regenerate`/`vanity start`/`vanity stop`/`vanity apply`/`import-keys` all require a live server (they mutate a process Tor owns); if no server is detected, exit 1 with `Error: no running server detected — start the server first`. `tor status`/`tor validate` MAY fall back to reading on-disk state (`{data_dir}/tor/site/hostname`, `{config_dir}/tor/torrc`) directly when no server is running, since those two are read-only.
+- **No running server**: `tor restart`/`regenerate`/`vanity start`/`vanity stop`/`vanity apply`/`import-keys` all require a live server (they mutate a process Tor owns); if no server is detected, exit `69` (`EX_UNAVAILABLE`) with one line on stderr printed through the i18n key `cli.tor.no_server`, whose English value is exactly `Error: no running server detected — start the server first`. The English text is the contract of the `en` locale (a test runs the command with `--lang en` and compares it byte for byte); every other locale translates the key like any other error, so the localization rule of "Output Streams & Exit Codes" holds without an exemption. `tor status`/`tor validate` MAY fall back to reading on-disk state (`{data_dir}/tor/site/hostname`, `{config_dir}/tor/torrc`) directly when no server is running, since those two are read-only.
 
 ### Control Endpoint Contracts
 
@@ -50316,11 +50348,12 @@ func enforcePrivate(path string, mode os.FileMode) error {
 | `POST /server/tor/regenerate` | `confirm` (bool, required `true`) | `onion_address` (the new address), `previous_address` | `VALIDATION_FAILED` (`confirm` not `true`), `SERVER_ERROR` |
 | `POST /server/tor/vanity/start` | `prefix` (string, required), `workers` (int, optional) | `202 Accepted`: `state` (`running`), `prefix`, `workers` | `VALIDATION_FAILED` (bad or too-long prefix, workers out of range), `CONFLICT` (a search is already running; `details.prefix` names it) |
 | `POST /server/tor/vanity/stop` | none | `stopped` (bool — `false` when no search was running), `candidates` (array of found addresses kept on disk) | — |
-| `POST /server/tor/vanity/apply` | `address` (string, optional prefix of one candidate), `confirm` (bool, required `true`) | `onion_address` (the applied address) | `VALIDATION_FAILED` (`confirm` not `true`), `NOT_FOUND` (no matching candidate), `CONFLICT` (ambiguous prefix; `details.candidates` lists them), `SERVER_ERROR` (hostname mismatch after restart) |
+| `POST /server/tor/vanity/apply` | `address` (string, optional prefix of one candidate), `confirm` (bool, required `true`) | `onion_address` (the applied address) | `VALIDATION_FAILED` (`confirm` not `true`), `VALIDATION_FAILED` with `details.field` `address` (no candidate matches it; the answer is never `404`, so it cannot be mistaken for the concealed rejection below), `CONFLICT` (ambiguous prefix; `details.candidates` lists them), `SERVER_ERROR` (hostname mismatch after restart) |
 | `POST /server/tor/import-keys` | `path` (string, absolute path to a key directory readable by the app user, required), `confirm` (bool, required `true`) | `onion_address` (the imported address) | `VALIDATION_FAILED` (`confirm` not `true`, path not absolute, key files missing or malformed), `SERVER_ERROR` |
 
 - **`confirm`** is the server-side half of the destructive-action confirmation: the CLI prompts the operator (or honors `--yes`), then sends `confirm: true`. A request without it never mutates anything
 - **Method mismatch** returns `404` like any non-loopback request, not `405` — the endpoint stays undiscoverable (see "Loopback-gated" above)
+- **How the CLI reads a `404`**: no `/server/tor/*` route answers `404` for any reason of its own (an unknown candidate is `VALIDATION_FAILED`, above), so the `404` is always the concealed rejection. The CLI connects over loopback and sends the right method, so after `GET /server/healthz` answered it can only mean the operator token was wrong or missing: it exits `77` with `Error: the operator token was rejected` (i18n key `cli.tor.token_rejected`). If `/server/healthz` itself does not answer, the exit is `69` as in "No running server". The server never tells the two rejection causes apart in the response.
 - **Secret key material never appears** in any request or response body; only addresses and file paths do
 
 ### Vanity Address Generation
@@ -53066,8 +53099,8 @@ func resolveYamlExtension(path string) string {
 | `server.primary` | `""` | `--server` | `{PROJECT_NAME}_SERVER_PRIMARY`, `DOMAIN` + `PORT` | The server URL ("Server Address Resolution"); the flag saves it only while the key is empty |
 | `server.api_version` | `v1` | - | - | API version prefix; must match the server |
 | `server.timeout` | `30s` | - | `{PROJECT_NAME}_SERVER_TIMEOUT` | Request timeout |
-| `server.retry` | `3` | - | - | Retry attempts for a transient failure (network error, timeout, `429`, `502`, `503`, `504`) of an idempotent request ("Retry scope", PART 9); never a non-idempotent `POST` |
-| `server.retry_delay` | `1s` | - | - | Base of the exponential backoff: the wait doubles each attempt (`1s`, `2s`, `4s`, …) up to 30 seconds, with jitter; a `Retry-After` header wins |
+| `server.retry` | `3` | - | - | Retries after the first attempt (`3` means at most 4 attempts) of an idempotent request that failed with a network error or `408`, `429`, `502`, `503`, `504` ("Retry scope", PART 9); never a non-idempotent `POST` |
+| `server.retry_delay` | `1s` | - | - | Base of the exponential backoff: the wait before retry n is the delay times 2^(n-1), capped at 30 seconds, with jitter; a `Retry-After` header wins ("Retry scope", PART 9) |
 | `auth.token` | `""` | `--token` | `{PROJECT_NAME}_TOKEN`, `TOKEN` | API token; the flag saves it only under "Token validity and replacement" ("Authentication"), and an environment token is never saved |
 | `auth.token_file` | `""` | `--token-file` | - | File holding the token; a relative path resolves under `{config_dir}` |
 | `output.format` | `table` | `--format` | `{PROJECT_NAME}_OUTPUT_FORMAT` | `table`, `json` or `plain` |
@@ -53671,12 +53704,14 @@ Flags:
 
 Shells: completions for bash, zsh, fish, powershell, pwsh; init for those and also sh, dash, ksh (sh, dash and ksh have no programmable completion, so `completions` with them is a usage error, exit 2)
 
-Exit Codes (0 success, 1 error, 2 usage; the codes above 2 this binary can return):
-65  invalid input data              66  input not found
-69  server unreachable              77  permission denied or invalid token
-
 Run without arguments for interactive TUI mode.
 Run '{project_name}-cli <flag> --help' (for example `--shell --help`) for detailed help on any command flag.
+
+Exit Codes (0 success, 1 error, 2 usage; the codes above 2 this binary can return):
+65  invalid input data              66  input not found
+69  server unreachable              74  I/O error
+75  temporary failure, retry        77  permission denied or invalid token
+78  configuration cannot be used
 ```
 
 **If user renames binary:**
@@ -54492,6 +54527,8 @@ The CLI uses the shared codes of "Output Streams & Exit Codes":
 | 65 | Invalid input data (a value the server rejects as `VALIDATION_FAILED`, a malformed import file) |
 | 66 | Not found (the resource does not exist) |
 | 69 | Connection error (the server is unreachable) |
+| 74 | I/O error (an unreadable token file, a file that cannot be written) |
+| 75 | Temporary failure (a client update staged and waiting for the restart) |
 | 77 | Authentication or permission error (an invalid token, `401` or `403`) |
 | 78 | Configuration error (`cli.yml` is invalid or missing) |
 

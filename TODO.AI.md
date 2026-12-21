@@ -1095,6 +1095,9 @@ coverage before synchronizing the sitemap and user documentation.
   preserve the tracking ID; response-language regressions verify `?lang=`
   overrides a conflicting cookie and `Accept-Language` header for both
   email-delivery outcomes.
+  Operator debug JSON unavailable responses now use translated locale keys;
+  regressions verify query-language precedence for configuration, cache,
+  database, scheduler, route-inventory, and redaction failures.
   Backup creation and verification usage, status, errors, password guidance,
   progress, and results now use all six locales. A Spanish malformed-backup
   verification regression plus the CLI/i18n package tests pass in Docker.
