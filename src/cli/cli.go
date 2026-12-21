@@ -100,222 +100,347 @@ func Run(binaryName string, args []string, metadata BuildMetadata) int {
 }
 
 func run(binaryName string, args []string, metadata BuildMetadata, serviceContext context.Context, serviceReady chan struct{}) int {
+	return runWithStartupObserver(binaryName, args, metadata, serviceContext, serviceReady, nil)
+}
+
+func runWithStartupObserver(binaryName string, args []string, metadata BuildMetadata, serviceContext context.Context, serviceReady chan struct{}, observe func(startupPhase)) int {
 	cfg, action := ParseFlags(binaryName, args)
 	if action != actionRun {
 		return RunAction(binaryName, cfg, action, metadata)
 	}
+	return runStartup(binaryName, cfg, metadata, serviceContext, serviceReady, observe)
+}
+
+type startupPhase string
+
+const (
+	startupPhaseResolveContext startupPhase = "path_context_and_update_recovery"
+	startupPhasePreparePaths   startupPhase = "path_preparation"
+	startupPhaseDaemonize      startupPhase = "daemonization"
+	startupPhaseAudit          startupPhase = "audit_setup"
+	startupPhaseResolveListen  startupPhase = "port_address_resolution"
+	startupPhaseBindDrop       startupPhase = "bind_and_privilege_drop"
+	startupPhaseStartupLog     startupPhase = "startup_logging"
+	startupPhasePID            startupPhase = "pid_acquisition"
+	startupPhaseConfigLog      startupPhase = "full_config_and_logging"
+	startupPhaseServer         startupPhase = "server_start"
+)
+
+type startupPhaseStep struct {
+	name startupPhase
+	run  func() bool
+}
+
+type startupSequenceOps struct {
+	resolveContext func() bool
+	preparePaths   func() bool
+	daemonize      func() bool
+	audit          func() bool
+	resolveListen  func() bool
+	bindDrop       func() bool
+	startupLog     func() bool
+	pid            func() bool
+	configLog      func() bool
+	startServer    func() bool
+}
+
+func startupSequenceSteps(ops startupSequenceOps) []startupPhaseStep {
+	return []startupPhaseStep{
+		{name: startupPhaseResolveContext, run: ops.resolveContext},
+		{name: startupPhasePreparePaths, run: ops.preparePaths},
+		{name: startupPhaseDaemonize, run: ops.daemonize},
+		{name: startupPhaseAudit, run: ops.audit},
+		{name: startupPhaseResolveListen, run: ops.resolveListen},
+		{name: startupPhaseBindDrop, run: ops.bindDrop},
+		{name: startupPhaseStartupLog, run: ops.startupLog},
+		{name: startupPhasePID, run: ops.pid},
+		{name: startupPhaseConfigLog, run: ops.configLog},
+		{name: startupPhaseServer, run: ops.startServer},
+	}
+}
+
+func runStartupPhases(steps []startupPhaseStep, observe func(startupPhase)) bool {
+	for _, step := range steps {
+		if observe != nil {
+			observe(step.name)
+		}
+		if step.run != nil && !step.run() {
+			return false
+		}
+	}
+	return true
+}
+
+func runStartup(binaryName string, cfg *CLIConfig, metadata BuildMetadata, serviceContext context.Context, serviceReady chan struct{}, observe func(startupPhase)) int {
 	startupLanguage := maintenanceLanguage(cfg, nil)
 	return withBuildMetadata(metadata, func() (exitCode int) {
-		startedElevated := service.IsElevated()
-		cfg.ResolvedPaths = config.ResolvePaths(pathOverrides(cfg))
-		cfg.PathsResolved = true
-		startup := config.PeekStartupSettings(pathOverrides(cfg), startedElevated)
-		windowsUpdateAttempt := false
-		var windowsRollbackNotice map[string]string
-		if runtime.GOOS == "windows" {
-			executable, executableErr := os.Executable()
-			if executableErr != nil {
-				fmt.Fprintln(os.Stderr, startupText(startupLanguage, "staged_update_failed", map[string]string{"version": metadata.Version, "error": executableErr.Error()}))
-				return 1
-			}
-			var foundWindowsRollbackNotice bool
-			windowsRollbackNotice, foundWindowsRollbackNotice, executableErr = updater.ReadWindowsRollbackNotification(cfg.ResolvedPaths.DataDir)
-			if executableErr != nil {
-				fmt.Fprintln(os.Stderr, startupText(startupLanguage, "staged_update_failed", map[string]string{"version": metadata.Version, "error": executableErr.Error()}))
-				return 1
-			}
-			if !foundWindowsRollbackNotice {
-				windowsRollbackNotice = nil
-			}
-			windowsUpdateAttempt, executableErr = updater.PrepareWindowsUpdateStartup(executable, cfg.ResolvedPaths.DataDir, cfg.ResolvedPaths.ConfigDir, metadata.Version, startedElevated)
-			if executableErr != nil {
-				if errors.Is(executableErr, updater.ErrWindowsUpdateRecovered) {
-					return 0
-				}
-				fmt.Fprintln(os.Stderr, startupText(startupLanguage, "staged_update_failed", map[string]string{"version": metadata.Version, "error": executableErr.Error()}))
-				return 1
-			}
+		exitCode = -1
+		var (
+			startedElevated       bool
+			startup               config.StartupSettings
+			startupPlan           *server.StartupPlan
+			windowsUpdateAttempt  bool
+			windowsRollbackNotice map[string]string
+			startupUpdateFailure  map[string]string
+			configuredPort        string
+			generatedPort         bool
+			portSpec              string
+			address               string
+			closeLog              func()
+			releasePIDFile        func()
+			appConfig             *config.Config
+			logManager            *serverlogging.Manager
+		)
+		fail := func(key string, values map[string]string) bool {
+			fmt.Fprintln(os.Stderr, startupText(startupLanguage, key, values))
+			exitCode = 1
+			return false
 		}
-		var startupUpdateFailure map[string]string
-		if startedElevated && runtime.GOOS != "windows" {
-			failedVersion, updateErr := updater.ApplyStagedServerUpdate(cfg.ResolvedPaths.DataDir, cfg.ResolvedPaths.ConfigDir, metadata.Version, metadata.BuildEpoch, startup.UpdateBranch)
-			if updateErr != nil {
-				if failedVersion == "" {
-					failedVersion = "unknown"
-				}
-				startupUpdateFailure = map[string]string{"version": failedVersion, "reason": updateErr.Error()}
-				fmt.Fprintln(os.Stderr, startupText(startupLanguage, "staged_update_failed", map[string]string{"version": failedVersion, "error": updateErr.Error()}))
-			}
-		}
-		if cleanupErr := updater.CleanupServerRollbackSlot(cfg.ResolvedPaths.ConfigDir, startedElevated); cleanupErr != nil {
-			fmt.Fprintln(os.Stderr, startupText(startupLanguage, "rollback_cleanup_failed", map[string]string{"error": cleanupErr.Error()}))
-		}
-		startupPlan, err := server.PrepareStartupPaths(cfg.ResolvedPaths, startupLanguage)
-		if err != nil {
-			fmt.Fprintln(os.Stderr, startupText(startupLanguage, "paths_failed", map[string]string{"error": err.Error()}))
-			return 1
-		}
-		parentExited, err := app.DaemonizeIfRequested(cfg.DaemonSet, cfg.Daemon, startup.Daemonize, startupLanguage)
-		if err != nil {
-			startupPlan.Close()
-			fmt.Fprintln(os.Stderr, startupText(startupLanguage, "daemonize_failed", map[string]string{"error": err.Error()}))
-			return 1
-		}
-		if parentExited {
-			startupPlan.Close()
-			return 0
-		}
-		if err := server.PrepareStartupAuditLog(startupPlan, startup.AuditGroup, startup.AuditFilename); err != nil {
-			startupPlan.Close()
-			fmt.Fprintln(os.Stderr, startupText(startupLanguage, "audit_permissions_failed", map[string]string{"error": err.Error()}))
-			return 1
-		}
-		configuredPort := resolveStartupPort(cfg.Port, os.Getenv("PORT"), startup.Port, config.IsApplicationContainer())
-		generatedPort := configuredPort == "" || configuredPort == "0"
-		portSpec, err := completeStartupPort(configuredPort, config.IsApplicationContainer())
-		if err != nil {
-			startupPlan.Close()
-			fmt.Fprintln(os.Stderr, startupText(startupLanguage, "port_selection_failed", map[string]string{"error": err.Error()}))
-			return 1
-		}
-		address := cfg.Address
-		if address == "" {
-			address = os.Getenv("LISTEN")
-		}
-		if address == "" {
-			address = startup.Address
-		}
-		if address == "" {
-			address = "[::]"
-		}
-		if err := server.BindAndDropStartup(startupPlan, address, portSpec, startupLanguage); err != nil {
-			startupPlan.Close()
-			fmt.Fprintln(os.Stderr, startupText(startupLanguage, "startup_prepare_failed", map[string]string{"error": err.Error()}))
-			return 1
-		}
-		closeLog, err := initializeStartupLog(cfg.ResolvedPaths.LogDir, metadata.Version, startupLanguage)
-		if err != nil {
-			startupPlan.Close()
-			fmt.Fprintln(os.Stderr, startupText(startupLanguage, "logging_init_failed", map[string]string{"error": err.Error()}))
-			return 1
-		}
-		defer closeLog()
-		var releasePIDFile func()
-		if startup.PIDFile && cfg.ResolvedPaths.PIDFile != "" {
-			releasePIDFile, err = pidfile.Acquire(cfg.ResolvedPaths.PIDFile)
-			if err != nil {
+		closePlan := func() {
+			if startupPlan != nil {
 				startupPlan.Close()
-				fmt.Fprintln(os.Stderr, startupText(startupLanguage, "pidfile_failed", map[string]string{"error": err.Error()}))
-				return 1
-			}
-			defer releasePIDFile()
-		}
-		appConfig, err := BuildConfig(cfg, metadata)
-		if err != nil {
-			startupPlan.Close()
-			fmt.Fprintln(os.Stderr, startupText(startupLanguage, "config_build_failed", map[string]string{"error": err.Error()}))
-			return 1
-		}
-		if generatedPort {
-			appConfig.Server.Port = portSpec
-			if appConfig.RuntimeOverrides == nil {
-				appConfig.RuntimeOverrides = make(map[string]interface{})
-			}
-			appConfig.RuntimeOverrides["server.port.generated"] = true
-		}
-		if appConfig.Sources["server.logs.level"] == "" {
-			if appConfig.Server.Mode == "development" || appConfig.Server.Mode == "debug" {
-				appConfig.Server.Logs.Level = "debug"
-			} else {
-				appConfig.Server.Logs.Level = "info"
 			}
 		}
-		startupLanguage = maintenanceLanguage(cfg, appConfig)
-		logManager, err := serverlogging.New(appConfig)
-		if err != nil {
-			startupPlan.Close()
-			fmt.Fprintln(os.Stderr, startupText(startupLanguage, "logging_config_failed", map[string]string{"error": err.Error()}))
-			return 1
+		ops := startupSequenceOps{
+			resolveContext: func() bool {
+				startedElevated = service.IsElevated()
+				cfg.ResolvedPaths = config.ResolvePaths(pathOverrides(cfg))
+				cfg.PathsResolved = true
+				startup = config.PeekStartupSettings(pathOverrides(cfg), startedElevated)
+				if runtime.GOOS == "windows" {
+					executable, err := os.Executable()
+					if err != nil {
+						return fail("staged_update_failed", map[string]string{"version": metadata.Version, "error": err.Error()})
+					}
+					var found bool
+					windowsRollbackNotice, found, err = updater.ReadWindowsRollbackNotification(cfg.ResolvedPaths.DataDir)
+					if err != nil {
+						return fail("staged_update_failed", map[string]string{"version": metadata.Version, "error": err.Error()})
+					}
+					if !found {
+						windowsRollbackNotice = nil
+					}
+					windowsUpdateAttempt, err = updater.PrepareWindowsUpdateStartup(executable, cfg.ResolvedPaths.DataDir, cfg.ResolvedPaths.ConfigDir, metadata.Version, startedElevated)
+					if err != nil {
+						if errors.Is(err, updater.ErrWindowsUpdateRecovered) {
+							exitCode = 0
+							return false
+						}
+						return fail("staged_update_failed", map[string]string{"version": metadata.Version, "error": err.Error()})
+					}
+				}
+				if startedElevated && runtime.GOOS != "windows" {
+					failedVersion, err := updater.ApplyStagedServerUpdate(cfg.ResolvedPaths.DataDir, cfg.ResolvedPaths.ConfigDir, metadata.Version, metadata.BuildEpoch, startup.UpdateBranch)
+					if err != nil {
+						if failedVersion == "" {
+							failedVersion = "unknown"
+						}
+						startupUpdateFailure = map[string]string{"version": failedVersion, "reason": err.Error()}
+						fmt.Fprintln(os.Stderr, startupText(startupLanguage, "staged_update_failed", map[string]string{"version": failedVersion, "error": err.Error()}))
+					}
+				}
+				if err := updater.CleanupServerRollbackSlot(cfg.ResolvedPaths.ConfigDir, startedElevated); err != nil {
+					fmt.Fprintln(os.Stderr, startupText(startupLanguage, "rollback_cleanup_failed", map[string]string{"error": err.Error()}))
+				}
+				return true
+			},
+			preparePaths: func() bool {
+				var err error
+				startupPlan, err = server.PrepareStartupPaths(cfg.ResolvedPaths, startupLanguage)
+				if err != nil {
+					return fail("paths_failed", map[string]string{"error": err.Error()})
+				}
+				return true
+			},
+			daemonize: func() bool {
+				parentExited, err := app.DaemonizeIfRequested(cfg.DaemonSet, cfg.Daemon, startup.Daemonize, startupLanguage)
+				if err != nil {
+					closePlan()
+					return fail("daemonize_failed", map[string]string{"error": err.Error()})
+				}
+				if parentExited {
+					closePlan()
+					exitCode = 0
+					return false
+				}
+				return true
+			},
+			audit: func() bool {
+				if err := server.PrepareStartupAuditLog(startupPlan, startup.AuditGroup, startup.AuditFilename); err != nil {
+					closePlan()
+					return fail("audit_permissions_failed", map[string]string{"error": err.Error()})
+				}
+				return true
+			},
+			resolveListen: func() bool {
+				configuredPort = resolveStartupPort(cfg.Port, os.Getenv("PORT"), startup.Port, config.IsApplicationContainer())
+				generatedPort = configuredPort == "" || configuredPort == "0"
+				var err error
+				portSpec, err = completeStartupPort(configuredPort, config.IsApplicationContainer())
+				if err != nil {
+					closePlan()
+					return fail("port_selection_failed", map[string]string{"error": err.Error()})
+				}
+				address = cfg.Address
+				if address == "" {
+					address = os.Getenv("LISTEN")
+				}
+				if address == "" {
+					address = startup.Address
+				}
+				if address == "" {
+					address = "[::]"
+				}
+				return true
+			},
+			bindDrop: func() bool {
+				if err := server.BindAndDropStartup(startupPlan, address, portSpec, startupLanguage); err != nil {
+					closePlan()
+					return fail("startup_prepare_failed", map[string]string{"error": err.Error()})
+				}
+				return true
+			},
+			startupLog: func() bool {
+				var err error
+				closeLog, err = initializeStartupLog(cfg.ResolvedPaths.LogDir, metadata.Version, startupLanguage)
+				if err != nil {
+					closePlan()
+					return fail("logging_init_failed", map[string]string{"error": err.Error()})
+				}
+				return true
+			},
+			pid: func() bool {
+				if startup.PIDFile && cfg.ResolvedPaths.PIDFile != "" {
+					var err error
+					releasePIDFile, err = pidfile.Acquire(cfg.ResolvedPaths.PIDFile)
+					if err != nil {
+						closePlan()
+						return fail("pidfile_failed", map[string]string{"error": err.Error()})
+					}
+				}
+				return true
+			},
+			configLog: func() bool {
+				var err error
+				appConfig, err = BuildConfig(cfg, metadata)
+				if err != nil {
+					closePlan()
+					return fail("config_build_failed", map[string]string{"error": err.Error()})
+				}
+				if generatedPort {
+					appConfig.Server.Port = portSpec
+					if appConfig.RuntimeOverrides == nil {
+						appConfig.RuntimeOverrides = make(map[string]interface{})
+					}
+					appConfig.RuntimeOverrides["server.port.generated"] = true
+				}
+				if appConfig.Sources["server.logs.level"] == "" {
+					if appConfig.Server.Mode == "development" || appConfig.Server.Mode == "debug" {
+						appConfig.Server.Logs.Level = "debug"
+					} else {
+						appConfig.Server.Logs.Level = "info"
+					}
+				}
+				startupLanguage = maintenanceLanguage(cfg, appConfig)
+				logManager, err = serverlogging.New(appConfig)
+				if err != nil {
+					closePlan()
+					return fail("logging_config_failed", map[string]string{"error": err.Error()})
+				}
+				if appConfig.RuntimeOverrides == nil {
+					appConfig.RuntimeOverrides = make(map[string]interface{})
+				}
+				appConfig.RuntimeOverrides["startup.started_elevated"] = startedElevated
+				appConfig.RuntimeOverrides["startup.windows_update_attempt"] = windowsUpdateAttempt
+				if windowsRollbackNotice != nil {
+					appConfig.RuntimeOverrides["startup.windows_rollback_notice"] = windowsRollbackNotice
+				}
+				if startupUpdateFailure != nil {
+					appConfig.RuntimeOverrides["startup.update_failure"] = startupUpdateFailure
+				}
+				appConfig.RuntimeOverrides["logging.manager"] = logManager
+				appConfig.Server.Address = address
+				appConfig.RuntimeOverrides["server.daemonize.early_checked"] = true
+				appConfig.RuntimeOverrides["startup.pidfile.acquired"] = releasePIDFile != nil
+				return true
+			},
+			startServer: func() bool {
+				ctx := serviceContext
+				if ctx == nil {
+					var cancel context.CancelFunc
+					ctx, cancel = signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+					defer cancel()
+				}
+				runContext := ctx
+				var cancelUpdateWatchdog context.CancelFunc
+				if windowsUpdateAttempt {
+					runContext, cancelUpdateWatchdog = context.WithTimeout(ctx, 60*time.Second)
+					defer cancelUpdateWatchdog()
+				}
+				ready := serviceReady
+				if ready == nil {
+					ready = make(chan struct{})
+				}
+				var updateReadyErr chan error
+				if windowsUpdateAttempt {
+					updateReadyErr = make(chan error, 1)
+					go func() {
+						select {
+						case <-ready:
+							updateReadyErr <- updater.MarkWindowsUpdateReady(cfg.ResolvedPaths.DataDir, metadata.Version)
+						case <-runContext.Done():
+							updateReadyErr <- runContext.Err()
+						}
+					}()
+				}
+				runErr := app.RunWithStartup(runContext, appConfig, nil, ready, startupPlan)
+				if windowsUpdateAttempt {
+					if errors.Is(runContext.Err(), context.DeadlineExceeded) {
+						return fail("staged_update_failed", map[string]string{"version": metadata.Version, "error": "server readiness deadline expired"})
+					}
+					select {
+					case <-ready:
+						if err := <-updateReadyErr; err != nil {
+							return fail("staged_update_failed", map[string]string{"version": metadata.Version, "error": err.Error()})
+						}
+					default:
+						if cancelUpdateWatchdog != nil {
+							cancelUpdateWatchdog()
+						}
+						exitCode = 1
+						return false
+					}
+				}
+				if runErr != nil {
+					if errors.Is(runErr, server.ErrUpdateRestart) {
+						exitCode = 75
+						return false
+					}
+					return fail("run_failed", map[string]string{"error": runErr.Error()})
+				}
+				exitCode = 0
+				return false
+			},
 		}
 		defer func() {
-			if err := logManager.Close(); err != nil {
-				fmt.Fprintln(os.Stderr, startupText(startupLanguage, "logging_close_failed", map[string]string{"error": err.Error()}))
-				exitCode = 1
+			if logManager != nil {
+				if err := logManager.Close(); err != nil {
+					fmt.Fprintln(os.Stderr, startupText(startupLanguage, "logging_close_failed", map[string]string{"error": err.Error()}))
+					exitCode = 1
+				}
+			}
+			if releasePIDFile != nil {
+				releasePIDFile()
+			}
+			if closeLog != nil {
+				closeLog()
 			}
 		}()
-		if appConfig.RuntimeOverrides == nil {
-			appConfig.RuntimeOverrides = make(map[string]interface{})
+		runStartupPhases(startupSequenceSteps(ops), observe)
+		if exitCode < 0 {
+			exitCode = 1
 		}
-		appConfig.RuntimeOverrides["startup.started_elevated"] = startedElevated
-		appConfig.RuntimeOverrides["startup.windows_update_attempt"] = windowsUpdateAttempt
-		if windowsRollbackNotice != nil {
-			appConfig.RuntimeOverrides["startup.windows_rollback_notice"] = windowsRollbackNotice
-		}
-		if startupUpdateFailure != nil {
-			appConfig.RuntimeOverrides["startup.update_failure"] = startupUpdateFailure
-		}
-		appConfig.RuntimeOverrides["logging.manager"] = logManager
-		appConfig.Server.Address = address
-		if appConfig.RuntimeOverrides == nil {
-			appConfig.RuntimeOverrides = make(map[string]interface{})
-		}
-		appConfig.RuntimeOverrides["server.daemonize.early_checked"] = true
-		appConfig.RuntimeOverrides["startup.pidfile.acquired"] = releasePIDFile != nil
-		ctx := serviceContext
-		if ctx == nil {
-			var cancel context.CancelFunc
-			ctx, cancel = signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
-			defer cancel()
-		}
-		runContext := ctx
-		var cancelUpdateWatchdog context.CancelFunc
-		if windowsUpdateAttempt {
-			runContext, cancelUpdateWatchdog = context.WithTimeout(ctx, 60*time.Second)
-			defer cancelUpdateWatchdog()
-		}
-		ready := serviceReady
-		if ready == nil {
-			ready = make(chan struct{})
-		}
-		var updateReadyErr chan error
-		if windowsUpdateAttempt {
-			updateReadyErr = make(chan error, 1)
-			go func() {
-				select {
-				case <-ready:
-					updateReadyErr <- updater.MarkWindowsUpdateReady(cfg.ResolvedPaths.DataDir, metadata.Version)
-				case <-runContext.Done():
-					updateReadyErr <- runContext.Err()
-				}
-			}()
-		}
-		runErr := app.RunWithStartup(runContext, appConfig, nil, ready, startupPlan)
-		if windowsUpdateAttempt {
-			if errors.Is(runContext.Err(), context.DeadlineExceeded) {
-				fmt.Fprintln(os.Stderr, startupText(startupLanguage, "staged_update_failed", map[string]string{"version": metadata.Version, "error": "server readiness deadline expired"}))
-				return 1
-			}
-			select {
-			case <-ready:
-				if err := <-updateReadyErr; err != nil {
-					fmt.Fprintln(os.Stderr, startupText(startupLanguage, "staged_update_failed", map[string]string{"version": metadata.Version, "error": err.Error()}))
-					return 1
-				}
-			default:
-				if cancelUpdateWatchdog != nil {
-					cancelUpdateWatchdog()
-				}
-				return 1
-			}
-		}
-		if err := runErr; err != nil {
-			if errors.Is(err, server.ErrUpdateRestart) {
-				return 75
-			}
-			fmt.Fprintln(os.Stderr, startupText(startupLanguage, "run_failed", map[string]string{"error": err.Error()}))
-			return 1
-		}
-		return 0
+		return exitCode
 	})
 }
 

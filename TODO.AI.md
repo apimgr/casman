@@ -60,8 +60,10 @@ coverage before synchronizing the sitemap and user documentation.
   including the configured backup path. Focused startup tests, Docker binary
   integration, Darwin/FreeBSD server test cross-compilation, full wrapped
   `make test`, Go lint, and ShellCheck pass. The remaining startup work is an
-  order-sensitive test of the complete CLI sequence across every entry path,
-  plus native BSD runtime acceptance.
+  order-sensitive test of the complete CLI sequence across empty and
+  previous-release fixtures, using the production phase builder and fake
+  effects; immediate `--version` exits are verified to skip server startup.
+  Native BSD runtime acceptance remains open.
   The initial prescribed Docker `make test` gate passed on 2026-12-01 at
   62.9% coverage, including staticcheck, govulncheck, shell checks, and
   binary/API/Tor/I2P validation. The latest prescribed Docker `make test` run

@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net"
 	"net/http"
@@ -9,6 +10,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strconv"
 	"strings"
 	"testing"
@@ -1098,5 +1100,124 @@ func TestRunParsesArgumentsAndReturnsActionStatus(t *testing.T) {
 	}
 	if got := Run("casman", []string{"--invalid"}, BuildMetadata{}); got != 2 {
 		t.Fatalf("Run() for invalid flag = %d, want 2", got)
+	}
+}
+
+func TestStartupSequence_EmptyAndPreviousReleaseFixtures(t *testing.T) {
+	want := []startupPhase{
+		startupPhaseResolveContext,
+		startupPhasePreparePaths,
+		startupPhaseDaemonize,
+		startupPhaseAudit,
+		startupPhaseResolveListen,
+		startupPhaseBindDrop,
+		startupPhaseStartupLog,
+		startupPhasePID,
+		startupPhaseConfigLog,
+		startupPhaseServer,
+	}
+	for _, fixture := range []string{"empty", "previous-release"} {
+		t.Run(fixture, func(t *testing.T) {
+			root := t.TempDir()
+			if fixture == "previous-release" {
+				if err := os.MkdirAll(filepath.Join(root, "server.d"), 0755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(filepath.Join(root, "server.yml"), []byte("server:\n  port: 64000\n"), 0644); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(filepath.Join(root, "server.d", "legacy.yml"), []byte("server:\n  daemonize: false\n"), 0644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			observed := make([]startupPhase, 0, len(want))
+			effects := make([]startupPhase, 0, len(want))
+			fake := func(phase startupPhase, effect func() error) func() bool {
+				return func() bool {
+					if err := effect(); err != nil {
+						t.Errorf("fake %q effect: %v", phase, err)
+						return false
+					}
+					effects = append(effects, phase)
+					return true
+				}
+			}
+			noop := func() error { return nil }
+			ops := startupSequenceOps{
+				resolveContext: fake(startupPhaseResolveContext, func() error {
+					if fixture == "previous-release" {
+						_, err := os.Stat(filepath.Join(root, "server.yml"))
+						return err
+					}
+					return nil
+				}),
+				preparePaths: fake(startupPhasePreparePaths, func() error {
+					return os.MkdirAll(filepath.Join(root, "data", "logs"), 0700)
+				}),
+				daemonize: fake(startupPhaseDaemonize, noop),
+				audit: fake(startupPhaseAudit, func() error {
+					return os.WriteFile(filepath.Join(root, "data", "logs", "audit.log"), nil, 0600)
+				}),
+				resolveListen: fake(startupPhaseResolveListen, func() error {
+					if fixture == "previous-release" {
+						content, err := os.ReadFile(filepath.Join(root, "server.yml"))
+						if err != nil || !strings.Contains(string(content), "64000") {
+							return errors.New("previous release port was not available")
+						}
+					}
+					return nil
+				}),
+				bindDrop: fake(startupPhaseBindDrop, func() error {
+					return nil
+				}),
+				startupLog: fake(startupPhaseStartupLog, func() error {
+					return os.WriteFile(filepath.Join(root, "data", "logs", "server.log"), []byte("start"), 0600)
+				}),
+				pid: fake(startupPhasePID, func() error {
+					return os.WriteFile(filepath.Join(root, "data", "server.pid"), []byte("123"), 0600)
+				}),
+				configLog: fake(startupPhaseConfigLog, func() error {
+					if fixture == "empty" {
+						return os.WriteFile(filepath.Join(root, "server.yml"), []byte("server:\n  port: 64001\n"), 0600)
+					}
+					return nil
+				}),
+				startServer: fake(startupPhaseServer, func() error {
+					for _, path := range []string{
+						filepath.Join(root, "data", "logs", "audit.log"),
+						filepath.Join(root, "data", "logs", "server.log"),
+						filepath.Join(root, "data", "server.pid"),
+						filepath.Join(root, "server.yml"),
+					} {
+						if _, err := os.Stat(path); err != nil {
+							return err
+						}
+					}
+					return nil
+				}),
+			}
+			if !runStartupPhases(startupSequenceSteps(ops), func(phase startupPhase) { observed = append(observed, phase) }) {
+				t.Fatal("startup phase runner stopped before server start")
+			}
+			if !reflect.DeepEqual(observed, want) {
+				t.Fatalf("observed phases = %v, want %v", observed, want)
+			}
+			if !reflect.DeepEqual(effects, want) {
+				t.Fatalf("fake phase effects = %v, want %v", effects, want)
+			}
+		})
+	}
+}
+
+func TestStartupSequence_ImmediateExitSkipsStartupPhases(t *testing.T) {
+	called := false
+	status := runWithStartupObserver("casman", []string{"--version"}, BuildMetadata{Version: "1.2.3"}, nil, nil, func(startupPhase) {
+		called = true
+	})
+	if status != 0 {
+		t.Fatalf("version action status = %d, want 0", status)
+	}
+	if called {
+		t.Fatal("version action entered server startup phases")
 	}
 }
