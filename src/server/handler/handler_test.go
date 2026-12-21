@@ -529,6 +529,81 @@ func TestTorHealthContract(t *testing.T) {
 	}
 }
 
+func TestI2PHealthContract(t *testing.T) {
+	for _, test := range []struct {
+		name     string
+		enabled  bool
+		running  bool
+		status   string
+		state    string
+		provider string
+		expose   bool
+		hostname string
+		check    string
+		overall  string
+	}{
+		{name: "disabled", status: "disabled", state: "disabled", provider: "none", overall: "healthy"},
+		{name: "starting", enabled: true, status: "starting", state: "starting", provider: "i2pd", check: "ok", overall: "healthy"},
+		{name: "healthy_unexposed", enabled: true, running: true, status: "healthy", state: "running", provider: "i2pd", hostname: "example.b32.i2p", check: "ok", overall: "healthy"},
+		{name: "healthy_exposed", enabled: true, running: true, status: "healthy", state: "running", provider: "i2pd", expose: true, hostname: "example.b32.i2p", check: "ok", overall: "healthy"},
+		{name: "unavailable", enabled: true, status: "unavailable", state: "error", provider: "i2pd", expose: true, hostname: "permission denied: /private/data/i2p", check: "degraded", overall: "degraded"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			h := newTestHandlersWithDB(t)
+			h.SetGeoIPHealthBackend(testGeoIPHealthBackend{
+				"geoip_asn": "ok", "geoip_country": "ok",
+				"geoip_city_ipv4": "ok", "geoip_city_ipv6": "ok",
+			})
+			h.cfg.Server.I2P = &config.I2PConfig{Expose: test.expose}
+			h.SetI2PHealthBackend(testI2PHealthBackend{info: model.I2PInfo{
+				Enabled: test.enabled, Running: test.running, Status: test.status,
+				State: test.state, Provider: test.provider, Hostname: test.hostname,
+			}})
+			response := httptest.NewRecorder()
+			request := httptest.NewRequest(http.MethodGet, "/api/v1/server/healthz", nil)
+			request.Header.Set("Accept", "application/json")
+			h.Healthz(response, request)
+			if response.Code != http.StatusOK {
+				t.Fatalf("health HTTP status = %d, want 200", response.Code)
+			}
+			var health model.HealthResponse
+			if err := json.Unmarshal(response.Body.Bytes(), &health); err != nil {
+				t.Fatalf("decode health response: %v", err)
+			}
+			if health.Status != test.overall {
+				t.Errorf("overall status = %q, want %q", health.Status, test.overall)
+			}
+			info := health.Features.I2P
+			if info.Enabled != test.enabled || info.Running != test.running || info.Status != test.status || info.State != test.state || info.Provider != test.provider {
+				t.Errorf("I2P feature = %+v", info)
+			}
+			wantHostname := ""
+			if test.running && test.expose {
+				wantHostname = test.hostname
+			}
+			if info.Hostname != wantHostname {
+				t.Errorf("I2P hostname = %q, want %q", info.Hostname, wantHostname)
+			}
+			if health.Checks.I2P != test.check {
+				t.Errorf("I2P check = %q, want %q", health.Checks.I2P, test.check)
+			}
+			var responseShape struct {
+				Checks map[string]json.RawMessage `json:"checks"`
+			}
+			if err := json.Unmarshal(response.Body.Bytes(), &responseShape); err != nil {
+				t.Fatalf("decode health check shape: %v", err)
+			}
+			_, hasI2PCheck := responseShape.Checks["i2p"]
+			if hasI2PCheck != (test.check != "") {
+				t.Errorf("checks.i2p presence = %t, want %t", hasI2PCheck, test.check != "")
+			}
+			if strings.Contains(response.Body.String(), "permission denied: /private/data/i2p") {
+				t.Error("I2P provider error details leaked into health response")
+			}
+		})
+	}
+}
+
 func TestTorHealthAddressRequiresExposure(t *testing.T) {
 	previous := torBackend
 	SetTorBackend(staticTorBackend{status: "healthy", onion: strings.Repeat("a", 56) + ".onion", active: true})

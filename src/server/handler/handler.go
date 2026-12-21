@@ -1331,7 +1331,7 @@ func (h *Handlers) buildHealthResponse(language ...string) model.HealthResponse 
 	}
 	torExposed := cfg != nil && cfg.Server.Tor != nil && cfg.Server.Tor.Expose
 	i2pExposed := cfg != nil && cfg.Server.I2P != nil && cfg.Server.I2P.Expose
-	if !i2pExposed {
+	if !i2pExposed || !i2pInfo.Running {
 		i2pInfo.Hostname = ""
 	}
 	geoIPChecks := map[string]string{

@@ -823,7 +823,11 @@ coverage before synchronizing the sitemap and user documentation.
   config and I2P manager, and validation accepts the unset value while still
   rejecting malformed configured addresses; regression coverage and the
   configuration example match AI.md. The surrounding I2P host-default,
-  runtime-health, and complete verification review is still open.
+  runtime-health, and complete verification review is still open. A new
+  table-driven I2P health test covers disabled, starting, healthy (exposed and
+  hidden), and unavailable responses, including check omission, overall
+  degradation, and suppression of a non-running provider's error-shaped
+  hostname. The focused handler test passes.
   `tests/virt.sh` now implements Incus, libvirt, and VirtualBox backends,
   cloud-init SSH provisioning for non-Incus images, exact-name cleanup, and the
   complete shared guest service/overlay lifecycle from `tests/incus.sh`; the
