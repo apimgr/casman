@@ -1087,7 +1087,9 @@ coverage before synchronizing the sitemap and user documentation.
   been moved into all six locale catalogues; the full locale-key and test
   gates pass. Missing Windows APPDATA and LOCALAPPDATA errors now use all six
   locale catalogues, with regression coverage for both environment variables.
-  Continue the remaining human-facing string audit and
+  Non-regular CLI config file errors also use the selected language, with a
+  Spanish directory-path regression. Continue the remaining human-facing
+  string audit and
   accessibility acceptance.
   Relevant files: `src/common/i18n/`, `src/server/`, `src/client/`,
   `src/graphql/`, `src/config/`, `docs/`, `README.md`.
