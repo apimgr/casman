@@ -158,7 +158,7 @@ func torMutation(cfg *CLIConfig, appCfg *config.Config, language, method, endpoi
 	data, _, err := requestTorEndpoint(cfg, appCfg, method, endpoint, body)
 	if errors.Is(err, errNoRunningServer) {
 		fmt.Fprintln(os.Stderr, torMaintenanceText(language, "no_running_server", nil))
-		return 1
+		return 69
 	}
 	if err != nil {
 		return printTorError(language, err)
@@ -342,7 +342,7 @@ func printTorValidation(language string, data json.RawMessage) int {
 func printTorError(language string, err error) int {
 	if errors.Is(err, errNoRunningServer) {
 		fmt.Fprintln(os.Stderr, torMaintenanceText(language, "no_running_server", nil))
-		return 1
+		return 69
 	}
 	fmt.Fprintln(os.Stderr, torMaintenanceText(language, "operation_failed", map[string]string{"error": err.Error()}))
 	return 1

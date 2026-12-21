@@ -66,6 +66,24 @@ func TestTorMaintenanceUsageIsLocalized(t *testing.T) {
 	}
 }
 
+func TestTorMutationWithoutRunningServerUsesUnavailableExitCode(t *testing.T) {
+	var exitCode int
+	output := captureCLIStderr(t, func() {
+		exitCode = handleMaintenanceTor(&CLIConfig{
+			Language:        "en",
+			Address:         "127.0.0.1",
+			Port:            "1",
+			MaintenanceArgs: []string{"restart"},
+		}, &config.Config{})
+	})
+	if exitCode != 69 {
+		t.Fatalf("handleMaintenanceTor() = %d, want 69 (EX_UNAVAILABLE)", exitCode)
+	}
+	if output != "Error: no running server detected — start the server first\n" {
+		t.Fatalf("no-server error = %q", output)
+	}
+}
+
 func TestTorMaintenanceLocalesHaveMatchingKeys(t *testing.T) {
 	var expected map[string]any
 	if err := json.Unmarshal(readTorLocale(t, "en"), &expected); err != nil {

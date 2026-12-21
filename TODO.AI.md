@@ -836,8 +836,10 @@ coverage before synchronizing the sitemap and user documentation.
   `--maintenance tor` CLI are implemented, including config validation,
   restart, key regeneration/import, and persisted vanity-key search/apply.
   CLI localization and reference documentation have been added; status reports
-  control-protocol bootstrap percentage and circuit readiness. Focused Docker
-  tests pass. `i2p.sam_address` now remains empty by default in both the server
+  control-protocol bootstrap percentage and circuit readiness. Tor mutations
+  without a running server now print AI.md's exact English error and return
+  `69` (`EX_UNAVAILABLE`), with a regression test. Focused Docker tests pass.
+  `i2p.sam_address` now remains empty by default in both the server
   config and I2P manager, and validation accepts the unset value while still
   rejecting malformed configured addresses; regression coverage and the
   configuration example match AI.md. The surrounding I2P host-default,
