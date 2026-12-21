@@ -194,6 +194,34 @@ func (r *Runner) Search(query string, section, platform string) error {
 	return r.writeResult(resp, table.String())
 }
 
+// List displays one page of the available catalog entries.
+func (r *Runner) List(page int) error {
+	response, err := r.client.Browse(page)
+	if err != nil {
+		return fmt.Errorf("%s: %w", r.translate("list_failed", nil), err)
+	}
+	var table strings.Builder
+	fmt.Fprintln(&table, r.translate("list_heading", nil))
+	for _, item := range response.Pages {
+		fmt.Fprintln(&table, r.translate("list_item", map[string]string{
+			"name": item.Name, "section": item.Section, "platform": item.Platform, "title": item.Title,
+		}))
+	}
+	if response.Limit > 0 {
+		pages := (response.Total + response.Limit - 1) / response.Limit
+		if pages > 0 {
+			fmt.Fprintln(&table, r.translate("list_page", map[string]string{
+				"page":  i18n.FormatInteger(response.Page, r.config.Language),
+				"pages": i18n.FormatInteger(pages, r.config.Language),
+			}))
+		}
+	}
+	if len(response.Pages) == 0 {
+		table.WriteString(r.translate("list_empty", nil))
+	}
+	return r.writeResult(response, table.String())
+}
+
 // Whatis displays one-line descriptions.
 func (r *Runner) Whatis(name string) error {
 	results, err := r.client.Whatis(name)

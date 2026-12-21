@@ -32,8 +32,8 @@ func TestClientShellCompletionIncludesUpdateFlag(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(output), "--update") {
-		t.Fatal("shell completion output does not include --update")
+	if !strings.Contains(string(output), "--update") || !strings.Contains(string(output), "list") {
+		t.Fatal("shell completion output does not include --update and list")
 	}
 }
 

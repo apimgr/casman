@@ -210,6 +210,33 @@ func TestSearch_Error(t *testing.T) {
 	}
 }
 
+func TestListUsesRequestedPageAndRendersCatalogEntries(t *testing.T) {
+	r := newTestRunner(t, func(w http.ResponseWriter, req *http.Request) {
+		if req.URL.Path != "/api/v1/browse" || req.URL.Query().Get("page") != "2" {
+			t.Errorf("browse request = %s?%s, want /api/v1/browse?page=2", req.URL.Path, req.URL.RawQuery)
+		}
+		_ = json.NewEncoder(w).Encode(api.BrowseResponse{
+			Pages: []api.ManPageSummary{{Name: "ls", Section: "1", Title: "list files", Platform: "linux"}},
+			Total: 51, Page: 2, Limit: 50,
+		})
+	})
+	output := captureCommandStdout(t, func() error { return r.List(2) })
+	if !strings.Contains(output, "Available manual pages:") || !strings.Contains(output, "ls(1) [linux] — list files") || !strings.Contains(output, "Page 2 of 2") {
+		t.Fatalf("list output omitted entries or pagination: %q", output)
+	}
+}
+
+func TestListUsesSelectedLanguage(t *testing.T) {
+	r := newTestRunner(t, func(w http.ResponseWriter, _ *http.Request) {
+		_ = json.NewEncoder(w).Encode(api.BrowseResponse{Page: 1, Limit: 50})
+	})
+	r.config.Language = "es"
+	output := captureCommandStdout(t, func() error { return r.List(1) })
+	if !strings.Contains(output, "Páginas de manual disponibles:") || !strings.Contains(output, "No hay páginas de manual disponibles.") || strings.Contains(output, "Available manual pages:") {
+		t.Fatalf("list output was not localized: %q", output)
+	}
+}
+
 func TestWhatis_WithResults(t *testing.T) {
 	r := newTestRunner(t, func(w http.ResponseWriter, req *http.Request) {
 		_ = json.NewEncoder(w).Encode([]api.SearchResult{{Name: "ls", Section: "1", Title: "list files"}})

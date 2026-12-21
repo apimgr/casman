@@ -24,7 +24,8 @@
         "stats": "Afficher les statistiques du catalogue",
         "sections": "Parcourir les sections du manuel",
         "platforms": "Parcourir les plateformes prises en charge",
-        "health": "Vérifier l’état du serveur"
+        "health": "Vérifier l’état du serveur",
+        "list": "Lister les pages de manuel disponibles"
       }
     },
     "running_in_mode_label": "Exécution en mode",
@@ -36,7 +37,7 @@
     "banner_admin_token_label": "Jeton administrateur (affiché une seule fois)",
     "debugging_label": "débogage",
     "screen_reader_path": "Lecteurs d’écran : utilisez directement les commandes CLI. La TUI plein écran redessine l’écran ; l’interface graphique n’est jamais obligatoire.",
-    "client_help": "{binary} {version} - client CLI casman\n\nUtilisation :\n  {binary} [options-globales] <commande> [arguments]\n  {binary}                          Lancer l’interface TUI interactive\n\nOptions globales :\n  -h, --help           Afficher l’aide\n  -v, --version        Afficher la version\n  --shell COMMANDE     Afficher les complétions shell ou une commande d’initialisation\n  --server URL         URL du serveur (par défaut : configuration CLI ou CASMAN_SERVER_PRIMARY)\n  --token TOKEN        Jeton API (par défaut : configuration CLI, CASMAN_TOKEN, puis TOKEN)\n  --token-file FICHIER Lire le jeton API depuis un fichier\n  --config CHEMIN      Sélectionner un fichier de configuration CLI\n  --update COMMANDE    Vérifier ou installer une mise à jour CLI (check, yes)\n  --debug              Activer la journalisation de débogage\n  --lang CODE          Choisir la langue de sortie\n  --output FORMAT      Sortie au format table, json ou plain\n  --limit NOMBRE       Nombre maximal de résultats de recherche (par défaut : 20)\n  --color auto|yes|no  Activer ou désactiver la couleur de sortie\n\nCommandes :\n  man [SECTION] NOM    Afficher une page man (commande par défaut)\n  search REQUÊTE       Rechercher des pages man\n  whatis NOM           Afficher une brève description\n  apropos REQUÊTE      Rechercher dans les descriptions\n  stats                Afficher les statistiques de la base de données\n  sections             Lister toutes les sections\n  platforms            Lister toutes les plateformes\n  health               Vérifier l’état du serveur\n\nExemples :\n  {binary}                            Lancer le mode TUI\n  {binary} ls                         Afficher la page man ls(1)\n  {binary} 5 passwd                   Afficher la page man passwd(5)\n  {binary} man grep                   Afficher la page man grep\n  {binary} search \"file copy\"         Rechercher les pages sur la copie de fichiers\n  {binary} whatis chmod               Afficher la description de chmod\n  {binary} apropos permission         Rechercher les pages sur les permissions\n  {binary} --server https://example.com man ls\n",
+    "client_help": "{binary} {version} - client CLI casman\n\nUtilisation :\n  {binary} [options-globales] <commande> [arguments]\n  {binary}                          Lancer l’interface TUI interactive\n\nOptions globales :\n  -h, --help           Afficher l’aide\n  -v, --version        Afficher la version\n  --shell COMMANDE     Afficher les complétions shell ou une commande d’initialisation\n  --server URL         URL du serveur (par défaut : configuration CLI ou CASMAN_SERVER_PRIMARY)\n  --token TOKEN        Jeton API (par défaut : configuration CLI, CASMAN_TOKEN, puis TOKEN)\n  --token-file FICHIER Lire le jeton API depuis un fichier\n  --config CHEMIN      Sélectionner un fichier de configuration CLI\n  --update COMMANDE    Vérifier ou installer une mise à jour CLI (check, yes)\n  --debug              Activer la journalisation de débogage\n  --lang CODE          Choisir la langue de sortie\n  --output FORMAT      Sortie au format table, json ou plain\n  --limit NOMBRE       Nombre maximal de résultats de recherche (par défaut : 20)\n  --color auto|yes|no  Activer ou désactiver la couleur de sortie\n\nCommandes :\n  man [SECTION] NOM    Afficher une page man (commande par défaut)\n  search REQUÊTE       Rechercher des pages man\n  list [PAGE]          Lister les pages de manuel disponibles\n  whatis NOM           Afficher une brève description\n  apropos REQUÊTE      Rechercher dans les descriptions\n  stats                Afficher les statistiques de la base de données\n  sections             Lister toutes les sections\n  platforms            Lister toutes les plateformes\n  health               Vérifier l’état du serveur\n\nExemples :\n  {binary}                            Lancer le mode TUI\n  {binary} ls                         Afficher la page man ls(1)\n  {binary} 5 passwd                   Afficher la page man passwd(5)\n  {binary} man grep                   Afficher la page man grep\n  {binary} search \"file copy\"         Rechercher les pages sur la copie de fichiers\n  {binary} whatis chmod               Afficher la description de chmod\n  {binary} apropos permission         Rechercher les pages sur les permissions\n  {binary} --server https://example.com man ls\n",
     "server_help": "{binary} {version} - application universelle de pages de manuel\n\nUtilisation :\n  {binary} [options]\n\nInformations :\n  -h, --help                        Afficher l’aide (--help affiche l’aide de toute commande)\n  -v, --version                     Afficher la version\n      --status                      Afficher l’état et la santé du serveur\n\nIntégration shell :\n      --shell completions [SHELL]   Afficher les complétions shell\n      --shell init [SHELL]          Afficher la commande d’initialisation shell\n      --shell --help                Afficher l’aide shell\n\nConfiguration du serveur :\n      --mode {production|development|debug}  Mode de l’application (par défaut : production)\n      --config DIR                  Répertoire de configuration\n      --data DIR                    Répertoire de données\n      --cache DIR                   Répertoire du cache\n      --log DIR                     Répertoire des journaux\n      --backup DIR                  Répertoire des sauvegardes\n      --pid FICHIER                 Chemin du fichier PID\n      --address ADRESSE             Adresse d’écoute (par défaut : [::], double pile)\n      --port PORT                   Port (par défaut : aléatoire 64xxx, 80 dans un conteneur)\n      --baseurl CHEMIN              Préfixe du chemin URL (par défaut : /)\n      --daemon                      Exécuter en arrière-plan\n      --debug                       Activer les diagnostics indépendamment du mode\n      --color {auto|yes|no}         Couleur de sortie (par défaut : auto)\n      --lang CODE                   Choisir la langue de sortie du serveur\n      --i2p[=BOOL]                  Activer ou désactiver le site I2P (par défaut selon le conteneur)\n\nGestion du service :\n      --service CMD                 Gestion du service (--service --help pour les détails)\n      --maintenance CMD             Opérations de maintenance (--maintenance --help pour les détails)\n      --update [CMD]                Vérifier ou installer les mises à jour (--update --help pour les détails)\n\nExécutez '{binary} <commande> --help' pour l’aide détaillée de toute commande.\n",
     "version_info": "{binary} {version}\n  Révision : {commit}\n  Compilation : {built}\n  Site :      {site}\n",
     "status": {
@@ -118,7 +119,12 @@
       "platforms_failed": "Échec de récupération des plateformes",
       "health_check_failed": "Échec de la vérification de l’état",
       "health_check_unhealthy": "Échec de la vérification de l’état du serveur",
-      "result_item": "{name}({section}) — {title}"
+      "result_item": "{name}({section}) — {title}",
+      "list_failed": "Impossible de lister les pages de manuel",
+      "list_heading": "Pages de manuel disponibles :",
+      "list_item": "{name}({section}) [{platform}] — {title}",
+      "list_page": "Page {page} sur {pages}",
+      "list_empty": "Aucune page de manuel n’est disponible.\n"
     },
     "setup": {
       "server_placeholder": "https://serveur.exemple.com",
@@ -157,7 +163,8 @@
         "statistics": "Statistiques",
         "sections": "Sections",
         "platforms": "Plateformes",
-        "health": "État"
+        "health": "État",
+        "list": "Lister les pages"
       },
       "search_prompt": "Saisissez un nom ou une requête...",
       "search_heading": "Rechercher des pages man :",
@@ -190,7 +197,9 @@
         "degraded": "dégradé",
         "status": "État du serveur : {status}\n"
       },
-      "unsupported_action": "action TUI non prise en charge : {action}"
+      "unsupported_action": "action TUI non prise en charge : {action}",
+      "list_page_prompt": "Numéro de page (par défaut : 1)",
+      "list_page": "Page {page} sur {pages}"
     },
     "gui": {
       "configuration_required": "La configuration de l’interface graphique est requise.",
@@ -239,7 +248,8 @@
         "stats": "Afficher les statistiques du catalogue",
         "sections": "Lister les sections",
         "platforms": "Lister les plateformes",
-        "health": "Vérifier l’état du serveur"
+        "health": "Vérifier l’état du serveur",
+        "list": "Lister les pages du catalogue"
       },
       "page_name_required": "Saisissez le nom d’une page de manuel.",
       "empty_man_page": "Le serveur a renvoyé une page de manuel vide.",
@@ -279,7 +289,8 @@
       "man": "Utilisation : {binary} man [SECTION] NOM",
       "search": "Utilisation : {binary} search REQUÊTE",
       "whatis": "Utilisation : {binary} whatis NOM",
-      "apropos": "Utilisation : {binary} apropos REQUÊTE"
+      "apropos": "Utilisation : {binary} apropos REQUÊTE",
+      "list": "Utilisation : {binary} list [PAGE]"
     },
     "errors": {
       "flag_parse": "Erreur : {error}\nExécutez '{binary} --help' pour consulter l’utilisation.\n",

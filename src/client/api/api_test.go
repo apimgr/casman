@@ -79,6 +79,25 @@ func TestGetManPage(t *testing.T) {
 	}
 }
 
+func TestBrowseUsesVersionedPaginatedEndpoint(t *testing.T) {
+	c := newTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/v1/browse" || r.URL.Query().Get("page") != "3" {
+			t.Errorf("browse request = %s?%s, want /api/v1/browse?page=3", r.URL.Path, r.URL.RawQuery)
+		}
+		_ = json.NewEncoder(w).Encode(BrowseResponse{
+			Pages: []ManPageSummary{{Name: "ls", Section: "1", Title: "list files", Platform: "linux"}},
+			Total: 101, Page: 3, Limit: 50, HasMore: false,
+		})
+	})
+	response, err := c.Browse(3)
+	if err != nil {
+		t.Fatalf("Browse(3): %v", err)
+	}
+	if response.Page != 3 || response.Total != 101 || response.Limit != 50 || response.HasMore || len(response.Pages) != 1 || response.Pages[0].Name != "ls" {
+		t.Fatalf("Browse(3) response = %#v", response)
+	}
+}
+
 func TestAuthCheckUsesVersionedAuthenticatedEndpoint(t *testing.T) {
 	c := newTestServer(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/api/v1/server/auth/check" {

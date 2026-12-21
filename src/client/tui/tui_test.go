@@ -1,6 +1,9 @@
 package tui
 
 import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
@@ -31,7 +34,7 @@ func newTestModel() model {
 
 func TestCommandMenuCoversCLICommands(t *testing.T) {
 	items := commandMenuItems("en")
-	want := []string{"Man page", "Search", "Whatis", "Apropos", "Statistics", "Sections", "Platforms", "Health"}
+	want := []string{"Man page", "Search", "List pages", "Whatis", "Apropos", "Statistics", "Sections", "Platforms", "Health"}
 	if len(items) != len(want) {
 		t.Fatalf("menu has %d commands, want %d", len(items), len(want))
 	}
@@ -51,6 +54,55 @@ func TestCommandMenuUsesConfiguredLanguage(t *testing.T) {
 	}
 	if got := items[1].(commandItem).Title(); got != "Buscar" {
 		t.Fatalf("Spanish search label = %q, want Buscar", got)
+	}
+}
+
+func TestTUIListLoadsRequestedPage(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/v1/browse" || r.URL.Query().Get("page") != "2" {
+			t.Errorf("browse request = %s?%s, want /api/v1/browse?page=2", r.URL.Path, r.URL.RawQuery)
+		}
+		_ = json.NewEncoder(w).Encode(api.BrowseResponse{
+			Pages: []api.ManPageSummary{{Name: "ls", Section: "1", Title: "list files", Platform: "linux"}},
+			Total: 51, Page: 2, Limit: 50,
+		})
+	}))
+	defer server.Close()
+	m := newTestModel()
+	m.client = api.New(server.URL, "")
+	m.language = "en"
+	m.queryAction = "list"
+	message := m.doQuery("2")()
+	result, ok := message.(searchResultMsg)
+	if !ok || result.err != nil || len(result.results) != 1 || !strings.Contains(result.heading, "Page 2 of 2") {
+		t.Fatalf("list page message = %#v", message)
+	}
+}
+
+func TestTUIListBlankInputLoadsFirstPage(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/v1/browse" || r.URL.Query().Get("page") != "1" {
+			t.Errorf("browse request = %s?%s, want /api/v1/browse?page=1", r.URL.Path, r.URL.RawQuery)
+		}
+		_ = json.NewEncoder(w).Encode(api.BrowseResponse{
+			Pages: []api.ManPageSummary{{Name: "ls", Section: "1", Title: "list files", Platform: "linux"}},
+			Total: 51, Page: 1, Limit: 50,
+		})
+	}))
+	defer server.Close()
+	m := newTestModel()
+	m.client = api.New(server.URL, "")
+	m.language = "en"
+	m.queryAction = "list"
+	m.searchInput.SetValue("")
+	_, command := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	if command == nil {
+		t.Fatal("blank list submission did not request page 1")
+	}
+	message := command()
+	result, ok := message.(searchResultMsg)
+	if !ok || result.err != nil || len(result.results) != 1 || !strings.Contains(result.heading, "Page 1 of 2") {
+		t.Fatalf("blank list submission = %#v", message)
 	}
 }
 
@@ -74,6 +126,10 @@ func TestResultItem(t *testing.T) {
 	}
 	if i.Description() != "list files" {
 		t.Errorf("Description() = %q, want list files", i.Description())
+	}
+	i.platform = "linux"
+	if i.Description() != "[linux] list files" {
+		t.Errorf("Description() with platform = %q, want [linux] list files", i.Description())
 	}
 	if i.FilterValue() != "ls" {
 		t.Errorf("FilterValue() = %q, want ls", i.FilterValue())

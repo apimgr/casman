@@ -990,6 +990,22 @@ func executeCLI(cfg *cmd.Config, cmdArgs []string, binaryName string) int {
 		query := strings.Join(cmdArgs, " ")
 		err = runner.Search(query, "", "")
 
+	case "list":
+		if len(cmdArgs) > 1 {
+			fmt.Fprintln(os.Stderr, i18n.TranslateFormat(cfg.Language, "cli.command_usage.list", map[string]string{"binary": binaryName}))
+			return 2
+		}
+		page := 1
+		if len(cmdArgs) == 1 {
+			parsed, parseErr := strconv.Atoi(cmdArgs[0])
+			if parseErr != nil || parsed < 1 {
+				fmt.Fprintln(os.Stderr, i18n.TranslateFormat(cfg.Language, "cli.command_usage.list", map[string]string{"binary": binaryName}))
+				return 2
+			}
+			page = parsed
+		}
+		err = runner.List(page)
+
 	case "whatis":
 		if len(cmdArgs) == 0 {
 			fmt.Fprintln(os.Stderr, i18n.TranslateFormat(cfg.Language, "cli.command_usage.whatis", map[string]string{"binary": binaryName}))

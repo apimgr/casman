@@ -20,7 +20,7 @@ func TestCommandOptionsMatchCLIHelpOrder(t *testing.T) {
 	for _, command := range commandOptions("en") {
 		got = append(got, command.name)
 	}
-	want := []string{"man", "search", "whatis", "apropos", "stats", "sections", "platforms", "health"}
+	want := []string{"man", "search", "list", "whatis", "apropos", "stats", "sections", "platforms", "health"}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("GUI command order = %v, want %v", got, want)
 	}
@@ -28,17 +28,37 @@ func TestCommandOptionsMatchCLIHelpOrder(t *testing.T) {
 
 func TestEveryGUICommandHasItsOwnScreenAndCorrectInputRequirement(t *testing.T) {
 	commands := commandOptions("en")
-	if len(commands) != 8 {
-		t.Fatalf("GUI screen count = %d, want 8 server-backed commands", len(commands))
+	if len(commands) != 9 {
+		t.Fatalf("GUI screen count = %d, want 9 server-backed commands", len(commands))
 	}
 	for _, command := range commands {
 		if command.name == "" || command.label == "" {
 			t.Errorf("GUI command screen has empty name or label: %+v", command)
 		}
-		wantInput := command.name == "man" || command.name == "search" || command.name == "whatis" || command.name == "apropos"
+		wantInput := command.name == "man" || command.name == "search" || command.name == "list" || command.name == "whatis" || command.name == "apropos"
 		if got := commandNeedsInput(command.name); got != wantInput {
 			t.Errorf("commandNeedsInput(%q) = %t, want %t", command.name, got, wantInput)
 		}
+	}
+}
+
+func TestExecuteListUsesRequestedPage(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/v1/browse" || r.URL.Query().Get("page") != "2" {
+			t.Errorf("browse request = %s?%s, want /api/v1/browse?page=2", r.URL.Path, r.URL.RawQuery)
+		}
+		_ = json.NewEncoder(w).Encode(api.BrowseResponse{
+			Pages: []api.ManPageSummary{{Name: "ls", Section: "1", Title: "list files", Platform: "linux"}},
+			Total: 51, Page: 2, Limit: 50,
+		})
+	}))
+	defer server.Close()
+	output, err := execute(api.New(server.URL, ""), "list", "2", "en")
+	if err != nil {
+		t.Fatalf("execute list: %v", err)
+	}
+	if !strings.Contains(output, "Page 2 of 2") || !strings.Contains(output, "ls(1) [linux] — list files") {
+		t.Fatalf("list output omitted page data: %q", output)
 	}
 }
 

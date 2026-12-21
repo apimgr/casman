@@ -5,6 +5,7 @@ package tui
 import (
 	"fmt"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/charmbracelet/bubbles/list"
@@ -146,13 +147,19 @@ func (i commandItem) Title() string       { return i.name }
 func (i commandItem) Description() string { return i.description }
 func (i commandItem) FilterValue() string { return i.name }
 
-func (i resultItem) Title() string       { return fmt.Sprintf("%s(%s)", i.name, i.section) }
-func (i resultItem) Description() string { return i.title }
+func (i resultItem) Title() string { return fmt.Sprintf("%s(%s)", i.name, i.section) }
+func (i resultItem) Description() string {
+	if i.platform == "" {
+		return i.title
+	}
+	return fmt.Sprintf("[%s] %s", i.platform, i.title)
+}
 func (i resultItem) FilterValue() string { return i.name }
 
 // Messages
 type searchResultMsg struct {
 	results []api.SearchResult
+	heading string
 	err     error
 }
 
@@ -251,6 +258,7 @@ func commandMenuItems(language string) []list.Item {
 	return []list.Item{
 		commandItem{action: "man page", name: tuiText(language, "command_name.man"), description: i18n.Translate(language, "cli.interactive_tui_descriptions.command.man")},
 		commandItem{action: "search", name: tuiText(language, "command_name.search"), description: i18n.Translate(language, "cli.interactive_tui_descriptions.command.search")},
+		commandItem{action: "list", name: tuiText(language, "command_name.list"), description: i18n.Translate(language, "cli.interactive_tui_descriptions.command.list")},
 		commandItem{action: "whatis", name: tuiText(language, "command_name.whatis"), description: i18n.Translate(language, "cli.interactive_tui_descriptions.command.whatis")},
 		commandItem{action: "apropos", name: tuiText(language, "command_name.apropos"), description: i18n.Translate(language, "cli.interactive_tui_descriptions.command.apropos")},
 		commandItem{action: "statistics", name: tuiText(language, "command_name.statistics"), description: i18n.Translate(language, "cli.interactive_tui_descriptions.command.stats")},
@@ -303,9 +311,12 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.err = nil
 				m.queryAction = selected.action
 				switch m.queryAction {
-				case "man page", "search", "whatis", "apropos":
+				case "man page", "search", "list", "whatis", "apropos":
 					m.searchInput.SetValue("")
 					m.searchInput.Placeholder = tuiText(m.language, "search_prompt")
+					if m.queryAction == "list" {
+						m.searchInput.Placeholder = tuiText(m.language, "list_page_prompt")
+					}
 					m.searchInput.Focus()
 					m.state = viewSearch
 					return m, textinput.Blink
@@ -313,7 +324,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					return m, m.loadInfo(m.queryAction)
 				}
 			case viewSearch:
-				if m.searchInput.Value() != "" {
+				if m.searchInput.Value() != "" || m.queryAction == "list" {
 					m.searching = true
 					return m, m.doQuery(m.searchInput.Value())
 				}
@@ -350,7 +361,10 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if operation == "man page" {
 			operation = "man"
 		}
-		m.resultsList.Title = i18n.TranslateFormat(m.language, "cli.interactive_tui.results_title", map[string]string{"operation": resultOperationName(m.language, operation)})
+		m.resultsList.Title = msg.heading
+		if m.resultsList.Title == "" {
+			m.resultsList.Title = i18n.TranslateFormat(m.language, "cli.interactive_tui.results_title", map[string]string{"operation": resultOperationName(m.language, operation)})
+		}
 
 		// Convert to list items
 		items := make([]list.Item, len(msg.results))
@@ -594,6 +608,34 @@ func (m model) doQuery(query string) tea.Cmd {
 		case "apropos":
 			results, err := m.client.Apropos(query)
 			return searchResultMsg{results: results, err: err}
+		case "list":
+			page := 1
+			if strings.TrimSpace(query) != "" {
+				parsed, parseErr := strconv.Atoi(strings.TrimSpace(query))
+				if parseErr != nil || parsed < 1 {
+					return searchResultMsg{err: fmt.Errorf("%s", i18n.TranslateFormat(m.language, "cli.client_config.positive_integer", map[string]string{"setting": "PAGE"}))}
+				}
+				page = parsed
+			}
+			response, err := m.client.Browse(page)
+			if err != nil {
+				return searchResultMsg{err: err}
+			}
+			if len(response.Pages) == 0 {
+				return infoMsg{content: i18n.Translate(m.language, "cli.client_output.list_empty")}
+			}
+			results := make([]api.SearchResult, 0, len(response.Pages))
+			for _, item := range response.Pages {
+				results = append(results, api.SearchResult{Name: item.Name, Section: item.Section, Title: item.Title, Platform: item.Platform})
+			}
+			pageCount := 0
+			if response.Limit > 0 {
+				pageCount = (response.Total + response.Limit - 1) / response.Limit
+			}
+			heading := i18n.TranslateFormat(m.language, "cli.interactive_tui.list_page", map[string]string{
+				"page": i18n.FormatInteger(response.Page, m.language), "pages": i18n.FormatInteger(pageCount, m.language),
+			})
+			return searchResultMsg{results: results, heading: heading}
 		default:
 			resp, err := m.client.Search(query, "", "", 1)
 			if err != nil {

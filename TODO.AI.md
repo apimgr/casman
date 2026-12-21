@@ -218,9 +218,12 @@ coverage before synchronizing the sitemap and user documentation.
   `cli.yml`. Table headings receive color, quiet mode omits nonessential
   search/man-page framing, and verbose mode reports the request server on
   stderr. TUI theme, mouse, and Unicode settings now configure the Bubble Tea
-  interface; its command menu covers all eight commands exposed by `--help`
-  with man-page, search, whatis, apropos, statistics, section, platform, and
-  health views. Response caching now honors `cache.enabled`, `cache.ttl`, and
+  interface; its command menu covers all nine commands exposed by `--help`
+  with man-page, search, paginated catalog listing, whatis, apropos, statistics,
+  section, platform, and health views. The IDEA.md `casman-cli list` command
+  uses the paginated browse API and is available in CLI, TUI, and GUI modes;
+  localized help/output, completions, and focused regression coverage are
+  included. Response caching now honors `cache.enabled`, `cache.ttl`, and
   `cache.max_size`, scopes entries by server and token, and keeps private files
   under the user cache directory. The logger now honors its configured level
   and path, uses AI.md's `weekly,50MB` rotation and `keep: none` defaults,
@@ -251,7 +254,7 @@ coverage before synchronizing the sitemap and user documentation.
   active view. The translation scanner checks literal GUI/TUI wrapper calls,
   and missing runtime translations use a localized fallback rather than
   exposing catalog keys. GUI/TUI/i18n package tests pass in Docker. The GUI's
-  eight-command inventory and Tab/Shift+Tab navigation are implemented; README
+  nine-command inventory and Tab/Shift+Tab navigation are implemented; README
   and CLI docs identify the toolkit's lack of a native screen-reader bridge
   and point screen-reader users to direct CLI commands; the full-screen TUI
   redraws the screen and is not the screen-reader path. Native desktop runtime
@@ -305,7 +308,7 @@ coverage before synchronizing the sitemap and user documentation.
   Remaining: complete CLI/TUI/GUI acceptance and audit the install path across
   supported OSes. The GUI now builds one
   command-specific view for each of the
-  eight help-listed server commands; its setup screen exposes configurable
+  nine help-listed server commands; its setup screen exposes configurable
   save/default choices and per-user login autostart on supported desktop OSes.
   Command inventory/input requirements and platform autostart file behavior
   have regression tests. Native desktop interaction acceptance remains

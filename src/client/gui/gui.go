@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/apimgr/casman/src/client/api"
@@ -330,7 +331,7 @@ type commandOption struct {
 
 func commandNeedsInput(command string) bool {
 	switch command {
-	case "man", "search", "whatis", "apropos":
+	case "man", "search", "list", "whatis", "apropos":
 		return true
 	default:
 		return false
@@ -349,6 +350,7 @@ func commandOptions(language string) []commandOption {
 	return []commandOption{
 		{"man", guiText(language, "command.man")},
 		{"search", guiText(language, "command.search")},
+		{"list", guiText(language, "command.list")},
 		{"whatis", guiText(language, "command.whatis")},
 		{"apropos", guiText(language, "command.apropos")},
 		{"stats", guiText(language, "command.stats")},
@@ -406,6 +408,39 @@ func execute(client *api.Client, command, input, language string) (string, error
 		output.WriteString(clientOutputText(language, "found_results", map[string]string{"count": fmt.Sprint(value.Total), "query": input}))
 		for _, result := range value.Results {
 			output.WriteString(renderGUIResult(language, result))
+		}
+		return output.String(), nil
+	case "list":
+		page := 1
+		if input != "" {
+			parsed, parseErr := strconv.Atoi(input)
+			if parseErr != nil || parsed < 1 {
+				return "", errors.New(i18n.TranslateFormat(language, "cli.client_config.positive_integer", map[string]string{"setting": "PAGE"}))
+			}
+			page = parsed
+		}
+		response, err := client.Browse(page)
+		if err != nil {
+			return "", err
+		}
+		var output strings.Builder
+		pageCount := 0
+		if response.Limit > 0 {
+			pageCount = (response.Total + response.Limit - 1) / response.Limit
+		}
+		if pageCount > 0 {
+			fmt.Fprintln(&output, i18n.TranslateFormat(language, "cli.client_output.list_page", map[string]string{
+				"page":  i18n.FormatInteger(response.Page, language),
+				"pages": i18n.FormatInteger(pageCount, language),
+			}))
+		}
+		for _, item := range response.Pages {
+			fmt.Fprintln(&output, i18n.TranslateFormat(language, "cli.client_output.list_item", map[string]string{
+				"name": item.Name, "section": item.Section, "platform": item.Platform, "title": item.Title,
+			}))
+		}
+		if len(response.Pages) == 0 {
+			output.WriteString(i18n.Translate(language, "cli.client_output.list_empty"))
 		}
 		return output.String(), nil
 	case "whatis":

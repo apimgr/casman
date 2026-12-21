@@ -126,6 +126,9 @@ casman-cli man intro
 # Search
 casman-cli search "file permission"
 
+# List available pages
+casman-cli list
+
 # Interactive TUI
 casman-cli --server https://your-server.example.com
 casman-cli

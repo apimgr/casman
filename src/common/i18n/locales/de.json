@@ -24,7 +24,8 @@
         "stats": "Katalogstatistiken anzeigen",
         "sections": "Handbuchabschnitte durchsuchen",
         "platforms": "Unterstützte Plattformen durchsuchen",
-        "health": "Serverstatus prüfen"
+        "health": "Serverstatus prüfen",
+        "list": "Verfügbare Handbuchseiten auflisten"
       }
     },
     "running_in_mode_label": "Läuft im Modus",
@@ -36,7 +37,7 @@
     "banner_admin_token_label": "Admin-Token (wird einmal angezeigt)",
     "debugging_label": "Debugmodus",
     "screen_reader_path": "Bildschirmleser: Verwenden Sie direkt die CLI-Befehle. Die Vollbild-TUI zeichnet den Bildschirm neu; die GUI ist nie erforderlich.",
-    "client_help": "{binary} {version} - casman-CLI-Client\n\nVerwendung:\n  {binary} [globale-optionen] <befehl> [argumente]\n  {binary}                          Interaktive TUI starten\n\nGlobale Optionen:\n  -h, --help           Hilfe anzeigen\n  -v, --version        Version anzeigen\n  --shell BEFEHL       Shell-Vervollständigungen oder Initialisierungsbefehl ausgeben\n  --server URL         Server-URL (Standard: CLI-Konfiguration oder CASMAN_SERVER_PRIMARY)\n  --token TOKEN        API-Token (Standard: CLI-Konfiguration, CASMAN_TOKEN, dann TOKEN)\n  --token-file DATEI   API-Token aus einer Datei lesen\n  --config PFAD        CLI-Konfigurationsdatei auswählen\n  --update BEFEHL      CLI-Updates suchen oder installieren (check, yes)\n  --debug              Debug-Protokollierung aktivieren\n  --lang CODE          Ausgabesprache auswählen\n  --output FORMAT      Ausgabe als table, json oder plain\n  --limit ZAHL         Maximale Suchergebnisse (Standard: 20)\n  --color auto|yes|no  Farben in der Ausgabe aktivieren oder deaktivieren\n\nBefehle:\n  man [ABSCHNITT] NAME Manpage anzeigen (Standardbefehl)\n  search SUCHBEGRIFF   Manpages durchsuchen\n  whatis NAME          Kurzbeschreibung anzeigen\n  apropos SUCHBEGRIFF  Beschreibungen durchsuchen\n  stats                Datenbankstatistik anzeigen\n  sections             Alle Abschnitte auflisten\n  platforms            Alle Plattformen auflisten\n  health               Serverstatus prüfen\n\nBeispiele:\n  {binary}                            TUI-Modus starten\n  {binary} ls                         Manpage ls(1) anzeigen\n  {binary} 5 passwd                   Manpage passwd(5) anzeigen\n  {binary} man grep                   Manpage grep anzeigen\n  {binary} search \"file copy\"         Manpages zum Kopieren von Dateien suchen\n  {binary} whatis chmod               Kurzbeschreibung von chmod anzeigen\n  {binary} apropos permission         Manpages zu Berechtigungen suchen\n  {binary} --server https://example.com man ls\n",
+    "client_help": "{binary} {version} - casman-CLI-Client\n\nVerwendung:\n  {binary} [globale-optionen] <befehl> [argumente]\n  {binary}                          Interaktive TUI starten\n\nGlobale Optionen:\n  -h, --help           Hilfe anzeigen\n  -v, --version        Version anzeigen\n  --shell BEFEHL       Shell-Vervollständigungen oder Initialisierungsbefehl ausgeben\n  --server URL         Server-URL (Standard: CLI-Konfiguration oder CASMAN_SERVER_PRIMARY)\n  --token TOKEN        API-Token (Standard: CLI-Konfiguration, CASMAN_TOKEN, dann TOKEN)\n  --token-file DATEI   API-Token aus einer Datei lesen\n  --config PFAD        CLI-Konfigurationsdatei auswählen\n  --update BEFEHL      CLI-Updates suchen oder installieren (check, yes)\n  --debug              Debug-Protokollierung aktivieren\n  --lang CODE          Ausgabesprache auswählen\n  --output FORMAT      Ausgabe als table, json oder plain\n  --limit ZAHL         Maximale Suchergebnisse (Standard: 20)\n  --color auto|yes|no  Farben in der Ausgabe aktivieren oder deaktivieren\n\nBefehle:\n  man [ABSCHNITT] NAME Manpage anzeigen (Standardbefehl)\n  search SUCHBEGRIFF   Manpages durchsuchen\n  list [SEITE]          Verfügbare Handbuchseiten auflisten\n  whatis NAME          Kurzbeschreibung anzeigen\n  apropos SUCHBEGRIFF  Beschreibungen durchsuchen\n  stats                Datenbankstatistik anzeigen\n  sections             Alle Abschnitte auflisten\n  platforms            Alle Plattformen auflisten\n  health               Serverstatus prüfen\n\nBeispiele:\n  {binary}                            TUI-Modus starten\n  {binary} ls                         Manpage ls(1) anzeigen\n  {binary} 5 passwd                   Manpage passwd(5) anzeigen\n  {binary} man grep                   Manpage grep anzeigen\n  {binary} search \"file copy\"         Manpages zum Kopieren von Dateien suchen\n  {binary} whatis chmod               Kurzbeschreibung von chmod anzeigen\n  {binary} apropos permission         Manpages zu Berechtigungen suchen\n  {binary} --server https://example.com man ls\n",
     "server_help": "{binary} {version} - universelle Manpage-Anwendung\n\nVerwendung:\n  {binary} [optionen]\n\nInformationen:\n  -h, --help                        Hilfe anzeigen (--help zeigt die Hilfe zu jedem Befehl)\n  -v, --version                     Version anzeigen\n      --status                      Serverstatus und Gesundheit anzeigen\n\nShell-Integration:\n      --shell completions [SHELL]   Shell-Vervollständigungen ausgeben\n      --shell init [SHELL]          Shell-Initialisierungsbefehl ausgeben\n      --shell --help                Shell-Hilfe anzeigen\n\nServerkonfiguration:\n      --mode {production|development|debug}  Anwendungsmodus (Standard: production)\n      --config DIR                  Konfigurationsverzeichnis\n      --data DIR                    Datenverzeichnis\n      --cache DIR                   Cache-Verzeichnis\n      --log DIR                     Protokollverzeichnis\n      --backup DIR                  Sicherungsverzeichnis\n      --pid DATEI                   Pfad der PID-Datei\n      --address ADRESSE             Listenadresse (Standard: [::], Dual Stack)\n      --port PORT                   Port (Standard: zufällig 64xxx, 80 im Container)\n      --baseurl PFAD                URL-Pfadpräfix (Standard: /)\n      --daemon                      Im Hintergrund ausführen\n      --debug                       Diagnose unabhängig vom Anwendungsmodus aktivieren\n      --color {auto|yes|no}         Ausgabefarbe (Standard: auto)\n      --lang CODE                   Sprache der Serverausgabe auswählen\n      --i2p[=BOOL]                  I2P-Eepsite aktivieren oder deaktivieren (Standard abhängig vom Container)\n\nDienstverwaltung:\n      --service BEFEHL              Dienstverwaltung (--service --help für Details)\n      --maintenance BEFEHL          Wartungsfunktionen (--maintenance --help für Details)\n      --update [BEFEHL]             Updates suchen oder installieren (--update --help für Details)\n\nFühren Sie '{binary} <befehl> --help' für die ausführliche Hilfe zu einem Befehl aus.\n",
     "version_info": "{binary} {version}\n  Commit:   {commit}\n  Erstellt: {built}\n  Website:  {site}\n",
     "status": {
@@ -118,7 +119,12 @@
       "platforms_failed": "Plattformen konnten nicht abgerufen werden",
       "health_check_failed": "Gesundheitsprüfung fehlgeschlagen",
       "health_check_unhealthy": "Server-Gesundheitsprüfung fehlgeschlagen",
-      "result_item": "{name}({section}) — {title}"
+      "result_item": "{name}({section}) — {title}",
+      "list_failed": "Handbuchseiten konnten nicht aufgelistet werden",
+      "list_heading": "Verfügbare Handbuchseiten:",
+      "list_item": "{name}({section}) [{platform}] — {title}",
+      "list_page": "Seite {page} von {pages}",
+      "list_empty": "Es sind keine Handbuchseiten verfügbar.\n"
     },
     "setup": {
       "server_placeholder": "https://server.beispiel.de",
@@ -157,7 +163,8 @@
         "statistics": "Statistik",
         "sections": "Abschnitte",
         "platforms": "Plattformen",
-        "health": "Status"
+        "health": "Status",
+        "list": "Seiten auflisten"
       },
       "search_prompt": "Befehlsname oder Suchbegriff eingeben...",
       "search_heading": "Manpages durchsuchen:",
@@ -190,7 +197,9 @@
         "degraded": "beeinträchtigt",
         "status": "Serverstatus: {status}\n"
       },
-      "unsupported_action": "Nicht unterstützte TUI-Aktion {action}"
+      "unsupported_action": "Nicht unterstützte TUI-Aktion {action}",
+      "list_page_prompt": "Seitennummer (Standard: 1)",
+      "list_page": "Seite {page} von {pages}"
     },
     "gui": {
       "configuration_required": "Die GUI-Konfiguration ist erforderlich.",
@@ -239,7 +248,8 @@
         "stats": "Katalogstatistik anzeigen",
         "sections": "Abschnitte auflisten",
         "platforms": "Plattformen auflisten",
-        "health": "Serverstatus prüfen"
+        "health": "Serverstatus prüfen",
+        "list": "Katalogseiten auflisten"
       },
       "page_name_required": "Geben Sie einen Handbuchseitennamen ein.",
       "empty_man_page": "Der Server hat eine leere Handbuchseite zurückgegeben.",
@@ -279,7 +289,8 @@
       "man": "Verwendung: {binary} man [ABSCHNITT] NAME",
       "search": "Verwendung: {binary} search SUCHANFRAGE",
       "whatis": "Verwendung: {binary} whatis NAME",
-      "apropos": "Verwendung: {binary} apropos SUCHANFRAGE"
+      "apropos": "Verwendung: {binary} apropos SUCHANFRAGE",
+      "list": "Verwendung: {binary} list [SEITE]"
     },
     "errors": {
       "flag_parse": "Fehler: {error}\nVerwenden Sie '{binary} --help' für Hilfe.\n",

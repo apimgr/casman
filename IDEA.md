@@ -171,7 +171,7 @@ credentials.
 #### CLI Client
 - `casman-cli man <page>` - view man page
 - `casman-cli search <term>` - search pages
-- `casman-cli list` - list available pages
+- `casman-cli list [page]` - list a page of available pages
 - TUI mode for interactive browsing
 - CLI messages, including configuration warnings and validation errors, follow the selected interface language.
 

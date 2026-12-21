@@ -24,7 +24,8 @@
         "stats": "عرض إحصاءات الفهرس",
         "sections": "استعراض أقسام الدليل",
         "platforms": "استعراض المنصات المدعومة",
-        "health": "التحقق من حالة الخادم"
+        "health": "التحقق من حالة الخادم",
+        "list": "عرض صفحات الدليل المتاحة"
       }
     },
     "running_in_mode_label": "يعمل في الوضع",
@@ -36,7 +37,7 @@
     "banner_admin_token_label": "رمز المسؤول (يُعرض مرة واحدة)",
     "debugging_label": "تصحيح",
     "screen_reader_path": "لقارئات الشاشة: استخدم أوامر CLI مباشرة. تعيد واجهة TUI ملء الشاشة رسم الشاشة؛ الواجهة الرسومية غير مطلوبة أبداً.",
-    "client_help": "{binary} {version} - عميل casman لسطر الأوامر\n\nالاستخدام:\n  {binary} [خيارات-عامة] <أمر> [وسائط]\n  {binary}                          تشغيل واجهة TUI التفاعلية\n\nالخيارات العامة:\n  -h, --help           عرض المساعدة\n  -v, --version        عرض الإصدار\n  --shell أمر          طباعة إكمالات الصدفة أو أمر تهيئة\n  --server URL         عنوان الخادم (الافتراضي: إعداد CLI أو CASMAN_SERVER_PRIMARY)\n  --token TOKEN        رمز API (الافتراضي: إعداد CLI أو CASMAN_TOKEN ثم TOKEN)\n  --token-file ملف     قراءة رمز API من ملف\n  --config مسار        تحديد ملف إعداد CLI\n  --update أمر         التحقق من تحديث CLI أو تثبيته (check, yes)\n  --debug              تفعيل سجل التصحيح\n  --lang رمز           تحديد لغة المخرجات\n  --output تنسيق       الإخراج بصيغة table أو json أو plain\n  --limit عدد          الحد الأقصى لنتائج البحث (الافتراضي: 20)\n  --color auto|yes|no  تفعيل ألوان الإخراج أو تعطيلها\n\nالأوامر:\n  man [قسم] اسم         عرض صفحة man (الأمر الافتراضي)\n  search استعلام        البحث في صفحات man\n  whatis اسم            عرض وصف موجز\n  apropos استعلام       البحث في الأوصاف\n  stats                 عرض إحصاءات قاعدة البيانات\n  sections              عرض جميع الأقسام\n  platforms             عرض جميع المنصات\n  health                التحقق من حالة الخادم\n\nأمثلة:\n  {binary}                            تشغيل وضع TUI\n  {binary} ls                         عرض صفحة man ls(1)\n  {binary} 5 passwd                   عرض صفحة man passwd(5)\n  {binary} man grep                   عرض صفحة man grep\n  {binary} search \"file copy\"         البحث عن صفحات نسخ الملفات\n  {binary} whatis chmod               عرض وصف chmod\n  {binary} apropos permission         البحث عن صفحات الأذونات\n  {binary} --server https://example.com man ls\n",
+    "client_help": "{binary} {version} - عميل casman لسطر الأوامر\n\nالاستخدام:\n  {binary} [خيارات-عامة] <أمر> [وسائط]\n  {binary}                          تشغيل واجهة TUI التفاعلية\n\nالخيارات العامة:\n  -h, --help           عرض المساعدة\n  -v, --version        عرض الإصدار\n  --shell أمر          طباعة إكمالات الصدفة أو أمر تهيئة\n  --server URL         عنوان الخادم (الافتراضي: إعداد CLI أو CASMAN_SERVER_PRIMARY)\n  --token TOKEN        رمز API (الافتراضي: إعداد CLI أو CASMAN_TOKEN ثم TOKEN)\n  --token-file ملف     قراءة رمز API من ملف\n  --config مسار        تحديد ملف إعداد CLI\n  --update أمر         التحقق من تحديث CLI أو تثبيته (check, yes)\n  --debug              تفعيل سجل التصحيح\n  --lang رمز           تحديد لغة المخرجات\n  --output تنسيق       الإخراج بصيغة table أو json أو plain\n  --limit عدد          الحد الأقصى لنتائج البحث (الافتراضي: 20)\n  --color auto|yes|no  تفعيل ألوان الإخراج أو تعطيلها\n\nالأوامر:\n  man [قسم] اسم         عرض صفحة man (الأمر الافتراضي)\n  search استعلام        البحث في صفحات man\n  list [رقم الصفحة]          عرض صفحات الدليل المتاحة\n  whatis اسم            عرض وصف موجز\n  apropos استعلام       البحث في الأوصاف\n  stats                 عرض إحصاءات قاعدة البيانات\n  sections              عرض جميع الأقسام\n  platforms             عرض جميع المنصات\n  health                التحقق من حالة الخادم\n\nأمثلة:\n  {binary}                            تشغيل وضع TUI\n  {binary} ls                         عرض صفحة man ls(1)\n  {binary} 5 passwd                   عرض صفحة man passwd(5)\n  {binary} man grep                   عرض صفحة man grep\n  {binary} search \"file copy\"         البحث عن صفحات نسخ الملفات\n  {binary} whatis chmod               عرض وصف chmod\n  {binary} apropos permission         البحث عن صفحات الأذونات\n  {binary} --server https://example.com man ls\n",
     "server_help": "{binary} {version} - تطبيق صفحات man شامل\n\nالاستخدام:\n  {binary} [خيارات]\n\nمعلومات:\n  -h, --help                        عرض المساعدة (يعرض --help مساعدة أي أمر)\n  -v, --version                     عرض الإصدار\n      --status                      عرض حالة الخادم وصحته\n\nتكامل الصدفة:\n      --shell completions [SHELL]   طباعة إكمالات الصدفة\n      --shell init [SHELL]          طباعة أمر تهيئة الصدفة\n      --shell --help                عرض مساعدة الصدفة\n\nإعداد الخادم:\n      --mode {production|development|debug}  وضع التطبيق (الافتراضي: production)\n      --config DIR                  مجلد الإعدادات\n      --data DIR                    مجلد البيانات\n      --cache DIR                   مجلد ذاكرة التخزين المؤقت\n      --log DIR                     مجلد السجلات\n      --backup DIR                  مجلد النسخ الاحتياطية\n      --pid FILE                    مسار ملف PID\n      --address ADDR                عنوان الاستماع (الافتراضي: [::]، مزدوج المكدس)\n      --port PORT                   المنفذ (الافتراضي: عشوائي 64xxx، و80 داخل الحاوية)\n      --baseurl PATH                بادئة مسار URL (الافتراضي: /)\n      --daemon                      التشغيل كخدمة في الخلفية\n      --debug                       تفعيل التشخيص بصورة مستقلة عن وضع التطبيق\n      --color {auto|yes|no}         لون الإخراج (الافتراضي: auto)\n      --lang CODE                   تحديد لغة مخرجات أوامر الخادم\n      --i2p[=BOOL]                  تفعيل موقع I2P أو تعطيله (الافتراضي حسب اكتشاف الحاوية)\n\nإدارة الخدمة:\n      --service CMD                 إدارة الخدمة (--service --help للتفاصيل)\n      --maintenance CMD             عمليات الصيانة (--maintenance --help للتفاصيل)\n      --update [CMD]                التحقق من التحديثات أو تثبيتها (--update --help للتفاصيل)\n\nشغّل '{binary} <أمر> --help' لعرض المساعدة التفصيلية لأي أمر.\n",
     "version_info": "{binary} {version}\n  المراجعة: {commit}\n  تاريخ البناء: {built}\n  الموقع: {site}\n",
     "status": {
@@ -118,7 +119,12 @@
       "platforms_failed": "تعذر جلب المنصات",
       "health_check_failed": "فشل التحقق من الحالة",
       "health_check_unhealthy": "فشل التحقق من حالة الخادم",
-      "result_item": "{name}({section}) — {title}"
+      "result_item": "{name}({section}) — {title}",
+      "list_failed": "تعذر عرض صفحات الدليل",
+      "list_heading": "صفحات الدليل المتاحة:",
+      "list_item": "{name}({section}) [{platform}] — {title}",
+      "list_page": "الصفحة {page} من {pages}",
+      "list_empty": "لا تتوفر صفحات دليل.\n"
     },
     "setup": {
       "server_placeholder": "https://server.example.com",
@@ -157,7 +163,8 @@
         "statistics": "إحصاءات",
         "sections": "الأقسام",
         "platforms": "المنصات",
-        "health": "الحالة"
+        "health": "الحالة",
+        "list": "عرض الصفحات"
       },
       "search_prompt": "أدخل اسمًا أو استعلامًا...",
       "search_heading": "البحث في صفحات man:",
@@ -190,7 +197,9 @@
         "degraded": "متدهور",
         "status": "حالة الخادم: {status}\n"
       },
-      "unsupported_action": "إجراء TUI غير مدعوم: {action}"
+      "unsupported_action": "إجراء TUI غير مدعوم: {action}",
+      "list_page_prompt": "رقم الصفحة (الافتراضي 1)",
+      "list_page": "الصفحة {page} من {pages}"
     },
     "gui": {
       "configuration_required": "إعدادات الواجهة الرسومية مطلوبة.",
@@ -239,7 +248,8 @@
         "stats": "عرض إحصاءات الفهرس",
         "sections": "عرض الأقسام",
         "platforms": "عرض المنصات",
-        "health": "التحقق من حالة الخادم"
+        "health": "التحقق من حالة الخادم",
+        "list": "عرض صفحات الفهرس"
       },
       "page_name_required": "أدخل اسم صفحة الدليل.",
       "empty_man_page": "أعاد الخادم صفحة دليل فارغة.",
@@ -279,7 +289,8 @@
       "man": "الاستخدام: {binary} man [القسم] الاسم",
       "search": "الاستخدام: {binary} search الاستعلام",
       "whatis": "الاستخدام: {binary} whatis الاسم",
-      "apropos": "الاستخدام: {binary} apropos الاستعلام"
+      "apropos": "الاستخدام: {binary} apropos الاستعلام",
+      "list": "الاستخدام: {binary} list [صفحة]"
     },
     "errors": {
       "flag_parse": "خطأ: {error}\nشغّل '{binary} --help' لعرض طريقة الاستخدام.\n",

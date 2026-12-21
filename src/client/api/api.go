@@ -101,6 +101,24 @@ type SearchResponse struct {
 	Results []SearchResult `json:"results"`
 }
 
+// BrowseResponse is one paginated catalog page from the browse API.
+type BrowseResponse struct {
+	Pages   []ManPageSummary `json:"pages"`
+	Total   int              `json:"total"`
+	Page    int              `json:"page"`
+	Limit   int              `json:"limit"`
+	HasMore bool             `json:"has_more"`
+}
+
+// ManPageSummary is a lightweight catalog entry returned by browse endpoints.
+type ManPageSummary struct {
+	Name     string `json:"name"`
+	Section  string `json:"section"`
+	Title    string `json:"title"`
+	Platform string `json:"platform"`
+	URL      string `json:"url"`
+}
+
 // Stats represents database statistics.
 type Stats struct {
 	TotalPages     int            `json:"total_pages"`
@@ -281,6 +299,24 @@ func (c *Client) GetStats() (*Stats, error) {
 	}
 
 	return &stats, nil
+}
+
+// Browse retrieves one page of catalog entries.
+func (c *Client) Browse(page int) (*BrowseResponse, error) {
+	if page < 1 {
+		page = 1
+	}
+	params := url.Values{}
+	params.Set("page", fmt.Sprintf("%d", page))
+	body, err := c.doRequest("GET", c.endpoint("browse")+"?"+params.Encode())
+	if err != nil {
+		return nil, err
+	}
+	var response BrowseResponse
+	if err := json.Unmarshal(body, &response); err != nil {
+		return nil, fmt.Errorf("parsing response: %w", err)
+	}
+	return &response, nil
 }
 
 // GetSections retrieves all sections.

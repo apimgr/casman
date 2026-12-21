@@ -25,6 +25,10 @@ casman-cli man intro
 
 # Search
 casman-cli search "file permission"
+
+# List available pages (50 per page)
+casman-cli list
+casman-cli list 2
 casman-cli --limit 10 search "file permission"
 
 # Other commands
@@ -335,13 +339,15 @@ status `2`, prints setup instructions, and lists the URLs tried. A command
 that requires a server also prints these instructions when no candidate is
 available.
 
-The interactive menu provides man-page lookup, search, whatis, apropos,
-statistics, sections, platforms, and health views. Select a result to open its
-man page; `Esc` returns to the command menu and `q` returns to the menu or quits
-from the menu.
+The interactive menu provides man-page lookup, search, paginated catalog
+listing, whatis, apropos, statistics, sections, platforms, and health views.
+Choose **List pages** and enter a page number; leave it blank for page 1.
+Select a result to open its man page; `Esc` returns to the command menu and
+`q` returns to the menu or quits from the menu.
 
-The optional GUI exposes those same eight commands through native controls.
+The optional GUI exposes those same nine commands through native controls.
 First-run setup is a separate screen from the command menu, and connection
 settings can be reopened from that menu.
-Search, whatis, apropos, statistics, section, platform, and health results use
-the selected interface language; man-page content remains in its source text.
+List, search, whatis, apropos, statistics, section, platform, and health
+results use the selected interface language; man-page content remains in its
+source text.
