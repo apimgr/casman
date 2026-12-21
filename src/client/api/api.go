@@ -2,12 +2,18 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"math/rand/v2"
+	"net"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/apimgr/casman/src/paths"
@@ -28,10 +34,22 @@ type Client struct {
 
 // ResponseError carries the server status and standard error code for CLI mapping.
 type ResponseError struct {
-	StatusCode int
-	Code       string
-	Message    string
+	StatusCode  int
+	Code        string
+	Message     string
+	statusError *HTTPStatusError
 }
+
+// HTTPStatusError carries the HTTP status and server-requested retry delay.
+type HTTPStatusError struct {
+	Status        int
+	RetryAfter    time.Duration
+	hasRetryAfter bool
+}
+
+func (e *HTTPStatusError) Error() string { return fmt.Sprintf("http status %d", e.Status) }
+
+func (e *ResponseError) Unwrap() error { return e.statusError }
 
 func (e *ResponseError) Error() string {
 	if e.Message != "" {
@@ -407,7 +425,13 @@ func (c *Client) doRequest(method, url string) ([]byte, error) {
 			return body, nil
 		}
 	}
-	req, err := http.NewRequest(method, url, nil)
+	ctx := context.Background()
+	if c.HTTPClient != nil && c.HTTPClient.Timeout > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, c.HTTPClient.Timeout)
+		defer cancel()
+	}
+	req, err := http.NewRequestWithContext(ctx, method, url, nil)
 	if err != nil {
 		return nil, fmt.Errorf("creating request: %w", err)
 	}
@@ -422,29 +446,20 @@ func (c *Client) doRequest(method, url string) ([]byte, error) {
 		req.Header.Set("Authorization", "Bearer "+c.Token)
 	}
 
-	for attempt := 0; ; attempt++ {
-		resp, err := c.HTTPClient.Do(req)
-		if err != nil {
-			if attempt < c.Retry {
-				time.Sleep(c.RetryDelay)
-				continue
-			}
-			return nil, fmt.Errorf("making request: %w", err)
+	var body []byte
+	err = withRetry(ctx, c.Retry, c.RetryDelay, func() error {
+		resp, requestErr := c.HTTPClient.Do(req)
+		if requestErr != nil {
+			return fmt.Errorf("making request: %w", requestErr)
 		}
-		body, readErr := io.ReadAll(resp.Body)
-		_ = resp.Body.Close()
+		var readErr error
+		body, readErr = io.ReadAll(resp.Body)
+		closeErr := resp.Body.Close()
+		if readErr == nil {
+			readErr = closeErr
+		}
 		if readErr != nil {
-			if attempt < c.Retry {
-				time.Sleep(c.RetryDelay)
-				continue
-			}
-			return nil, fmt.Errorf("reading response: %w", readErr)
-		}
-		if resp.StatusCode >= 500 || resp.StatusCode == http.StatusTooManyRequests {
-			if attempt < c.Retry {
-				time.Sleep(c.RetryDelay)
-				continue
-			}
+			return fmt.Errorf("reading response: %w", readErr)
 		}
 		if resp.StatusCode >= 400 {
 			var errResp struct {
@@ -452,12 +467,89 @@ func (c *Client) doRequest(method, url string) ([]byte, error) {
 				Message string `json:"message"`
 			}
 			_ = json.Unmarshal(body, &errResp)
-			return nil, &ResponseError{StatusCode: resp.StatusCode, Code: errResp.Code, Message: errResp.Message}
+			retryAfter, hasRetryAfter := parseRetryAfter(resp.Header.Get("Retry-After"), time.Now())
+			return &ResponseError{StatusCode: resp.StatusCode, Code: errResp.Code, Message: errResp.Message, statusError: &HTTPStatusError{Status: resp.StatusCode, RetryAfter: retryAfter, hasRetryAfter: hasRetryAfter}}
 		}
-		if cacheableRequest(method, url) && c.cache != nil {
-			c.cache.Put(url, c.cacheScope(), body)
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	if cacheableRequest(method, url) && c.cache != nil {
+		c.cache.Put(url, c.cacheScope(), body)
+	}
+	return body, nil
+}
+
+func parseRetryAfter(value string, now time.Time) (time.Duration, bool) {
+	if seconds, err := strconv.Atoi(strings.TrimSpace(value)); err == nil && seconds >= 0 {
+		maxSeconds := (1<<63 - 1) / int64(time.Second)
+		if int64(seconds) > maxSeconds {
+			return time.Duration(1<<63 - 1), true
 		}
-		return body, nil
+		return time.Duration(seconds) * time.Second, true
+	}
+	if date, err := http.ParseTime(value); err == nil {
+		if date.After(now) {
+			return date.Sub(now), true
+		}
+		return 0, true
+	}
+	return 0, false
+}
+
+func isRetryable(err error) (bool, time.Duration) {
+	var statusErr *HTTPStatusError
+	if errors.As(err, &statusErr) {
+		switch statusErr.Status {
+		case http.StatusRequestTimeout, http.StatusTooManyRequests, http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout:
+			return true, statusErr.RetryAfter
+		}
+		return false, 0
+	}
+	var networkErr net.Error
+	return errors.As(err, &networkErr) || errors.Is(err, syscall.ECONNREFUSED) || errors.Is(err, syscall.ECONNRESET), 0
+}
+
+func withRetry(ctx context.Context, retries int, delay time.Duration, fn func() error) error {
+	if retries < 0 {
+		retries = 0
+	}
+	for attempt := 0; ; attempt++ {
+		err := fn()
+		if err == nil {
+			return nil
+		}
+		retry, retryAfter := isRetryable(err)
+		if !retry || attempt >= retries {
+			return err
+		}
+		wait := delay
+		for n := 0; n < attempt && wait < 30*time.Second; n++ {
+			wait *= 2
+		}
+		if wait > 30*time.Second {
+			wait = 30 * time.Second
+		}
+		if wait > 0 {
+			wait = wait/2 + time.Duration(rand.Int64N(int64(wait/2)+1))
+		}
+		var statusErr *HTTPStatusError
+		if errors.As(err, &statusErr) && statusErr.hasRetryAfter {
+			wait = retryAfter
+		} else if retryAfter > 0 {
+			wait = retryAfter
+		}
+		if deadline, ok := ctx.Deadline(); ok && time.Until(deadline) < wait {
+			return err
+		}
+		timer := time.NewTimer(wait)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return ctx.Err()
+		case <-timer.C:
+		}
 	}
 }
 

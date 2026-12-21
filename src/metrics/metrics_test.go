@@ -391,6 +391,9 @@ func TestSchedulerAndBusinessMetricsExport(t *testing.T) {
 	m.TaskFinished("backup_daily", 250*time.Millisecond, nil)
 	m.SetCatalogManPages(1234)
 	m.RecordHTTPRequest(http.MethodGet, "/api/v1/man/ls", http.StatusOK, time.Millisecond, 0, 64)
+	for _, method := range []string{"TRACE", "CONNECT", "invalid method"} {
+		m.RecordHTTPRequest(method, "/method-cardinality", http.StatusOK, time.Millisecond, 0, 0)
+	}
 
 	req := httptest.NewRequest(http.MethodGet, "/metrics", nil)
 	req.Header.Set("Authorization", "Bearer test-token")
@@ -401,6 +404,7 @@ func TestSchedulerAndBusinessMetricsExport(t *testing.T) {
 		"casman_scheduler_tasks_running{task=\"backup_daily\"} 0",
 		"casman_catalog_man_pages_total 1234",
 		"casman_man_page_api_requests_total 1",
+		`casman_http_requests_total{method="OTHER",path="/method-cardinality",status="200"} 3`,
 	} {
 		if !strings.Contains(w.Body.String(), metric) {
 			t.Errorf("metrics output missing %q", metric)

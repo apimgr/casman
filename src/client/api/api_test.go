@@ -188,6 +188,52 @@ func TestConfiguredAPIVersionAndRetries(t *testing.T) {
 	}
 }
 
+func TestClientRetriesOnlySpecifiedStatuses(t *testing.T) {
+	for _, test := range []struct {
+		status       int
+		wantRequests int
+	}{
+		{http.StatusRequestTimeout, 2},
+		{http.StatusBadGateway, 2},
+		{http.StatusInternalServerError, 1},
+		{http.StatusNotImplemented, 1},
+	} {
+		t.Run(http.StatusText(test.status), func(t *testing.T) {
+			requests := 0
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				requests++
+				if requests == 1 || test.wantRequests == 1 {
+					w.WriteHeader(test.status)
+					return
+				}
+				_, _ = w.Write([]byte(`{"ok":true}`))
+			}))
+			defer srv.Close()
+			client := NewConfigured(srv.URL, "", "v1", time.Second, 1, time.Nanosecond)
+			_, _ = client.doRequest(http.MethodGet, srv.URL)
+			if requests != test.wantRequests {
+				t.Fatalf("requests = %d, want %d", requests, test.wantRequests)
+			}
+		})
+	}
+}
+
+func TestParseRetryAfter(t *testing.T) {
+	now := time.Date(2026, time.December, 21, 12, 0, 0, 0, time.UTC)
+	if got, ok := parseRetryAfter("5", now); !ok || got != 5*time.Second {
+		t.Fatalf("seconds Retry-After = %s, want 5s", got)
+	}
+	if got, ok := parseRetryAfter(now.Add(7*time.Second).Format(http.TimeFormat), now); !ok || got != 7*time.Second {
+		t.Fatalf("date Retry-After = %s, want 7s", got)
+	}
+	if got, ok := parseRetryAfter("0", now); !ok || got != 0 {
+		t.Fatalf("zero Retry-After = %s, valid=%t", got, ok)
+	}
+	if got, ok := parseRetryAfter("9223372037", now); !ok || got <= 0 {
+		t.Fatalf("large Retry-After = %s, valid=%t", got, ok)
+	}
+}
+
 func TestGetManPageSection(t *testing.T) {
 	c := newTestServer(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/api/v1/man/1/ls" {

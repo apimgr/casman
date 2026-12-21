@@ -41,9 +41,9 @@ func DefaultConfig() Config {
 
 // Metrics holds all Prometheus metrics.
 type Metrics struct {
-	config    Config
-	registry  *prometheus.Registry
-	startTime time.Time
+	config             Config
+	registry           *prometheus.Registry
+	startTime          time.Time
 	lokiStatusMu       sync.RWMutex
 	lokiStatusProvider func() LokiDeliveryStatus
 
@@ -114,7 +114,7 @@ type Metrics struct {
 	// Business metrics
 	catalogManPages         prometheus.Gauge
 	manPageAPIRequestsTotal prometheus.Counter
-	remoteLogDroppedEvents *prometheus.GaugeVec
+	remoteLogDroppedEvents  *prometheus.GaugeVec
 
 	// System metrics
 	systemCPUUsage    prometheus.Gauge
@@ -128,11 +128,11 @@ type Metrics struct {
 
 // LokiDeliveryStatus contains only non-sensitive outbound delivery state.
 type LokiDeliveryStatus struct {
-	Enabled          bool       `json:"enabled"`
-	State            string     `json:"state"`
-	QueueDepth       int        `json:"queue_depth"`
-	LastSuccessAt    *time.Time `json:"last_success_at"`
-	LastFailureCode  *string    `json:"last_failure_code"`
+	Enabled         bool       `json:"enabled"`
+	State           string     `json:"state"`
+	QueueDepth      int        `json:"queue_depth"`
+	LastSuccessAt   *time.Time `json:"last_success_at"`
+	LastFailureCode *string    `json:"last_failure_code"`
 }
 
 // New creates a new Metrics instance.
@@ -741,6 +741,7 @@ func grafanaPanel(id int, title, expr, panelType string) map[string]any {
 
 // RecordHTTPRequest records metrics for an HTTP request.
 func (m *Metrics) RecordHTTPRequest(method, path string, status int, duration time.Duration, reqSize, respSize int64) {
+	method = normalizeMethod(method)
 	// Normalize path to reduce cardinality
 	normalizedPath := normalizePath(path)
 	if status >= http.StatusOK && status < http.StatusMultipleChoices && (strings.HasPrefix(path, "/api/v1/man/") || strings.HasPrefix(path, "/api/man/")) {
@@ -751,6 +752,15 @@ func (m *Metrics) RecordHTTPRequest(method, path string, status int, duration ti
 	m.httpRequestDuration.WithLabelValues(method, normalizedPath).Observe(duration.Seconds())
 	m.httpRequestSize.WithLabelValues(method, normalizedPath).Observe(float64(reqSize))
 	m.httpResponseSize.WithLabelValues(method, normalizedPath).Observe(float64(respSize))
+}
+
+func normalizeMethod(method string) string {
+	switch method {
+	case http.MethodGet, http.MethodPost, http.MethodPut, http.MethodDelete, http.MethodPatch, http.MethodOptions, http.MethodHead:
+		return method
+	default:
+		return "OTHER"
+	}
 }
 
 // IncActiveRequests increments the active requests gauge.
