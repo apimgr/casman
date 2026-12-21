@@ -105,6 +105,7 @@ __source_file_text() {
 __is_manual_source_path() {
   case "/${1#/}/" in
     */test/* | */tests/* | */regress/* | */regress.*/*) return 1 ;;
+    */Documentation/licenses/*) return 1 ;;
   esac
   return 0
 }

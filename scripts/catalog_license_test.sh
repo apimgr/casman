@@ -293,6 +293,10 @@ if __is_manual_source_path usr.bin/sed/tests/regress.multitest.out/7.7; then
   printf 'test output path was treated as a manual source\n' >&2
   exit 1
 fi
+if __is_manual_source_path Documentation/licenses/COPYING.EUPL-1.2; then
+  printf 'license document was treated as a manual source\n' >&2
+  exit 1
+fi
 if ! __verify_roff_component_licenses "$WORK_DIR/roff/main.1" GPL-3.0-or-later "$WORK_DIR"; then
   printf 'same-license .so component was rejected\n' >&2
   exit 1

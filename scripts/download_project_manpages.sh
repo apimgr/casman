@@ -451,7 +451,7 @@ else
   while IFS= read -r -d '' file; do
     relative=${file#"$EXTRACT_DIR"/}
     basename=${file##*/}
-    if [ "$SOURCE_ID" = freebsd_src ] && ! __is_manual_source_path "$relative"; then
+    if ! __is_manual_source_path "$relative"; then
       continue
     fi
     # Native roff pages are imported directly; XML and Texinfo require source-

@@ -151,7 +151,10 @@ coverage before synchronizing the sitemap and user documentation.
   passes on 2026-12-03 under both systemd and OpenRC, including service restart,
   boot persistence, disable/reinstall, declined and confirmed uninstall, and
   live and missing-provider Tor/I2P behavior. Native Darwin, FreeBSD, and
-  Windows runtime acceptance is still outstanding.
+  Windows runtime acceptance is still outstanding. On 2026-12-20, the full
+  wrapped Incus systemd/OpenRC lifecycle suite passed again, including reboot
+  persistence, disable/reinstall, declined and confirmed uninstall, and live
+  and missing-provider Tor/I2P checks.
   Required by AI.md PART 8, PART 12,
   PART 14, PART 23, and PART 25.
 
@@ -380,7 +383,8 @@ coverage before synchronizing the sitemap and user documentation.
   canonical project temp path, and reads only the first `site.txt` line before
   validating and passing `OFFICIAL_SITE`. Ruby YAML parsing and
   `git diff --check` pass; the full wrapped Docker test and lint gates pass.
-  GitLab hosted-pipeline acceptance remains open.
+  GitLab hosted-pipeline acceptance remains open. GitHub CI, Devel Build, and
+  Docker Build passed for commit `2adb51b91b28` on 2026-12-21.
 - [ ] Finish verification of the AI.md contact and security-report flows.
   `/server/contact` now renders configured abuse, DMCA, privacy, and security
   forms with field descriptors, CAPTCHA/form tokens, validation, antispam,
@@ -613,13 +617,21 @@ coverage before synchronizing the sitemap and user documentation.
     [Coreutils manual](https://www.gnu.org/software/coreutils/manual/coreutils.html)
     and [GNU man-page licensing guidance](https://www.gnu.org/prep/standards/standards.html).
   * util-linux 2.42.4 is pinned and its `README.licensing` default covers code,
-    not manuals. The primary import examined 167 native manual candidates and
-    found no page with a supported exact SPDX license, so it failed closed and
-    imported none. The current raw corpus contains 161 source/metadata pairs;
-    reconcile the six candidates not represented there before closing this
-    family. The importer requires each `.so`-included component to
-    carry the same established license as its parent and rejects unresolved,
-    mixed-license, or out-of-archive includes. See the
+    not manuals. The checksum-verified archive contains 162 actual manual
+    files; the earlier count of 167 also matched one license file and four
+    test fixtures with section-like suffixes. The current corpus has 161
+    source/metadata pairs, five for those nonmanual files and 156 for manuals.
+    Six actual manual pages are absent: `libuuid/man/uuid_generate_random.3`,
+    `libuuid/man/uuid_generate_time.3`, `libuuid/man/uuid_generate_time_safe.3`,
+    `login-utils/lastb.1`, `login-utils/vigr.8`, and `sys-utils/swapoff.8`.
+    Their source headers have no SPDX or explicit license statement, and no
+    supported per-page terms are established for the family, so all 162 pages
+    remain excluded. The importer now filters the license file and test
+    fixtures before counting candidates. It requires each `.so`-included
+    component to carry the same established license as its parent and rejects
+    unresolved, mixed-license, or out-of-archive includes. The Docker
+    catalog-license test rejects the false license-file candidate; targeted
+    ShellCheck and shfmt checks pass. See the
     [pinned licensing policy](https://github.com/util-linux/util-linux/blob/v2.42.4/README.licensing).
   * systemd 262.2 is pinned to an immutable release commit and verified as the
     latest stable upstream release. The pinned Meson man target generated 1,177
