@@ -973,6 +973,84 @@ func TestRemoteMirrorReplaysJournalBeforeSync(t *testing.T) {
 	}
 }
 
+func TestRemoteMirrorOfflineWriteWaitsForActiveSync(t *testing.T) {
+	root := t.TempDir()
+	remote, err := sql.Open("sqlite", filepath.Join(root, "remote.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = remote.Close() }()
+	if _, err := remote.Exec(`CREATE TABLE srv_items (id INTEGER PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT NOT NULL);
+		INSERT INTO srv_items(id,value,updated_at) VALUES(1,'before','2026-01-01T00:00:00Z')`); err != nil {
+		t.Fatal(err)
+	}
+	cache, err := openRemoteSQLiteCache(DatabaseCacheConfig{Path: filepath.Join(root, "cache", "cache.db")}, configuredConnectionPool(0, 0, "", ""))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		_ = cache.readConn.Close()
+		_ = cache.writeConn.Close()
+	}()
+	if _, err := cache.writeConn.Exec(`CREATE TABLE items (id INTEGER PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT NOT NULL)`); err != nil {
+		t.Fatal(err)
+	}
+	if err := installMirrorJournalTriggers(cache); err != nil {
+		t.Fatal(err)
+	}
+	db := &DB{conn: remote, readConn: remote, writeConn: remote, remote: true, cache: cache, auditDisabled: true}
+	if err := cache.sync(context.Background(), db); err != nil {
+		t.Fatal(err)
+	}
+	cache.remoteDown.Store(true)
+	<-cache.syncLock
+	syncCtx, cancelSync := context.WithCancel(context.Background())
+	clearSyncCancel := cache.registerSyncCancel(cancelSync)
+	defer clearSyncCancel()
+	defer cancelSync()
+
+	writeResult := make(chan error, 1)
+	go func() {
+		writeCtx, cancelWrite := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancelWrite()
+		_, writeErr := db.writeMirrorOffline(writeCtx, func(tx *sql.Tx) error {
+			_, execErr := tx.Exec(`UPDATE items SET value='offline',updated_at='2026-01-02T00:00:00Z' WHERE id=1`)
+			return execErr
+		})
+		writeResult <- writeErr
+	}()
+	select {
+	case err := <-writeResult:
+		t.Fatalf("offline mirror write finished while sync still owned the cache: %v", err)
+	case <-time.After(50 * time.Millisecond):
+	}
+
+	syncReleased := make(chan struct{})
+	go func() {
+		<-syncCtx.Done()
+		cache.syncLock <- struct{}{}
+		close(syncReleased)
+	}()
+	db.markRemoteDegraded("test remote outage")
+	select {
+	case <-syncReleased:
+	case <-time.After(time.Second):
+		t.Fatal("remote degradation did not cancel the active mirror sync")
+	}
+	select {
+	case err := <-writeResult:
+		if err != nil {
+			t.Fatalf("offline mirror write after sync cancellation: %v", err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("offline mirror write did not resume after sync cancellation")
+	}
+	var journalCount int
+	if err := cache.readConn.QueryRow(`SELECT COUNT(*) FROM mirror_journal`).Scan(&journalCount); err != nil || journalCount != 1 {
+		t.Fatalf("offline write journal entries = %d, %v; want one", journalCount, err)
+	}
+}
+
 func TestRemoteMirrorReplayUsesRowsWithoutUpdatedAtAndResumesAfterCommit(t *testing.T) {
 	root := t.TempDir()
 	remote, err := sql.Open("sqlite", filepath.Join(root, "remote.db"))

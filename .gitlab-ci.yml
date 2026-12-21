@@ -151,6 +151,7 @@ build:check:
   script:
     - go build -buildvcs=false -trimpath -o /dev/null ./src
     - if [ -d "src/client" ]; then go build -buildvcs=false -trimpath -o /dev/null ./src/client; fi
+    - if [ -d "src/client" ]; then GOOS=linux GOARCH=amd64 go build -buildvcs=false -trimpath -tags gui -o /dev/null ./src/client; fi
     - if [ -d "src/agent" ]; then go build -buildvcs=false -trimpath -o /dev/null ./src/agent; fi
   rules:
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"

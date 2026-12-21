@@ -294,6 +294,18 @@ func databaseWriteTimeout(db *DB) time.Duration {
 
 func (db *DB) writeMirrorOffline(ctx context.Context, fn func(*sql.Tx) error) (time.Duration, error) {
 	started := time.Now()
+	if db == nil || db.cache == nil {
+		return 0, errors.New("remote database cache is unavailable")
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	select {
+	case <-ctx.Done():
+		return time.Since(started), ctx.Err()
+	case <-db.cache.syncLock:
+	}
+	defer func() { db.cache.syncLock <- struct{}{} }()
 	tx, err := db.cache.writeConn.BeginTx(ctx, nil)
 	waited := time.Since(started)
 	if err != nil {

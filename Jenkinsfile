@@ -15,7 +15,7 @@ pipeline {
         BINDIR = "${PROJECT_TMP_DIR}/go/bin"
         RELDIR = "${PROJECT_TMP_DIR}/go/release"
         RUN_DIR = "${PROJECT_TMP_DIR}/runs/${BUILD_NUMBER}"
-        ARCHIVE_DIR = ".ci-tmp/${PROJECT_ORG}/${INTERNAL_NAME}/${BUILD_NUMBER}/release"
+        ARCHIVE_DIR = "binaries"
         GO_CACHE = "${PROJECT_TMP_DIR}/go/mod"
         GO_BUILD = "${PROJECT_TMP_DIR}/go/build"
 
@@ -83,7 +83,7 @@ pipeline {
                     env.LDFLAGS = "-s -w -X 'main.Version=${env.VERSION}' -X 'main.CommitID=${env.COMMIT_ID}' -X 'main.BuildEpoch=${env.BUILD_EPOCH}' -X 'main.OfficialSite=${env.OFFICIAL_SITE}'"
                     env.HAS_CLI = sh(script: '[ -d src/client ] && echo true || echo false', returnStdout: true).trim()
                 }
-                sh 'mkdir -p ${BINDIR} ${RELDIR} ${GO_CACHE} ${GO_BUILD} ${RUN_DIR} ${WORKSPACE}/${ARCHIVE_DIR}'
+                sh 'mkdir -p ${BINDIR} ${RELDIR} ${GO_CACHE} ${GO_BUILD} ${RUN_DIR}'
                 echo "Build type: ${BUILD_TYPE}, Version: ${VERSION}"
             }
         }
@@ -589,7 +589,7 @@ pipeline {
                     done
 
                     tar --exclude='.git' --exclude='.github' --exclude='.gitea' \
-                        --exclude='.forgejo' --exclude='.ci-tmp' \
+                        --exclude='.forgejo' \
                         --exclude='*.tar.gz' \
                         -czf ${RELDIR}/${PROJECT_NAME}-${VERSION}-source.tar.gz .
                 '''
@@ -615,6 +615,11 @@ pipeline {
                     cp -a . "${WORKSPACE}/${ARCHIVE_DIR}/"
                 '''
                 archiveArtifacts artifacts: "${ARCHIVE_DIR}/*", fingerprint: true
+            }
+            post {
+                always {
+                    sh 'rm -rf -- "${ARCHIVE_DIR}"'
+                }
             }
         }
 
@@ -634,7 +639,7 @@ pipeline {
                     done
 
                     tar --exclude='.git' --exclude='.github' --exclude='.gitea' \
-                        --exclude='.forgejo' --exclude='.ci-tmp' \
+                        --exclude='.forgejo' \
                         --exclude='*.tar.gz' \
                         -czf ${RELDIR}/${PROJECT_NAME}-${VERSION}-source.tar.gz .
                 '''
@@ -660,6 +665,11 @@ pipeline {
                     cp -a . "${WORKSPACE}/${ARCHIVE_DIR}/"
                 '''
                 archiveArtifacts artifacts: "${ARCHIVE_DIR}/*", fingerprint: true
+            }
+            post {
+                always {
+                    sh 'rm -rf -- "${ARCHIVE_DIR}"'
+                }
             }
         }
 
@@ -679,7 +689,7 @@ pipeline {
                     done
 
                     tar --exclude='.git' --exclude='.github' --exclude='.gitea' \
-                        --exclude='.forgejo' --exclude='.ci-tmp' \
+                        --exclude='.forgejo' \
                         --exclude='*.tar.gz' \
                         -czf ${RELDIR}/${PROJECT_NAME}-${VERSION}-source.tar.gz .
                 '''
@@ -705,6 +715,11 @@ pipeline {
                     cp -a . "${WORKSPACE}/${ARCHIVE_DIR}/"
                 '''
                 archiveArtifacts artifacts: "${ARCHIVE_DIR}/*", fingerprint: true
+            }
+            post {
+                always {
+                    sh 'rm -rf -- "${ARCHIVE_DIR}"'
+                }
             }
         }
 

@@ -47,6 +47,13 @@ coverage before synchronizing the sitemap and user documentation.
   by a test; startup-generated secrets assert six key-only events and exclude
   webhook URLs and secret values. Production server startup routes through the CLI's
   prepared startup plan; direct app and server root-start guards have tests.
+  The 2026-12-21 wrapped `make test` run exposed a remote-mirror failover race:
+  an in-flight SQLite sync could still own the cache writer when a degraded
+  write began, returning HTTP 500 instead of journaling locally. The cache now
+  cancels that sync and serializes offline writes behind its release; a focused
+  regression was added. The full wrapped `make test` and Go lint gates now pass;
+  an order-sensitive startup test across fresh and previous-release installs
+  remains required by AI.md.
   The initial prescribed Docker `make test` gate passed on 2026-12-01 at
   62.9% coverage, including staticcheck, govulncheck, shell checks, and
   binary/API/Tor/I2P validation. The latest prescribed Docker `make test` run
@@ -385,6 +392,12 @@ coverage before synchronizing the sitemap and user documentation.
   `git diff --check` pass; the full wrapped Docker test and lint gates pass.
   GitLab hosted-pipeline acceptance remains open. GitHub CI, Devel Build, and
   Docker Build passed for commit `2adb51b91b28` on 2026-12-21.
+  On 2026-12-21, Jenkins release staging was moved from the forbidden
+  workspace `.ci-tmp` tree to disposable `binaries/`, with cleanup after
+  archival, and GitLab's main/MR build gate gained the Linux amd64 GUI-tag
+  compile. Ruby parsing of all provider workflow YAML, `act --list --strict`,
+  Groovy parsing of the Jenkinsfile, and `git diff --check` pass for these
+  edits. Hosted acceptance remains open where runner access is unavailable.
 - [ ] Finish verification of the AI.md contact and security-report flows.
   `/server/contact` now renders configured abuse, DMCA, privacy, and security
   forms with field descriptors, CAPTCHA/form tokens, validation, antispam,

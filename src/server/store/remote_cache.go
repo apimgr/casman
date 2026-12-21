@@ -26,28 +26,30 @@ const remoteCacheInsertVariableLimit = 30000
 const remoteCacheWriteSyncTimeout = 5 * time.Second
 
 type remoteSQLiteCache struct {
-	readConn    *sql.DB
-	writeConn   *sql.DB
-	path        string
-	dirtyPath   string
-	interval    time.Duration
-	maxAge      time.Duration
-	stop        chan struct{}
-	done        chan struct{}
-	wake        chan struct{}
-	syncLock    chan struct{}
-	mu          sync.Mutex
-	dirtyMu     sync.Mutex
-	allDirty    atomic.Bool
-	remoteDown  atomic.Bool
-	forceFull   atomic.Bool
-	generation  atomic.Uint64
-	lastWarning time.Time
-	replayed    atomic.Uint64
-	conflicts   atomic.Uint64
-	closed      sync.Once
-	started     atomic.Bool
-	bulkWrites  atomic.Int32
+	readConn     *sql.DB
+	writeConn    *sql.DB
+	path         string
+	dirtyPath    string
+	interval     time.Duration
+	maxAge       time.Duration
+	stop         chan struct{}
+	done         chan struct{}
+	wake         chan struct{}
+	syncLock     chan struct{}
+	mu           sync.Mutex
+	syncCancelMu sync.Mutex
+	syncCancel   context.CancelFunc
+	dirtyMu      sync.Mutex
+	allDirty     atomic.Bool
+	remoteDown   atomic.Bool
+	forceFull    atomic.Bool
+	generation   atomic.Uint64
+	lastWarning  time.Time
+	replayed     atomic.Uint64
+	conflicts    atomic.Uint64
+	closed       sync.Once
+	started      atomic.Bool
+	bulkWrites   atomic.Int32
 }
 
 func openRemoteSQLiteCache(cfg DatabaseCacheConfig, pool connectionPoolConfig) (*remoteSQLiteCache, error) {
@@ -967,7 +969,13 @@ func (cache *remoteSQLiteCache) sync(ctx context.Context, db *DB) error {
 	case <-cache.syncLock:
 	}
 	defer func() { cache.syncLock <- struct{}{} }()
-	return cache.syncLocked(ctx, db)
+	syncCtx, cancel := context.WithCancel(ctx)
+	clearCancel := cache.registerSyncCancel(cancel)
+	defer func() {
+		clearCancel()
+		cancel()
+	}()
+	return cache.syncLocked(syncCtx, db)
 }
 
 func (cache *remoteSQLiteCache) syncIfIdle(ctx context.Context, db *DB) (bool, error) {
@@ -980,9 +988,35 @@ func (cache *remoteSQLiteCache) syncIfIdle(ctx context.Context, db *DB) (bool, e
 	select {
 	case <-cache.syncLock:
 		defer func() { cache.syncLock <- struct{}{} }()
-		return true, cache.syncLocked(ctx, db)
+		syncCtx, cancel := context.WithCancel(ctx)
+		clearCancel := cache.registerSyncCancel(cancel)
+		defer func() {
+			clearCancel()
+			cancel()
+		}()
+		return true, cache.syncLocked(syncCtx, db)
 	default:
 		return false, nil
+	}
+}
+
+func (cache *remoteSQLiteCache) registerSyncCancel(cancel context.CancelFunc) func() {
+	cache.syncCancelMu.Lock()
+	cache.syncCancel = cancel
+	cache.syncCancelMu.Unlock()
+	return func() {
+		cache.syncCancelMu.Lock()
+		cache.syncCancel = nil
+		cache.syncCancelMu.Unlock()
+	}
+}
+
+func (cache *remoteSQLiteCache) cancelSync() {
+	cache.syncCancelMu.Lock()
+	cancel := cache.syncCancel
+	cache.syncCancelMu.Unlock()
+	if cancel != nil {
+		cancel()
 	}
 }
 

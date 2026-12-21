@@ -368,6 +368,7 @@ func (db *DB) markRemoteDegraded(reason string) {
 		return
 	}
 	db.cache.remoteDown.Store(true)
+	db.cache.cancelSync()
 	if db.remoteRecoveryPending.Swap(true) {
 		return
 	}
