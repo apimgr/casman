@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -22,6 +23,22 @@ import (
 	"github.com/apimgr/casman/src/server/store"
 	"github.com/go-chi/chi/v5"
 )
+
+func TestStatusForTokenErrorDoesNotClassifyStoreFailuresAsValidation(t *testing.T) {
+	storeFailure := errors.New("remote store unavailable")
+	if got := statusForTokenError(storeFailure); got != http.StatusInternalServerError {
+		t.Fatalf("unexpected store error status = %d, want %d", got, http.StatusInternalServerError)
+	}
+	if got := statusForTokenError(errInvalidLinkedTokenInput); got != http.StatusBadRequest {
+		t.Fatalf("invalid token input status = %d, want %d", got, http.StatusBadRequest)
+	}
+	if got := tokenErrorReason(storeFailure); got != "store_failure" {
+		t.Fatalf("store error reason = %q, want store_failure", got)
+	}
+	if got := tokenErrorReason(errInvalidLinkedTokenInput); got != "invalid_input" {
+		t.Fatalf("validation error reason = %q, want invalid_input", got)
+	}
+}
 
 func TestTokenPageItemUsesLocaleAndConfiguredTimezone(t *testing.T) {
 	t.Setenv("TZ", "Europe/Berlin")

@@ -713,6 +713,13 @@
       "status_revoked": "ملغى",
       "kind_primary": "أساسي",
       "kind_linked": "مرتبط"
+    },
+    "server_output": {
+      "listening": "يستمع على {address}",
+      "mode": "الوضع: {mode}",
+      "shutdown": "جارٍ إيقاف الخادم...",
+      "staged_update": "جارٍ إيقاف الخادم لإجراء التحديث المرحلي...",
+      "stopped": "تم إيقاف الخادم"
     }
   },
   "common": {

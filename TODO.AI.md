@@ -933,8 +933,11 @@ coverage before synchronizing the sitemap and user documentation.
   and preview status messages now use six-language keys; parser and locale
   regressions pass in Docker. Security maintenance usage/errors and the
   researcher status webhook subject/body now use all six locales; a Spanish
-  webhook regression and the CLI/i18n package tests pass in Docker. Other server
-  startup/maintenance output and the full CLI surface remain to be localized.
+  webhook regression and the CLI/i18n package tests pass in Docker. The
+  HTTP/HTTPS listening address, mode, shutdown, staged-update shutdown, and
+  stopped status messages now use the configured language, with Spanish
+  regressions; other server startup/maintenance output and the full CLI surface
+  remain to be localized.
   Zsh completion option descriptions now derive from the selected locale's
   server CLI help; the six-locale regression and focused Docker CLI/i18n suites
   pass.

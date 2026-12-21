@@ -713,6 +713,13 @@
       "status_revoked": "Widerrufen",
       "kind_primary": "Primär",
       "kind_linked": "Verknüpft"
+    },
+    "server_output": {
+      "listening": "Lauscht auf {address}",
+      "mode": "Modus: {mode}",
+      "shutdown": "Server wird heruntergefahren...",
+      "staged_update": "Server wird für das gestaffelte Update heruntergefahren...",
+      "stopped": "Server gestoppt"
     }
   },
   "common": {

@@ -39,6 +39,24 @@ func TestRunContextRejectsUnpreparedRootStartup(t *testing.T) {
 	}
 }
 
+func TestServerStatusMessagesUseConfiguredLanguage(t *testing.T) {
+	for _, test := range []struct {
+		key    string
+		values map[string]string
+		want   string
+	}{
+		{key: "listening", values: map[string]string{"address": "http://127.0.0.1:8080"}, want: "Escuchando en http://127.0.0.1:8080"},
+		{key: "mode", values: map[string]string{"mode": "production"}, want: "Modo: production"},
+		{key: "shutdown", want: "Apagando el servidor..."},
+		{key: "staged_update", want: "Apagando el servidor para la actualización preparada..."},
+		{key: "stopped", want: "Servidor detenido"},
+	} {
+		if got := serverStatusMessage("es", test.key, test.values); got != test.want {
+			t.Errorf("serverStatusMessage(%q) = %q, want %q", test.key, got, test.want)
+		}
+	}
+}
+
 func TestAuditLogFileModeRequiresPreparedSystemGroupDirectory(t *testing.T) {
 	directory := t.TempDir()
 	cfg := &config.Config{

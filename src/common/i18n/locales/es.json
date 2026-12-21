@@ -713,6 +713,13 @@
       "status_revoked": "Revocado",
       "kind_primary": "Principal",
       "kind_linked": "Vinculado"
+    },
+    "server_output": {
+      "listening": "Escuchando en {address}",
+      "mode": "Modo: {mode}",
+      "shutdown": "Apagando el servidor...",
+      "staged_update": "Apagando el servidor para la actualización preparada...",
+      "stopped": "Servidor detenido"
     }
   },
   "common": {

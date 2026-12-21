@@ -3906,8 +3906,8 @@ func (s *Server) RunContextReady(ctx context.Context, listener net.Listener, rea
 	}
 	s.startI2PBackend(ctx)
 	s.printStartupBanner(ctx, "http", listenAddr)
-	log.Printf("Listening on %s", listenAddr)
-	log.Printf("Mode: %s", s.cfg.Server.Mode)
+	log.Print(serverStatusMessage(s.cfg.Server.I18N.DefaultLanguage, "listening", map[string]string{"address": listenAddr}))
+	log.Print(serverStatusMessage(s.cfg.Server.I18N.DefaultLanguage, "mode", map[string]string{"mode": s.cfg.Server.Mode}))
 
 	select {
 	case <-ctx.Done():
@@ -3927,7 +3927,7 @@ func (s *Server) RunContextReady(ctx context.Context, listener net.Listener, rea
 		return fmt.Errorf("server serve: %w", err)
 	}
 
-	log.Println("Shutting down server...")
+	log.Print(serverStatusMessage(s.cfg.Server.I18N.DefaultLanguage, "shutdown", nil))
 	s.httpMu.Lock()
 	s.httpStopping = true
 	s.httpMu.Unlock()
@@ -3957,7 +3957,7 @@ func (s *Server) RunContextReady(ctx context.Context, listener net.Listener, rea
 	if err := s.Close(); err != nil {
 		log.Printf("Warning: error closing resources: %v", err)
 	}
-	log.Println("Server stopped")
+	log.Print(serverStatusMessage(s.cfg.Server.I18N.DefaultLanguage, "stopped", nil))
 	if s.updateRestartRequested() {
 		return ErrUpdateRestart
 	}
@@ -3969,6 +3969,14 @@ func (s *Server) refreshPublicIPs(ctx context.Context) error {
 		return ssl.RefreshPublicIPsWithClient(ctx, s.OutboundHTTPClientNoRedirect(5*time.Second))
 	}
 	return ssl.RefreshPublicIPs(ctx)
+}
+
+func serverStatusMessage(language, key string, values map[string]string) string {
+	translationKey := "cli.server_output." + key
+	if len(values) == 0 {
+		return i18n.Translate(language, translationKey)
+	}
+	return i18n.TranslateFormat(language, translationKey, values)
 }
 
 func (s *Server) printStartupBanner(ctx context.Context, proto, listenAddr string, additionalListeners ...string) {
@@ -4344,19 +4352,19 @@ func (s *Server) runHTTPSContext(ctx context.Context, addr string, ready chan<- 
 	} else {
 		s.printStartupBanner(ctx, "https", httpsAddr)
 	}
-	log.Printf("Listening on %s", httpsAddr)
-	log.Printf("Mode: %s", s.cfg.Server.Mode)
+	log.Print(serverStatusMessage(s.cfg.Server.I18N.DefaultLanguage, "listening", map[string]string{"address": httpsAddr}))
+	log.Print(serverStatusMessage(s.cfg.Server.I18N.DefaultLanguage, "mode", map[string]string{"mode": s.cfg.Server.Mode}))
 
 	var serveErr error
 	select {
 	case <-ctx.Done():
-		log.Println("Shutting down server...")
+		log.Print(serverStatusMessage(s.cfg.Server.I18N.DefaultLanguage, "shutdown", nil))
 		if err := <-errCh; err != nil {
 			log.Printf("HTTPS server shutdown: %v", err)
 			serveErr = err
 		}
 	case <-s.updateRestart:
-		log.Println("Shutting down server for staged update...")
+		log.Print(serverStatusMessage(s.cfg.Server.I18N.DefaultLanguage, "staged_update", nil))
 		if err := <-errCh; err != nil {
 			log.Printf("HTTPS server shutdown: %v", err)
 			serveErr = err
@@ -4390,7 +4398,7 @@ func (s *Server) runHTTPSContext(ctx context.Context, addr string, ready chan<- 
 	if err := s.Close(); err != nil {
 		log.Printf("Warning: error closing resources: %v", err)
 	}
-	log.Println("Server stopped")
+	log.Print(serverStatusMessage(s.cfg.Server.I18N.DefaultLanguage, "stopped", nil))
 	if serveErr == nil && s.updateRestartRequested() {
 		return ErrUpdateRestart
 	}

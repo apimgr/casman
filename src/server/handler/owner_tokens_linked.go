@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"strings"
@@ -22,6 +23,8 @@ type tokenInput struct {
 	Expires   string `json:"expires"`
 	ExpiresOn string `json:"expires_on"`
 }
+
+var errInvalidLinkedTokenInput = errors.New("invalid linked-token input")
 
 // CreateLinkedToken creates one owner-scoped automation token from the web page.
 func (h *Handlers) CreateLinkedToken(w http.ResponseWriter, r *http.Request) {
@@ -66,6 +69,7 @@ func (h *Handlers) APICreateLinkedToken(w http.ResponseWriter, r *http.Request) 
 	}
 	token, value, err := h.createLinked(primary.OwnerID, input, false, r)
 	if err != nil {
+		h.appLogger().Warn("linked_token.creation_failed", "reason", tokenErrorReason(err))
 		h.tokenError(w, r, statusForTokenError(err), tokenErrorMessage(err))
 		return
 	}
@@ -76,22 +80,25 @@ func (h *Handlers) APICreateLinkedToken(w http.ResponseWriter, r *http.Request) 
 
 func (h *Handlers) createLinked(ownerID string, input tokenInput, allowCustomDate bool, r *http.Request) (store.APIToken, string, error) {
 	name := strings.TrimSpace(input.Name)
-	if name == "" || utf8.RuneCountInString(name) > 64 || h.ownerTokenVault == nil {
-		return store.APIToken{}, "", errors.New("invalid token name")
+	if name == "" || utf8.RuneCountInString(name) > 64 {
+		return store.APIToken{}, "", errInvalidLinkedTokenInput
+	}
+	if h.ownerTokenVault == nil {
+		return store.APIToken{}, "", errors.New("owner token encryption is unavailable")
 	}
 	if input.Expires == "custom" {
 		if !allowCustomDate {
-			return store.APIToken{}, "", errors.New("custom expiry selector is web-only")
+			return store.APIToken{}, "", errInvalidLinkedTokenInput
 		}
 		input.Expires = ""
 		if input.ExpiresOn == "" {
-			return store.APIToken{}, "", errors.New("custom token expiry date is required")
+			return store.APIToken{}, "", errInvalidLinkedTokenInput
 		}
 	}
 	now := time.Now().UTC()
 	expires, err := ownertoken.Expiry(input.Expires, input.ExpiresOn, now)
 	if err != nil {
-		return store.APIToken{}, "", err
+		return store.APIToken{}, "", fmt.Errorf("%w: %v", errInvalidLinkedTokenInput, err)
 	}
 	token, value, err := ownertoken.NewLinked(h.ownerTokenVault, ownerID, name, expires, now)
 	if err != nil {
@@ -102,7 +109,7 @@ func (h *Handlers) createLinked(ownerID string, input tokenInput, allowCustomDat
 		scope = "read-write"
 	}
 	if scope != "read" && scope != "read-write" {
-		return store.APIToken{}, "", errors.New("invalid token scope")
+		return store.APIToken{}, "", errInvalidLinkedTokenInput
 	}
 	token.Scope = scope
 	maxLinked := h.ConfigSnapshot().Server.Tokens.MaxLinked
@@ -441,7 +448,10 @@ func statusForTokenError(err error) int {
 	if errors.Is(err, sql.ErrNoRows) {
 		return http.StatusNotFound
 	}
-	return http.StatusBadRequest
+	if errors.Is(err, errInvalidLinkedTokenInput) {
+		return http.StatusBadRequest
+	}
+	return http.StatusInternalServerError
 }
 
 func tokenErrorCode(err error) string {
@@ -449,6 +459,22 @@ func tokenErrorCode(err error) string {
 		return "conflict"
 	}
 	return "invalid"
+}
+
+func tokenErrorReason(err error) string {
+	if errors.Is(err, errInvalidLinkedTokenInput) {
+		return "invalid_input"
+	}
+	if errors.Is(err, store.ErrTokenNameConflict) {
+		return "name_conflict"
+	}
+	if errors.Is(err, store.ErrTokenLimit) {
+		return "token_limit"
+	}
+	if errors.Is(err, sql.ErrNoRows) {
+		return "not_found"
+	}
+	return "store_failure"
 }
 
 func tokenErrorMessage(err error) string {
