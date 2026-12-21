@@ -1,6 +1,14 @@
 # GitLab CI/CD Pipeline for casman
 # Equivalent to GitHub Actions: release.yml, beta.yml, devel.yml, docker.yml and the jobs of ci.yml (lint, coverage, secret-scan, workflow-policy, vuln-scan, image-scan)
 
+workflow:
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "schedule" && $SCHEDULE_TARGET == "binary"'
+    - if: '$CI_PIPELINE_SOURCE == "schedule" && $SCHEDULE_TARGET == "image"'
+    - if: '$CI_PIPELINE_SOURCE == "schedule"'
+      when: never
+    - when: always
+
 variables:
   PROJECT_NAME: "casman"
   PROJECT_ORG: "apimgr"
@@ -53,7 +61,7 @@ stages:
 # =============================================================================
 # CI JOBS (the jobs of ci.yml: lint and the security jobs)
 # =============================================================================
-# lint skips the weekly schedule; the security jobs run on every pipeline, the weekly schedule included
+# Daily devel schedules are target-scoped and do not run the general CI/security jobs.
 
 lint:
   <<: *go-build
@@ -86,6 +94,9 @@ secret-scan:
       else
         trufflehog git file://. --since-commit "$CI_COMMIT_BEFORE_SHA" --results=verified,unknown --exclude-paths=.github/trufflehog-exclude.txt --fail
       fi
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "schedule"
+      when: never
 
 workflow-policy:
   stage: security
@@ -101,6 +112,9 @@ workflow-policy:
         printf '%s\n%s\n%s\n%s\n' "$bad_actions" "$bad_images" "$bad_jenkins_images" "$bad_unsafe_triggers"
         exit 1
       fi
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "schedule"
+      when: never
 
 vuln-scan:
   stage: security
@@ -110,6 +124,8 @@ vuln-scan:
   script:
     - govulncheck ./...
   rules:
+    - if: $CI_PIPELINE_SOURCE == "schedule"
+      when: never
     - exists:
         - go.sum
 
@@ -126,6 +142,8 @@ image-build:
       - image.tar
     expire_in: 1 hour
   rules:
+    - if: $CI_PIPELINE_SOURCE == "schedule"
+      when: never
     - exists:
         - docker/Dockerfile
 
@@ -138,6 +156,8 @@ image-scan:
   script:
     - trivy image --exit-code 1 --severity CRITICAL,HIGH --input image.tar
   rules:
+    - if: $CI_PIPELINE_SOURCE == "schedule"
+      when: never
     - exists:
         - docker/Dockerfile
 
@@ -154,6 +174,8 @@ build:check:
     - if [ -d "src/client" ]; then GOOS=linux GOARCH=amd64 go build -buildvcs=false -trimpath -tags gui -o /dev/null ./src/client; fi
     - if [ -d "src/agent" ]; then go build -buildvcs=false -trimpath -o /dev/null ./src/agent; fi
   rules:
+    - if: $CI_PIPELINE_SOURCE == "schedule"
+      when: never
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
     - if: $CI_COMMIT_BRANCH == "main"
 

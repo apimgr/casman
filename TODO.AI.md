@@ -411,6 +411,16 @@ coverage before synchronizing the sitemap and user documentation.
   compile. Ruby parsing of all provider workflow YAML, `act --list --strict`,
   Groovy parsing of the Jenkinsfile, and `git diff --check` pass for these
   edits. Hosted acceptance remains open where runner access is unavailable.
+  A further review found GitLab's daily devel schedules also selected the
+  generic security/image-scan jobs and the main-branch compile gate, and a
+  schedule without a target could start those jobs. The pipeline now admits
+  only `binary` or `image` targets; general CI/security and image-scan jobs
+  skip scheduled runs, leaving binary-only and devel-image-only schedules.
+  On 2026-12-21, Ruby parsed all 16 GitHub/Gitea/Forgejo workflow files and
+  `.gitlab-ci.yml`, and `act --list --strict` parsed the GitHub workflow graph.
+  The wrapped full `make test` and Docker Go lint gates pass after these
+  workflow and webhook test changes. GitLab hosted pipeline acceptance remains
+  open.
 - [ ] Finish verification of the AI.md contact and security-report flows.
   `/server/contact` now renders configured abuse, DMCA, privacy, and security
   forms with field descriptors, CAPTCHA/form tokens, validation, antispam,
@@ -570,6 +580,12 @@ coverage before synchronizing the sitemap and user documentation.
   delivery failure, database restart, and successful retry through the
   scheduled `webhook_delivery` task. Remaining: complete provider acceptance
   and production event-source coverage.
+  A worker-level adapter matrix now exercises Telegram, Discord, Slack, and
+  generic delivery across a transient 503 and successful retry. It checks
+  exact-body signing, stable delivery IDs, fresh per-attempt timestamps, the
+  immutable generic event timestamp, Telegram query delivery, and outbox
+  removal. The focused test and full wrapped `make test` and Go lint gates pass
+  on 2026-12-21.
   Database and disk-space notification producers now run as configurable
   scheduler checks: read/write database probes use separate two-second
   deadlines, threshold and repeat notices are deduplicated, recovery resets
