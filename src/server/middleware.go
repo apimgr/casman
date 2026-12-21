@@ -327,12 +327,19 @@ func securityConfig(configProvider func() *config.Config) *config.Config {
 
 func requestFloodClassLimit(r *http.Request, cfg *config.Config) (string, int) {
 	if strings.HasSuffix(r.URL.Path, "/healthz") || r.URL.Path == "/healthz" {
-		return "health", cfg.Server.RateLimit.Health.Requests
+		return "health", requestLimitPerMinute(cfg.Server.RateLimit.Health)
 	}
 	if isSafeMethod(r.Method) {
-		return "read", cfg.Server.RateLimit.Read.Requests
+		return "read", requestLimitPerMinute(cfg.Server.RateLimit.Read)
 	}
-	return "write", cfg.Server.RateLimit.Write.Requests
+	return "write", requestLimitPerMinute(cfg.Server.RateLimit.Write)
+}
+
+func requestLimitPerMinute(limit config.RateLimitWindow) int {
+	if limit.Requests < 1 || limit.Window < 1 {
+		return 0
+	}
+	return (limit.Requests*60 + limit.Window - 1) / limit.Window
 }
 
 func ipMatchesConfiguredNetworks(ip netip.Addr, entries []config.IPNetworkEntry) bool {

@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/apimgr/casman/src/config"
 	serverlogging "github.com/apimgr/casman/src/server/logging"
 )
 
@@ -34,6 +35,33 @@ func TestMaxBodySizeMiddlewareProviderUsesCurrentLimit(t *testing.T) {
 	limit.Store(5)
 	if response := request("12345"); response.Code != http.StatusNoContent {
 		t.Fatalf("body under reloaded limit status = %d, want 204", response.Code)
+	}
+}
+
+func TestRequestFloodClassLimitNormalizesConfiguredWindow(t *testing.T) {
+	cfg := &config.Config{}
+	cfg.Server.RateLimit.Read = config.RateLimitWindow{Requests: 10, Window: 900}
+	cfg.Server.RateLimit.Write = config.RateLimitWindow{Requests: 10, Window: 60}
+	cfg.Server.RateLimit.Health = config.RateLimitWindow{Requests: 120, Window: 60}
+	tests := []struct {
+		name   string
+		method string
+		path   string
+		class  string
+		limit  int
+	}{
+		{name: "read rounded up per minute", method: http.MethodGet, path: "/api/v1/search", class: "read", limit: 1},
+		{name: "write per minute", method: http.MethodPost, path: "/api/v1/server/contact", class: "write", limit: 10},
+		{name: "health per minute", method: http.MethodGet, path: "/healthz", class: "health", limit: 120},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			request := httptest.NewRequest(test.method, test.path, nil)
+			class, limit := requestFloodClassLimit(request, cfg)
+			if class != test.class || limit != test.limit {
+				t.Fatalf("requestFloodClassLimit() = (%q, %d), want (%q, %d)", class, limit, test.class, test.limit)
+			}
+		})
 	}
 }
 

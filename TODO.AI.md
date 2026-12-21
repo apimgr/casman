@@ -59,10 +59,11 @@ coverage before synchronizing the sitemap and user documentation.
   and that the service account owns and can write each runtime directory,
   including the configured backup path. Focused startup tests, Docker binary
   integration, Darwin/FreeBSD server test cross-compilation, full wrapped
-  `make test`, Go lint, and ShellCheck pass. The remaining startup work is an
-  order-sensitive test of the complete CLI sequence across empty and
-  previous-release fixtures, using the production phase builder and fake
-  effects. Help, version, shell help/completion/init, service help,
+  `make test`, Go lint, and ShellCheck pass.
+  `TestStartupSequence_EmptyAndPreviousReleaseFixtures` exercises the complete
+  CLI phase sequence with the production phase builder and fake effects against
+  both empty and previous-release fixtures. Help, version, shell
+  help/completion/init, service help,
   maintenance help, update help, and invalid arguments are verified to skip
   server startup. The wrapped full `make test` gate and Docker Go lint pass
   after the expanded action matrix. Native BSD runtime acceptance remains
@@ -585,7 +586,12 @@ coverage before synchronizing the sitemap and user documentation.
   exact-body signing, stable delivery IDs, fresh per-attempt timestamps, the
   immutable generic event timestamp, Telegram query delivery, and outbox
   removal. The focused test and full wrapped `make test` and Go lint gates pass
-  on 2026-12-21.
+  on 2026-12-21. Request Flood now normalizes configured class limits to the
+  fixed 60-second abuse window before applying its multiplier; a regression
+  covers a 15-minute configured read window and rounded-up per-minute limit.
+  API Abuse still lacks its valid-token counter, throttle, and alert producer;
+  its throttle duration needs clarification because AI.md defines no duration
+  for this action.
   Database and disk-space notification producers now run as configurable
   scheduler checks: read/write database probes use separate two-second
   deadlines, threshold and repeat notices are deduplicated, recovery resets
