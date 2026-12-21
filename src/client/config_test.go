@@ -177,6 +177,20 @@ func TestMissingSelectedProfileInDefaultConfigDirectoryDoesNotFallBack(t *testin
 	if cfg.ConfigPath != defaultPath {
 		t.Fatalf("implicit config path = %q, want %q", cfg.ConfigPath, defaultPath)
 	}
+	info, err := os.Stat(defaultPath)
+	if err != nil {
+		t.Fatalf("implicit default config was not created: %v", err)
+	}
+	if runtime.GOOS != "windows" && info.Mode().Perm() != 0o600 {
+		t.Fatalf("implicit default config mode = %o, want 600", info.Mode().Perm())
+	}
+	stored, err := loadClientConfig(defaultPath)
+	if err != nil {
+		t.Fatalf("load created implicit default config: %v", err)
+	}
+	if configValue(stored, "output", "format") != "table" {
+		t.Fatalf("created implicit default config lacks documented defaults: %#v", stored)
+	}
 }
 
 func TestResolveCLIConfigPrecedenceAndPersistence(t *testing.T) {
@@ -252,8 +266,12 @@ func TestResolveCLIConfigEnvironmentAndUnsetValues(t *testing.T) {
 	if cfg.ServerURL != "https://environment.example" || cfg.Token != "environment-token" {
 		t.Fatalf("resolved config = %#v", cfg)
 	}
-	if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("environment-only config path stat error = %v, want no file", err)
+	stored, err := loadClientConfig(path)
+	if err != nil {
+		t.Fatalf("load created default config: %v", err)
+	}
+	if configValue(stored, "server", "primary") != "" || configValue(stored, "auth", "token") != "" {
+		t.Fatalf("environment-only values were persisted into default config: %#v", stored)
 	}
 }
 

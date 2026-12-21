@@ -338,6 +338,16 @@ func resolveClientConfig(flags clientFlags) (*cmd.Config, []string, error) {
 			return nil, nil, clientConfigReadError{path: path, cause: err}
 		}
 		config = defaultClientConfig()
+		created, createErr := createClientConfig(path, config)
+		if createErr != nil {
+			return nil, nil, createErr
+		}
+		if !created {
+			config, err = loadClientConfig(path, langFlag)
+			if err != nil {
+				return nil, nil, err
+			}
+		}
 	} else if err != nil {
 		return nil, nil, err
 	}

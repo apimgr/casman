@@ -397,6 +397,74 @@ func saveClientConfig(path string, config clientConfigFile) error {
 	return nil
 }
 
+func createClientConfig(path string, config clientConfigFile) (bool, error) {
+	if path == "" {
+		return false, errors.New("CLI config path is empty")
+	}
+	directory := filepath.Dir(path)
+	if err := os.MkdirAll(directory, 0o700); err != nil {
+		return false, fmt.Errorf("create CLI config directory: %w", err)
+	}
+	directoryInfo, err := os.Lstat(directory)
+	if err != nil || !directoryInfo.IsDir() || directoryInfo.Mode()&os.ModeSymlink != 0 {
+		if err == nil {
+			err = errors.New("path is not a real directory")
+		}
+		return false, fmt.Errorf("inspect CLI config directory: %w", err)
+	}
+	if err := permissions.VerifyOwner(directory); err != nil {
+		return false, fmt.Errorf("verify CLI config directory owner: %w", err)
+	}
+	if runtime.GOOS != "windows" && isDefaultClientConfigDirectory(directory) {
+		if err := os.Chmod(directory, 0o700); err != nil {
+			return false, fmt.Errorf("secure CLI config directory: %w", err)
+		}
+	}
+	data, err := yaml.Marshal(config)
+	if err != nil {
+		return false, fmt.Errorf("encode CLI config: %w", err)
+	}
+	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if errors.Is(err, os.ErrExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("create CLI config: %w", err)
+	}
+	info, err := file.Stat()
+	if err != nil {
+		_ = file.Close()
+		return false, fmt.Errorf("inspect new CLI config: %w", err)
+	}
+	removeOnError := true
+	defer func() {
+		if removeOnError {
+			if current, statErr := os.Lstat(path); statErr == nil && os.SameFile(info, current) {
+				_ = os.Remove(path)
+			}
+		}
+	}()
+	if runtime.GOOS != "windows" {
+		if err := file.Chmod(0o600); err != nil {
+			_ = file.Close()
+			return false, fmt.Errorf("secure new CLI config: %w", err)
+		}
+	}
+	if _, err := file.Write(data); err != nil {
+		_ = file.Close()
+		return false, fmt.Errorf("write new CLI config: %w", err)
+	}
+	if err := file.Sync(); err != nil {
+		_ = file.Close()
+		return false, fmt.Errorf("sync new CLI config: %w", err)
+	}
+	if err := file.Close(); err != nil {
+		return false, fmt.Errorf("close new CLI config: %w", err)
+	}
+	removeOnError = false
+	return true, nil
+}
+
 func validServerURL(value string) bool {
 	parsed, err := url.Parse(strings.TrimSpace(value))
 	return err == nil && (parsed.Scheme == "http" || parsed.Scheme == "https") && parsed.Host != "" && parsed.User == nil

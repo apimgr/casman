@@ -163,6 +163,9 @@ coverage before synchronizing the sitemap and user documentation.
   command runner and TUI; the
   CLI reference documents these settings. Normal startup creates the
   user-scope config, data, cache, and log directories with Unix mode `0700`;
+  the implicit default `cli.yml` is now created on first use with mode `0600`,
+  while a missing explicitly selected config still errors. Native macOS and
+  Windows client tests passed in CI, including config/profile regressions.
   startup verifies current-user ownership and private permissions; existing
   config, cache, log, and rotation-marker files also reject foreign owners.
   Docker client tests and golangci-lint pass, and the client test binary
@@ -170,9 +173,9 @@ coverage before synchronizing the sitemap and user documentation.
   runtime paths are secured. The documented
   settings and applicable flag/environment/config precedence are implemented
   and covered across `src/client/config_test.go`. Windows `~\` expansion for
-  config and logging paths is implemented and tested. Remaining work includes
-  native config/profile acceptance across supported OSes and complete
-  CLI/TUI/GUI acceptance. Output format uses AI.md's canonical `--format`
+  config and logging paths is implemented and tested. FreeBSD config/profile
+  acceptance and complete CLI/TUI/GUI acceptance remain open. Output format
+  uses AI.md's canonical `--format`
   flag and `table`, `json`, or `plain` values; there is no output-format
   `--output` alias, and unsupported global `--quiet`, `--verbose`, `--pager`,
   and `--no-pager` flags have been removed. Command-specific `--output FILE`
