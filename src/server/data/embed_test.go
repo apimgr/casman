@@ -4,6 +4,7 @@ import (
 	"compress/gzip"
 	"crypto/sha256"
 	"database/sql"
+	"encoding/csv"
 	"encoding/hex"
 	"io"
 	"os"
@@ -68,6 +69,87 @@ func TestEmbeddedCatalogContainsLicensedGNUCoreutilsPage(t *testing.T) {
 	if !strings.Contains(raw, "License GPLv3+: GNU GPL version 3 or later") || retrievedAt == "" || modifications == "" {
 		t.Fatal("GNU page does not retain its license statement and complete provenance")
 	}
+}
+
+func TestEmbeddedCatalogSourcesMatchRegistryImportStatus(t *testing.T) {
+	manifestPath := filepath.Join("..", "..", "..", "scripts", "catalog-sources.tsv")
+	manifestFile, err := os.Open(manifestPath)
+	if err != nil {
+		t.Fatalf("open catalog source registry: %v", err)
+	}
+	reader := csv.NewReader(manifestFile)
+	reader.Comma = '\t'
+	records, readErr := reader.ReadAll()
+	closeErr := manifestFile.Close()
+	if readErr != nil {
+		t.Fatalf("read catalog source registry: %v", readErr)
+	}
+	if closeErr != nil {
+		t.Fatalf("close catalog source registry: %v", closeErr)
+	}
+	if len(records) < 2 || records[0][0] != "id" || records[0][10] != "import_status" {
+		t.Fatal("catalog source registry is missing its required header or entries")
+	}
+	registry := make(map[string]bool, len(records)-1)
+	for _, record := range records[1:] {
+		if len(record) != 12 || record[0] == "" {
+			t.Fatalf("catalog source registry row has an invalid shape: %v", record)
+		}
+		if _, exists := registry[record[0]]; exists {
+			t.Fatalf("catalog source %q has duplicate registry rows", record[0])
+		}
+		registry[record[0]] = registryStatusHasActiveRows(record[10])
+	}
+
+	databasePath := filepath.Join(t.TempDir(), "catalog.db")
+	if err := os.WriteFile(databasePath, ManPagesDB, 0o600); err != nil {
+		t.Fatalf("write embedded catalog: %v", err)
+	}
+	database, err := sql.Open("sqlite", databasePath)
+	if err != nil {
+		t.Fatalf("open embedded catalog: %v", err)
+	}
+	defer func() {
+		if err := database.Close(); err != nil {
+			t.Errorf("close embedded catalog: %v", err)
+		}
+	}()
+	rows, err := database.Query(`SELECT DISTINCT source_id FROM manpages WHERE source_id IS NOT NULL AND source_id <> ''`)
+	if err != nil {
+		t.Fatalf("query embedded catalog source IDs: %v", err)
+	}
+	active := make(map[string]bool)
+	for rows.Next() {
+		var sourceID string
+		if err := rows.Scan(&sourceID); err != nil {
+			t.Fatalf("read embedded catalog source ID: %v", err)
+		}
+		active[sourceID] = true
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatalf("iterate embedded catalog source IDs: %v", err)
+	}
+	if err := rows.Close(); err != nil {
+		t.Fatalf("close embedded catalog source rows: %v", err)
+	}
+	for sourceID := range active {
+		if imported, exists := registry[sourceID]; !exists || !imported {
+			t.Errorf("embedded catalog source %q is absent from the registry or is not marked imported", sourceID)
+		}
+	}
+	for sourceID, imported := range registry {
+		if imported && !active[sourceID] {
+			t.Errorf("catalog source %q is marked imported but has no active database rows", sourceID)
+		}
+	}
+}
+
+func registryStatusHasActiveRows(status string) bool {
+	status = strings.ToLower(status)
+	return strings.Contains(status, "import") &&
+		!strings.Contains(status, "do not import") &&
+		!strings.Contains(status, "zero imports") &&
+		!strings.Contains(status, "no imports")
 }
 
 func TestLicenseTextIncludesEveryEmbeddedCatalogLicense(t *testing.T) {

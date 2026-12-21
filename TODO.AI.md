@@ -790,6 +790,10 @@ coverage before synchronizing the sitemap and user documentation.
   IDEA.md online archive, official repository, and intended coverage tables to
   map to a unique registry entry with a dated import or exclusion status; this
   inventory check does not grant redistribution rights.
+  `src/server/data/embed_test.go` now verifies both directions of the active
+  catalog/registry relationship: active source IDs must be marked imported,
+  and every registry entry marked imported must have active database rows.
+  Focused coverage passes in the Docker Go container.
   Finish source-specific eligible imports, preserve exact upstream notices,
   keep `LICENSE.md` and runtime attribution synchronized, rebuild the DB from
   only eligible records, and account for every IDEA.md source family with
