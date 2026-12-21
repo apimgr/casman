@@ -410,7 +410,11 @@ coverage before synchronizing the sitemap and user documentation.
   an encrypted MIME attachment with a warning. PGP key generation, import,
   export, delete, rotation, keyserver publication/retries, startup crash
   recovery, and security report list/show/update/export CLI flows are now
-  implemented. Report updates notify researchers with status-only messages;
+  implemented. Rotation recovery tests verify the installed detached signature
+  with the retiring public key and reject an unrelated key; generated-key
+  generation sets a two-year expiry for both keys, and tests assert Ed25519
+  signing, Curve25519 encryption, and both expiry values.
+  Report updates notify researchers with status-only messages;
   `security_thanks` now stores visibility and credit handles. Daily report/key
   cleanup and 15-minute keyserver retries are registered and covered by
   focused task-registration tests. Docker package tests now pass for

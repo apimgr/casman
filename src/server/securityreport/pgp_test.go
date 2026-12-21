@@ -11,6 +11,9 @@ import (
 
 	"github.com/ProtonMail/go-crypto/openpgp"
 	"github.com/ProtonMail/go-crypto/openpgp/armor"
+	"github.com/ProtonMail/go-crypto/openpgp/ecdh"
+	"github.com/ProtonMail/go-crypto/openpgp/eddsa"
+	"github.com/ProtonMail/go-crypto/openpgp/packet"
 )
 
 func TestParsePublicKeyAndEncryptArmored(t *testing.T) {
@@ -79,8 +82,50 @@ func TestGeneratedProjectKeyUsesEncryptedPrivateStorage(t *testing.T) {
 	if len(fingerprint) != 40 {
 		t.Fatalf("fingerprint length = %d, want 40", len(fingerprint))
 	}
-	if _, err := ParsePublicKey(public); err != nil {
+	entity, err := ParsePublicKey(public)
+	if err != nil {
 		t.Fatalf("generated public key is invalid: %v", err)
+	}
+	if entity.PrimaryKey.PubKeyAlgo != packet.PubKeyAlgoEdDSA {
+		t.Fatalf("primary key algorithm = %v, want EdDSA", entity.PrimaryKey.PubKeyAlgo)
+	}
+	signingKey, ok := entity.PrimaryKey.PublicKey.(*eddsa.PublicKey)
+	if !ok {
+		t.Fatalf("primary key public key type = %T, want *eddsa.PublicKey", entity.PrimaryKey.PublicKey)
+	}
+	if signingKey.GetCurve().GetCurveName() != "ed25519" {
+		t.Fatalf("signing key curve = %q, want ed25519", signingKey.GetCurve().GetCurveName())
+	}
+	if len(entity.Subkeys) != 1 {
+		t.Fatalf("encryption subkey count = %d, want 1", len(entity.Subkeys))
+	}
+	subkey := entity.Subkeys[0]
+	if subkey.PublicKey.PubKeyAlgo != packet.PubKeyAlgoECDH {
+		t.Fatalf("encryption subkey algorithm = %v, want ECDH", subkey.PublicKey.PubKeyAlgo)
+	}
+	curveKey, ok := subkey.PublicKey.PublicKey.(*ecdh.PublicKey)
+	if !ok {
+		t.Fatalf("encryption subkey public key type = %T, want *ecdh.PublicKey", subkey.PublicKey.PublicKey)
+	}
+	if curveKey.GetCurve().GetCurveName() != "curve25519" {
+		t.Fatalf("encryption subkey curve = %q, want curve25519", curveKey.GetCurve().GetCurveName())
+	}
+	if subkey.Sig == nil || !subkey.Sig.FlagsValid || !subkey.Sig.FlagEncryptCommunications || !subkey.Sig.FlagEncryptStorage {
+		t.Fatal("encryption subkey is not certified for communication and storage encryption")
+	}
+	var lifetime *uint32
+	for _, identity := range entity.Identities {
+		if identity.SelfSignature != nil && identity.SelfSignature.KeyLifetimeSecs != nil {
+			lifetime = identity.SelfSignature.KeyLifetimeSecs
+			break
+		}
+	}
+	wantLifetime := uint32((2 * 365 * 24 * time.Hour).Seconds())
+	if lifetime == nil || *lifetime != wantLifetime {
+		t.Fatalf("key lifetime = %v, want %d seconds", lifetime, wantLifetime)
+	}
+	if subkey.Sig.KeyLifetimeSecs == nil || *subkey.Sig.KeyLifetimeSecs != wantLifetime {
+		t.Fatalf("encryption subkey lifetime = %v, want %d seconds", subkey.Sig.KeyLifetimeSecs, wantLifetime)
 	}
 	privatePath := filepath.Join(configDir, "security", "pgp.priv.asc.enc")
 	info, err := os.Stat(privatePath)

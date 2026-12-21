@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ProtonMail/go-crypto/openpgp"
 	"github.com/apimgr/casman/src/secret"
 	appstore "github.com/apimgr/casman/src/server/store"
 )
@@ -1146,7 +1147,7 @@ func TestRecoverPGPRotationInstallsSignatureAfterPublicKeyRename(t *testing.T) {
 	}
 	defer func() { _ = store.Close() }()
 	configDir := filepath.Join(root, "config")
-	_, oldFingerprint, err := GenerateKeypair(configDir, "Project Security", "security@example.test", installationSecret)
+	oldPublic, oldFingerprint, err := GenerateKeypair(configDir, "Project Security", "security@example.test", installationSecret)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1193,6 +1194,28 @@ func TestRecoverPGPRotationInstallsSignatureAfterPublicKeyRename(t *testing.T) {
 	installedSignature, err := os.ReadFile(filepath.Join(securityDir, "pgp.pub.asc.sig"))
 	if err != nil || !bytes.Equal(installedSignature, signature) {
 		t.Fatalf("installed rotation signature = %q, err=%v", installedSignature, err)
+	}
+	oldEntities, err := openpgp.ReadArmoredKeyRing(bytes.NewReader([]byte(oldPublic)))
+	if err != nil || len(oldEntities) != 1 {
+		t.Fatalf("parse retiring public key: entities=%d, err=%v", len(oldEntities), err)
+	}
+	signer, err := openpgp.CheckArmoredDetachedSignature(oldEntities, bytes.NewReader([]byte(newPublic)), bytes.NewReader(installedSignature), nil)
+	if err != nil {
+		t.Fatalf("verify installed rotation signature with retiring key: %v", err)
+	}
+	if !bytes.Equal(signer.PrimaryKey.Fingerprint, oldEntities[0].PrimaryKey.Fingerprint) {
+		t.Fatal("rotation signature was not made by the retiring key")
+	}
+	unrelatedPublic, _, err := GenerateKeypair(filepath.Join(root, "unrelated"), "Project Security", "security@example.test", installationSecret)
+	if err != nil {
+		t.Fatal(err)
+	}
+	unrelatedEntities, err := openpgp.ReadArmoredKeyRing(bytes.NewReader([]byte(unrelatedPublic)))
+	if err != nil || len(unrelatedEntities) != 1 {
+		t.Fatalf("parse unrelated public key: entities=%d, err=%v", len(unrelatedEntities), err)
+	}
+	if _, err := openpgp.CheckArmoredDetachedSignature(unrelatedEntities, bytes.NewReader([]byte(newPublic)), bytes.NewReader(installedSignature), nil); err == nil {
+		t.Fatal("rotation signature verified against an unrelated public key")
 	}
 	if _, err := os.Stat(filepath.Join(securityDir, "pgp.pub.asc.sig.new")); !os.IsNotExist(err) {
 		t.Fatalf("staged rotation signature remains after recovery: %v", err)

@@ -334,6 +334,13 @@ func GenerateKeypair(configDir, name, email string, installationSecret []byte) (
 	if err != nil {
 		return "", "", fmt.Errorf("generate project OpenPGP keypair: %w", err)
 	}
+	for index := range entity.Subkeys {
+		subkey := &entity.Subkeys[index]
+		subkey.Sig.KeyLifetimeSecs = &keyConfig.KeyLifetimeSecs
+		if err := subkey.Sig.SignKey(subkey.PublicKey, entity.PrivateKey, keyConfig); err != nil {
+			return "", "", fmt.Errorf("set project OpenPGP subkey lifetime: %w", err)
+		}
+	}
 	public, err := serializeEntity(entity, false, keyConfig)
 	if err != nil {
 		return "", "", err
