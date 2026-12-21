@@ -3564,6 +3564,8 @@
     "home_text_sections": "الأقسام",
     "home_text_platforms": "المنصات",
     "report_received": "تم استلام البلاغ",
+    "security_report_success": "تلقّينا بلاغك. رقم المتابعة هو {tracking_id}.",
+    "security_report_confirmation_sent": "رسالة تأكيد البريد الإلكتروني في الطريق إليك.",
     "security_reporting_info": "معلومات الإبلاغ عن الأمان",
     "submission_issue": "مشكلة في الإرسال",
     "validation_invalid": "تحقق من الحقول المميزة وصحح القيم المدخلة.",

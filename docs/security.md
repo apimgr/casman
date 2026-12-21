@@ -154,7 +154,9 @@ command. The same summary can be queued to the security and admin webhook roles
 in the same database transaction as the encrypted report. The report remains
 stored if notification delivery is unavailable. The acknowledgment contains
 only a tracking ID and status link; if
-a researcher key was submitted, the message is encrypted to that key.
+a researcher key was submitted, the message is encrypted to that key. The
+browser's submission receipt follows the resolved request language and states
+whether a confirmation email was sent.
 Status-change notices contain only the tracking ID and status, are encrypted to
 the submitted researcher key when available, and use the report's stored locale.
 The status link reveals triage state only, is marked `no-store` and

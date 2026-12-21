@@ -266,11 +266,17 @@ func (e *contactEngine) saveSecurityReport(h *Handlers, w http.ResponseWriter, r
 		"tracking_id": trackingID, "notified": strconv.FormatBool(notified),
 		"severity": s.Severity, "component": auditSecurityReportComponent(s.Component),
 	})
-	message := "We received your report. Your tracking ID is " + trackingID + "."
-	if acknowledged {
-		message += " A confirmation email is on its way."
-	}
+	message := securityReportSuccessMessage(h, r, trackingID, acknowledged)
 	e.success(h, w, r, message, trackingID)
+}
+
+func securityReportSuccessMessage(h *Handlers, r *http.Request, trackingID string, acknowledged bool) string {
+	language := h.LanguageForRequest(r)
+	message := i18n.TranslateFormat(language, "server_ui.security_report_success", map[string]string{"tracking_id": trackingID})
+	if acknowledged {
+		message += " " + i18n.Translate(language, "server_ui.security_report_confirmation_sent")
+	}
+	return message
 }
 
 func auditSecurityReportComponent(component string) string {

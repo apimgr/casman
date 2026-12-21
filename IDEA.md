@@ -166,7 +166,8 @@ credentials.
 - Cross-references (see also) as clickable links
 - Dark/light theme support
 - Public service pages explain the catalog, privacy practices, contact routes,
-  and how to browse, search, compare, and read pages. Help links to the REST and
+  and how to browse, search, compare, and read pages. Security report receipts
+  follow the visitor's resolved interface language. Help links to the REST and
   GraphQL references and registered MCP guidance.
 
 #### API

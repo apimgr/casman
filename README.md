@@ -29,7 +29,7 @@ casman is a self-contained man page application with an embedded collection of 6
 - **Interface Locale Catalogues** - Built-in English, Spanish, French, German, Italian, and Arabic (`en`, `es`, `fr`, `de`, `it`, `ar`) for server pages, APIs, and the CLI client
 - **Translations** - View exact translated man page rows when the database contains them
 - **API Interfaces** - Versioned REST, GraphQL, and authenticated MCP Streamable HTTP
-- **Security Reporting** - RFC 9116 security contacts, disclosure policy, encrypted private reports, and same-host Web Key Directory discovery
+- **Security Reporting** - RFC 9116 security contacts, disclosure policy, encrypted private reports with localized submission confirmations, and same-host Web Key Directory discovery
 - **Operator Branding** - Localized, sanitized About and Privacy additions, configurable Terms, and shared header/footer content
 - **API Documentation** - Localized OpenAPI schema descriptions and GraphQL type, field, and argument documentation
 

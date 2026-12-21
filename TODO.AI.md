@@ -1090,7 +1090,11 @@ coverage before synchronizing the sitemap and user documentation.
   and handler API failures to canonical, localized error responses, including
   configured language fallback and protocol-specific GraphQL/MCP messages;
   remaining human-facing API/CLI strings still require a complete surface
-  audit and regression coverage.
+  audit and regression coverage. Security report receipt and confirmation
+  email status messages now use localized keys in all six catalogues and
+  preserve the tracking ID; response-language regressions verify `?lang=`
+  overrides a conflicting cookie and `Accept-Language` header for both
+  email-delivery outcomes.
   Backup creation and verification usage, status, errors, password guidance,
   progress, and results now use all six locales. A Spanish malformed-backup
   verification regression plus the CLI/i18n package tests pass in Docker.

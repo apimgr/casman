@@ -3540,6 +3540,8 @@
     "home_text_sections": "Abschnitte",
     "home_text_platforms": "Plattformen",
     "report_received": "Meldung eingegangen",
+    "security_report_success": "Wir haben Ihren Bericht erhalten. Ihre Vorgangsnummer lautet {tracking_id}.",
+    "security_report_confirmation_sent": "Eine Bestätigungs-E-Mail wird Ihnen zugesandt.",
     "security_reporting_info": "Informationen zur Sicherheitsmeldung",
     "submission_issue": "Übermittlungsproblem",
     "validation_invalid": "Prüfen Sie die markierten Felder und korrigieren Sie die Eingaben.",

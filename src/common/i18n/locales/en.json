@@ -3507,6 +3507,8 @@
     "home_text_sections": "Sections",
     "home_text_platforms": "Platforms",
     "report_received": "Report received",
+    "security_report_success": "We received your report. Your tracking ID is {tracking_id}.",
+    "security_report_confirmation_sent": "A confirmation email is on its way.",
     "security_reporting_info": "Security reporting information",
     "submission_issue": "Submission issue",
     "validation_invalid": "Check the highlighted fields and correct the entries.",

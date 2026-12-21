@@ -3541,6 +3541,8 @@
     "home_text_sections": "Sezioni",
     "home_text_platforms": "Piattaforme",
     "report_received": "Rapporto ricevuto",
+    "security_report_success": "Abbiamo ricevuto la segnalazione. Il codice di tracciamento è {tracking_id}.",
+    "security_report_confirmation_sent": "È in arrivo un'e-mail di conferma.",
     "security_reporting_info": "Informazioni sui rapporti di sicurezza",
     "submission_issue": "Problema di invio",
     "validation_invalid": "Controlla i campi evidenziati e correggi i valori inseriti.",

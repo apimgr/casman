@@ -3540,6 +3540,8 @@
     "home_text_sections": "Secciones",
     "home_text_platforms": "Plataformas",
     "report_received": "Informe recibido",
+    "security_report_success": "Hemos recibido su informe. Su código de seguimiento es {tracking_id}.",
+    "security_report_confirmation_sent": "El correo de confirmación está en camino.",
     "security_reporting_info": "Información para informar de seguridad",
     "submission_issue": "Problema al enviar",
     "validation_invalid": "Revise los campos resaltados y corrija las entradas.",

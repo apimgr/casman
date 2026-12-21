@@ -3540,6 +3540,8 @@
     "home_text_sections": "Sections",
     "home_text_platforms": "Plateformes",
     "report_received": "Signalement reçu",
+    "security_report_success": "Nous avons reçu votre signalement. Votre identifiant de suivi est {tracking_id}.",
+    "security_report_confirmation_sent": "Un courriel de confirmation vous sera envoyé.",
     "security_reporting_info": "Informations de signalement de sécurité",
     "submission_issue": "Problème d’envoi",
     "validation_invalid": "Vérifiez les champs signalés et corrigez les valeurs.",

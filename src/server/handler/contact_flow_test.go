@@ -43,6 +43,34 @@ func TestAuditSecurityReportComponentExcludesCustomResearcherText(t *testing.T) 
 	}
 }
 
+func TestSecurityReportSuccessMessageUsesSelectedLocale(t *testing.T) {
+	const trackingID = "sec_0123456789abcdef"
+	h := newContactTestHandlers(t)
+	for _, language := range []string{"en", "es", "fr", "de", "it", "ar"} {
+		request := httptest.NewRequest(http.MethodGet, "/server/contact?lang="+language, nil)
+		request.Header.Set("Accept-Language", "en")
+		request.AddCookie(&http.Cookie{Name: "lang", Value: "de"})
+		message := securityReportSuccessMessage(h, request, trackingID, true)
+		if !strings.Contains(message, trackingID) {
+			t.Errorf("%s success message omitted tracking ID: %q", language, message)
+		}
+		confirmation := i18n.Translate(language, "server_ui.security_report_confirmation_sent")
+		if !strings.HasSuffix(message, confirmation) {
+			t.Errorf("%s success message omitted translated confirmation: %q", language, message)
+		}
+		if language != "en" && strings.Contains(message, "We received your report") {
+			t.Errorf("%s success message contains English copy: %q", language, message)
+		}
+	}
+	request := httptest.NewRequest(http.MethodGet, "/server/contact?lang=es", nil)
+	request.Header.Set("Accept-Language", "en")
+	request.AddCookie(&http.Cookie{Name: "lang", Value: "de"})
+	message := securityReportSuccessMessage(h, request, trackingID, false)
+	if !strings.Contains(message, trackingID) || strings.Contains(message, i18n.Translate("es", "server_ui.security_report_confirmation_sent")) {
+		t.Fatalf("Spanish success message without confirmation = %q", message)
+	}
+}
+
 func (m *contactTestMailer) SendAttachment(to, subject, body, filename, contentType string, attachment []byte) error {
 	m.to, m.subject, m.body = to, subject, body
 	m.sends++
