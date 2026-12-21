@@ -269,7 +269,8 @@
       "invalid_duration": "يجب أن تكون قيمة {setting} مدة موجبة، مثل 30s أو 5m.",
       "invalid_size": "يجب أن تكون قيمة {setting} حجمًا موجبًا بالبايت، مثل 100MB.",
       "unsupported_format": "تنسيق الإخراج غير مدعوم: {format}.",
-      "json_encoding_failed": "تعذر ترميز إخراج JSON: {error}"
+      "json_encoding_failed": "تعذر ترميز إخراج JSON: {error}",
+      "windows_environment_missing": "متغير بيئة Windows المطلوب {name} غير مُعد."
     },
     "command_usage": {
       "man": "الاستخدام: {binary} man [القسم] الاسم",

@@ -20,6 +20,18 @@ type clientConfigFile map[string]any
 
 var clientConfigWarningPaths sync.Map
 
+type clientEnvUnsetError string
+
+func (err clientEnvUnsetError) Error() string { return string(err) + " is not set" }
+
+func clientRequiredEnv(name string) (string, error) {
+	root := os.Getenv(name)
+	if root == "" {
+		return "", clientEnvUnsetError(name)
+	}
+	return root, nil
+}
+
 func defaultClientConfig() clientConfigFile {
 	return clientConfigFile{
 		"server":  map[string]any{"primary": "", "api_version": "v1", "timeout": "30s", "retry": 3, "retry_delay": "1s"},
@@ -40,9 +52,10 @@ func defaultClientConfig() clientConfigFile {
 func defaultClientConfigPath() (string, error) {
 	var root string
 	if runtime.GOOS == "windows" {
-		root = os.Getenv("APPDATA")
-		if root == "" {
-			return "", errors.New("APPDATA is not set")
+		var err error
+		root, err = clientRequiredEnv("APPDATA")
+		if err != nil {
+			return "", err
 		}
 	} else {
 		home, err := os.UserHomeDir()
@@ -56,9 +69,9 @@ func defaultClientConfigPath() (string, error) {
 
 func defaultClientCacheDir() (string, error) {
 	if runtime.GOOS == "windows" {
-		root := os.Getenv("LOCALAPPDATA")
-		if root == "" {
-			return "", errors.New("LOCALAPPDATA is not set")
+		root, err := clientRequiredEnv("LOCALAPPDATA")
+		if err != nil {
+			return "", err
 		}
 		return filepath.Join(root, "apimgr", "casman", "cache"), nil
 	}
@@ -71,9 +84,9 @@ func defaultClientCacheDir() (string, error) {
 
 func defaultClientDataDir() (string, error) {
 	if runtime.GOOS == "windows" {
-		root := os.Getenv("LOCALAPPDATA")
-		if root == "" {
-			return "", errors.New("LOCALAPPDATA is not set")
+		root, err := clientRequiredEnv("LOCALAPPDATA")
+		if err != nil {
+			return "", err
 		}
 		return filepath.Join(root, "apimgr", "casman", "data"), nil
 	}
@@ -127,9 +140,9 @@ func ensureClientRuntimeDirs() error {
 
 func defaultClientLogFile() (string, error) {
 	if runtime.GOOS == "windows" {
-		root := os.Getenv("LOCALAPPDATA")
-		if root == "" {
-			return "", errors.New("LOCALAPPDATA is not set")
+		root, err := clientRequiredEnv("LOCALAPPDATA")
+		if err != nil {
+			return "", err
 		}
 		return filepath.Join(root, "apimgr", "casman", "log", "cli.log"), nil
 	}

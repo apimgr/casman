@@ -73,6 +73,31 @@ func TestClientHomePathPrefixes(t *testing.T) {
 	}
 }
 
+func TestMissingWindowsEnvironmentErrorsUseSelectedLanguage(t *testing.T) {
+	for _, name := range []string{"APPDATA", "LOCALAPPDATA"} {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv(name, "")
+			_, err := clientRequiredEnv(name)
+			var missingEnv clientEnvUnsetError
+			if !errors.As(err, &missingEnv) || string(missingEnv) != name {
+				t.Fatalf("clientRequiredEnv(%q) error = %v, want missing environment error", name, err)
+			}
+			for language, want := range map[string]string{
+				"en": "The required Windows environment variable " + name + " is not configured.",
+				"es": "La variable de entorno de Windows " + name + " requerida no está configurada.",
+				"fr": "La variable d’environnement Windows requise " + name + " n’est pas configurée.",
+				"de": "Die erforderliche Windows-Umgebungsvariable " + name + " ist nicht konfiguriert.",
+				"it": "La variabile di ambiente Windows richiesta " + name + " non è configurata.",
+				"ar": "متغير بيئة Windows المطلوب " + name + " غير مُعد.",
+			} {
+				if got := clientGenericError(language, err); !strings.Contains(got, want) || strings.Contains(got, name+" is not set") {
+					t.Errorf("clientGenericError(%q) = %q, want translated message %q", language, got, want)
+				}
+			}
+		})
+	}
+}
+
 func TestResolveCLIConfigPrecedenceAndPersistence(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "cli.yml")
 	if err := os.WriteFile(path, []byte("server:\n  primary: https://configured.example\nauth:\n  token: configured-token\noutput:\n  format: json\n"), 0o600); err != nil {

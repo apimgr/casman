@@ -269,7 +269,8 @@
       "invalid_duration": "{setting} doit être une durée positive, par exemple 30s ou 5m.",
       "invalid_size": "{setting} doit être une taille positive en octets, par exemple 100MB.",
       "unsupported_format": "Format de sortie non pris en charge : {format}.",
-      "json_encoding_failed": "Impossible d’encoder la sortie JSON : {error}"
+      "json_encoding_failed": "Impossible d’encoder la sortie JSON : {error}",
+      "windows_environment_missing": "La variable d’environnement Windows requise {name} n’est pas configurée."
     },
     "command_usage": {
       "man": "Utilisation : {binary} man [SECTION] NOM",
