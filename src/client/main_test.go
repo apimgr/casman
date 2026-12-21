@@ -239,16 +239,17 @@ func TestClientHelpUsesResolvedLocale(t *testing.T) {
 		usage    string
 		path     string
 		tui      string
+		token    string
 	}{
-		{"en", "Usage:", "Screen readers:", "full-screen TUI redraws"},
-		{"es", "Uso:", "Lectores de pantalla:", "pantalla completa redibuja"},
-		{"fr", "Utilisation :", "Lecteurs d’écran :", "plein écran redessine"},
-		{"de", "Verwendung:", "Bildschirmleser:", "Vollbild-TUI zeichnet"},
-		{"it", "Uso:", "Lettori di schermo:", "schermo intero ridisegna"},
-		{"ar", "الاستخدام:", "لقارئات الشاشة:", "ملء الشاشة رسم الشاشة"},
+		{"en", "Usage:", "Screen readers:", "full-screen TUI redraws", "then TOKEN"},
+		{"es", "Uso:", "Lectores de pantalla:", "pantalla completa redibuja", "y luego TOKEN"},
+		{"fr", "Utilisation :", "Lecteurs d’écran :", "plein écran redessine", "puis TOKEN"},
+		{"de", "Verwendung:", "Bildschirmleser:", "Vollbild-TUI zeichnet", "dann TOKEN"},
+		{"it", "Uso:", "Lettori di schermo:", "schermo intero ridisegna", "poi TOKEN"},
+		{"ar", "الاستخدام:", "لقارئات الشاشة:", "ملء الشاشة رسم الشاشة", "ثم TOKEN"},
 	} {
 		help := clientHelp("casman", test.language)
-		if !strings.Contains(help, test.usage) || !strings.Contains(help, test.path) || !strings.Contains(help, test.tui) || strings.Contains(help, "tui.accessible") {
+		if !strings.Contains(help, test.usage) || !strings.Contains(help, test.path) || !strings.Contains(help, test.tui) || !strings.Contains(help, test.token) || strings.Contains(help, "tui.accessible") {
 			t.Errorf("%s help omits translated usage or screen-reader path: %q", test.language, help)
 		}
 	}

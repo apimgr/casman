@@ -576,6 +576,9 @@ func resolveClientConfig(flags clientFlags) (*cmd.Config, []string, error) {
 		if tokenFile == "" {
 			token = strings.TrimSpace(os.Getenv("CASMAN_TOKEN"))
 			if token == "" {
+				token = strings.TrimSpace(os.Getenv("TOKEN"))
+			}
+			if token == "" {
 				tokenFile = configuredTokenFile
 			}
 		}

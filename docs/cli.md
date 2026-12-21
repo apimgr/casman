@@ -72,6 +72,7 @@ casman-cli stats
 | `PORT` | Port used with a host in `DOMAIN`; ignored without `DOMAIN` or when it is a full URL |
 | `CASMAN_SERVER_TIMEOUT` | Per-request timeout; accepts Go durations or integer seconds |
 | `CASMAN_TOKEN` | Default API token |
+| `TOKEN` | Fallback API token when `CASMAN_TOKEN` is unset |
 | `CASMAN_OUTPUT_FORMAT` | Output format (`table`, `json`, `plain`) |
 | `CASMAN_OUTPUT_COLOR` | Color preference (`auto`, `yes`, `no`) |
 | `CASMAN_OUTPUT_EMOJI` | Enable or disable decorative emoji output |
@@ -79,6 +80,7 @@ casman-cli stats
 
 These are the complete client environment overrides. Other settings are read
 from `cli.yml` or command-line flags; there is no generic `CASMAN_*` mapping.
+`TOKEN` is the documented generic fallback for `CASMAN_TOKEN`.
 
 ## Exit Codes
 
@@ -211,7 +213,7 @@ candidate is skipped. Only a verified `--server` is saved, and only when
 display or full terminal opens setup, and a dumb or narrow terminal uses
 sequential prompts with hidden token input. Non-interactive use prints setup
 instructions and lists the URLs tried. Token selection is
-`--token`, `CASMAN_TOKEN`, `--token-file`, `auth.token_file`, then
+`--token`, `--token-file`, `CASMAN_TOKEN`, `TOKEN`, `auth.token_file`, then
 `auth.token`.
 An explicit `--token` remains local to the current run unless the selected
 server confirms it with `GET /api/v1/server/auth/check` and the configured
@@ -256,8 +258,9 @@ match the server's configured API version),
 `1s`). The `auth` section supports `token` and `token_file`; relative token
 file paths are resolved beside the selected config file. `--token` takes
 precedence over `--token-file`; explicit flags take precedence over
-environment and config values. `CASMAN_TOKEN` takes precedence over
-`auth.token_file`, which takes precedence over `auth.token`.
+environment and config values. `CASMAN_TOKEN` takes precedence over `TOKEN`,
+which takes precedence over `auth.token_file`, which takes precedence over
+`auth.token`.
 
 The `output` section supports `format` (default `table`), `color` (default
 `auto`), optional `emoji`, `pager` (default `auto`), `quiet` (default

@@ -200,6 +200,7 @@ func TestResolveCLIConfigPrecedenceAndPersistence(t *testing.T) {
 	}
 	t.Setenv("CASMAN_SERVER_PRIMARY", "https://environment.example")
 	t.Setenv("CASMAN_TOKEN", "environment-token")
+	t.Setenv("TOKEN", "generic-token")
 	cfg, args, err := resolveCLIConfig([]string{"--config", path, "--server", " https://flag.example ", "--token", " flag-token ", "search", "man"})
 	if err != nil {
 		t.Fatal(err)
@@ -291,6 +292,7 @@ func TestResolveCLIConfigConnectionSettingsAndTokenFile(t *testing.T) {
 	t.Setenv("CASMAN_SERVER_RETRY", "")
 	t.Setenv("CASMAN_SERVER_RETRY_DELAY", "")
 	t.Setenv("CASMAN_TOKEN", "")
+	t.Setenv("TOKEN", "")
 	t.Setenv("CASMAN_TOKEN_FILE", "")
 	cfg, _, err := resolveCLIConfig([]string{"--config", configPath})
 	if err != nil {
@@ -298,6 +300,47 @@ func TestResolveCLIConfigConnectionSettingsAndTokenFile(t *testing.T) {
 	}
 	if cfg.APIVersion != "v2" || cfg.Timeout.String() != "5s" || cfg.Retries != 2 || cfg.RetryDelay.String() != "10ms" || cfg.Token != "file-token" {
 		t.Fatalf("resolved settings = %#v", cfg)
+	}
+}
+
+func TestResolveCLIConfigTokenEnvironmentPrecedence(t *testing.T) {
+	directory := t.TempDir()
+	configPath := filepath.Join(directory, "cli.yml")
+	tokenPath := filepath.Join(directory, "token.txt")
+	if err := os.WriteFile(tokenPath, []byte("file-token\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(configPath, []byte("auth:\n  token: config-token\n  token_file: token.txt\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, test := range []struct {
+		name         string
+		projectToken string
+		genericToken string
+		wantToken    string
+	}{
+		{name: "project variable wins", projectToken: "project-token", genericToken: "generic-token", wantToken: "project-token"},
+		{name: "generic token is fallback", genericToken: "generic-token", wantToken: "generic-token"},
+		{name: "token file precedes config token", wantToken: "file-token"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			t.Setenv("CASMAN_TOKEN", test.projectToken)
+			t.Setenv("TOKEN", test.genericToken)
+			cfg, _, err := resolveCLIConfig([]string{"--config", configPath, "health"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if cfg.Token != test.wantToken {
+				t.Fatalf("resolved token = %q, want %q", cfg.Token, test.wantToken)
+			}
+			stored, err := loadClientConfig(configPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if configValue(stored, "auth", "token") != "config-token" {
+				t.Fatalf("environment token changed saved config: %#v", stored)
+			}
+		})
 	}
 }
 
@@ -312,6 +355,7 @@ func TestResolveCLIConfigTokenFileFlagPrecedence(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("CASMAN_TOKEN", "environment-token")
+	t.Setenv("TOKEN", "generic-token")
 	t.Setenv("CASMAN_TOKEN_FILE", "")
 	cfg, _, err := resolveCLIConfig([]string{"--config", configPath, "--token-file", tokenPath, "health"})
 	if err != nil {

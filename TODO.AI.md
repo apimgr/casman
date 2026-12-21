@@ -160,8 +160,10 @@ coverage before synchronizing the sitemap and user documentation.
   config files private, honors explicit flags and environment settings, and
   avoids an implicit localhost server. API version, timeout, retry count and
   delay, `--token-file`, and config token-file loading now reach both the
-  command runner and TUI; the
-  CLI reference documents these settings. Normal startup creates the
+  command runner and TUI. `CASMAN_TOKEN` now precedes its documented `TOKEN`
+  fallback, and neither environment value is saved to `cli.yml`. All six
+  localized CLI help messages and the CLI reference document the fallback.
+  Normal startup creates the
   user-scope config, data, cache, and log directories with Unix mode `0700`;
   the implicit default `cli.yml` is now created on first use with mode `0600`,
   while a missing explicitly selected config still errors. Native macOS and
