@@ -272,7 +272,8 @@
       "json_encoding_failed": "Impossible d’encoder la sortie JSON : {error}",
       "windows_environment_missing": "La variable d’environnement Windows requise {name} n’est pas configurée.",
       "not_regular_file": "Le fichier de configuration CLI {path} doit être un fichier ordinaire.",
-      "not_regular_nonsymlink_file": "Le fichier de configuration CLI {path} doit être un fichier ordinaire sans lien symbolique."
+      "not_regular_nonsymlink_file": "Le fichier de configuration CLI {path} doit être un fichier ordinaire sans lien symbolique.",
+      "read_failed": "Impossible de lire le fichier de configuration CLI {path}."
     },
     "command_usage": {
       "man": "Utilisation : {binary} man [SECTION] NOM",

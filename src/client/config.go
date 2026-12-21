@@ -36,6 +36,17 @@ func (err clientConfigUnsafeFileError) Error() string {
 	return fmt.Sprintf("CLI config %s must be a regular non-symlink file", string(err))
 }
 
+type clientConfigReadError struct {
+	path  string
+	cause error
+}
+
+func (err clientConfigReadError) Error() string {
+	return fmt.Sprintf("read CLI config %s: %v", err.path, err.cause)
+}
+
+func (err clientConfigReadError) Unwrap() error { return err.cause }
+
 func clientRequiredEnv(name string) (string, error) {
 	root := os.Getenv(name)
 	if root == "" {

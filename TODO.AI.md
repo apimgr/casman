@@ -1088,7 +1088,11 @@ coverage before synchronizing the sitemap and user documentation.
   gates pass. Missing Windows APPDATA and LOCALAPPDATA errors now use all six
   locale catalogues, with regression coverage for both environment variables.
   CLI config load and save rejections for directories and symlinks also use the
-  selected language, with Spanish regressions. Continue the remaining human-facing
+  selected language, with Spanish regressions. Missing explicitly selected
+  config files now preserve the file-not-found cause and display a localized
+  error in Spanish, including profiles under the default config directory;
+  implicit default config initialization still falls back to defaults.
+  Continue the remaining human-facing
   string audit and
   accessibility acceptance.
   Relevant files: `src/common/i18n/`, `src/server/`, `src/client/`,

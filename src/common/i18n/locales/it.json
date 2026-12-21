@@ -272,7 +272,8 @@
       "json_encoding_failed": "Impossibile codificare l’output JSON: {error}",
       "windows_environment_missing": "La variabile di ambiente Windows richiesta {name} non è configurata.",
       "not_regular_file": "Il file di configurazione CLI {path} deve essere un file regolare.",
-      "not_regular_nonsymlink_file": "Il file di configurazione CLI {path} deve essere un file regolare senza collegamento simbolico."
+      "not_regular_nonsymlink_file": "Il file di configurazione CLI {path} deve essere un file regolare senza collegamento simbolico.",
+      "read_failed": "Impossibile leggere il file di configurazione CLI {path}."
     },
     "command_usage": {
       "man": "Uso: {binary} man [SEZIONE] NOME",

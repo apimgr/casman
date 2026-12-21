@@ -272,7 +272,8 @@
       "json_encoding_failed": "Could not encode JSON output: {error}",
       "windows_environment_missing": "The required Windows environment variable {name} is not configured.",
       "not_regular_file": "CLI config {path} must be a regular file.",
-      "not_regular_nonsymlink_file": "CLI config {path} must be a regular non-symlink file."
+      "not_regular_nonsymlink_file": "CLI config {path} must be a regular non-symlink file.",
+      "read_failed": "Could not read CLI config {path}."
     },
     "command_usage": {
       "man": "Usage: {binary} man [SECTION] NAME",

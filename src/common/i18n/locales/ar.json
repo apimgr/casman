@@ -272,7 +272,8 @@
       "json_encoding_failed": "تعذر ترميز إخراج JSON: {error}",
       "windows_environment_missing": "متغير بيئة Windows المطلوب {name} غير مُعد.",
       "not_regular_file": "يجب أن يكون ملف إعداد CLI ‏{path} ملفًا عاديًا.",
-      "not_regular_nonsymlink_file": "يجب أن يكون ملف إعداد CLI ‏{path} ملفًا عاديًا بلا رابط رمزي."
+      "not_regular_nonsymlink_file": "يجب أن يكون ملف إعداد CLI ‏{path} ملفًا عاديًا بلا رابط رمزي.",
+      "read_failed": "تعذرت قراءة ملف إعداد CLI ‏{path}."
     },
     "command_usage": {
       "man": "الاستخدام: {binary} man [القسم] الاسم",

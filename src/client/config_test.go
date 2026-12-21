@@ -133,6 +133,52 @@ func TestClientConfigSaveSymlinkErrorUsesSelectedLanguage(t *testing.T) {
 	}
 }
 
+func TestMissingSelectedClientConfigErrorUsesSelectedLanguage(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "missing.yml")
+	_, _, err := resolveCLIConfig([]string{"--config", path, "--lang", "es", "health"})
+	if !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("missing selected config error = %v, want file-not-found cause", err)
+	}
+	got := clientGenericError("es", err)
+	if !strings.Contains(got, "No se pudo leer el archivo de configuración CLI "+path) || strings.Contains(got, "read CLI config") {
+		t.Fatalf("localized missing config error = %q", got)
+	}
+}
+
+func TestMissingSelectedProfileInDefaultConfigDirectoryDoesNotFallBack(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("HOME", root)
+	t.Setenv("USERPROFILE", root)
+	t.Setenv("APPDATA", filepath.Join(root, "Roaming"))
+	defaultPath, err := defaultClientConfigPath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	profilePath, err := resolveClientConfigPath("missing-profile")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if filepath.Dir(profilePath) != filepath.Dir(defaultPath) {
+		t.Fatalf("profile path %q is outside default config directory %q", profilePath, filepath.Dir(defaultPath))
+	}
+	_, _, err = resolveCLIConfig([]string{"--config", "missing-profile", "--lang", "es", "health"})
+	if !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("missing selected profile error = %v, want file-not-found cause", err)
+	}
+	got := clientGenericError("es", err)
+	if !strings.Contains(got, "No se pudo leer el archivo de configuración CLI "+profilePath) {
+		t.Fatalf("localized selected profile error = %q", got)
+	}
+
+	cfg, _, err := resolveCLIConfig([]string{"--lang", "es", "health"})
+	if err != nil {
+		t.Fatalf("implicit default config fallback returned error: %v", err)
+	}
+	if cfg.ConfigPath != defaultPath {
+		t.Fatalf("implicit config path = %q, want %q", cfg.ConfigPath, defaultPath)
+	}
+}
+
 func TestResolveCLIConfigPrecedenceAndPersistence(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "cli.yml")
 	if err := os.WriteFile(path, []byte("server:\n  primary: https://configured.example\nauth:\n  token: configured-token\noutput:\n  format: json\n"), 0o600); err != nil {
@@ -199,7 +245,7 @@ func TestResolveCLIConfigEnvironmentAndUnsetValues(t *testing.T) {
 	}
 	t.Setenv("CASMAN_SERVER_PRIMARY", "https://environment.example")
 	t.Setenv("CASMAN_TOKEN", "environment-token")
-	cfg, _, err := resolveCLIConfig([]string{"--config", path})
+	cfg, _, err := resolveCLIConfig([]string{})
 	if err != nil {
 		t.Fatal(err)
 	}

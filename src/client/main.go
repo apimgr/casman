@@ -91,6 +91,10 @@ func clientGenericError(language string, err error) string {
 	if errors.As(err, &unsafeFile) {
 		err = errors.New(i18n.TranslateFormat(language, "cli.client_config.not_regular_nonsymlink_file", map[string]string{"path": string(unsafeFile)}))
 	}
+	var configRead clientConfigReadError
+	if errors.As(err, &configRead) {
+		err = errors.New(i18n.TranslateFormat(language, "cli.client_config.read_failed", map[string]string{"path": configRead.path}))
+	}
 	return i18n.TranslateFormat(language, "cli.client_error_generic", map[string]string{"error": err.Error()})
 }
 
@@ -330,8 +334,8 @@ func resolveClientConfig(flags clientFlags) (*cmd.Config, []string, error) {
 	}
 	config, err := loadClientConfig(path, langFlag)
 	if errors.Is(err, os.ErrNotExist) {
-		if !isDefaultClientConfigDirectory(filepath.Dir(path)) {
-			return nil, nil, fmt.Errorf("read CLI config %s: %w", path, err)
+		if configFlag != "" || !isDefaultClientConfigDirectory(filepath.Dir(path)) {
+			return nil, nil, clientConfigReadError{path: path, cause: err}
 		}
 		config = defaultClientConfig()
 	} else if err != nil {
