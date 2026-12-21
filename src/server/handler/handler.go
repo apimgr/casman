@@ -2035,7 +2035,7 @@ func (h *Handlers) serveManPage(w http.ResponseWriter, r *http.Request, platform
 		}
 		otherPlatforms = visiblePlatforms
 
-		tldr, _ := h.Database().GetTLDR(page.Name, page.Section)
+		tldr, _ := h.Database().GetTLDRForLanguage(page.Name, page.Section, h.LanguageForRequest(r))
 		if tldr != nil && geoIPContentDenied(r, tldr.ContentID) {
 			tldr = nil
 		}
@@ -2735,7 +2735,7 @@ func (h *Handlers) APITLDR(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	tldr, err := h.Database().GetTLDR(name, section)
+	tldr, err := h.Database().GetTLDRForLanguage(name, section, h.LanguageForRequest(r))
 	if err != nil || tldr == nil || geoIPContentDenied(r, tldr.ContentID) {
 		if h.handleRemoteDatabaseError(w, r, err) {
 			return

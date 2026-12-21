@@ -479,7 +479,7 @@ func buildSchema(version string, db *store.DB, language string) (gql.Schema, err
 			if db == nil {
 				return nil, nil
 			}
-			result, err := db.GetTLDR(p.Args["name"].(string), argString(p, "section"))
+			result, err := db.GetTLDRForLanguage(p.Args["name"].(string), argString(p, "section"), graphQLRequestLanguage(p.Context))
 			if result != nil && geoContentDenied(p.Context, result.ContentID) {
 				return nil, err
 			}

@@ -3679,6 +3679,45 @@
     "mcp_errors": {
       "invalid_tool_arguments": "Argumentos de herramienta no válidos",
       "missing_path_argument": "Falta un argumento de ruta obligatorio"
+    },
+    "tldr_options": {
+      "show_help": "Mostrar ayuda",
+      "verbose_output": "Salida detallada",
+      "show_version": "Mostrar versión",
+      "all": "Todos",
+      "long_format": "Formato largo",
+      "recursive": "Recursivo",
+      "force": "Forzar",
+      "interactive": "Interactivo",
+      "dry_run_or_numeric": "Simulación o valores numéricos",
+      "quiet": "Silencioso",
+      "directory_or_debug": "Directorio o depuración"
+    },
+    "tldr_examples": {
+      "ls_details": "Listar todos los archivos con detalles",
+      "ls_human_sizes": "Listar con tamaños legibles",
+      "ls_modified_time": "Listar ordenados por fecha de modificación",
+      "ls_txt_files": "Listar solo archivos .txt",
+      "grep_pattern": "Buscar el patrón en el archivo",
+      "grep_recursive": "Buscar recursivamente en el directorio",
+      "grep_case_insensitive": "Buscar sin distinguir mayúsculas y minúsculas",
+      "grep_line_numbers": "Mostrar números de línea",
+      "find_by_name": "Buscar archivos por nombre",
+      "find_directories": "Buscar solo directorios",
+      "find_recently_modified": "Buscar archivos modificados en los últimos 7 días",
+      "find_large_files": "Buscar archivos mayores de 10 MB",
+      "chmod_executable": "Hacer ejecutable el archivo",
+      "chmod_permissions": "Establecer permisos rwxr-xr-x",
+      "chmod_recursive": "Establecer permisos de forma recursiva",
+      "cat_contents": "Mostrar el contenido del archivo",
+      "cat_concatenate": "Concatenar varios archivos",
+      "cat_line_numbers": "Mostrar con números de línea",
+      "ssh_remote": "Conectar al servidor remoto",
+      "ssh_custom_port": "Conectar en un puerto personalizado",
+      "ssh_identity": "Conectar con una clave específica",
+      "ssh_local_forward": "Redirección local de puertos",
+      "generic_help": "Mostrar el mensaje de ayuda",
+      "admin_help": "Mostrar ayuda (requiere root)"
     }
   },
   "errors": {

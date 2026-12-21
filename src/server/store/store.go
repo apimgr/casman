@@ -21,6 +21,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/apimgr/casman/src/common/i18n"
 	"github.com/apimgr/casman/src/server/model"
 	_ "modernc.org/sqlite"
 )
@@ -3168,6 +3169,11 @@ func (db *DB) Compare(name, section string) (*model.CompareResult, error) {
 
 // GetTLDR generates a TLDR summary for a man page.
 func (db *DB) GetTLDR(name, section string) (*model.TLDR, error) {
+	return db.GetTLDRForLanguage(name, section, "en")
+}
+
+// GetTLDRForLanguage generates a TLDR summary using the requested interface language.
+func (db *DB) GetTLDRForLanguage(name, section, language string) (*model.TLDR, error) {
 	var page *model.ManPage
 	var err error
 
@@ -3191,39 +3197,40 @@ func (db *DB) GetTLDR(name, section string) (*model.TLDR, error) {
 	}
 
 	// Extract key options from synopsis
-	tldr.KeyOptions = extractKeyOptions(page.Synopsis, page.ContentText)
+	tldr.KeyOptions = extractKeyOptions(language, page.Synopsis, page.ContentText)
 
 	// Generate common examples based on the command
-	tldr.CommonExamples = generateExamples(page.Name, page.Section, page.Synopsis)
+	tldr.CommonExamples = generateExamples(language, page.Name, page.Section, page.Synopsis)
 
 	return tldr, nil
 }
 
 // extractKeyOptions extracts key options from synopsis and content.
-func extractKeyOptions(synopsis, content string) []model.TLDROption {
+func extractKeyOptions(language, synopsis, content string) []model.TLDROption {
 	var options []model.TLDROption
 
 	// Common option patterns to look for
 	commonOpts := map[string]string{
-		"-h":     "show help",
-		"--help": "show help",
-		"-v":     "verbose output",
-		"-V":     "show version",
+		"-h":     "show_help",
+		"--help": "show_help",
+		"-v":     "verbose_output",
+		"-V":     "show_version",
 		"-a":     "all",
-		"-l":     "long format",
+		"-l":     "long_format",
 		"-r":     "recursive",
 		"-R":     "recursive",
 		"-f":     "force",
 		"-i":     "interactive",
-		"-n":     "dry run / numeric",
+		"-n":     "dry_run_or_numeric",
 		"-q":     "quiet",
-		"-d":     "directory / debug",
+		"-d":     "directory_or_debug",
 	}
 
 	// Check which common options appear in synopsis or content
-	for flag, desc := range commonOpts {
+	for flag, descriptionKey := range commonOpts {
 		if strings.Contains(synopsis, flag) || strings.Contains(content, flag+" ") || strings.Contains(content, flag+",") {
-			options = append(options, model.TLDROption{Flag: flag, Description: desc})
+			description := i18n.Translate(language, "server_ui.tldr_options."+descriptionKey)
+			options = append(options, model.TLDROption{Flag: flag, Description: description})
 			if len(options) >= 5 {
 				break
 			}
@@ -3234,8 +3241,14 @@ func extractKeyOptions(synopsis, content string) []model.TLDROption {
 }
 
 // generateExamples generates common usage examples for a command.
-func generateExamples(name, section, synopsis string) []model.TLDRExample {
+func generateExamples(language, name, section, synopsis string) []model.TLDRExample {
 	var examples []model.TLDRExample
+	example := func(command, descriptionKey string) model.TLDRExample {
+		return model.TLDRExample{
+			Command:     command,
+			Description: i18n.Translate(language, "server_ui.tldr_examples."+descriptionKey),
+		}
+	}
 
 	// Section 1 = user commands
 	switch section {
@@ -3243,54 +3256,54 @@ func generateExamples(name, section, synopsis string) []model.TLDRExample {
 		switch name {
 		case "ls":
 			examples = []model.TLDRExample{
-				{Command: "ls -la", Description: "List all files with details"},
-				{Command: "ls -lh", Description: "List with human-readable sizes"},
-				{Command: "ls -lt", Description: "List sorted by modification time"},
-				{Command: "ls *.txt", Description: "List only .txt files"},
+				example("ls -la", "ls_details"),
+				example("ls -lh", "ls_human_sizes"),
+				example("ls -lt", "ls_modified_time"),
+				example("ls *.txt", "ls_txt_files"),
 			}
 		case "grep":
 			examples = []model.TLDRExample{
-				{Command: "grep pattern file", Description: "Search for pattern in file"},
-				{Command: "grep -r pattern dir/", Description: "Search recursively in directory"},
-				{Command: "grep -i pattern file", Description: "Case-insensitive search"},
-				{Command: "grep -n pattern file", Description: "Show line numbers"},
+				example("grep pattern file", "grep_pattern"),
+				example("grep -r pattern dir/", "grep_recursive"),
+				example("grep -i pattern file", "grep_case_insensitive"),
+				example("grep -n pattern file", "grep_line_numbers"),
 			}
 		case "find":
 			examples = []model.TLDRExample{
-				{Command: "find . -name '*.txt'", Description: "Find files by name"},
-				{Command: "find . -type d", Description: "Find directories only"},
-				{Command: "find . -mtime -7", Description: "Find files modified in last 7 days"},
-				{Command: "find . -size +10M", Description: "Find files larger than 10MB"},
+				example("find . -name '*.txt'", "find_by_name"),
+				example("find . -type d", "find_directories"),
+				example("find . -mtime -7", "find_recently_modified"),
+				example("find . -size +10M", "find_large_files"),
 			}
 		case "chmod":
 			examples = []model.TLDRExample{
-				{Command: "chmod +x file", Description: "Make file executable"},
-				{Command: "chmod 755 file", Description: "Set rwxr-xr-x permissions"},
-				{Command: "chmod -R 644 dir/", Description: "Set permissions recursively"},
+				example("chmod +x file", "chmod_executable"),
+				example("chmod 755 file", "chmod_permissions"),
+				example("chmod -R 644 dir/", "chmod_recursive"),
 			}
 		case "cat":
 			examples = []model.TLDRExample{
-				{Command: "cat file", Description: "Display file contents"},
-				{Command: "cat file1 file2", Description: "Concatenate multiple files"},
-				{Command: "cat -n file", Description: "Display with line numbers"},
+				example("cat file", "cat_contents"),
+				example("cat file1 file2", "cat_concatenate"),
+				example("cat -n file", "cat_line_numbers"),
 			}
 		case "ssh":
 			examples = []model.TLDRExample{
-				{Command: "ssh user@server", Description: "Connect to remote server"},
-				{Command: "ssh -p 2222 user@server", Description: "Connect on custom port"},
-				{Command: "ssh -i key.pem user@server", Description: "Connect with specific key"},
-				{Command: "ssh -L 8080:localhost:80 user@server", Description: "Local port forwarding"},
+				example("ssh user@server", "ssh_remote"),
+				example("ssh -p 2222 user@server", "ssh_custom_port"),
+				example("ssh -i key.pem user@server", "ssh_identity"),
+				example("ssh -L 8080:localhost:80 user@server", "ssh_local_forward"),
 			}
 		default:
 			// Generic example
 			examples = []model.TLDRExample{
-				{Command: name + " --help", Description: "Show help message"},
+				example(name+" --help", "generic_help"),
 			}
 		}
 	case "8":
 		// Admin commands
 		examples = []model.TLDRExample{
-			{Command: "sudo " + name + " --help", Description: "Show help (requires root)"},
+			example("sudo "+name+" --help", "admin_help"),
 		}
 	}
 

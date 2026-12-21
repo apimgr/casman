@@ -76,7 +76,7 @@ func (h *Handlers) ManPageLang(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	otherPlatforms = visiblePlatforms
-	tldr, _ := h.Database().GetTLDR(page.Name, page.Section)
+	tldr, _ := h.Database().GetTLDRForLanguage(page.Name, page.Section, h.LanguageForRequest(r))
 	if tldr != nil && geoIPContentDenied(r, tldr.ContentID) {
 		tldr = nil
 	}

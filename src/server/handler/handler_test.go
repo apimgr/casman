@@ -1637,6 +1637,25 @@ func TestAPITLDR_NilDB(t *testing.T) {
 	}
 }
 
+func TestAPITLDRUsesRequestLanguageForGeneratedDescriptions(t *testing.T) {
+	h := newTestHandlersWithDB(t)
+	w := httptest.NewRecorder()
+	r := httptest.NewRequest(http.MethodGet, "/api/v1/tldr/ls", nil)
+	r.Header.Set("Accept-Language", "es")
+	r = withChiParams(r, map[string]string{"name": "ls"})
+	h.APITLDR(w, r)
+	if w.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200: %s", w.Code, w.Body.String())
+	}
+	var response model.TLDR
+	if err := json.NewDecoder(w.Body).Decode(&response); err != nil {
+		t.Fatalf("decode TLDR response: %v", err)
+	}
+	if len(response.CommonExamples) == 0 || response.CommonExamples[0].Description != "Listar todos los archivos con detalles" {
+		t.Errorf("Spanish API example description = %#v", response.CommonExamples)
+	}
+}
+
 func TestFeed_NilDB(t *testing.T) {
 	h := newTestHandlers(t)
 	w := httptest.NewRecorder()
@@ -2025,6 +2044,21 @@ func TestManPage_NilDB(t *testing.T) {
 
 	if w.Code != http.StatusServiceUnavailable {
 		t.Fatalf("status = %d, want 503", w.Code)
+	}
+}
+
+func TestManPageUsesRequestLanguageForGeneratedTLDRDescriptions(t *testing.T) {
+	h := newTestHandlersWithDB(t)
+	w := httptest.NewRecorder()
+	r := httptest.NewRequest(http.MethodGet, "/man/ls", nil)
+	r.Header.Set("Accept-Language", "es")
+	r = withChiParams(r, map[string]string{"name": "ls"})
+	h.ManPage(w, r)
+	if w.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200: %s", w.Code, w.Body.String())
+	}
+	if !strings.Contains(w.Body.String(), "Listar todos los archivos con detalles") {
+		t.Errorf("Spanish man page did not localize its generated TLDR example: %s", w.Body.String())
 	}
 }
 

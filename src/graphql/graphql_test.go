@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/apimgr/casman/src/common/i18n"
+	"github.com/apimgr/casman/src/server/model"
 	"github.com/apimgr/casman/src/server/store"
 	"github.com/apimgr/casman/src/server/template"
 )
@@ -87,6 +88,34 @@ func TestServeGraphQLLocalizesTaxonomyData(t *testing.T) {
 	for _, want := range []string{"Comandos de usuario", "Programas ejecutables y comandos de shell", "Distribuciones de Linux"} {
 		if !strings.Contains(response.Body.String(), want) {
 			t.Errorf("Spanish GraphQL taxonomy is missing %q: %s", want, response.Body.String())
+		}
+	}
+}
+
+func TestServeGraphQLLocalizesGeneratedTLDRDescriptions(t *testing.T) {
+	db, err := store.New(filepath.Join(t.TempDir(), "tldr.db"))
+	if err != nil {
+		t.Fatalf("store.New: %v", err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	if err := db.InsertManPage(&model.ManPage{
+		Name: "ls", Section: "1", Title: "ls - list directory contents", Platform: "linux",
+		SourceFormat: "groff", SourceRaw: ".TH ls", ContentHTML: "<p>ls content</p>",
+		ContentText: "ls content", ContentMarkdown: "# ls", Synopsis: "ls -l [OPTIONS]",
+		Description: "Lists directory contents", SearchText: "ls list directory contents",
+	}); err != nil {
+		t.Fatalf("InsertManPage: %v", err)
+	}
+	h := New("1.0.0", db)
+	query := `{ tldr(name: "ls", section: "1") { commonExamples { description } keyOptions { flag description } } }`
+	request := httptest.NewRequest(http.MethodPost, "/api/v1/server/graphql", strings.NewReader(`{"query":`+mustJSON(query)+`}`))
+	request.Header.Set("Content-Type", "application/json")
+	request.Header.Set("Accept-Language", "es")
+	response := httptest.NewRecorder()
+	h.ServeGraphQL(response, request)
+	for _, want := range []string{"Listar todos los archivos con detalles", "Formato largo"} {
+		if !strings.Contains(response.Body.String(), want) {
+			t.Errorf("Spanish TLDR response is missing %q: %s", want, response.Body.String())
 		}
 	}
 }

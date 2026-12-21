@@ -3703,6 +3703,45 @@
     "mcp_errors": {
       "invalid_tool_arguments": "وسيطات الأداة غير صالحة",
       "missing_path_argument": "وسيط المسار المطلوب مفقود"
+    },
+    "tldr_options": {
+      "show_help": "عرض المساعدة",
+      "verbose_output": "إخراج تفصيلي",
+      "show_version": "عرض الإصدار",
+      "all": "الكل",
+      "long_format": "تنسيق مطول",
+      "recursive": "تكراري",
+      "force": "فرض التنفيذ",
+      "interactive": "تفاعلي",
+      "dry_run_or_numeric": "تجربة جافة أو قيم رقمية",
+      "quiet": "صامت",
+      "directory_or_debug": "مجلد أو تصحيح الأخطاء"
+    },
+    "tldr_examples": {
+      "ls_details": "عرض جميع الملفات مع التفاصيل",
+      "ls_human_sizes": "عرض الأحجام بصيغة سهلة القراءة",
+      "ls_modified_time": "ترتيب الملفات حسب وقت التعديل",
+      "ls_txt_files": "عرض ملفات .txt فقط",
+      "grep_pattern": "البحث عن نمط في ملف",
+      "grep_recursive": "البحث تكراريًا في المجلد",
+      "grep_case_insensitive": "البحث دون تمييز حالة الأحرف",
+      "grep_line_numbers": "عرض أرقام الأسطر",
+      "find_by_name": "العثور على الملفات بالاسم",
+      "find_directories": "العثور على المجلدات فقط",
+      "find_recently_modified": "العثور على الملفات المعدلة خلال آخر 7 أيام",
+      "find_large_files": "العثور على الملفات الأكبر من 10 ميغابايت",
+      "chmod_executable": "جعل الملف قابلًا للتنفيذ",
+      "chmod_permissions": "ضبط الأذونات rwxr-xr-x",
+      "chmod_recursive": "ضبط الأذونات تكراريًا",
+      "cat_contents": "عرض محتوى الملف",
+      "cat_concatenate": "دمج ملفات متعددة",
+      "cat_line_numbers": "العرض مع أرقام الأسطر",
+      "ssh_remote": "الاتصال بالخادم البعيد",
+      "ssh_custom_port": "الاتصال عبر منفذ مخصص",
+      "ssh_identity": "الاتصال باستخدام مفتاح محدد",
+      "ssh_local_forward": "تمرير منفذ محلي",
+      "generic_help": "عرض رسالة المساعدة",
+      "admin_help": "عرض المساعدة (يتطلب صلاحيات الجذر)"
     }
   },
   "errors": {

@@ -1259,6 +1259,32 @@ func TestGetTLDR(t *testing.T) {
 	}
 }
 
+func TestGetTLDRForLanguageLocalizesGeneratedDescriptions(t *testing.T) {
+	db := newTestDB(t)
+	page := samplePage("ls", "1", "linux")
+	page.Synopsis = "ls -l [OPTIONS]"
+	if err := db.InsertManPage(page); err != nil {
+		t.Fatalf("InsertManPage: %v", err)
+	}
+
+	tldr, err := db.GetTLDRForLanguage("ls", "1", "es")
+	if err != nil {
+		t.Fatalf("GetTLDRForLanguage: %v", err)
+	}
+	if len(tldr.CommonExamples) == 0 || tldr.CommonExamples[0].Description != "Listar todos los archivos con detalles" {
+		t.Errorf("Spanish example description = %#v", tldr.CommonExamples)
+	}
+	foundLongFormat := false
+	for _, option := range tldr.KeyOptions {
+		if option.Flag == "-l" {
+			foundLongFormat = option.Description == "Formato largo"
+		}
+	}
+	if !foundLongFormat {
+		t.Errorf("Spanish -l option description was not localized: %#v", tldr.KeyOptions)
+	}
+}
+
 func TestGetRecentPages(t *testing.T) {
 	db := newTestDB(t)
 	if err := db.InsertManPage(samplePage("ls", "1", "linux")); err != nil {

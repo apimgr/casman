@@ -828,7 +828,11 @@ coverage before synchronizing the sitemap and user documentation.
   discovery strings now use locale keys, and feed caches vary by language
   inputs. The health response sources project branding from `server.branding.*`,
   and its HTML title uses the request language. Runtime description and
-  response-string audits remain open. Route-registry summaries in `llms.txt`
+  response-string audits remain open. Generated TLDR option and example
+  descriptions now use localized keys for man-page HTML, REST API, and
+  GraphQL responses; Spanish regressions cover each response path and the
+  store generator. The full wrapped Docker `make test` gate passed at 65.8%
+  coverage on 2026-12-21. Route-registry summaries in `llms.txt`
   remain fixed English as PART 30 requires; the surrounding discovery headings
   and instructions follow the request language.
   Contact form titles, field labels, displayed enum labels, validation failures,

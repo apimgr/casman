@@ -3679,6 +3679,45 @@
     "mcp_errors": {
       "invalid_tool_arguments": "Ungültige Werkzeugargumente",
       "missing_path_argument": "Erforderliches Pfadargument fehlt"
+    },
+    "tldr_options": {
+      "show_help": "Hilfe anzeigen",
+      "verbose_output": "Ausführliche Ausgabe",
+      "show_version": "Version anzeigen",
+      "all": "Alle",
+      "long_format": "Langformat",
+      "recursive": "Rekursiv",
+      "force": "Erzwingen",
+      "interactive": "Interaktiv",
+      "dry_run_or_numeric": "Probelauf oder numerische Werte",
+      "quiet": "Leise",
+      "directory_or_debug": "Verzeichnis oder Debugging"
+    },
+    "tldr_examples": {
+      "ls_details": "Alle Dateien mit Details auflisten",
+      "ls_human_sizes": "Mit lesbaren Größen auflisten",
+      "ls_modified_time": "Nach Änderungszeit sortiert auflisten",
+      "ls_txt_files": "Nur .txt-Dateien auflisten",
+      "grep_pattern": "Nach einem Muster in einer Datei suchen",
+      "grep_recursive": "Rekursiv in einem Verzeichnis suchen",
+      "grep_case_insensitive": "Groß- und Kleinschreibung ignorieren",
+      "grep_line_numbers": "Zeilennummern anzeigen",
+      "find_by_name": "Dateien nach Namen suchen",
+      "find_directories": "Nur Verzeichnisse suchen",
+      "find_recently_modified": "Dateien suchen, die in den letzten 7 Tagen geändert wurden",
+      "find_large_files": "Dateien größer als 10 MB suchen",
+      "chmod_executable": "Datei ausführbar machen",
+      "chmod_permissions": "Berechtigungen rwxr-xr-x setzen",
+      "chmod_recursive": "Berechtigungen rekursiv setzen",
+      "cat_contents": "Dateiinhalt anzeigen",
+      "cat_concatenate": "Mehrere Dateien verketten",
+      "cat_line_numbers": "Mit Zeilennummern anzeigen",
+      "ssh_remote": "Mit dem Remoteserver verbinden",
+      "ssh_custom_port": "Über einen benutzerdefinierten Port verbinden",
+      "ssh_identity": "Mit einem bestimmten Schlüssel verbinden",
+      "ssh_local_forward": "Lokale Portweiterleitung",
+      "generic_help": "Hilfetext anzeigen",
+      "admin_help": "Hilfe anzeigen (Root erforderlich)"
     }
   },
   "errors": {
