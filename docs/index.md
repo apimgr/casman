@@ -51,10 +51,10 @@ Versioned API examples use `/api/v1` by default; `server.api_version` in
 
 ## Links
 
-- [Repository](https://github.com/apimgr/man)
+- [Repository](https://github.com/apimgr/casman)
 - API Documentation: `/server/docs/swagger` on a running instance
 - GraphQL query form: `/server/docs/graphql` on a running instance
 
 ## License
 
-MIT - See [LICENSE.md](https://github.com/apimgr/man/blob/main/LICENSE.md)
+MIT - See [LICENSE.md](https://github.com/apimgr/casman/blob/main/LICENSE.md)

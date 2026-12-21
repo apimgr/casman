@@ -14,17 +14,17 @@ docker run -d \
 ## Docker Compose
 
 ```bash
-curl -O https://raw.githubusercontent.com/apimgr/man/main/docker/docker-compose.yml
+curl -O https://raw.githubusercontent.com/apimgr/casman/main/docker/docker-compose.yml
 docker compose up -d
 ```
 
 ## Binary
 
-Download from [releases](https://github.com/apimgr/man/releases):
+Download from [releases](https://github.com/apimgr/casman/releases):
 
 ```bash
 # Linux AMD64
-curl -LO https://github.com/apimgr/man/releases/latest/download/casman-linux-amd64
+curl -LO https://github.com/apimgr/casman/releases/latest/download/casman-linux-amd64
 chmod +x casman-linux-amd64
 ./casman-linux-amd64
 ```

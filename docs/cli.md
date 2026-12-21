@@ -6,7 +6,7 @@ The CLI client is released as a separate binary:
 
 ```bash
 # Download CLI
-curl -LO https://github.com/apimgr/man/releases/latest/download/casman-cli-linux-amd64
+curl -LO https://github.com/apimgr/casman/releases/latest/download/casman-cli-linux-amd64
 chmod +x casman-cli-linux-amd64
 mv casman-cli-linux-amd64 /usr/local/bin/casman-cli
 ```

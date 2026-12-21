@@ -3429,7 +3429,7 @@ func defaultConfig(paths PathConfig) *Config {
 				NEL:           WebNELConfig{Enabled: true, MaxAgeSeconds: 2592000, IncludeSubdomains: true, SampleRate: 1},
 			},
 			Security: WebSecurityConfig{
-				ReportURL:  "https://github.com/apimgr/man/security/advisories/new",
+				ReportURL:  "https://github.com/apimgr/casman/security/advisories/new",
 				Keyservers: []string{"keys.openpgp.org"},
 			},
 		},

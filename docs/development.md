@@ -9,7 +9,7 @@
 ## Clone
 
 ```bash
-git clone https://github.com/apimgr/man casman
+git clone https://github.com/apimgr/casman casman
 cd casman
 ```
 

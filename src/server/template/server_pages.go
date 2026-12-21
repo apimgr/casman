@@ -167,7 +167,7 @@ func ServerPageContentForRequest(r *http.Request, path, version, baseURL, apiBas
 			{Heading: pageT(language, "pages.about.heading"), Body: description},
 			{Heading: pageT(language, "pages.about.features_heading"), Body: pageT(language, "pages.about.features")},
 			{Heading: pageT(language, "pages.about.version_heading"), Body: version},
-			{Heading: pageT(language, "pages.about.links_heading"), Body: pageT(language, "pages.about.maintained"), Links: []ServerPageLink{{Label: pageT(language, "pages.about.project_source"), URL: "https://github.com/apimgr/man"}, {Label: pageT(language, "pages.about.documentation"), URL: "/server/help"}, {Label: pageT(language, "pages.about.terms"), URL: "/server/terms"}}},
+			{Heading: pageT(language, "pages.about.links_heading"), Body: pageT(language, "pages.about.maintained"), Links: []ServerPageLink{{Label: pageT(language, "pages.about.project_source"), URL: "https://github.com/apimgr/casman"}, {Label: pageT(language, "pages.about.documentation"), URL: "/server/help"}, {Label: pageT(language, "pages.about.terms"), URL: "/server/terms"}}},
 			{Heading: pageT(language, "pages.about.attribution_heading"), Body: pageT(language, "pages.about.attribution")},
 		}
 		content = sectionsMarkdown(data.Sections)

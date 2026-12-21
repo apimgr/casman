@@ -118,7 +118,7 @@ source formats.
 ## Reporting vulnerabilities
 
 Source-code vulnerabilities belong in [GitHub private vulnerability
-reporting](https://github.com/apimgr/man/security/advisories/new). This is the
+reporting](https://github.com/apimgr/casman/security/advisories/new). This is the
 repository channel; it is distinct from reporting a problem with a particular
 deployed service instance.
 

@@ -409,7 +409,7 @@ security contact URL. The security overview is available from
 security submission returns its `tracking_id`; its emailed status link is a
 one-use-per-UTC-day page at `/server/security/report/{tracking_id}` and has no
 public API mirror. Source-code vulnerabilities should use the repository's
-[GitHub private vulnerability reporting](https://github.com/apimgr/man/security/advisories/new),
+[GitHub private vulnerability reporting](https://github.com/apimgr/casman/security/advisories/new),
 not a deployed-instance form.
 Browser reports use `application/csp-report` or `application/reports+json`
 for `csp`, `application/json` for `error`, and

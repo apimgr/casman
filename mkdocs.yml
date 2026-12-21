@@ -5,8 +5,8 @@ site_url: https://apimgr-casman.readthedocs.io
 site_description: "Browse a growing, license-reviewed catalog of Unix and operating-system manual pages"
 site_author: apimgr
 
-repo_name: apimgr/man
-repo_url: https://github.com/apimgr/man
+repo_name: apimgr/casman
+repo_url: https://github.com/apimgr/casman
 edit_uri: edit/main/docs/
 
 theme:
@@ -117,5 +117,5 @@ nav:
 extra:
   social:
     - icon: fontawesome/brands/github
-      link: https://github.com/apimgr/man
+      link: https://github.com/apimgr/casman
   generator: false

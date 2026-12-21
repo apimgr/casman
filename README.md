@@ -1,8 +1,8 @@
 # casman
 
-[![Build](https://github.com/apimgr/man/actions/workflows/ci.yml/badge.svg)](https://github.com/apimgr/man/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/github/v/release/apimgr/man)](https://github.com/apimgr/man/releases)
-[![License](https://img.shields.io/github/license/apimgr/man)](LICENSE.md)
+[![Build](https://github.com/apimgr/casman/actions/workflows/ci.yml/badge.svg)](https://github.com/apimgr/casman/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/apimgr/casman)](https://github.com/apimgr/casman/releases)
+[![License](https://img.shields.io/github/license/apimgr/casman)](LICENSE.md)
 
 ## About
 
@@ -96,7 +96,7 @@ docker run -d \
 ### Docker Compose
 
 ```bash
-curl -O https://raw.githubusercontent.com/apimgr/man/main/docker/docker-compose.yml
+curl -O https://raw.githubusercontent.com/apimgr/casman/main/docker/docker-compose.yml
 docker compose up -d
 ```
 
@@ -104,7 +104,7 @@ docker compose up -d
 
 ```bash
 # Download latest release
-curl -LO https://github.com/apimgr/man/releases/latest/download/casman-linux-amd64
+curl -LO https://github.com/apimgr/casman/releases/latest/download/casman-linux-amd64
 chmod +x casman-linux-amd64
 sudo mv casman-linux-amd64 /usr/local/bin/casman
 
