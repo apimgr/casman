@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/apimgr/casman/src/secret"
+	"gopkg.in/yaml.v3"
 )
 
 func TestSanitizeIPNetworkEntries(t *testing.T) {
@@ -632,6 +633,42 @@ func TestLoadPrivacyCookieCategorySwitches(t *testing.T) {
 	}
 	if cfg.Server.Privacy.Cookies.PreferencesEnabled || cfg.Server.Privacy.Cookies.AnalyticsEnabled {
 		t.Fatalf("disabled privacy cookie categories were offered: %+v", cfg.Server.Privacy.Cookies)
+	}
+}
+
+func TestLocalizedTextMapFallbackOrderAndWarnings(t *testing.T) {
+	var localized LocalizedText
+	if err := yaml.Unmarshal([]byte("fr: Français\nit: Italiano\n"), &localized); err != nil {
+		t.Fatalf("unmarshal localized text: %v", err)
+	}
+	available := []string{"en", "fr", "it"}
+	if got := localized.Resolve("tagline", "fr", "it", available); got != "Français" {
+		t.Fatalf("request-language value = %q", got)
+	}
+	if got := localized.Resolve("tagline", "de", "it", available); got != "Italiano" {
+		t.Fatalf("configured-default value = %q", got)
+	}
+	if got := localized.Resolve("tagline", "de", "es", available); got != "Français" {
+		t.Fatalf("first-entry fallback = %q", got)
+	}
+
+	withEnglish := LocalizedText{Entries: []LocalizedTextEntry{{Language: "fr", Text: "Français"}, {Language: "en", Text: "English"}}}
+	if got := withEnglish.Resolve("description", "de", "es", available); got != "English" {
+		t.Fatalf("English fallback = %q", got)
+	}
+	if got := (LocalizedText{Text: "One value"}).Resolve("tagline", "fr", "de", available); got != "One value" {
+		t.Fatalf("scalar value = %q", got)
+	}
+
+	previousWriter := log.Writer()
+	var warnings bytes.Buffer
+	log.SetOutput(&warnings)
+	defer log.SetOutput(previousWriter)
+	unknown := LocalizedText{Entries: []LocalizedTextEntry{{Language: "xx-branding-test", Text: "Ignored"}, {Language: "en", Text: "English"}}}
+	unknown.Resolve("tagline", "xx-branding-test", "en", available)
+	unknown.Resolve("tagline", "xx-branding-test", "en", available)
+	if got := strings.Count(warnings.String(), "ignored unsupported language"); got != 1 {
+		t.Fatalf("unsupported-language warning count = %d, want one: %s", got, warnings.String())
 	}
 }
 
@@ -1373,8 +1410,8 @@ func TestMigrateAreaSettingsPreservesEveryDropInOverride(t *testing.T) {
 	if cfg.Server.Branding.Title != "Early drop-in title" {
 		t.Errorf("effective title = %q, want earlier drop-in override", cfg.Server.Branding.Title)
 	}
-	if cfg.Server.Branding.Description != "Late drop-in description" {
-		t.Errorf("effective description = %q, want later drop-in override", cfg.Server.Branding.Description)
+	if cfg.Server.Branding.Description.Text != "Late drop-in description" {
+		t.Errorf("effective description = %q, want later drop-in override", cfg.Server.Branding.Description.Text)
 	}
 	if got := cfg.Server.Branding.Content.Footer.ContentFor("en"); got != "Server footer" {
 		t.Errorf("unshadowed migrated footer = %q, want Server footer", got)
@@ -2185,7 +2222,7 @@ func TestLoadSeedsInitialConnectionAndBrandingEnvironmentOnce(t *testing.T) {
 	if cfg.Server.Cache.Type != "redis" || cfg.Server.Cache.URL != "rediss://:first-cache-secret@cache.example.test:6379/0" {
 		t.Fatalf("cache environment seed = %+v", cfg.Server.Cache)
 	}
-	if cfg.Server.Branding.Title != "First Run Name" || cfg.Server.Branding.Tagline != "First Run Tagline" {
+	if cfg.Server.Branding.Title != "First Run Name" || cfg.Server.Branding.Tagline.Text != "First Run Tagline" {
 		t.Fatalf("branding environment seed = %+v", cfg.Server.Branding)
 	}
 	serverData, err := os.ReadFile(filepath.Join(configDir, "server.yml"))
@@ -2528,7 +2565,7 @@ func TestLoadExpandsEnvironmentReferencesAfterMerge(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Load: %v", err)
 	}
-	if cfg.Server.FQDN != "manuals.example.test" || cfg.Server.Branding.Title != "Manuals" || cfg.Server.Branding.Tagline != "Reference Library" {
+	if cfg.Server.FQDN != "manuals.example.test" || cfg.Server.Branding.Title != "Manuals" || cfg.Server.Branding.Tagline.Text != "Reference Library" {
 		t.Fatalf("expanded config = fqdn %q branding %+v", cfg.Server.FQDN, cfg.Server.Branding)
 	}
 }

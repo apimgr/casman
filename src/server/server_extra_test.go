@@ -306,7 +306,7 @@ func TestUnavailableDatabaseHotReloadedCapPreventsExtraAttempt(t *testing.T) {
 func TestSwaggerAndGraphQLPagesUseConfiguredSEO(t *testing.T) {
 	s := newRoutableServer(t)
 	s.cfg.Server.Branding.Title = "Configured project"
-	s.cfg.Server.Branding.Description = "Operator configured description"
+	s.cfg.Server.Branding.Description = config.LocalizedText{Text: "Operator configured description"}
 	s.cfg.Server.SEO.TitleSeparator = " :: "
 	s.cfg.Server.SEO.Canonical = "https://canonical.example/base"
 	router := s.setupRouter()

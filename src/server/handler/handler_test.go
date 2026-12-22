@@ -35,7 +35,7 @@ func newTestHandlers(t *testing.T) *Handlers {
 	cfg.Server.FQDN = "example.com"
 	cfg.Server.Mode = "production"
 	cfg.Server.Branding.Title = "casman"
-	cfg.Server.Branding.Description = "Universal man pages"
+	cfg.Server.Branding.Description = config.LocalizedText{Text: "Universal man pages"}
 	cfg.Server.Privacy.Cookies.PreferencesEnabled = true
 	cfg.Server.Privacy.Cookies.AnalyticsEnabled = true
 
@@ -301,8 +301,8 @@ func TestAboutPageAndAPIIncludeBundledSourceLicenseText(t *testing.T) {
 func TestPageSEOUsesValidatedBrandingMetadataAndFailsClosed(t *testing.T) {
 	h := newTestHandlers(t)
 	h.cfg.Server.Branding.Title = "Manual Atlas"
-	h.cfg.Server.Branding.Tagline = "Pages for every platform"
-	h.cfg.Server.Branding.Description = "Search and read manual pages."
+	h.cfg.Server.Branding.Tagline = config.LocalizedText{Entries: []config.LocalizedTextEntry{{Language: "en", Text: "Pages for every platform"}, {Language: "es", Text: "Páginas para todas las plataformas"}}}
+	h.cfg.Server.Branding.Description = config.LocalizedText{Entries: []config.LocalizedTextEntry{{Language: "en", Text: "Search and read manual pages."}, {Language: "es", Text: "Busca y consulta páginas de manual."}}}
 	h.cfg.Server.Branding.Logo = "https://cdn.example.com/logo.png"
 	h.cfg.Server.Branding.Favicon = "https://cdn.example.com/favicon.png"
 	h.cfg.Server.Branding.Content.Header = config.PageContentConfig{Format: "html", Body: `<p class="brand-note" onclick="evil()">{project_name} {project_version}<script>alert(1)</script></p>`}
@@ -316,13 +316,13 @@ func TestPageSEOUsesValidatedBrandingMetadataAndFailsClosed(t *testing.T) {
 	h.cfg.Server.SEO.Verification.Custom = []config.SEOCustomMetaTag{{Property: "fb:app_id", Content: "123456"}}
 	h.cfg.Server.SEO.MetaTags = map[string]string{"theme-color": "#123456"}
 
-	publicRequest := httptest.NewRequest(http.MethodGet, "https://example.com/", nil)
+	publicRequest := httptest.NewRequest(http.MethodGet, "https://example.com/?lang=es", nil)
 	publicResponse := httptest.NewRecorder()
 	h.renderTemplate(publicResponse, publicRequest, "home.html", template.HomeData{Title: "Home"}, http.StatusOK)
 	body := publicResponse.Body.String()
 	for _, expected := range []string{
 		`<title>Home | Manual Atlas</title>`,
-		`<meta name="description" content="Search and read manual pages.">`,
+		`<meta name="description" content="Busca y consulta páginas de manual.">`,
 		`<meta name="google-site-verification" content="verification-code">`,
 		`<meta property="fb:app_id" content="123456">`,
 		`<meta property="og:image" content="https://example.com/branding/og?v=`,
@@ -940,11 +940,12 @@ func TestAPIHealthz(t *testing.T) {
 	h := newTestHandlers(t)
 	cfg := *h.ConfigSnapshot()
 	cfg.Server.Branding.Title = "Manual Catalog"
-	cfg.Server.Branding.Tagline = "Reference pages for operators"
-	cfg.Server.Branding.Description = "A configured catalog description"
+	cfg.Server.I18N.DefaultLanguage = "de"
+	cfg.Server.Branding.Tagline = config.LocalizedText{Entries: []config.LocalizedTextEntry{{Language: "en", Text: "Reference pages for operators"}, {Language: "es", Text: "Páginas de referencia para operadores"}}}
+	cfg.Server.Branding.Description = config.LocalizedText{Entries: []config.LocalizedTextEntry{{Language: "en", Text: "English catalog description"}, {Language: "de", Text: "Deutsche Katalogbeschreibung"}}}
 	h.SetConfigSnapshot(&cfg)
 	w := httptest.NewRecorder()
-	r := httptest.NewRequest("GET", "/api/v1/server/healthz", nil)
+	r := httptest.NewRequest("GET", "/api/v1/server/healthz?lang=es", nil)
 	h.APIHealthz(w, r)
 
 	if w.Code != http.StatusOK {
@@ -958,7 +959,7 @@ func TestAPIHealthz(t *testing.T) {
 		t.Errorf("status field = %v, want degraded", body["status"])
 	}
 	project, ok := body["project"].(map[string]any)
-	if !ok || project["name"] != "Manual Catalog" || project["tagline"] != "Reference pages for operators" || project["description"] != "A configured catalog description" {
+	if !ok || project["name"] != "Manual Catalog" || project["tagline"] != "Páginas de referencia para operadores" || project["description"] != "Deutsche Katalogbeschreibung" {
 		t.Errorf("project branding = %#v, want configured branding", body["project"])
 	}
 	features, ok := body["features"].(map[string]any)
@@ -1187,8 +1188,9 @@ func TestServerPageAPIPairsReturnMatchingContent(t *testing.T) {
 
 func TestManifest(t *testing.T) {
 	h := newTestHandlers(t)
+	h.cfg.Server.Branding.Description = config.LocalizedText{Entries: []config.LocalizedTextEntry{{Language: "en", Text: "English description"}, {Language: "es", Text: "Descripción del catálogo"}}}
 	w := httptest.NewRecorder()
-	r := httptest.NewRequest("GET", "/manifest.json", nil)
+	r := httptest.NewRequest("GET", "/manifest.json?lang=es", nil)
 	h.Manifest(w, r)
 
 	if w.Code != http.StatusOK {
@@ -1200,6 +1202,9 @@ func TestManifest(t *testing.T) {
 	}
 	if body["name"] != "casman" {
 		t.Errorf("name = %v, want casman", body["name"])
+	}
+	if body["description"] != "Descripción del catálogo" {
+		t.Errorf("manifest description = %v, want Spanish branding text", body["description"])
 	}
 }
 

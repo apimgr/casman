@@ -154,11 +154,8 @@ func ServerPageContentForRequest(r *http.Request, path, version, baseURL, apiBas
 			if cfg.Server.Branding.Title != "" {
 				name = cfg.Server.Branding.Title
 			}
-			if cfg.Server.Branding.Tagline != "" {
-				tagline = cfg.Server.Branding.Tagline
-			}
-			if cfg.Server.Branding.Description != "" {
-				description = cfg.Server.Branding.Description
+			if configuredTagline := cfg.Server.Branding.Tagline.Resolve("tagline", language, cfg.Server.I18N.DefaultLanguage, cfg.Server.I18N.AvailableLanguages); strings.TrimSpace(configuredTagline) != "" {
+				tagline = configuredTagline
 			}
 		}
 		title := pageTF(language, "pages.about.title", map[string]string{"name": name})

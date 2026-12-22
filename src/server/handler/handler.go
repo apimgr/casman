@@ -998,7 +998,7 @@ func (h *Handlers) pageSEOWithStatus(r *http.Request, title string, status int) 
 		seo.OGImage = h.BuildURL(r, "/branding/og")
 	}
 	_, language := h.currentPreferences(r)
-	data := template.NewSEOData(title, path, branding, seo, h.canonicalURL(r), noindex, language)
+	data := template.NewSEOData(title, path, branding, seo, h.canonicalURL(r), noindex, language, cfg.Server.I18N.DefaultLanguage, cfg.Server.I18N.AvailableLanguages)
 	data.APIVersion = strings.TrimPrefix(strings.TrimSpace(strings.TrimPrefix(cfg.Server.APIVersion, "/")), "v")
 	if data.APIVersion == "" {
 		data.APIVersion = "1"
@@ -1322,10 +1322,10 @@ func (h *Handlers) buildHealthResponse(language ...string) model.HealthResponse 
 		if value := strings.TrimSpace(cfg.Server.Branding.Title); value != "" {
 			project.Name = value
 		}
-		if value := strings.TrimSpace(cfg.Server.Branding.Tagline); value != "" {
+		if value := strings.TrimSpace(cfg.Server.Branding.Tagline.Resolve("tagline", lang, cfg.Server.I18N.DefaultLanguage, cfg.Server.I18N.AvailableLanguages)); value != "" {
 			project.Tagline = value
 		}
-		if value := strings.TrimSpace(cfg.Server.Branding.Description); value != "" {
+		if value := strings.TrimSpace(cfg.Server.Branding.Description.Resolve("description", lang, cfg.Server.I18N.DefaultLanguage, cfg.Server.I18N.AvailableLanguages)); value != "" {
 			project.Description = value
 		}
 	}
@@ -3381,11 +3381,11 @@ func (h *Handlers) LLMsTxt(w http.ResponseWriter, r *http.Request) {
 	language := h.LanguageForRequest(r)
 	name := config.ProjectName
 	description := i18n.Translate(language, "homepage.description")
-	if h.ConfigSnapshot() != nil {
-		if value := strings.TrimSpace(h.ConfigSnapshot().Server.Branding.Title); value != "" {
+	if cfg := h.ConfigSnapshot(); cfg != nil {
+		if value := strings.TrimSpace(cfg.Server.Branding.Title); value != "" {
 			name = value
 		}
-		if value := strings.TrimSpace(h.ConfigSnapshot().Server.Branding.Description); value != "" {
+		if value := strings.TrimSpace(cfg.Server.Branding.Description.Resolve("description", language, cfg.Server.I18N.DefaultLanguage, cfg.Server.I18N.AvailableLanguages)); value != "" {
 			description = value
 		}
 	}
@@ -3547,7 +3547,8 @@ func (h *Handlers) Manifest(w http.ResponseWriter, r *http.Request) {
 		shortName = shortName[:12]
 	}
 
-	description := h.ConfigSnapshot().Server.Branding.Description
+	cfg := h.ConfigSnapshot()
+	description := cfg.Server.Branding.Description.Resolve("description", h.LanguageForRequest(r), cfg.Server.I18N.DefaultLanguage, cfg.Server.I18N.AvailableLanguages)
 	if description == "" {
 		description = i18n.Translate(h.LanguageForRequest(r), "homepage.description")
 	}

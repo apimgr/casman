@@ -299,6 +299,23 @@ func TestServerPageContentUsesBuiltInTermsForInvalidFormat(t *testing.T) {
 	}
 }
 
+func TestAboutPageUsesLocalizedTaglineWithoutMetadataDescription(t *testing.T) {
+	cfg := &config.Config{}
+	cfg.Server.Branding.Title = "Manual Catalog"
+	cfg.Server.Branding.Tagline = config.LocalizedText{Entries: []config.LocalizedTextEntry{{Language: "en", Text: "Reference manuals"}, {Language: "es", Text: "Manuales de referencia"}}}
+	cfg.Server.Branding.Description = config.LocalizedText{Text: "Metadata-only description"}
+	page, ok := ServerPageContentFor("about", "1.2.3", "https://man.example", "es", cfg)
+	if !ok {
+		t.Fatal("about page was not found")
+	}
+	if page.Intro != "Manuales de referencia" {
+		t.Fatalf("Spanish About tagline = %q", page.Intro)
+	}
+	if len(page.Sections) == 0 || strings.Contains(page.Sections[0].Body, "Metadata-only description") {
+		t.Fatalf("metadata description replaced visible About content: %+v", page.Sections)
+	}
+}
+
 func TestPrivacyExtensionAppearsBeforeContact(t *testing.T) {
 	cfg := &config.Config{}
 	cfg.Server.Branding.Content.Privacy = config.PageContentConfig{

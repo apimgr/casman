@@ -732,8 +732,12 @@ example, an operator may use `server.d/branding.yml`:
 server:
   branding:
     title: casman
-    tagline: Universal Man Pages
-    description: Browse the verified Linux and DragonFly BSD manual page catalog.
+    tagline:
+      en: Universal Man Pages
+      es: Páginas de manual universales
+    description:
+      en: Browse the verified Linux and DragonFly BSD manual page catalog.
+      es: Explora el catálogo verificado de páginas de manual de Linux y DragonFly BSD.
     logo: ""
     favicon: ""
   seo:
@@ -750,7 +754,13 @@ server:
     verification: {google: "", bing: "", yandex: "", baidu: "", pinterest: "", facebook: "", custom: []}
 ```
 
-`server.branding` controls the visible title, tagline, and page description.
+`server.branding.title` controls the visible application name. `tagline` and
+`description` accept one string for every language or a map keyed by configured
+language codes. A map resolves the request language, configured default,
+English, then its first configured entry; unsupported keys are ignored with a
+warning. The tagline may appear as visible branding. The description is used
+for page metadata, the manifest, `llms.txt`, and health data, not as About page
+content.
 `server.seo` controls keywords, author, the canonical URL prefix, OpenGraph
 and Twitter cards, custom meta tags, noindex mode, and search-provider
 verification tags. Unknown or unsafe meta names and invalid verification

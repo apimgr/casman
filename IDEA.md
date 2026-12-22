@@ -25,6 +25,8 @@ resource_label_plural: man pages
 
 casman is a read-only public catalog of Unix and operating-system manual pages. It provides browser browsing and search, man-page format views, cross-platform comparisons, local bookmarks and history, exact stored translations, export, and public read APIs. The catalog is embedded and available without a runtime connection to a page source. The product does not provide user accounts, page editing, arbitrary uploads, or an administration dashboard.
 
+Operators can configure a shared or language-specific branding tagline and metadata description. The description appears in discovery and health metadata and does not replace visible About page content.
+
 The `/server/preferences/bookmarks` page is titled “Bookmarks”; it explains the browser-local bookmark list and its import and export data.
 
 ### Roles & permissions

@@ -909,8 +909,13 @@ coverage before synchronizing the sitemap and user documentation.
   asset regression passes in Docker. Atom, RSS, JSON Feed, and static `llms.txt`
   discovery strings now use locale keys, and feed caches vary by language
   inputs. The health response sources project branding from `server.branding.*`,
-  and its HTML title uses the request language. Runtime description and
-  response-string audits remain open. Generated TLDR option and example
+  and its HTML title uses the request language. Runtime response-string audits
+  remain open. Branding tagline and description now
+  accept locale maps and resolve request language, configured default, English,
+  then the first supported entry for health, page metadata, `llms.txt`, and the
+  manifest; the About page keeps its visible content separate. Regressions
+  cover request-language and fallback output paths. The remaining
+  response-string audit stays open. Generated TLDR option and example
   descriptions now use localized keys for man-page HTML, REST API, and
   GraphQL responses; Spanish regressions cover each response path and the
   store generator. The full wrapped Docker `make test` gate passed at 65.8%

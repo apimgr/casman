@@ -207,6 +207,17 @@ func TestLLMsTxtUsesRequestOriginAndRouteSummaries(t *testing.T) {
 	}
 }
 
+func TestLLMsTxtUsesLocalizedBrandingDescription(t *testing.T) {
+	h := newTestHandlers(t)
+	h.cfg.Server.Branding.Description = config.LocalizedText{Entries: []config.LocalizedTextEntry{{Language: "en", Text: "English catalog description"}, {Language: "es", Text: "Descripción del catálogo en español"}}}
+	w := httptest.NewRecorder()
+	r := httptest.NewRequest(http.MethodGet, "http://public.example/.well-known/llms.txt?lang=es", nil)
+	h.LLMsTxt(w, r)
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "> Descripción del catálogo en español") {
+		t.Fatalf("localized llms.txt branding description missing: status=%d body=%q", w.Code, w.Body.String())
+	}
+}
+
 func TestLLMsTxtLocalizesStaticDiscoveryText(t *testing.T) {
 	h := newTestHandlers(t)
 	r := httptest.NewRequest(http.MethodGet, "http://public.example/.well-known/llms.txt?lang=es", nil)

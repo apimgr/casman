@@ -488,7 +488,7 @@ func RenderDocsPage(w io.Writer, r *http.Request, title, path, intro, toolHeadin
 		parsed.Fragment = ""
 		canonical = parsed.String()
 	}
-	pageSEO := NewSEOData(title, path, config.BrandingConfig{Title: config.ProjectName}, config.SEOConfig{TitleSeparator: " | "}, canonical, true, lang)
+	pageSEO := NewSEOData(title, path, config.BrandingConfig{Title: config.ProjectName}, config.SEOConfig{TitleSeparator: " | "}, canonical, true, lang, "en", []string{"en"})
 	if len(seo) > 0 {
 		pageSEO = seo[0]
 	}
@@ -870,10 +870,11 @@ type SEOVerificationTag struct {
 }
 
 // NewSEOData resolves default values shared by HTML views.
-func NewSEOData(title, path string, brand config.BrandingConfig, seo config.SEOConfig, canonical string, noindex bool, lang string) SEOData {
-	description := brand.Description
+func NewSEOData(title, path string, brand config.BrandingConfig, seo config.SEOConfig, canonical string, noindex bool, lang, defaultLanguage string, availableLanguages []string) SEOData {
+	tagline := brand.Tagline.Resolve("tagline", lang, defaultLanguage, availableLanguages)
+	description := brand.Description.Resolve("description", lang, defaultLanguage, availableLanguages)
 	if description == "" {
-		description = brand.Tagline
+		description = tagline
 	}
 	if description == "" {
 		description = i18n.Translate(lang, "homepage.description")
@@ -894,7 +895,7 @@ func NewSEOData(title, path string, brand config.BrandingConfig, seo config.SEOC
 	if brandTitle == "" {
 		brandTitle = config.ProjectName
 	}
-	data := SEOData{ToastPosition: "top-right", ToastDuration: 3, ToastWarningDuration: 5, BrandTitle: brandTitle, LogoURL: brandAssetURL(brand.Logo, "/branding/logo", "/branding/logo"), FaviconURL: brandAssetURL(brand.Favicon, "/branding/favicon", "/static/favicon.svg"), PageTitle: title, TitleSeparator: seo.TitleSeparator, Tagline: brand.Tagline, Description: description, Keywords: keywords, Author: seo.Author, Robots: "noindex,nofollow", CanonicalURL: canonicalURL, CurrentURL: canonicalURL, OGImage: seo.OGImage, OGType: seo.OpenGraph.Type, OGSiteName: siteName, TwitterCard: seo.Twitter.Card, TwitterHandle: seo.TwitterHandle, TwitterCreator: seo.Twitter.Creator, OpenGraphEnabled: seo.OpenGraph.Enabled, TwitterEnabled: seo.Twitter.Enabled, MetaTags: seo.MetaTags, NoIndex: noindex || seo.NoIndex}
+	data := SEOData{ToastPosition: "top-right", ToastDuration: 3, ToastWarningDuration: 5, BrandTitle: brandTitle, LogoURL: brandAssetURL(brand.Logo, "/branding/logo", "/branding/logo"), FaviconURL: brandAssetURL(brand.Favicon, "/branding/favicon", "/static/favicon.svg"), PageTitle: title, TitleSeparator: seo.TitleSeparator, Tagline: tagline, Description: description, Keywords: keywords, Author: seo.Author, Robots: "noindex,nofollow", CanonicalURL: canonicalURL, CurrentURL: canonicalURL, OGImage: seo.OGImage, OGType: seo.OpenGraph.Type, OGSiteName: siteName, TwitterCard: seo.Twitter.Card, TwitterHandle: seo.TwitterHandle, TwitterCreator: seo.Twitter.Creator, OpenGraphEnabled: seo.OpenGraph.Enabled, TwitterEnabled: seo.Twitter.Enabled, MetaTags: seo.MetaTags, NoIndex: noindex || seo.NoIndex}
 	if data.OGType == "" {
 		data.OGType = "website"
 	}

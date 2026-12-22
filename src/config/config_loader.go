@@ -1326,12 +1326,12 @@ func seedInitialEnvironment(cfg *Config, sources map[string]string) {
 	}
 	if _, saved := sources["server.branding.tagline"]; !saved {
 		if value := os.Getenv("APPLICATION_TAGLINE"); value != "" {
-			cfg.Server.Branding.Tagline = value
+			cfg.Server.Branding.Tagline = LocalizedText{Text: value}
 			setConfigPath(serverValues, "server.branding.tagline", value)
 			changedServer = true
 			sources["server.branding.tagline"] = "environment APPLICATION_TAGLINE"
 		}
-	} else if value := os.Getenv("APPLICATION_TAGLINE"); value != "" && value != cfg.Server.Branding.Tagline {
+	} else if value := os.Getenv("APPLICATION_TAGLINE"); value != "" && (len(cfg.Server.Branding.Tagline.Entries) != 0 || value != cfg.Server.Branding.Tagline.Text) {
 		log.Printf("WARNING: APPLICATION_TAGLINE differs from the saved setting; the saved value is used")
 	}
 	if changedSecrets {

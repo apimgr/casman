@@ -1061,11 +1061,101 @@ type RestoreConfig struct {
 // BrandingConfig holds branding settings.
 type BrandingConfig struct {
 	Title       string                `yaml:"title"`
-	Tagline     string                `yaml:"tagline"`
-	Description string                `yaml:"description"`
+	Tagline     LocalizedText         `yaml:"tagline"`
+	Description LocalizedText         `yaml:"description"`
 	Favicon     string                `yaml:"favicon"`
 	Logo        string                `yaml:"logo"`
 	Content     BrandingContentConfig `yaml:"content"`
+}
+
+// LocalizedText stores one literal value or ordered language-specific values.
+type LocalizedText struct {
+	Text    string
+	Entries []LocalizedTextEntry
+}
+
+// LocalizedTextEntry is one ordered language and text pair.
+type LocalizedTextEntry struct {
+	Language string
+	Text     string
+}
+
+// UnmarshalYAML accepts one string or a map of language tags to strings.
+func (text *LocalizedText) UnmarshalYAML(node *yaml.Node) error {
+	if node.Kind == yaml.ScalarNode && node.Tag == "!!str" {
+		text.Text = node.Value
+		text.Entries = nil
+		return nil
+	}
+	if node.Kind != yaml.MappingNode {
+		return fmt.Errorf("localized text must be a string or language map")
+	}
+	entries := make([]LocalizedTextEntry, 0, len(node.Content)/2)
+	for index := 0; index < len(node.Content); index += 2 {
+		key, value := node.Content[index], node.Content[index+1]
+		if key.Kind != yaml.ScalarNode || key.Tag != "!!str" || value.Kind != yaml.ScalarNode || (value.Tag != "!!str" && value.Tag != "!!null") {
+			return fmt.Errorf("localized text map entries must be string keys and values")
+		}
+		entryText := value.Value
+		if value.Tag == "!!null" {
+			entryText = ""
+		}
+		entries = append(entries, LocalizedTextEntry{Language: key.Value, Text: entryText})
+	}
+	text.Text = ""
+	text.Entries = entries
+	return nil
+}
+
+// MarshalYAML preserves language-map order for the first-entry fallback.
+func (text LocalizedText) MarshalYAML() (any, error) {
+	if text.Entries == nil {
+		return text.Text, nil
+	}
+	node := &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}
+	for _, entry := range text.Entries {
+		node.Content = append(node.Content,
+			&yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: entry.Language},
+			&yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: entry.Text},
+		)
+	}
+	return node, nil
+}
+
+// Resolve selects request language, configured default, English, then first supported entry.
+func (text LocalizedText) Resolve(field, language, defaultLanguage string, availableLanguages []string) string {
+	if text.Entries == nil {
+		return text.Text
+	}
+	available := make(map[string]struct{}, len(availableLanguages))
+	for _, code := range availableLanguages {
+		available[code] = struct{}{}
+	}
+	if len(available) == 0 {
+		for _, code := range i18n.LanguageCodes() {
+			available[code] = struct{}{}
+		}
+	}
+	values := make(map[string]string, len(text.Entries))
+	for _, entry := range text.Entries {
+		if _, ok := available[entry.Language]; !ok {
+			warningKey := "branding-language:" + field + ":" + entry.Language
+			warnConfigAreaOnce(warningKey, fmt.Sprintf("WARNING: ignored unsupported language %q in server.branding.%s", entry.Language, field))
+			continue
+		}
+		values[entry.Language] = entry.Text
+	}
+	for _, candidate := range []string{language, defaultLanguage, "en"} {
+		if value := values[candidate]; strings.TrimSpace(value) != "" {
+			return value
+		}
+	}
+	for _, entry := range text.Entries {
+		if _, ok := available[entry.Language]; ok && strings.TrimSpace(entry.Text) != "" {
+			return entry.Text
+		}
+	}
+	return ""
 }
 
 // SSLConfig holds SSL/TLS settings.
@@ -3558,8 +3648,8 @@ func defaultConfig(paths PathConfig) *Config {
 			CORS: CORSConfig{AllowedOrigins: []string{"*"}, AllowCredentials: true, MaxAge: 86400},
 			Branding: BrandingConfig{
 				Title:       "casman",
-				Tagline:     "Universal Man Pages",
-				Description: "Browse the verified Linux and DragonFly BSD manual page catalog.",
+				Tagline:     LocalizedText{Text: "Universal Man Pages"},
+				Description: LocalizedText{Text: "Browse the verified Linux and DragonFly BSD manual page catalog."},
 			},
 			SEO: SEOConfig{TitleSeparator: " - ", OpenGraph: SEOOpenGraph{Enabled: true, Type: "website"}, Twitter: SEOTwitter{Enabled: true, Card: "summary_large_image"}},
 			Privacy: PrivacyConfig{
