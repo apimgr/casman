@@ -488,7 +488,8 @@
       "windows_environment_missing": "La variable de entorno de Windows {name} requerida no está configurada.",
       "not_regular_file": "El archivo de configuración CLI {path} debe ser un archivo regular.",
       "not_regular_nonsymlink_file": "El archivo de configuración CLI {path} debe ser un archivo regular sin enlace simbólico.",
-      "read_failed": "No se pudo leer el archivo de configuración CLI {path}."
+      "read_failed": "No se pudo leer el archivo de configuración CLI {path}.",
+      "write_failed": "No se pudo escribir de forma segura el archivo de configuración CLI {path}."
     },
     "command_usage": {
       "man": "Uso: {binary} man [SECCIÓN] NOMBRE",

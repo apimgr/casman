@@ -488,7 +488,8 @@
       "windows_environment_missing": "Die erforderliche Windows-Umgebungsvariable {name} ist nicht konfiguriert.",
       "not_regular_file": "Die CLI-Konfigurationsdatei {path} muss eine reguläre Datei sein.",
       "not_regular_nonsymlink_file": "Die CLI-Konfigurationsdatei {path} muss eine reguläre Datei ohne symbolischen Link sein.",
-      "read_failed": "CLI-Konfigurationsdatei {path} konnte nicht gelesen werden."
+      "read_failed": "CLI-Konfigurationsdatei {path} konnte nicht gelesen werden.",
+      "write_failed": "CLI-Konfigurationsdatei {path} konnte nicht sicher geschrieben werden."
     },
     "command_usage": {
       "man": "Verwendung: {binary} man [ABSCHNITT] NAME",

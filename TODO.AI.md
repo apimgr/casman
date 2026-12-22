@@ -268,8 +268,11 @@ coverage before synchronizing the sitemap and user documentation.
   redraws the screen and is not the screen-reader path. Native desktop runtime
   acceptance remains unverified. CLI output/display/limit/API-version/server-URL/token-file
   validation now uses the selected locale, with configuration language
-  precedence and Spanish validation regressions. Focused client and locale
-  tests pass in Docker. The CLI guide now documents localized GUI result text.
+  precedence and Spanish validation regressions. Config read and write failures
+  now translate their security and I/O context while preserving underlying
+  error causes. The wrapped full Docker `make test` and repository-wide
+  `golangci-lint run ./...` gates pass on 2026-12-22. The CLI guide now documents
+  localized GUI result text.
   Relevant
   files: `src/client/`,
   `docs/`. The server now exposes `/api/autodiscover` with the resolved API

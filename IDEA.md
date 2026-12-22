@@ -29,6 +29,8 @@ Operators can configure a shared or language-specific branding tagline and metad
 
 Notification email counts, durations, and sizes use locale-aware number formatting. Admin notification webhook subjects and summary text follow the resolved interface language. Machine-readable timestamps in API responses, logs, audit entries, and webhook payloads remain RFC 3339 UTC.
 
+CLI validation and configuration errors use the resolved interface language.
+
 The `/server/preferences/bookmarks` page is titled “Bookmarks”; it explains the browser-local bookmark list and its import and export data.
 
 ### Roles & permissions

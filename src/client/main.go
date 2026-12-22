@@ -95,6 +95,10 @@ func clientGenericError(language string, err error) string {
 	if errors.As(err, &configRead) {
 		err = errors.New(i18n.TranslateFormat(language, "cli.client_config.read_failed", map[string]string{"path": configRead.path}))
 	}
+	var configWrite clientConfigWriteError
+	if errors.As(err, &configWrite) {
+		err = errors.New(i18n.TranslateFormat(language, "cli.client_config.write_failed", map[string]string{"path": configWrite.path}))
+	}
 	return i18n.TranslateFormat(language, "cli.client_error_generic", map[string]string{"error": err.Error()})
 }
 
@@ -349,11 +353,11 @@ func resolveClientConfig(flags clientFlags) (*cmd.Config, []string, error) {
 		if !created {
 			config, err = loadClientConfig(path, langFlag)
 			if err != nil {
-				return nil, nil, err
+				return nil, nil, clientConfigReadError{path: path, cause: err}
 			}
 		}
 	} else if err != nil {
-		return nil, nil, err
+		return nil, nil, clientConfigReadError{path: path, cause: err}
 	}
 	language := resolveClientLanguage(config, langFlag)
 

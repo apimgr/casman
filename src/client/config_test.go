@@ -113,6 +113,45 @@ func TestClientConfigDirectoryErrorUsesSelectedLanguage(t *testing.T) {
 	}
 }
 
+func TestClientConfigGroupWritableErrorUsesSelectedLanguage(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Unix config permission checks do not apply on Windows")
+	}
+	path := filepath.Join(t.TempDir(), "config.yml")
+	if err := os.WriteFile(path, []byte("server:\n  primary: https://configured.example\n"), 0o664); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(path, 0o664); err != nil {
+		t.Fatal(err)
+	}
+	_, _, err := resolveCLIConfig([]string{"--config", path, "--lang", "es", "health"})
+	if err == nil {
+		t.Fatal("group-writable CLI config was accepted")
+	}
+	got := clientGenericError("es", err)
+	want := "No se pudo leer el archivo de configuración CLI " + path
+	if !strings.Contains(got, want) || strings.Contains(got, "writable by group or others") {
+		t.Fatalf("localized config permission error = %q, want %q", got, want)
+	}
+}
+
+func TestClientConfigWriteErrorUsesSelectedLanguage(t *testing.T) {
+	parent := filepath.Join(t.TempDir(), "not-a-directory")
+	if err := os.WriteFile(parent, []byte("file"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(parent, "config.yml")
+	_, err := createClientConfig(path, defaultClientConfig())
+	if err == nil {
+		t.Fatal("config creation unexpectedly succeeded below a file")
+	}
+	got := clientGenericError("es", err)
+	want := "No se pudo escribir de forma segura el archivo de configuración CLI " + path
+	if !strings.Contains(got, want) || strings.Contains(got, "create CLI config directory") {
+		t.Fatalf("localized config write error = %q, want %q", got, want)
+	}
+}
+
 func TestClientConfigSaveSymlinkErrorUsesSelectedLanguage(t *testing.T) {
 	dir := t.TempDir()
 	target := filepath.Join(dir, "target.yml")

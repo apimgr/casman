@@ -47,6 +47,17 @@ func (err clientConfigReadError) Error() string {
 
 func (err clientConfigReadError) Unwrap() error { return err.cause }
 
+type clientConfigWriteError struct {
+	path  string
+	cause error
+}
+
+func (err clientConfigWriteError) Error() string {
+	return fmt.Sprintf("write CLI config %s: %v", err.path, err.cause)
+}
+
+func (err clientConfigWriteError) Unwrap() error { return err.cause }
+
 func clientRequiredEnv(name string) (string, error) {
 	root := os.Getenv(name)
 	if root == "" {
@@ -333,7 +344,12 @@ func configSection(config clientConfigFile, section string) map[string]any {
 	}
 }
 
-func saveClientConfig(path string, config clientConfigFile) error {
+func saveClientConfig(path string, config clientConfigFile) (result error) {
+	defer func() {
+		if result != nil {
+			result = clientConfigWriteError{path: path, cause: result}
+		}
+	}()
 	if path == "" {
 		return errors.New("CLI config path is empty")
 	}
@@ -397,7 +413,12 @@ func saveClientConfig(path string, config clientConfigFile) error {
 	return nil
 }
 
-func createClientConfig(path string, config clientConfigFile) (bool, error) {
+func createClientConfig(path string, config clientConfigFile) (created bool, result error) {
+	defer func() {
+		if result != nil {
+			result = clientConfigWriteError{path: path, cause: result}
+		}
+	}()
 	if path == "" {
 		return false, errors.New("CLI config path is empty")
 	}
