@@ -451,7 +451,8 @@ func (m model) View() string {
 	header := titleStyle.Render("🚀 " + binaryName + " · 📦 " + version)
 	s.WriteString(header)
 	s.WriteString("\n")
-	s.WriteString(infoStyle.Render("📡 Server: " + m.serverURL))
+	serverLabel := i18n.TranslateFormat(m.language, "cli.interactive_tui.server_label", map[string]string{"server": m.serverURL})
+	s.WriteString(infoStyle.Render("📡 " + strings.TrimSpace(serverLabel)))
 	s.WriteString("\n\n")
 
 	// Main content

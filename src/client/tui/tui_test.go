@@ -226,7 +226,7 @@ func TestInteractiveTUIViewUsesConfiguredLanguage(t *testing.T) {
 	m.state = viewHome
 	m.homeList.Title = tuiText(m.language, "home_title")
 	m.homeList.SetItems(commandMenuItems(m.language))
-	if got := m.View(); !strings.Contains(got, "CASMAN") || !strings.Contains(got, "Buscar") || !strings.Contains(got, "Server: http://example.com") {
+	if got := m.View(); !strings.Contains(got, "CASMAN") || !strings.Contains(got, "Buscar") || !strings.Contains(got, "📡 Servidor: http://example.com") || strings.Contains(got, "📡  Servidor: http://example.com") || strings.Contains(got, "Server: http://example.com") {
 		t.Fatalf("Spanish home view = %q", got)
 	}
 }

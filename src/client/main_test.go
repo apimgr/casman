@@ -14,6 +14,7 @@ import (
 
 	"github.com/apimgr/casman/src/client/api"
 	"github.com/apimgr/casman/src/client/cmd"
+	commonbanner "github.com/apimgr/casman/src/common/banner"
 	"github.com/apimgr/casman/src/common/display"
 )
 
@@ -37,6 +38,14 @@ func TestParseManArgs(t *testing.T) {
 		if name != c.wantName || section != c.wantSection {
 			t.Errorf("parseManArgs(%v) = (%q, %q), want (%q, %q)", c.args, name, section, c.wantName, c.wantSection)
 		}
+	}
+}
+
+func TestClientStartupBannerUsesConfiguredLanguage(t *testing.T) {
+	banner := clientStartupBanner("casman", "https://example.com", "es", false)
+	got := commonbanner.RenderAtWidth(banner, 80, true)
+	if banner.Groups[1][0].Plain != "Servidor: https://example.com" || !strings.Contains(got, "Servidor: https://example.com") || strings.Contains(got, "Server: https://example.com") {
+		t.Fatalf("Spanish startup banner = %q", got)
 	}
 }
 

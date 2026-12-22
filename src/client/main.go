@@ -228,7 +228,7 @@ func main() {
 	}
 	switch mode {
 	case modeGUI:
-		printClientStartupBanner(binaryName, cfg.ServerURL, cfg.Color)
+		printClientStartupBanner(binaryName, cfg.ServerURL, cfg.Language, cfg.Color)
 		if err := gui.Run(cfg, func(serverURL, token string, saveConfig, setAsDefault bool) error {
 			return saveClientSetupChoices(cfg.ConfigPath, serverURL, token, saveConfig, setAsDefault)
 		}); err != nil {
@@ -236,7 +236,7 @@ func main() {
 			os.Exit(1)
 		}
 	case modeTUI:
-		printClientStartupBanner(binaryName, cfg.ServerURL, cfg.Color)
+		printClientStartupBanner(binaryName, cfg.ServerURL, cfg.Language, cfg.Color)
 		client := api.NewConfigured(cfg.ServerURL, cfg.Token, cfg.APIVersion, cfg.Timeout, cfg.Retries, cfg.RetryDelay)
 		client.SearchLimit = cfg.Limit
 		client.Language = cfg.Language
@@ -261,15 +261,19 @@ func main() {
 	}
 }
 
-func printClientStartupBanner(binaryName, serverURL string, color bool) {
-	commonbanner.Print(commonbanner.Banner{
+func printClientStartupBanner(binaryName, serverURL, language string, color bool) {
+	commonbanner.Print(clientStartupBanner(binaryName, serverURL, language, color))
+}
+
+func clientStartupBanner(binaryName, serverURL, language string, color bool) commonbanner.Banner {
+	return commonbanner.Banner{
 		Groups: [][]commonbanner.Line{
 			{{Icon: "🚀", Plain: binaryName + " · " + Version, Fancy: "🚀 " + binaryName + " · 📦 " + Version}},
-			{{Icon: "📡", Plain: "Server: " + serverURL}},
+			{{Icon: "📡", Plain: strings.TrimSpace(i18n.TranslateFormat(language, "cli.interactive_tui.server_label", map[string]string{"server": serverURL}))}},
 		},
 		Micro: binaryName + " " + serverURL,
 		Color: color,
-	})
+	}
 }
 
 func clientDisplayError(language string, err error) string {

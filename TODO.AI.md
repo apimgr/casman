@@ -964,6 +964,8 @@ coverage before synchronizing the sitemap and user documentation.
   request language for REST metadata, browse/search pages, GraphQL queries, and
   visible-catalogue metadata. Client configuration diagnostics for invalid
   boolean values now use localized messages in all six catalogues. Spanish
+  client GUI startup banners and the TUI home header now translate the server
+  label through the existing locale key; Spanish regressions cover both.
   contact validation now maps the generic validation error to the existing
   translated key, and credential-config permission warnings use the resolved
   client language, including an explicit `--lang` override. Regressions cover
