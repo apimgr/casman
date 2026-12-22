@@ -838,6 +838,15 @@ type PrivacyConfig struct {
 	ThirdParty PrivacyThirdPartyConfig `yaml:"third_party"`
 }
 
+// GetAnalyticsDescription returns the localized description and disclosure suffix.
+func (p PrivacyConfig) GetAnalyticsDescription(language string) string {
+	suffix := "privacy.cookies.analytics_suffix_not_sold"
+	if p.Data.Sold {
+		suffix = "privacy.cookies.analytics_suffix_sold"
+	}
+	return i18n.Translate(language, "privacy.cookies.analytics") + " " + i18n.Translate(language, suffix)
+}
+
 type PrivacyConsentConfig struct {
 	ShowUntilAcknowledged bool                  `yaml:"show_until_acknowledged"`
 	Message               string                `yaml:"message"`
@@ -875,15 +884,8 @@ type PrivacySharingConfig struct {
 
 // PrivacyCookiesConfig describes cookie categories.
 type PrivacyCookiesConfig struct {
-	Essential   PrivacyCookieConfig `yaml:"essential"`
-	Preferences PrivacyCookieConfig `yaml:"preferences"`
-	Analytics   PrivacyCookieConfig `yaml:"analytics"`
-}
-
-// PrivacyCookieConfig describes a cookie category exposed to visitors.
-type PrivacyCookieConfig struct {
-	Enabled     bool   `yaml:"enabled"`
-	Description string `yaml:"description"`
+	PreferencesEnabled bool `yaml:"preferences_enabled"`
+	AnalyticsEnabled   bool `yaml:"analytics_enabled"`
 }
 
 // PrivacyRetentionConfig describes retention and visitor data rights.
@@ -3578,9 +3580,8 @@ func defaultConfig(paths PathConfig) *Config {
 					}},
 				},
 				Cookies: PrivacyCookiesConfig{
-					Essential:   PrivacyCookieConfig{Enabled: true, Description: "Required for security, consent, and core request handling."},
-					Preferences: PrivacyCookieConfig{Enabled: true, Description: "Theme and language preferences are stored in the visitor's browser."},
-					Analytics:   PrivacyCookieConfig{Enabled: true, Description: "Help us understand how visitors use our site to improve the experience."},
+					PreferencesEnabled: true,
+					AnalyticsEnabled:   true,
 				},
 				Retention: PrivacyRetentionConfig{
 					Period:            "Bookmarks, browsing history, and preferences remain in the visitor's browser. Operational logs and submitted reports are retained according to the deployment operator's configuration and policies.",

@@ -359,8 +359,9 @@ the banner is dismissed.
 Configure the banner under `server.privacy.consent` with `message`,
 `message_if_sold`, `policy.text`, `policy.url`, `policy.version`, button labels,
 and preference-link settings. `show_until_acknowledged: false` is invalid and
-resets to `true`. Cookie categories disabled under `server.privacy.cookies`
-are never offered or enabled.
+resets to `true`. `server.privacy.cookies.preferences_enabled` and
+`server.privacy.cookies.analytics_enabled` control whether those categories are
+offered. Their descriptions come from the request-language catalogue.
 `web.headers.honor_sec_gpc` defaults to honoring `Sec-GPC: 1`; the opt-out is
 audited and optional preference cookies are suppressed. `honor_dnt` defaults
 to false and enables the same behavior for `DNT: 1` when set to true.

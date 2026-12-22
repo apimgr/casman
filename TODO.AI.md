@@ -917,6 +917,11 @@ coverage before synchronizing the sitemap and user documentation.
   coverage on 2026-12-21. Route-registry summaries in `llms.txt`
   remain fixed English as PART 30 requires; the surrounding discovery headings
   and instructions follow the request language.
+  Cookie-consent and privacy-page descriptions now use the six-language
+  `privacy.cookies` catalogue; analytics disclosure follows the configured
+  data-sale state, and configuration exposes only the two category switches
+  allowed by AI.md. English and Spanish regressions cover the dialog and the
+  sold/not-sold privacy-page disclosure.
   Contact form titles, field labels, displayed enum labels, validation failures,
   security overview content, preference-sync plain-text labels, man-page TOC
   synopsis, and Tor/I2P access sections now use the selected locale. Contact

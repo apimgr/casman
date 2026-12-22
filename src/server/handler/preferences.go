@@ -447,9 +447,9 @@ func cookieCategoryOffered(h *Handlers, preferences bool) bool {
 		return true
 	}
 	if preferences {
-		return cfg.Server.Privacy.Cookies.Preferences.Enabled
+		return cfg.Server.Privacy.Cookies.PreferencesEnabled
 	}
-	return cfg.Server.Privacy.Cookies.Analytics.Enabled
+	return cfg.Server.Privacy.Cookies.AnalyticsEnabled
 }
 
 func (h *Handlers) detectedLanguage(r *http.Request) string {

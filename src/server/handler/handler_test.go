@@ -36,8 +36,8 @@ func newTestHandlers(t *testing.T) *Handlers {
 	cfg.Server.Mode = "production"
 	cfg.Server.Branding.Title = "casman"
 	cfg.Server.Branding.Description = "Universal man pages"
-	cfg.Server.Privacy.Cookies.Preferences.Enabled = true
-	cfg.Server.Privacy.Cookies.Analytics.Enabled = true
+	cfg.Server.Privacy.Cookies.PreferencesEnabled = true
+	cfg.Server.Privacy.Cookies.AnalyticsEnabled = true
 
 	return &Handlers{
 		cfg:       cfg,

@@ -289,9 +289,8 @@ func ServerPageContentForRequest(r *http.Request, path, version, baseURL, apiBas
 
 func defaultPrivacy(language string) config.PrivacyConfig {
 	return config.PrivacyConfig{Data: config.PrivacyDataConfig{StoredOnServer: true}, Cookies: config.PrivacyCookiesConfig{
-		Essential:   config.PrivacyCookieConfig{Enabled: true, Description: pageT(language, "pages.privacy.cookie_essential")},
-		Preferences: config.PrivacyCookieConfig{Enabled: true, Description: pageT(language, "pages.privacy.cookie_preferences")},
-		Analytics:   config.PrivacyCookieConfig{Description: pageT(language, "pages.privacy.cookie_analytics")},
+		PreferencesEnabled: true,
+		AnalyticsEnabled:   true,
 	}, Retention: config.PrivacyRetentionConfig{Period: pageT(language, "pages.privacy.retention_default")}}
 }
 
@@ -493,9 +492,10 @@ func privacyPageSections(p config.PrivacyConfig, language, dpoName, dpoEmail str
 	if retention == "" {
 		retention = pageT(language, "pages.privacy.retention_fallback")
 	}
+	analyticsDescription := p.GetAnalyticsDescription(language)
 	sections := []ServerPageSection{
 		{ID: "privacy-summary", Heading: pageT(language, "pages.privacy.summary_heading"), Body: stored + " " + sold},
-		{ID: "privacy-cookies", Heading: pageT(language, "pages.privacy.cookies_heading"), Body: pageTF(language, "pages.privacy.cookies_body", map[string]string{"essential": p.Cookies.Essential.Description, "preferences": p.Cookies.Preferences.Description, "analytics": p.Cookies.Analytics.Description})},
+		{ID: "privacy-cookies", Heading: pageT(language, "pages.privacy.cookies_heading"), Body: pageTF(language, "pages.privacy.cookies_body", map[string]string{"essential": pageT(language, "privacy.cookies.essential"), "preferences": pageT(language, "privacy.cookies.preferences"), "analytics": analyticsDescription})},
 		{ID: "privacy-collection", Heading: pageT(language, "pages.privacy.collection_heading"), Body: pageT(language, "pages.privacy.collection_body")},
 		{ID: "privacy-usage", Heading: pageT(language, "pages.privacy.usage_heading"), Body: usage},
 		{ID: "privacy-security", Heading: pageT(language, "pages.privacy.security_heading"), Body: pageT(language, "pages.privacy.security_body")},

@@ -1129,6 +1129,15 @@
     "gpc_received": "Das Signal Global Privacy Control wurde empfangen. Optionale Präferenz- und Analyse-Cookies sind für diese Anfrage deaktiviert.",
     "dnt_received": "Das Signal Do Not Track wurde empfangen. Optionale Präferenz- und Analyse-Cookies sind für diese Anfrage deaktiviert."
   },
+  "privacy": {
+    "cookies": {
+      "essential": "Für Sicherheit, Einwilligung und grundlegende Anfragen erforderlich.",
+      "preferences": "Design- und Spracheinstellungen werden im Browser des Besuchers gespeichert.",
+      "analytics": "Wir verwenden Analysen, um zu verstehen, wie dieser Dienst genutzt wird.",
+      "analytics_suffix_not_sold": "Analysedaten werden niemals verkauft.",
+      "analytics_suffix_sold": "Analysedaten können an Dritte weitergegeben oder verkauft werden."
+    }
+  },
   "consent": {
     "message": "Wir verwenden notwendige Cookies für die Website und mit Ihrer Zustimmung Cookies für Einstellungen und Analysen. Ihre Daten werden auf unseren Servern gespeichert und niemals verkauft.",
     "message_if_sold": "Wir verwenden notwendige Cookies für die Website und mit Ihrer Zustimmung Cookies für Einstellungen und Analysen. Ihre Daten können wie in unserer Datenschutzerklärung beschrieben an Dritte weitergegeben oder verkauft werden.",

@@ -347,17 +347,19 @@ func TestPrivacyPageRendersNoJavaScriptConsentForm(t *testing.T) {
 func TestPrivacyPageUsesPublicDPOContactAndDynamicDataUsage(t *testing.T) {
 	for _, test := range []struct {
 		name, dpoEmail, generalEmail, adminEmail, wantEmail string
-		sold                                                bool
-		wantUsage                                           string
+		sold, analyticsEnabled                              bool
+		wantUsage, wantCookieDisclosure                     string
 	}{
-		{name: "DPO email", dpoEmail: "dpo@example.test", generalEmail: "general@example.test", adminEmail: "admin@example.test", wantEmail: "dpo@example.test", wantUsage: "personal data is not sold"},
-		{name: "general email fallback", generalEmail: "general@example.test", adminEmail: "admin@example.test", wantEmail: "general@example.test", wantUsage: "personal data is not sold"},
-		{name: "sold data", dpoEmail: "dpo@example.test", wantEmail: "dpo@example.test", sold: true, wantUsage: "personal data may be sold or shared"},
-		{name: "no public email", adminEmail: "admin@example.test", wantUsage: "personal data is not sold"},
+		{name: "DPO email", dpoEmail: "dpo@example.test", generalEmail: "general@example.test", adminEmail: "admin@example.test", wantEmail: "dpo@example.test", analyticsEnabled: true, wantUsage: "personal data is not sold", wantCookieDisclosure: "Analytics data is never sold."},
+		{name: "general email fallback", generalEmail: "general@example.test", adminEmail: "admin@example.test", wantEmail: "general@example.test", analyticsEnabled: true, wantUsage: "personal data is not sold", wantCookieDisclosure: "Analytics data is never sold."},
+		{name: "sold data", dpoEmail: "dpo@example.test", wantEmail: "dpo@example.test", sold: true, analyticsEnabled: true, wantUsage: "personal data may be sold or shared", wantCookieDisclosure: "Analytics data may be shared with or sold to third parties."},
+		{name: "no public email", adminEmail: "admin@example.test", analyticsEnabled: true, wantUsage: "personal data is not sold", wantCookieDisclosure: "Analytics data is never sold."},
+		{name: "analytics category disabled", wantUsage: "personal data is not sold", wantCookieDisclosure: "Analytics data is never sold."},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			cfg := &config.Config{}
 			cfg.Server.Privacy.Data.Sold = test.sold
+			cfg.Server.Privacy.Cookies.AnalyticsEnabled = test.analyticsEnabled
 			cfg.Server.Contact.DPO.Email = test.dpoEmail
 			cfg.Server.Contact.General.Email = test.generalEmail
 			cfg.Server.Contact.Admin.Email = test.adminEmail
@@ -381,6 +383,10 @@ func TestPrivacyPageUsesPublicDPOContactAndDynamicDataUsage(t *testing.T) {
 			}
 			if !strings.Contains(page.ContentMarkdown, test.wantUsage) {
 				t.Errorf("privacy page omitted configured data-sale statement %q", test.wantUsage)
+			}
+			cookieSection := page.Sections[1]
+			if !strings.Contains(cookieSection.Body, test.wantCookieDisclosure) {
+				t.Errorf("privacy page cookie section omitted disclosure %q: %q", test.wantCookieDisclosure, cookieSection.Body)
 			}
 		})
 	}

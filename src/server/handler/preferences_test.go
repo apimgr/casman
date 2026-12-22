@@ -76,7 +76,7 @@ func TestLanguageQueryPersistsOnlyConfiguredConsentedLanguage(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			h := newTestHandlers(t)
 			h.cfg.Server.I18N = config.I18NConfig{DefaultLanguage: "en", AvailableLanguages: test.available}
-			h.cfg.Server.Privacy.Cookies.Preferences.Enabled = test.preferences
+			h.cfg.Server.Privacy.Cookies.PreferencesEnabled = test.preferences
 			h.cfg.Sources = map[string]string{}
 			request := httptest.NewRequest(http.MethodGet, "/?lang="+test.query, nil)
 			if test.consent {
@@ -364,17 +364,14 @@ func TestConsentBannerAndServerChoiceFlow(t *testing.T) {
 func TestPageSEOExposesConfiguredConsentDialogState(t *testing.T) {
 	h := newTestHandlers(t)
 	h.cfg.Server.Privacy.Consent.ShowPreferences = true
-	h.cfg.Server.Privacy.Cookies.Essential.Description = "Required for security."
-	h.cfg.Server.Privacy.Cookies.Preferences.Description = "Remember display choices."
-	h.cfg.Server.Privacy.Cookies.Analytics.Description = "Measure service use."
-	request := httptest.NewRequest(http.MethodGet, "/browse", nil)
+	request := httptest.NewRequest(http.MethodGet, "/browse?lang=es", nil)
 	request.Header.Set("X-CSRF-Token", "csrf-token")
 	request.AddCookie(&http.Cookie{Name: "cookie_consent", Value: url.PathEscape(`{"essential":true,"preferences":true,"analytics":false,"timestamp":1}`)})
 	data := h.pageSEO(request, "Browse")
 	if !data.ConsentPreferencesOffered || !data.ConsentPreferences || !data.ConsentAnalyticsOffered || data.ConsentAnalytics {
 		t.Fatalf("consent offered/current values = (%t, %t, %t, %t)", data.ConsentPreferencesOffered, data.ConsentPreferences, data.ConsentAnalyticsOffered, data.ConsentAnalytics)
 	}
-	if data.ConsentCSRFToken != "csrf-token" || data.ConsentEssentialDescription != "Required for security." || data.ConsentPreferencesDescription != "Remember display choices." || data.ConsentAnalyticsDescription != "Measure service use." {
+	if data.ConsentCSRFToken != "csrf-token" || data.ConsentEssentialDescription != "Necesarias para la seguridad, el consentimiento y las funciones principales." || data.ConsentPreferencesDescription != "Las preferencias de tema e idioma se guardan en el navegador del visitante." || data.ConsentAnalyticsDescription != "Usamos análisis para entender cómo se utiliza este servicio. Los datos analíticos nunca se venden." {
 		t.Fatalf("consent dialog metadata = %#v", data)
 	}
 }

@@ -1129,6 +1129,15 @@
     "gpc_received": "Se recibió la señal Global Privacy Control. Las cookies opcionales de preferencias y análisis están desactivadas para esta solicitud.",
     "dnt_received": "Se recibió la señal Do Not Track. Las cookies opcionales de preferencias y análisis están desactivadas para esta solicitud."
   },
+  "privacy": {
+    "cookies": {
+      "essential": "Necesarias para la seguridad, el consentimiento y las funciones principales.",
+      "preferences": "Las preferencias de tema e idioma se guardan en el navegador del visitante.",
+      "analytics": "Usamos análisis para entender cómo se utiliza este servicio.",
+      "analytics_suffix_not_sold": "Los datos analíticos nunca se venden.",
+      "analytics_suffix_sold": "Los datos analíticos pueden compartirse o venderse a terceros."
+    }
+  },
   "consent": {
     "message": "Usamos cookies para las funciones esenciales del sitio y, con tu consentimiento, para preferencias y análisis. Tus datos se almacenan en nuestros servidores y nunca se venden.",
     "message_if_sold": "Usamos cookies para las funciones esenciales del sitio y, con tu consentimiento, para preferencias y análisis. Tus datos pueden compartirse o venderse a terceros según se describe en nuestra Política de privacidad.",

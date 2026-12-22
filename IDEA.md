@@ -50,6 +50,8 @@ The protected assets are the embedded catalog, private operator data, service av
 
 The catalog is intentionally read-only and public. The product has no user accounts, public uploads, or browser-based server administration. Preferences, bookmarks, and history remain in the visitor's browser. Optional network integrations are controlled by server configuration and must not make the built-in catalog unavailable when disabled or unreachable.
 
+Cookie consent keeps essential cookies enabled and lets visitors opt in to preference and analytics categories. Cookie descriptions use the selected interface language, and the analytics notice reflects the deployment's data-sharing policy.
+
 ### API routes
 
 All catalog reads are public and return JSON on `/api/` routes. The browser preference API is limited to visitor preference data; it does not manage server configuration. GraphQL is read-only. The route inventory below records project-defined API routes and compatibility aliases.

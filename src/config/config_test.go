@@ -595,7 +595,7 @@ func TestLoadPrivacyConsentDefaultsAndInvalidDisable(t *testing.T) {
 	if !consent.ShowUntilAcknowledged || consent.Policy.Version != "7" || consent.Policy.URL != "/server/privacy" || consent.Buttons.Accept == "" {
 		t.Fatalf("privacy consent settings = %+v", consent)
 	}
-	if !cfg.Server.Privacy.Cookies.Analytics.Enabled {
+	if !cfg.Server.Privacy.Cookies.AnalyticsEnabled {
 		t.Fatal("analytics category should be offered by default, with execution still gated on configured tracking and consent")
 	}
 }
@@ -615,8 +615,37 @@ func TestLoadPrivacyCookieDefaultsWithPartialDropIn(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Load: %v", err)
 	}
-	if !cfg.Server.Privacy.Cookies.Essential.Enabled || !cfg.Server.Privacy.Cookies.Preferences.Enabled || !cfg.Server.Privacy.Cookies.Analytics.Enabled {
+	if !cfg.Server.Privacy.Cookies.PreferencesEnabled || !cfg.Server.Privacy.Cookies.AnalyticsEnabled {
 		t.Fatalf("partial privacy drop-in cleared category defaults: %+v", cfg.Server.Privacy.Cookies)
+	}
+}
+
+func TestLoadPrivacyCookieCategorySwitches(t *testing.T) {
+	dir := t.TempDir()
+	content := []byte("server:\n  privacy:\n    cookies:\n      preferences_enabled: false\n      analytics_enabled: false\n")
+	if err := os.WriteFile(filepath.Join(dir, "server.yml"), content, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := Load(dir, dir)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if cfg.Server.Privacy.Cookies.PreferencesEnabled || cfg.Server.Privacy.Cookies.AnalyticsEnabled {
+		t.Fatalf("disabled privacy cookie categories were offered: %+v", cfg.Server.Privacy.Cookies)
+	}
+}
+
+func TestPrivacyAnalyticsDescriptionUsesLanguageAndDisclosureState(t *testing.T) {
+	privacy := PrivacyConfig{}
+	if got := privacy.GetAnalyticsDescription("en"); got != "We use analytics to understand how visitors use this service. Analytics data is never sold." {
+		t.Fatalf("English analytics description = %q", got)
+	}
+	if got := privacy.GetAnalyticsDescription("es"); got != "Usamos análisis para entender cómo se utiliza este servicio. Los datos analíticos nunca se venden." {
+		t.Fatalf("Spanish analytics description = %q", got)
+	}
+	privacy.Data.Sold = true
+	if got := privacy.GetAnalyticsDescription("es"); got != "Usamos análisis para entender cómo se utiliza este servicio. Los datos analíticos pueden compartirse o venderse a terceros." {
+		t.Fatalf("Spanish sold analytics description = %q", got)
 	}
 }
 

@@ -1149,6 +1149,15 @@
     "gpc_received": "Global Privacy Control was received. Optional preference and analytics cookies are disabled for this request.",
     "dnt_received": "Do Not Track was received. Optional preference and analytics cookies are disabled for this request."
   },
+  "privacy": {
+    "cookies": {
+      "essential": "Required for security, consent, and core request handling.",
+      "preferences": "Theme and language preferences are stored in the visitor's browser.",
+      "analytics": "We use analytics to understand how visitors use this service.",
+      "analytics_suffix_not_sold": "Analytics data is never sold.",
+      "analytics_suffix_sold": "Analytics data may be shared with or sold to third parties."
+    }
+  },
   "consent": {
     "message": "We use cookies for essential site functionality and, with your consent, for preferences and analytics. Your data is stored on our servers and is never sold.",
     "message_if_sold": "We use cookies for essential site functionality and, with your consent, for preferences and analytics. Your data may be shared with or sold to third parties as described in our Privacy Policy.",
