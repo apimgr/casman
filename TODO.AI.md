@@ -940,6 +940,10 @@ coverage before synchronizing the sitemap and user documentation.
   coverage on 2026-12-21. Route-registry summaries in `llms.txt`
   remain fixed English as PART 30 requires; the surrounding discovery headings
   and instructions follow the request language.
+  The user-facing `apropos` and `whatis` result headings now have Spanish,
+  French, German, Italian, and Arabic translations, with a regression that
+  rejects English-identical values in those locales. The broader runtime
+  response-string audit remains open.
   Cookie-consent and privacy-page descriptions now use the six-language
   `privacy.cookies` catalogue; analytics disclosure follows the configured
   data-sale state, and configuration exposes only the two category switches

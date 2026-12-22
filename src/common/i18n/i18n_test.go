@@ -89,6 +89,16 @@ func TestRequiredLocaleMinimum(t *testing.T) {
 	}
 }
 
+func TestManSearchHeadingsAreLocalized(t *testing.T) {
+	for _, locale := range []string{"es", "fr", "de", "it", "ar"} {
+		for _, key := range []string{"frontend.apropos_results_title", "frontend.whatis_title"} {
+			if got := Translate(locale, key); got == Translate("en", key) {
+				t.Errorf("%s translation for %q is unchanged from English", locale, key)
+			}
+		}
+	}
+}
+
 func TestLocalesFS(t *testing.T) {
 	files, err := localeFS.ReadDir("locales")
 	if err != nil {
