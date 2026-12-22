@@ -4050,6 +4050,7 @@
     "update_available_subject": "يتوفر تحديث - {app_name}",
     "update_available_body": "يتوفر تحديث مناسب.\n\nالإصدار الحالي: {current_version}\nالإصدار الجديد: {new_version}\nالقناة: {channel}\n\n{app_name} ({fqdn})\n{app_url}",
     "update_failed_subject": "فشل التحديث - {app_name}",
+    "update_failed_context": "الإصدار السابق: {previous_version}؛ مرحلة الفشل: {failure_stage}؛ {reason}",
     "update_failed_body": "تعذر تثبيت التحديث {new_version}.\n\nالسبب: {reason}\n\n{app_name} ({fqdn})\n{app_url}",
     "update_installed_subject": "تم تثبيت التحديث - {app_name}",
     "update_installed_body": "تم تثبيت التحديث بنجاح.\n\nالإصدار السابق: {previous_version}\nالإصدار الجديد: {new_version}\n\n{app_name} ({fqdn})\n{app_url}",

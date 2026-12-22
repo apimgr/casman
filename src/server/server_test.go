@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/apimgr/casman/src/common/i18n"
 	"github.com/apimgr/casman/src/config"
 	"github.com/apimgr/casman/src/notify"
 	"github.com/apimgr/casman/src/scheduler"
@@ -358,9 +359,11 @@ func TestStartupUpdateNoticeAuditsRequiredServerUpdatedEvent(t *testing.T) {
 
 func TestWindowsRollbackNoticeIncludesBothVersionsAndFailureStage(t *testing.T) {
 	client := &captureNotificationSMTP{}
+	notifier := notify.New(client, "casman", func() []string { return []string{"ops@example.test"} })
+	notifier.SetLanguageResolver(func() string { return "es" })
 	server := &Server{
-		cfg:      &config.Config{Paths: config.PathConfig{DataDir: t.TempDir()}},
-		notifier: notify.New(client, "casman", func() []string { return []string{"ops@example.test"} }),
+		cfg:      &config.Config{Paths: config.PathConfig{DataDir: t.TempDir()}, Server: config.ServerConfig{I18N: config.I18NConfig{DefaultLanguage: "es"}}},
+		notifier: notifier,
 	}
 	server.dispatchWindowsRollbackNotice(map[string]string{
 		"previous_version": "1.2.3",
@@ -371,7 +374,12 @@ func TestWindowsRollbackNoticeIncludesBothVersionsAndFailureStage(t *testing.T) 
 	if len(client.messages) != 1 {
 		t.Fatalf("Windows rollback notification count = %d, want one", len(client.messages))
 	}
-	for _, value := range []string{"1.2.3", "1.2.4", "readiness", "candidate readiness deadline expired"} {
+	localizedContext := i18n.TranslateFormat("es", "email.update_failed_context", map[string]string{
+		"previous_version": "1.2.3",
+		"failure_stage":    "readiness",
+		"reason":           "candidate readiness deadline expired",
+	})
+	for _, value := range []string{"1.2.3", "1.2.4", localizedContext} {
 		if !strings.Contains(client.messages[0], value) {
 			t.Fatalf("Windows rollback notification omitted %q: %s", value, client.messages[0])
 		}

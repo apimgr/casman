@@ -4026,6 +4026,7 @@
     "update_available_subject": "Mise à jour disponible - {app_name}",
     "update_available_body": "Une mise à jour admissible est disponible.\n\nVersion actuelle : {current_version}\nNouvelle version : {new_version}\nCanal : {channel}\n\n{app_name} ({fqdn})\n{app_url}",
     "update_failed_subject": "Échec de la mise à jour - {app_name}",
+    "update_failed_context": "Version précédente : {previous_version} ; étape de l’échec : {failure_stage} ; {reason}",
     "update_failed_body": "La mise à jour {new_version} n’a pas pu être installée.\n\nMotif : {reason}\n\n{app_name} ({fqdn})\n{app_url}",
     "update_installed_subject": "Mise à jour installée - {app_name}",
     "update_installed_body": "La mise à jour a été installée.\n\nVersion précédente : {previous_version}\nNouvelle version : {new_version}\n\n{app_name} ({fqdn})\n{app_url}",

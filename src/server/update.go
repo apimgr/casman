@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/apimgr/casman/src/common/i18n"
 	"github.com/apimgr/casman/src/config"
 	"github.com/apimgr/casman/src/server/store"
 	"github.com/apimgr/casman/src/updater"
@@ -201,7 +202,12 @@ func (s *Server) dispatchWindowsRollbackNotice(notice map[string]string) {
 	if s.notifier == nil {
 		return
 	}
-	s.notifier.UpdateFailed(version, fmt.Sprintf("Previous version %s; failure stage %s; %s", previousVersion, failureStage, reason))
+	localizedReason := i18n.TranslateFormat(s.cfg.Server.I18N.DefaultLanguage, "email.update_failed_context", map[string]string{
+		"previous_version": previousVersion,
+		"failure_stage":    failureStage,
+		"reason":           reason,
+	})
+	s.notifier.UpdateFailed(version, localizedReason)
 	if err := updater.AcknowledgeWindowsRollbackNotification(s.cfg.Paths.DataDir, version); err != nil {
 		log.Printf("WARNING: could not remove Windows rollback notification marker for version %s: %v", version, err)
 	}

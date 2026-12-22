@@ -4026,6 +4026,7 @@
     "update_available_subject": "Update verfügbar - {app_name}",
     "update_available_body": "Ein passendes Update ist verfügbar.\n\nAktuelle Version: {current_version}\nNeue Version: {new_version}\nKanal: {channel}\n\n{app_name} ({fqdn})\n{app_url}",
     "update_failed_subject": "Update fehlgeschlagen - {app_name}",
+    "update_failed_context": "Vorherige Version: {previous_version}; Fehlerphase: {failure_stage}; {reason}",
     "update_failed_body": "Update {new_version} konnte nicht installiert werden.\n\nGrund: {reason}\n\n{app_name} ({fqdn})\n{app_url}",
     "update_installed_subject": "Update installiert - {app_name}",
     "update_installed_body": "Das Update wurde erfolgreich installiert.\n\nVorherige Version: {previous_version}\nNeue Version: {new_version}\n\n{app_name} ({fqdn})\n{app_url}",

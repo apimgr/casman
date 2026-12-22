@@ -932,6 +932,8 @@ coverage before synchronizing the sitemap and user documentation.
   hidden Tor control method mismatches and remote Tor control access now use
   the localized not-found message; regressions cover Spanish static, metrics,
   and routing responses.
+  Windows rollback notification context now uses localized email keys for the
+  previous version and failure stage, with a Spanish email regression.
   Remaining audits include other
   handler/export response strings and complete accessibility acceptance.
   MCP `tools/list` responses now localize tool descriptions, summary fallbacks,
