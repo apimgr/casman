@@ -6,6 +6,8 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/apimgr/casman/src/common/i18n"
 )
 
 func TestTorControlStatusIsLoopbackOnlyAndCanonical(t *testing.T) {
@@ -51,11 +53,12 @@ func TestTorControlRejectsMethodMismatchAndUnknownJSONFields(t *testing.T) {
 	router := server.setupRouter()
 	request := httptest.NewRequest(http.MethodPost, "/server/tor/status", strings.NewReader(`{}`))
 	request.Header.Set("Content-Type", "application/json")
+	request.Header.Set("Accept-Language", "es")
 	request.RemoteAddr = "127.0.0.1:34567"
 	response := httptest.NewRecorder()
 	router.ServeHTTP(response, request)
-	if response.Code != http.StatusNotFound {
-		t.Fatalf("method mismatch = %d, want 404", response.Code)
+	if response.Code != http.StatusNotFound || !strings.Contains(response.Body.String(), i18n.Translate("es", "errors.not_found")) {
+		t.Fatalf("method mismatch = (%d, %q), want localized 404", response.Code, response.Body.String())
 	}
 
 	request = httptest.NewRequest(http.MethodPost, "/server/tor/validate", strings.NewReader(`{"confirm":true}`))

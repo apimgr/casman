@@ -587,7 +587,7 @@ func (m *Metrics) ServiceHandler(service, token string, allowUnauthenticated boo
 			w.Header().Set("Content-Type", "application/json")
 			_ = json.NewEncoder(w).Encode(m.lokiDeliveryStatus())
 		default:
-			http.NotFound(w, r)
+			http.Error(w, i18n.Translate(i18n.LangFromRequest(r), "errors.not_found"), http.StatusNotFound)
 		}
 	})
 }

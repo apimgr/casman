@@ -110,6 +110,17 @@ func TestServiceHandler_RequiresServiceTokenAndRendersService(t *testing.T) {
 	}
 }
 
+func TestServiceHandlerLocalizesUnknownService(t *testing.T) {
+	m := New(DefaultConfig(), "1.0.0", "abc", "2026-01-01")
+	request := httptest.NewRequest(http.MethodGet, "/server/metrics/unknown", nil)
+	request.Header.Set("Accept-Language", "es")
+	response := httptest.NewRecorder()
+	m.ServiceHandler("unknown", "", true).ServeHTTP(response, request)
+	if response.Code != http.StatusNotFound || !strings.Contains(response.Body.String(), "No se encontró el recurso solicitado.") {
+		t.Fatalf("unknown metrics service response = (%d, %q)", response.Code, response.Body.String())
+	}
+}
+
 func TestRecordAndSetMethods_DoNotPanic(t *testing.T) {
 	m := New(DefaultConfig(), "1.0.0", "abc", "2026-01-01")
 

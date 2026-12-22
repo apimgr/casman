@@ -996,13 +996,20 @@ func TestBaseURLPrefixMiddlewareRoutesOnlyConfiguredPrefix(t *testing.T) {
 	for input, want := range map[string]struct {
 		code int
 		body string
-	}{"/manuals": {http.StatusOK, "/"}, "/manuals/search": {http.StatusOK, "/search"}, "/search": {http.StatusNotFound, "404 page not found\n"}, "/manuals-other": {http.StatusNotFound, "404 page not found\n"}} {
+	}{"/manuals": {http.StatusOK, "/"}, "/manuals/search": {http.StatusOK, "/search"}, "/search": {http.StatusNotFound, i18n.Translate("en", "errors.not_found") + "\n"}, "/manuals-other": {http.StatusNotFound, i18n.Translate("en", "errors.not_found") + "\n"}} {
 		r := httptest.NewRequest(http.MethodGet, input, nil)
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, r)
 		if w.Code != want.code || w.Body.String() != want.body {
 			t.Errorf("request %q = (%d, %q), want (%d, %q)", input, w.Code, w.Body.String(), want.code, want.body)
 		}
+	}
+	spanishRequest := httptest.NewRequest(http.MethodGet, "/search", nil)
+	spanishRequest.Header.Set("Accept-Language", "es")
+	spanishResponse := httptest.NewRecorder()
+	h.ServeHTTP(spanishResponse, spanishRequest)
+	if spanishResponse.Code != http.StatusNotFound || spanishResponse.Body.String() != i18n.Translate("es", "errors.not_found")+"\n" {
+		t.Errorf("Spanish out-of-prefix response = (%d, %q)", spanishResponse.Code, spanishResponse.Body.String())
 	}
 	normalize := BaseURLPrefixMiddleware(func() string { return "/manuals" })(URLNormalizeMiddleware(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
 		t.Fatal("trailing slash request should redirect")

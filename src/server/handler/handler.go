@@ -3753,7 +3753,7 @@ func (h *Handlers) Favicon(w http.ResponseWriter, r *http.Request) {
 func (h *Handlers) serveDefaultBrandImage(w http.ResponseWriter, r *http.Request) {
 	body, err := static.Files.ReadFile("favicon.svg")
 	if err != nil {
-		http.NotFound(w, r)
+		h.NotFound(w, r)
 		return
 	}
 	h.writeBrandImage(w, r, body, "image/svg+xml")
@@ -4028,7 +4028,7 @@ func (h *Handlers) StaticFiles() http.Handler {
 		}
 		name := path.Clean(r.URL.Path)
 		if !fs.ValidPath(name) {
-			http.NotFound(w, r)
+			h.NotFound(w, r)
 			return
 		}
 		var body []byte
@@ -4041,7 +4041,7 @@ func (h *Handlers) StaticFiles() http.Handler {
 			body, readErr = fs.ReadFile(subFS, name)
 		}
 		if readErr != nil {
-			http.NotFound(w, r)
+			h.NotFound(w, r)
 			return
 		}
 		if name == "js/app.js" {

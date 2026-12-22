@@ -3147,7 +3147,7 @@ func (s *Server) setupRouter() *chi.Mux {
 			return
 		}
 		if isTorControlRoutePath(r.URL.Path) {
-			http.NotFound(w, r)
+			http.Error(w, i18n.Translate(h.LanguageForRequest(r), "errors.not_found"), http.StatusNotFound)
 			return
 		}
 		if isAPIClassRoute(r.URL.Path) {

@@ -947,7 +947,7 @@ func BaseURLPrefixMiddleware(prefix func() string) func(http.Handler) http.Handl
 				return
 			}
 			if r.URL.Path != configured && !strings.HasPrefix(r.URL.Path, configured+"/") {
-				http.NotFound(w, r)
+				http.Error(w, i18n.Translate(i18n.LangFromRequest(r), "errors.not_found"), http.StatusNotFound)
 				return
 			}
 			clone := r.Clone(context.WithValue(r.Context(), baseURLPrefixContextKey{}, configured))

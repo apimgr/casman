@@ -2145,6 +2145,17 @@ func TestStaticFiles(t *testing.T) {
 	}
 }
 
+func TestStaticFilesLocalizesNotFoundResponse(t *testing.T) {
+	h := newTestHandlers(t)
+	request := httptest.NewRequest(http.MethodGet, "/static/missing.css", nil)
+	request.Header.Set("Accept-Language", "es")
+	response := httptest.NewRecorder()
+	h.StaticFiles().ServeHTTP(response, request)
+	if response.Code != http.StatusNotFound || !strings.Contains(response.Body.String(), "No se encontró el recurso solicitado.") {
+		t.Fatalf("missing static asset response = (%d, %q)", response.Code, response.Body.String())
+	}
+}
+
 func TestStaticFilesCachePolicy(t *testing.T) {
 	h := newTestHandlers(t)
 	h.commitID = "abc123"
