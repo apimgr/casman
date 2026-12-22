@@ -1278,6 +1278,11 @@ coverage before synchronizing the sitemap and user documentation.
   server, client, API, GraphQL, and email string; wire language selection
   through all binary and API response paths; integrate the
   locale formatters across every user-facing timestamp and number output.
+  Client API autodiscovery now translates invalid server URLs, malformed
+  discovery responses, and project-identity failures in all six locales.
+  Malformed JSON retains its wrapped syntax error for diagnostics, and
+  regressions cover all three error classes in each locale; CLI, TUI, and GUI
+  setup consume the localized API error.
   Server status now formats the health endpoint's compact uptime with shared
   locale plural keys in CLI and both HTML/text health output, with unit and
   Spanish CLI and HTML regressions.

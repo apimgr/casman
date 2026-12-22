@@ -8,6 +8,9 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/apimgr/casman/src/common/i18n"
+	"github.com/apimgr/casman/src/paths"
 )
 
 func TestNew_EmptyServerURL(t *testing.T) {
@@ -132,6 +135,37 @@ func TestAutodiscoverCheckRequiresProjectIdentity(t *testing.T) {
 	})
 	if err := wrong.AutodiscoverCheck(); err == nil {
 		t.Fatal("AutodiscoverCheck() accepted a different project")
+	}
+}
+
+func TestAutodiscoverErrorsAreLocalized(t *testing.T) {
+	for _, language := range []string{"en", "es", "fr", "de", "it", "ar"} {
+		t.Run(language, func(t *testing.T) {
+			invalidURL := New("not a URL", "")
+			invalidURL.Language = language
+			if err := invalidURL.AutodiscoverCheck(); err == nil || err.Error() != i18n.Translate(language, "cli.setup.invalid_url") {
+				t.Errorf("invalid URL error = %v", err)
+			}
+
+			malformed := newTestServer(t, func(w http.ResponseWriter, _ *http.Request) {
+				_, _ = w.Write([]byte("{"))
+			})
+			malformed.Language = language
+			err := malformed.AutodiscoverCheck()
+			var syntaxErr *json.SyntaxError
+			if err == nil || err.Error() != i18n.Translate(language, "cli.client_config.invalid_autodiscovery_response") || !errors.As(err, &syntaxErr) {
+				t.Errorf("malformed response error = %v, want localized message wrapping a JSON syntax error", err)
+			}
+
+			wrongIdentity := newTestServer(t, func(w http.ResponseWriter, _ *http.Request) {
+				_, _ = w.Write([]byte(`{"ok":true,"data":{"name":"other"}}`))
+			})
+			wrongIdentity.Language = language
+			want := i18n.TranslateFormat(language, "cli.client_config.autodiscovery_identity_failed", map[string]string{"project": paths.ProjectName})
+			if err := wrongIdentity.AutodiscoverCheck(); err == nil || err.Error() != want {
+				t.Errorf("project identity error = %v, want %q", err, want)
+			}
+		})
 	}
 }
 

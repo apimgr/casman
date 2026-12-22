@@ -475,6 +475,8 @@
       "nonnegative_integer": "{setting} muss eine nicht negative Ganzzahl sein.",
       "invalid_server_url": "{setting} muss eine gültige HTTP- oder HTTPS-URL sein.",
       "server_discovery_failed": "{setting} hat über /api/autodiscover keinen {project}-Server erkannt.",
+      "autodiscovery_identity_failed": "Der Server hat sich nicht als {project} ausgewiesen.",
+      "invalid_autodiscovery_response": "Der Server hat eine ungültige Autodiscover-Antwort zurückgegeben.",
       "credentials_permissions": "Warnung: Die CLI-Konfiguration {path} enthält Zugangsdaten und ist für Gruppen oder andere Benutzer lesbar.",
       "token_empty": "Das API-Token darf nicht leer sein.",
       "read_token_file_failed": "Token-Datei konnte nicht gelesen werden",

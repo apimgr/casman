@@ -475,6 +475,8 @@
       "nonnegative_integer": "{setting} must be a non-negative integer.",
       "invalid_server_url": "{setting} must be a valid HTTP or HTTPS URL.",
       "server_discovery_failed": "{setting} did not identify a {project} server through /api/autodiscover.",
+      "autodiscovery_identity_failed": "The server did not identify as {project}.",
+      "invalid_autodiscovery_response": "The server returned an invalid autodiscover response.",
       "credentials_permissions": "Warning: CLI config {path} contains credentials and is readable by group or others.",
       "token_empty": "API token cannot be empty.",
       "read_token_file_failed": "Could not read token file",

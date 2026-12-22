@@ -16,6 +16,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/apimgr/casman/src/common/i18n"
 	"github.com/apimgr/casman/src/paths"
 )
 
@@ -46,6 +47,15 @@ type HTTPStatusError struct {
 	RetryAfter    time.Duration
 	hasRetryAfter bool
 }
+
+type localizedCauseError struct {
+	message string
+	cause   error
+}
+
+func (e *localizedCauseError) Error() string { return e.message }
+
+func (e *localizedCauseError) Unwrap() error { return e.cause }
 
 func (e *HTTPStatusError) Error() string { return fmt.Sprintf("http status %d", e.Status) }
 
@@ -396,7 +406,7 @@ func (c *Client) AuthCheck() error {
 func (c *Client) AutodiscoverCheck() error {
 	base, err := url.Parse(strings.TrimSpace(c.ServerURL))
 	if err != nil || base.Host == "" || base.User != nil {
-		return fmt.Errorf("invalid server URL")
+		return errors.New(i18n.Translate(c.Language, "cli.setup.invalid_url"))
 	}
 	base.Path = strings.TrimRight(base.Path, "/") + "/api/autodiscover"
 	base.RawPath, base.RawQuery, base.Fragment = "", "", ""
@@ -411,10 +421,10 @@ func (c *Client) AutodiscoverCheck() error {
 		} `json:"data"`
 	}
 	if err := json.Unmarshal(body, &response); err != nil {
-		return fmt.Errorf("parsing autodiscover response: %w", err)
+		return &localizedCauseError{message: i18n.Translate(c.Language, "cli.client_config.invalid_autodiscovery_response"), cause: err}
 	}
 	if !response.OK || response.Data.Name != paths.ProjectName {
-		return fmt.Errorf("server did not identify as %s through /api/autodiscover", paths.ProjectName)
+		return errors.New(i18n.TranslateFormat(c.Language, "cli.client_config.autodiscovery_identity_failed", map[string]string{"project": paths.ProjectName}))
 	}
 	return nil
 }
