@@ -4296,7 +4296,11 @@ func TestPart16BrowserReviewMatrix(t *testing.T) {
 	if _, err := chromedp.Run(ctx, chromedp.Navigate(browserURL+"/")); err != nil {
 		t.Fatalf("initialize browser before setting theme preferences: %v", err)
 	}
-	for _, theme := range []string{"dark", "light"} {
+	for _, theme := range []string{"dark", "light", "auto"} {
+		colorScheme := theme
+		if theme == "auto" {
+			colorScheme = "dark"
+		}
 		cookie := fmt.Sprintf("theme=%s; path=/; SameSite=Lax", theme)
 		setCookie := fmt.Sprintf("(() => { document.cookie = %q; return document.cookie.includes(%q); })()", cookie, "theme="+theme)
 		if set, err := chromedp.Run(ctx, chromedp.Evaluate[bool](setCookie)); err != nil || !set {
@@ -4311,7 +4315,7 @@ func TestPart16BrowserReviewMatrix(t *testing.T) {
 					if _, err := chromedp.Run(ctx, chromedp.EmulateViewport(viewport.width, viewport.height)); err != nil {
 						t.Fatalf("set %s viewport for %s/%s %s: %v", viewport.name, theme, language, route, err)
 					}
-					if err := browserCDPCall(ctx, emulation.SetEmulatedMedia, emulation.SetEmulatedMediaParams{Features: []*emulation.MediaFeature{{Name: "prefers-color-scheme", Value: theme}}}); err != nil {
+					if err := browserCDPCall(ctx, emulation.SetEmulatedMedia, emulation.SetEmulatedMediaParams{Features: []*emulation.MediaFeature{{Name: "prefers-color-scheme", Value: colorScheme}}}); err != nil {
 						t.Fatalf("set %s color scheme for %s/%s %s: %v", theme, language, viewport.name, route, err)
 					}
 					browserRoute := matrixRouteURL(route, theme, language)

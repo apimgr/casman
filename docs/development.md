@@ -186,7 +186,9 @@ backup-secret checks, then removes those containers and their network.
 The browser end-to-end harness builds the application in Docker and runs it
 against a headless Chromium browser in an isolated Docker network. It requires
 Docker, Python 3, and Git, and pulls the configured Go and browser images
-before each run. This check is on demand and is not part of `make test`.
+before each run. If the default Docker subnet overlaps an existing network,
+set `CASMAN_E2E_NETWORK_SUBNET` to an unused CIDR for the run. This check is on
+demand and is not part of `make test`.
 `tests/run_tests.sh` runs the basic Docker binary-validation tier.
 `tests/incus.sh` requires both Docker and Incus. Its default `all` mode runs
 the full service lifecycle in Debian Trixie with systemd and Alpine 3.25 with

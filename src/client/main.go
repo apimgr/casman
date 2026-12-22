@@ -514,14 +514,13 @@ func resolveClientConfig(flags clientFlags) (*cmd.Config, []string, error) {
 		pagerMode = "auto"
 	}
 	pagerMode = strings.ToLower(strings.TrimSpace(pagerMode))
-	pager := false
 	switch pagerMode {
 	case "auto":
-		pager = term.IsTerminal(int(os.Stdout.Fd())) && os.Getenv("TERM") != "dumb"
-	case "always", "yes":
-		pager = true
-	case "never", "no":
-		pager = false
+	case "always", "never":
+	case "yes":
+		pagerMode = "always"
+	case "no":
+		pagerMode = "never"
 	default:
 		return nil, nil, errors.New(i18n.TranslateFormat(language, "cli.client_config.invalid_choice", map[string]string{"setting": "output.pager", "choices": "auto, always, or never"}))
 	}
@@ -610,7 +609,7 @@ func resolveClientConfig(flags clientFlags) (*cmd.Config, []string, error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	return &cmd.Config{ServerURL: server, Token: token, ConfigPath: path, Format: format, Pager: pager, Color: color, Emoji: emoji, EmojiSet: emojiSet, Quiet: quiet, Verbose: verbose, Limit: limit, TUIEnabled: tuiEnabled, DisplayMode: displayMode, TUITheme: tuiTheme, TUIMouse: tuiMouse, TUIUnicode: tuiUnicode, CacheDir: cacheDir, CacheEnabled: cacheEnabled, CacheTTL: cacheTTL, CacheMaxBytes: cacheMaxBytes, LogFile: logFile, LogLevel: logLevel, LogRotate: logRotate, LogKeep: logKeep, Language: language, Debug: debug, APIVersion: apiVersion, Timeout: timeout, Retries: retries, RetryDelay: retryDelay, AutoUpdate: autoUpdate}, cmdArgs, nil
+	return &cmd.Config{ServerURL: server, Token: token, ConfigPath: path, Format: format, PagerMode: pagerMode, Color: color, Emoji: emoji, EmojiSet: emojiSet, Quiet: quiet, Verbose: verbose, Limit: limit, TUIEnabled: tuiEnabled, DisplayMode: displayMode, TUITheme: tuiTheme, TUIMouse: tuiMouse, TUIUnicode: tuiUnicode, CacheDir: cacheDir, CacheEnabled: cacheEnabled, CacheTTL: cacheTTL, CacheMaxBytes: cacheMaxBytes, LogFile: logFile, LogLevel: logLevel, LogRotate: logRotate, LogKeep: logKeep, Language: language, Debug: debug, APIVersion: apiVersion, Timeout: timeout, Retries: retries, RetryDelay: retryDelay, AutoUpdate: autoUpdate}, cmdArgs, nil
 }
 
 func persistValidatedTokenFlag(flags clientFlags, cfg *cmd.Config) error {

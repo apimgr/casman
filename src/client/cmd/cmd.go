@@ -15,6 +15,7 @@ import (
 	"github.com/apimgr/casman/src/client/logging"
 	"github.com/apimgr/casman/src/common/i18n"
 	"github.com/apimgr/casman/src/common/theme"
+	"golang.org/x/term"
 )
 
 // Config holds the CLI configuration.
@@ -23,7 +24,7 @@ type Config struct {
 	Token         string
 	ConfigPath    string
 	Format        string
-	Pager         bool
+	PagerMode     string
 	Color         bool
 	Emoji         bool
 	EmojiSet      bool
@@ -357,11 +358,49 @@ func (r *Runner) writeResult(value any, table string) error {
 		content = colorizeFirstLine(content)
 		output = []byte(content)
 	}
-	if r.config.Pager {
+	if r.shouldUsePager(content) {
 		return r.displayWithPager(content)
 	}
 	_, err = os.Stdout.Write(output)
 	return err
+}
+
+func (r *Runner) shouldUsePager(content string) bool {
+	if r.config.PagerMode != "auto" {
+		return r.config.PagerMode == "always"
+	}
+	if os.Getenv("TERM") == "dumb" || !term.IsTerminal(int(os.Stdout.Fd())) {
+		return false
+	}
+	_, height, err := term.GetSize(int(os.Stdout.Fd()))
+	return err == nil && shouldPageOutput(r.config.PagerMode, content, true, false, height)
+}
+
+func shouldPageOutput(mode, content string, interactive, dumbTerminal bool, height int) bool {
+	switch mode {
+	case "always":
+		return true
+	case "never":
+		return false
+	case "auto":
+		if dumbTerminal || !interactive {
+			return false
+		}
+		return height > 0 && outputLineCount(content) > height
+	default:
+		return false
+	}
+}
+
+func outputLineCount(content string) int {
+	if content == "" {
+		return 0
+	}
+	lines := strings.Count(content, "\n")
+	if !strings.HasSuffix(content, "\n") {
+		lines++
+	}
+	return lines
 }
 
 func colorizeFirstLine(content string) string {

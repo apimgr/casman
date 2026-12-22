@@ -383,22 +383,44 @@ func TestResolveCLIConfigOutputPreferencesAndPrecedence(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.Format != "table" || !cfg.Pager {
-		t.Fatalf("flag output preferences = format %q pager %v", cfg.Format, cfg.Pager)
+	if cfg.Format != "table" || cfg.PagerMode != "always" {
+		t.Fatalf("flag output preferences = format %q pager %q", cfg.Format, cfg.PagerMode)
 	}
 	cfg, _, err = resolveCLIConfig([]string{"--config", configPath, "health"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.Format != "plain" || !cfg.Pager {
-		t.Fatalf("environment output preferences = format %q pager %v", cfg.Format, cfg.Pager)
+	if cfg.Format != "plain" || cfg.PagerMode != "always" {
+		t.Fatalf("environment output preferences = format %q pager %q", cfg.Format, cfg.PagerMode)
 	}
 	cfg, _, err = resolveCLIConfig([]string{"--config", configPath, "health"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !cfg.Pager {
-		t.Fatal("configured always pager was not applied when the environment was empty")
+	if cfg.PagerMode != "always" {
+		t.Fatalf("configured pager mode = %q, want always", cfg.PagerMode)
+	}
+}
+
+func TestResolveCLIConfigPagerModes(t *testing.T) {
+	for _, test := range []struct {
+		configured string
+		want       string
+	}{{"auto", "auto"}, {"always", "always"}, {"never", "never"}, {"yes", "always"}, {"no", "never"}} {
+		t.Run(test.configured, func(t *testing.T) {
+			configPath := filepath.Join(t.TempDir(), "cli.yml")
+			content := "server:\n  primary: https://configured.example\noutput:\n  pager: " + test.configured + "\n"
+			if err := os.WriteFile(configPath, []byte(content), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			cfg, _, err := resolveCLIConfig([]string{"--config", configPath, "health"})
+			if err != nil {
+				t.Fatalf("resolve CLI config: %v", err)
+			}
+			if cfg.PagerMode != test.want {
+				t.Fatalf("pager mode = %q, want %q", cfg.PagerMode, test.want)
+			}
+		})
 	}
 }
 

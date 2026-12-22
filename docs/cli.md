@@ -268,9 +268,11 @@ which takes precedence over `auth.token_file`, which takes precedence over
 
 The `output` section supports `format` (default `table`), `color` (default
 `auto`), optional `emoji`, `pager` (default `auto`), `quiet` (default
-`false`), and `verbose` (default `false`). Paging is enabled in automatic mode
-only for an interactive terminal and when `TERM` is not `dumb`. Output format
-uses flag > `CASMAN_OUTPUT_FORMAT` > config precedence. Pager, quiet, and
+`false`), and `verbose` (default `false`). Automatic paging uses `less` or
+`more` only for output taller than an interactive terminal; it stays off when
+stdout is redirected or `TERM` is `dumb`. `always` and `never` force the pager
+on or off. Output format uses flag > `CASMAN_OUTPUT_FORMAT` > config
+precedence. Pager, quiet, and
 verbose are config-only. Color uses flag > `CASMAN_OUTPUT_COLOR` > config >
 terminal auto-detection; `TERM=dumb` disables color except for `--color=yes`,
 and an explicit color preference may override `NO_COLOR`. Emoji uses

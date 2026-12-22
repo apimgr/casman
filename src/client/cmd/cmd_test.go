@@ -410,9 +410,36 @@ func TestHealthCheck_Error(t *testing.T) {
 }
 
 func TestDisplayWithPager_NoPagerFallsBackToPrint(t *testing.T) {
-	r := &Runner{config: &Config{Pager: true}}
+	r := &Runner{config: &Config{PagerMode: "always"}}
 	if err := r.displayWithPager("hello world"); err != nil {
 		t.Fatalf("displayWithPager: %v", err)
+	}
+}
+
+func TestShouldPageOutput(t *testing.T) {
+	tests := []struct {
+		name        string
+		mode        string
+		content     string
+		interactive bool
+		dumb        bool
+		height      int
+		want        bool
+	}{
+		{name: "always pages short output", mode: "always", content: "short", want: true},
+		{name: "never does not page long output", mode: "never", content: "one\ntwo\nthree", interactive: true, height: 2},
+		{name: "auto does not page short output", mode: "auto", content: "one\ntwo", interactive: true, height: 2},
+		{name: "auto pages output taller than terminal", mode: "auto", content: "one\ntwo\nthree", interactive: true, height: 2, want: true},
+		{name: "auto does not page redirected output", mode: "auto", content: "one\ntwo\nthree", height: 2},
+		{name: "auto does not page dumb terminal", mode: "auto", content: "one\ntwo\nthree", interactive: true, dumb: true, height: 2},
+		{name: "auto does not page without terminal height", mode: "auto", content: "one\ntwo\nthree", interactive: true},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			if got := shouldPageOutput(test.mode, test.content, test.interactive, test.dumb, test.height); got != test.want {
+				t.Fatalf("shouldPageOutput() = %t, want %t", got, test.want)
+			}
+		})
 	}
 }
 

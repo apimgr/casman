@@ -208,8 +208,13 @@ coverage before synchronizing the sitemap and user documentation.
   flag and `table`, `json`, or `plain` values; there is no output-format
   `--output` alias, and unsupported global `--quiet`, `--verbose`, `--pager`,
   and `--no-pager` flags have been removed. Command-specific `--output FILE`
-  remains available for exports. Pager, quiet, and verbose remain configurable
-  through `cli.yml` and their environment variables, as specified.
+  remains available for exports. Pager remains configurable through `cli.yml`;
+  quiet and verbose use `cli.yml` and their documented environment variables.
+  Pager mode
+  now preserves `auto`, `always`, and `never`: auto invokes less/more only for
+  interactive output taller than the terminal, while explicit modes retain
+  their behavior. Client tests cover short/long output, redirected output,
+  dumb terminals, and missing terminal dimensions.
   CLI help, shell completions,
   serializers, tests, and `docs/cli.md` now use this same contract. Both server
   and client binaries support PowerShell Core `pwsh`; POSIX `sh`, `dash`, and
@@ -927,8 +932,12 @@ coverage before synchronizing the sitemap and user documentation.
   descriptions; regressions verify them in all six required languages. A
   full E2E run once recorded a homepage mobile-390 dark/en CLS value of
   0.110; the targeted homepage matrix and a subsequent full E2E run both
-  passed. Accessibility acceptance remains open for the other page states
-  and checks.
+  passed. The review matrix now covers the required auto theme as well as dark
+  and light, using an emulated dark system preference; the full browser suite
+  passed across every registered page, both locales, and every configured
+  viewport. The E2E runner accepts `CASMAN_E2E_NETWORK_SUBNET` to avoid local
+  Docker subnet conflicts while retaining the existing default. Accessibility
+  acceptance remains open for the other page states and checks.
   Section and platform catalogue names/descriptions now resolve through the
   request language for REST metadata, browse/search pages, GraphQL queries, and
   visible-catalogue metadata. Client configuration diagnostics for invalid
