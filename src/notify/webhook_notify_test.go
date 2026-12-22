@@ -25,6 +25,7 @@ func TestInternalEventQueuesWebhookWithoutSMTPAndExcludesDetails(t *testing.T) {
 	}
 	defer func() { _ = db.Close() }()
 	notifier := NewWithEventPolicy(nil, "Casman", nil, func(string) bool { return false })
+	notifier.SetLanguageResolver(func() string { return "es" })
 	notifier.SetIdentityResolver(func() (string, string) { return "app.example", "https://app.example" })
 	notifier.SetWebhookOutbox(db, config.ProjectName, "1.2.3", func(role string) []WebhookTarget {
 		if role != "admin" {
@@ -43,6 +44,9 @@ func TestInternalEventQueuesWebhookWithoutSMTPAndExcludesDetails(t *testing.T) {
 	var event WebhookEvent
 	if err := json.Unmarshal(entries[0].Payload, &event); err != nil {
 		t.Fatal(err)
+	}
+	if event.Subject != "Error en la copia de seguridad - Casman" || event.Body != "El servidor informó de un evento. Revise los registros de la aplicación y el estado de mantenimiento para obtener detalles." {
+		t.Fatalf("localized webhook summary = (%q, %q)", event.Subject, event.Body)
 	}
 	if event.Role != "admin" || event.Event != "backup.failed" || event.ProjectVersion != "1.2.3" || event.AppURL != "https://app.example" {
 		t.Fatalf("queued webhook event = %+v", event)

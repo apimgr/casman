@@ -384,6 +384,18 @@ func Translate(lang, key string) string {
 	return missingTranslation(lang)
 }
 
+// HasTranslation reports whether a key resolves in lang or English fallback.
+func HasTranslation(lang, key string) bool {
+	if !IsSupported(lang) {
+		lang = "en"
+	}
+	if _, ok := translations[lang][key].(string); ok {
+		return true
+	}
+	_, ok := translations["en"][key].(string)
+	return ok
+}
+
 func missingTranslation(lang string) string {
 	if value, ok := translations[lang]["common.translation_unavailable"].(string); ok && value != "" {
 		return value

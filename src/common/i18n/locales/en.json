@@ -4042,7 +4042,9 @@
     "update_staged_subject": "Update Staged - {app_name}",
     "update_staged_body": "Update {staged_version} is staged. Restart the server to apply it.\n\n{app_name} ({fqdn})\n{app_url}",
     "contact_report_subject": "[{app_name} contact] {subject}",
-    "contact_report_body": "{name_label}: {name}\n{email_label}: {email}\n{type_label}: {type}\n{subject_label}: {subject}\n{reported_url_label}: {reported_url}\n{reason_label}: {reason}\n{copyrighted_work_label}: {copyrighted_work}\n{good_faith_label}: {good_faith}\n{accuracy_label}: {accuracy}\n{signature_label}: {signature}\n{request_kind_label}: {request_kind}\n{message_label}:\n{message}\n"
+    "contact_report_body": "{name_label}: {name}\n{email_label}: {email}\n{type_label}: {type}\n{subject_label}: {subject}\n{reported_url_label}: {reported_url}\n{reason_label}: {reason}\n{copyrighted_work_label}: {copyrighted_work}\n{good_faith_label}: {good_faith}\n{accuracy_label}: {accuracy}\n{signature_label}: {signature}\n{request_kind_label}: {request_kind}\n{message_label}:\n{message}\n",
+    "webhook_summary_subject": "{app_name} server notification",
+    "webhook_summary_body": "The server reported an event. Review the application logs and maintenance status for details."
   },
   "pages": {
     "about": {

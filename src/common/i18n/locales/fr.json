@@ -4042,7 +4042,9 @@
     "update_staged_subject": "Mise à jour préparée - {app_name}",
     "update_staged_body": "La mise à jour {staged_version} est prête. Redémarrez le serveur pour l’appliquer.\n\n{app_name} ({fqdn})\n{app_url}",
     "contact_report_subject": "[Contact {app_name}] {subject}",
-    "contact_report_body": "{name_label} : {name}\n{email_label} : {email}\n{type_label} : {type}\n{subject_label} : {subject}\n{reported_url_label} : {reported_url}\n{reason_label} : {reason}\n{copyrighted_work_label} : {copyrighted_work}\n{good_faith_label} : {good_faith}\n{accuracy_label} : {accuracy}\n{signature_label} : {signature}\n{request_kind_label} : {request_kind}\n{message_label} :\n{message}\n"
+    "contact_report_body": "{name_label} : {name}\n{email_label} : {email}\n{type_label} : {type}\n{subject_label} : {subject}\n{reported_url_label} : {reported_url}\n{reason_label} : {reason}\n{copyrighted_work_label} : {copyrighted_work}\n{good_faith_label} : {good_faith}\n{accuracy_label} : {accuracy}\n{signature_label} : {signature}\n{request_kind_label} : {request_kind}\n{message_label} :\n{message}\n",
+    "webhook_summary_subject": "Notification du serveur {app_name}",
+    "webhook_summary_body": "Le serveur a signalé un événement. Consultez les journaux de l’application et l’état de maintenance pour plus de détails."
   },
   "pages": {
     "about": {

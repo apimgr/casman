@@ -4043,7 +4043,9 @@
     "update_staged_subject": "Aggiornamento preparato - {app_name}",
     "update_staged_body": "L’aggiornamento {staged_version} è pronto. Riavvia il server per applicarlo.\n\n{app_name} ({fqdn})\n{app_url}",
     "contact_report_subject": "[Contatto {app_name}] {subject}",
-    "contact_report_body": "{name_label}: {name}\n{email_label}: {email}\n{type_label}: {type}\n{subject_label}: {subject}\n{reported_url_label}: {reported_url}\n{reason_label}: {reason}\n{copyrighted_work_label}: {copyrighted_work}\n{good_faith_label}: {good_faith}\n{accuracy_label}: {accuracy}\n{signature_label}: {signature}\n{request_kind_label}: {request_kind}\n{message_label}:\n{message}\n"
+    "contact_report_body": "{name_label}: {name}\n{email_label}: {email}\n{type_label}: {type}\n{subject_label}: {subject}\n{reported_url_label}: {reported_url}\n{reason_label}: {reason}\n{copyrighted_work_label}: {copyrighted_work}\n{good_faith_label}: {good_faith}\n{accuracy_label}: {accuracy}\n{signature_label}: {signature}\n{request_kind_label}: {request_kind}\n{message_label}:\n{message}\n",
+    "webhook_summary_subject": "Notifica del server {app_name}",
+    "webhook_summary_body": "Il server ha segnalato un evento. Per maggiori dettagli, controllare i registri dell’applicazione e lo stato della manutenzione."
   },
   "pages": {
     "about": {

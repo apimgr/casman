@@ -227,6 +227,18 @@ func TestTranslationFallbackFormattingAndPluralRules(t *testing.T) {
 	}
 }
 
+func TestHasTranslationUsesTheTranslateFallbackChain(t *testing.T) {
+	if !HasTranslation("es", "common.save") {
+		t.Fatal("supported locale key was not found")
+	}
+	if !HasTranslation("xx", "common.save") {
+		t.Fatal("English fallback key was not found for an unsupported locale")
+	}
+	if HasTranslation("es", "missing.key") {
+		t.Fatal("missing key was reported as available")
+	}
+}
+
 func TestLangFromRequestPriorityAndFallback(t *testing.T) {
 	request := httptest.NewRequest("GET", "/?lang=fr", nil)
 	request.AddCookie(&http.Cookie{Name: "lang", Value: "de"})

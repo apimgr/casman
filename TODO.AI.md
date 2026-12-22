@@ -1287,9 +1287,9 @@ coverage before synchronizing the sitemap and user documentation.
   config files now preserve the file-not-found cause and display a localized
   error in Spanish, including profiles under the default config directory;
   implicit default config initialization still falls back to defaults.
-  Continue the remaining human-facing
-  string audit and
-  accessibility acceptance.
+  Admin notification webhook subjects and summary bodies now use the resolved
+  interface language; the Spanish regression checks both fields. Accessibility
+  acceptance remains open.
   The operator-only `/debug/components` gallery now resolves its visible
   labels, accessible names, form samples, and generated size/state labels from
   the shared six-locale catalogue. Generated phrases use translated templates,

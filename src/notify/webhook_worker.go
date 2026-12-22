@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/apimgr/casman/src/common/i18n"
 	"github.com/apimgr/casman/src/server/store"
 )
 
@@ -49,10 +50,18 @@ func (n *Notifier) queueAdminWebhook(name string) {
 	if n.identity != nil {
 		_, appURL = n.identity()
 	}
+	language := n.outputLanguage()
+	subjectKey := "email." + name + "_subject"
+	subject := ""
+	if i18n.HasTranslation(language, subjectKey) {
+		subject = i18n.TranslateFormat(language, subjectKey, map[string]string{"app_name": n.appName})
+	} else {
+		subject = i18n.TranslateFormat(language, "email.webhook_summary_subject", map[string]string{"app_name": n.appName})
+	}
 	eventName := strings.ReplaceAll(name, "_", ".")
 	event := WebhookEvent{
-		Role: "admin", Event: eventName, Subject: n.appName + " " + strings.ReplaceAll(name, "_", " "),
-		Body:     "The server reported an event. Review the application logs and maintenance status for details.",
+		Role: "admin", Event: eventName, Subject: subject,
+		Body:     i18n.Translate(language, "email.webhook_summary_body"),
 		Severity: notificationWebhookSeverity(name), Timestamp: time.Now().UTC().Truncate(time.Second),
 		ProjectName: n.webhookProject, ProjectVersion: n.webhookVersion, AppURL: appURL,
 	}
