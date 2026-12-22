@@ -52,8 +52,9 @@ func PeekStartupSettings(overrides PathConfig, systemMode ...bool) StartupSettin
 		if err != nil {
 			continue
 		}
+		moveConfigPath(values, "server.pidfile", "server.pid", nil)
 		keys := []string{
-			"server.port", "server.address", "server.daemonize", "server.pidfile",
+			"server.port", "server.address", "server.daemonize", "server.pid",
 			"server.update.branch",
 		}
 		if isSystemMode {
@@ -79,7 +80,7 @@ func PeekStartupSettings(overrides PathConfig, systemMode ...bool) StartupSettin
 		}
 		for _, item := range invalid {
 			switch item.key {
-			case "server.port", "server.address", "server.daemonize", "server.pidfile",
+			case "server.port", "server.address", "server.daemonize", "server.pid",
 				"server.update.branch":
 				resetConfigPath(merged, defaultMap, item.key)
 			case "log.audit.group", "log.audit.file":
@@ -92,7 +93,7 @@ func PeekStartupSettings(overrides PathConfig, systemMode ...bool) StartupSettin
 	port, _ := getConfigPath(merged, "server.port")
 	address, _ := getConfigPath(merged, "server.address")
 	daemonize, _ := getConfigPath(merged, "server.daemonize")
-	pidfile, _ := getConfigPath(merged, "server.pidfile")
+	pidfile, _ := getConfigPath(merged, "server.pid")
 	if value, ok := port.(string); ok {
 		settings.Port = value
 	} else if isIntegerConfigValue(port) {

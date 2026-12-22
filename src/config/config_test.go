@@ -922,6 +922,28 @@ func TestLoadMigratesNestedDatabaseConfigToCanonicalRoot(t *testing.T) {
 	}
 }
 
+func TestLoadMigratesLegacyPIDFileConfigKey(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "server.yml")
+	if err := os.WriteFile(path, []byte("server:\n  pidfile: false\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := Load(dir, dir)
+	if err != nil {
+		t.Fatalf("Load legacy PID file config: %v", err)
+	}
+	if cfg.Server.PIDFile {
+		t.Fatal("legacy server.pidfile=false did not migrate to server.pid")
+	}
+	migrated, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(migrated), "pid: false") || strings.Contains(string(migrated), "pidfile:") {
+		t.Fatalf("legacy PID file key was not rewritten canonically: %s", migrated)
+	}
+}
+
 func TestLoadMigratesLegacyFilenameWithoutMovingSettings(t *testing.T) {
 	dir := t.TempDir()
 	legacyPath := filepath.Join(dir, "server.yaml")

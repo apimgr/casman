@@ -211,7 +211,7 @@ type ServerConfig struct {
 	Logs             LogsConfig           `yaml:"logs"`
 	Notifications    NotificationsConfig  `yaml:"notifications"`
 	Daemonize        bool                 `yaml:"daemonize"`
-	PIDFile          bool                 `yaml:"pidfile"`
+	PIDFile          bool                 `yaml:"pid"`
 	APIVersion       string               `yaml:"api_version"`
 	Database         DatabaseConfig       `yaml:"-" json:"-"`
 	Healthz          HealthzConfig        `yaml:"healthz"`
@@ -1160,7 +1160,7 @@ func (c *Config) Save() error {
 		}
 	}
 	serverOnly := make(map[string]interface{})
-	for _, key := range []string{"port", "address", "fqdn", "mode", "baseurl", "daemonize", "pidfile", "api_version", "debug", "cache", "ssl"} {
+	for _, key := range []string{"port", "address", "fqdn", "mode", "baseurl", "daemonize", "pid", "api_version", "debug", "cache", "ssl"} {
 		if value, ok := serverValues[key]; ok {
 			serverOnly[key] = value
 		}

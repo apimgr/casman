@@ -13,7 +13,7 @@ func TestPeekStartupSettingsMergesOnlyStartupFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	files := map[string]string{
-		"server.yml":              "server:\n  port: 8080\n  address: 127.0.0.1\n  daemonize: false\n  pidfile: true\n",
+		"server.yml":              "server:\n  port: 8080\n  address: 127.0.0.1\n  daemonize: false\n  pid: true\n",
 		"server.d/10-daemon.yml":  "server:\n  daemonize: true\n",
 		"server.d/20-daemon.yaml": "server:\n  daemonize: false\n",
 		"secrets.yml":             "server:\n  daemonize: true\n",

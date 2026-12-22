@@ -14,7 +14,10 @@ coverage before synchronizing the sitemap and user documentation.
   listeners and resolved paths are carried into server construction. Root
   startup through `app.RunWithReady` and `Server.RunContextReady` now fails
   early without a prepared plan; post-load privilege setup fallbacks have been
-  removed. PID detection matches the exact project executable name on Unix and
+  removed. The canonical PID toggle is now `server.pid`; legacy
+  `server.pidfile` values migrate to it, and the pre-load peek honors either
+  spelling with canonical-key precedence. PID detection matches the exact
+  project executable name on Unix and
   Windows; tests start a project-named child process and the Windows package
   cross-compiles. The full Docker test gate and compiled server/client binary
   checks pass. After full config load, `log.level` now follows the

@@ -60,3 +60,21 @@ func TestPeekStartupSettingsNormalizesUpdateBranchAliases(t *testing.T) {
 		t.Fatalf("daily update branch = %q, want devel", settings.UpdateBranch)
 	}
 }
+
+func TestPeekStartupSettingsAcceptsLegacyPIDFileKey(t *testing.T) {
+	directory := t.TempDir()
+	if err := os.WriteFile(filepath.Join(directory, "server.yml"), []byte("server:\n  pidfile: false\n  pid: true\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	settings := PeekStartupSettings(PathConfig{ConfigDir: directory, DataDir: directory})
+	if !settings.PIDFile {
+		t.Fatal("canonical server.pid did not take precedence over legacy server.pidfile")
+	}
+	if err := os.WriteFile(filepath.Join(directory, "server.yml"), []byte("server:\n  pidfile: false\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	settings = PeekStartupSettings(PathConfig{ConfigDir: directory, DataDir: directory})
+	if settings.PIDFile {
+		t.Fatal("legacy server.pidfile value was not read during early startup")
+	}
+}

@@ -215,6 +215,7 @@ func hasLegacyEncryptedDNSValue(values map[string]interface{}) bool {
 func migrateLegacyConfigKeys(values map[string]interface{}) bool {
 	changed := migrateLegacyBackupEncryptionPassword(values)
 	for _, item := range []struct{ old, new string }{
+		{"server.pidfile", "server.pid"},
 		{"server.title", "server.branding.title"},
 		{"server.description", "server.branding.description"},
 		{"server.admin.email", "server.contact.admin.email"},
