@@ -6,6 +6,17 @@
     "direction": "rtl",
     "version": "1.0.0"
   },
+  "api_text": {
+    "messages": {
+      "retrieved_successfully": "تم الاسترداد بنجاح",
+      "created_successfully": "تم الإنشاء بنجاح",
+      "updated_successfully": "تم التحديث بنجاح",
+      "deleted_successfully": "تم الحذف بنجاح",
+      "ok": "حسنًا",
+      "items_found": "تم العثور على {count} عنصر",
+      "http_error": "فشل الطلب برمز حالة HTTP {status}."
+    }
+  },
   "format": {
     "date": "02/01/2006",
     "time": "3:04 PM",

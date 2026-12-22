@@ -6,6 +6,17 @@
     "direction": "ltr",
     "version": "1.0.0"
   },
+  "api_text": {
+    "messages": {
+      "retrieved_successfully": "Récupération réussie",
+      "created_successfully": "Création réussie",
+      "updated_successfully": "Mise à jour réussie",
+      "deleted_successfully": "Suppression réussie",
+      "ok": "OK",
+      "items_found": "{count} éléments trouvés",
+      "http_error": "La requête a échoué avec le code d’état HTTP {status}."
+    }
+  },
   "format": {
     "date": "02/01/2006",
     "time": "15:04",

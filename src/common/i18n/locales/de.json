@@ -6,6 +6,17 @@
     "direction": "ltr",
     "version": "1.0.0"
   },
+  "api_text": {
+    "messages": {
+      "retrieved_successfully": "Erfolgreich abgerufen",
+      "created_successfully": "Erfolgreich erstellt",
+      "updated_successfully": "Erfolgreich aktualisiert",
+      "deleted_successfully": "Erfolgreich gelöscht",
+      "ok": "OK",
+      "items_found": "{count} Einträge gefunden",
+      "http_error": "Die Anfrage ist mit dem HTTP-Statuscode {status} fehlgeschlagen."
+    }
+  },
   "format": {
     "date": "02.01.2006",
     "time": "15:04",

@@ -405,7 +405,7 @@ func execute(client *api.Client, command, input, language string) (string, error
 			return clientOutputText(language, "no_results", map[string]string{"query": input}), nil
 		}
 		var output strings.Builder
-		output.WriteString(clientOutputText(language, "found_results", map[string]string{"count": fmt.Sprint(value.Total), "query": input}))
+		output.WriteString(clientOutputText(language, "found_results", map[string]string{"count": i18n.FormatInteger(value.Total, language), "query": input}))
 		for _, result := range value.Results {
 			output.WriteString(renderGUIResult(language, result))
 		}

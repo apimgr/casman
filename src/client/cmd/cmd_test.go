@@ -153,6 +153,21 @@ func TestSearch_WithResults(t *testing.T) {
 	}
 }
 
+func TestSearchResultCountsUseConfiguredLocaleFormatting(t *testing.T) {
+	r := newTestRunner(t, func(w http.ResponseWriter, _ *http.Request) {
+		_ = json.NewEncoder(w).Encode(api.SearchResponse{
+			Query:   "ls",
+			Total:   1234,
+			Results: []api.SearchResult{{Name: "ls", Section: "1", Title: "list"}},
+		})
+	})
+	r.config.Language = "es"
+	output := captureCommandStdout(t, func() error { return r.Search("ls", "", "") })
+	if !strings.Contains(output, "Se encontraron 1.234 resultados") || !strings.Contains(output, "y 1.233 resultados más") {
+		t.Fatalf("search counts were not formatted for Spanish: %q", output)
+	}
+}
+
 func TestSearch_NoResults(t *testing.T) {
 	r := newTestRunner(t, func(w http.ResponseWriter, req *http.Request) {
 		_ = json.NewEncoder(w).Encode(api.SearchResponse{Query: "zzz", Total: 0})

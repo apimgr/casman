@@ -80,7 +80,7 @@ func handleMaintenanceToken(cfg *CLIConfig, appCfg *config.Config) int {
 			fmt.Fprintln(os.Stderr, tokenMaintenanceText(language, "operation_failed", nil))
 			return 1
 		}
-		fmt.Fprintln(os.Stderr, tokenMaintenanceText(language, "primary_summary", map[string]string{"owner": owner.ID, "tokens": fmt.Sprint(len(owner.Tokens)), "resources": fmt.Sprint(resourceCount)}))
+		fmt.Fprintln(os.Stderr, tokenMaintenanceText(language, "primary_summary", map[string]string{"owner": owner.ID, "tokens": i18n.FormatInteger(len(owner.Tokens), language), "resources": i18n.FormatInteger(resourceCount, language)}))
 		if !yes && !confirmTokenValue(tokenMaintenanceText(language, "primary_prompt", map[string]string{"owner": owner.ID}), owner.ID) {
 			fmt.Fprintln(os.Stderr, tokenMaintenanceText(language, "cancelled", nil))
 			return 1
@@ -95,7 +95,7 @@ func handleMaintenanceToken(cfg *CLIConfig, appCfg *config.Config) int {
 			fmt.Fprintln(os.Stderr, tokenMaintenanceText(language, "audit_failed_after_delete", nil))
 			return 1
 		}
-		fmt.Println(tokenMaintenanceText(language, "primary_deleted", map[string]string{"owner": owner.ID, "tokens": fmt.Sprint(len(owner.Tokens)), "resources": fmt.Sprint(resourceCount)}))
+		fmt.Println(tokenMaintenanceText(language, "primary_deleted", map[string]string{"owner": owner.ID, "tokens": i18n.FormatInteger(len(owner.Tokens), language), "resources": i18n.FormatInteger(resourceCount, language)}))
 		return 0
 	}
 	if token.Kind != "linked" {

@@ -174,7 +174,7 @@ func (r *Runner) Search(query string, section, platform string) error {
 		return r.writeResult(resp, table.String())
 	}
 	if !r.config.Quiet {
-		table.WriteString(r.translate("found_results", map[string]string{"count": fmt.Sprint(resp.Total), "query": query}))
+		table.WriteString(r.translate("found_results", map[string]string{"count": i18n.FormatInteger(resp.Total, r.config.Language), "query": query}))
 	}
 	for _, result := range resp.Results {
 		fmt.Fprintf(&table, "  %s\n", r.translate("result_item", map[string]string{
@@ -190,7 +190,7 @@ func (r *Runner) Search(query string, section, platform string) error {
 	}
 
 	if !r.config.Quiet && resp.Total > len(resp.Results) {
-		table.WriteString(r.translate("more_results", map[string]string{"count": fmt.Sprint(resp.Total - len(resp.Results))}))
+		table.WriteString(r.translate("more_results", map[string]string{"count": i18n.FormatInteger(resp.Total-len(resp.Results), r.config.Language)}))
 	}
 	return r.writeResult(resp, table.String())
 }

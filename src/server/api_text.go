@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/apimgr/casman/src/common/i18n"
 	"github.com/apimgr/casman/src/swagger"
 )
 
@@ -96,7 +97,7 @@ func (w *apiTextResponseWriter) finish() {
 		w.commit()
 		return
 	}
-	text := serializeAPITextWithRoute(w.body.Bytes(), w.status, w.request.Method, w.route)
+	text := serializeAPITextWithRouteLanguage(w.body.Bytes(), w.status, w.request.Method, w.route, i18n.LangFromRequest(w.request))
 	w.Header().Del("Content-Length")
 	w.Header().Del("Content-Encoding")
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
@@ -112,6 +113,10 @@ func serializeAPIText(body []byte, status int, method string) string {
 }
 
 func serializeAPITextWithRoute(body []byte, status int, method string, route *swagger.Route) string {
+	return serializeAPITextWithRouteLanguage(body, status, method, route, "en")
+}
+
+func serializeAPITextWithRouteLanguage(body []byte, status int, method string, route *swagger.Route, language string) string {
 	decoder := json.NewDecoder(bytes.NewReader(body))
 	decoder.UseNumber()
 	value, err := readOrderedJSON(decoder)
@@ -119,7 +124,7 @@ func serializeAPITextWithRoute(body []byte, status int, method string, route *sw
 		text := strings.TrimSpace(string(body))
 		if status >= 400 {
 			if text == "" {
-				text = http.StatusText(status)
+				text = localizedAPIStatusMessage(status, language)
 			}
 			return "ERROR: HTTP_ERROR: " + text + "\n"
 		}
@@ -129,7 +134,7 @@ func serializeAPITextWithRoute(body []byte, status int, method string, route *sw
 		value = orderAPITextValue(value, reflect.TypeOf(route.Response))
 	}
 	if status >= 400 {
-		return serializeAPIError(value, status)
+		return serializeAPIError(value, status, language)
 	}
 	if route != nil && route.Primary != "" {
 		if primary, ok := primaryResponseValue(value, route.Primary); ok {
@@ -139,7 +144,7 @@ func serializeAPITextWithRoute(body []byte, status int, method string, route *sw
 		}
 	}
 	if object, ok := value.(orderedObject); ok {
-		message := apiTextMessage(route, method)
+		message := apiTextMessage(route, method, language)
 		for _, field := range object.fields {
 			if field.name == "message" {
 				if value, ok := field.value.(string); ok && value != "" {
@@ -158,7 +163,9 @@ func serializeAPITextWithRoute(body []byte, status int, method string, route *sw
 		return strings.Join(lines, "\n") + "\n"
 	}
 	if values, ok := value.([]any); ok {
-		lines := []string{fmt.Sprintf("OK: %d items found", len(values))}
+		count := i18n.FormatInteger(len(values), language)
+		message := i18n.TranslateFormat(language, "api_text.messages.items_found", map[string]string{"count": count})
+		lines := []string{"OK: " + message}
 		previousWasObject := false
 		for _, item := range values {
 			if object, ok := item.(orderedObject); ok {
@@ -179,9 +186,9 @@ func serializeAPITextWithRoute(body []byte, status int, method string, route *sw
 		return strings.Join(lines, "\n") + "\n"
 	}
 	if value == nil {
-		return "OK: " + apiTextMessage(route, method) + "\n"
+		return "OK: " + apiTextMessage(route, method, language) + "\n"
 	}
-	return "OK: " + apiTextMessage(route, method) + "\nvalue: " + scalarText(value) + "\n"
+	return "OK: " + apiTextMessage(route, method, language) + "\nvalue: " + scalarText(value) + "\n"
 }
 
 func isAPITextScalar(value any) bool {
@@ -193,11 +200,15 @@ func isAPITextScalar(value any) bool {
 	}
 }
 
-func apiTextMessage(route *swagger.Route, method string) string {
+func apiTextMessage(route *swagger.Route, method, language string) string {
 	if route != nil && route.Message != "" {
+		if route.OperationID != "" {
+			key := "swagger.operations." + route.OperationID + ".message"
+			return i18n.Translate(language, key)
+		}
 		return route.Message
 	}
-	return defaultAPIMessage(method)
+	return defaultAPIMessage(method, language)
 }
 
 func orderAPITextValue(value any, model reflect.Type) any {
@@ -376,8 +387,8 @@ func appendTextFields(lines *[]string, prefix string, value any) {
 	}
 }
 
-func serializeAPIError(value any, status int) string {
-	code, message := "HTTP_ERROR", http.StatusText(status)
+func serializeAPIError(value any, status int, language string) string {
+	code, message := "HTTP_ERROR", localizedAPIStatusMessage(status, language)
 	if object, ok := value.(orderedObject); ok {
 		for _, field := range object.fields {
 			switch field.name {
@@ -408,19 +419,51 @@ func normalizeErrorCode(code string) string {
 	return strings.ToUpper(strings.Join(strings.Fields(code), "_"))
 }
 
-func defaultAPIMessage(method string) string {
+func defaultAPIMessage(method, language string) string {
+	key := "api_text.messages.ok"
 	switch method {
 	case http.MethodGet, http.MethodHead:
-		return "Retrieved successfully"
+		key = "api_text.messages.retrieved_successfully"
 	case http.MethodPost:
-		return "Created successfully"
+		key = "api_text.messages.created_successfully"
 	case http.MethodPut, http.MethodPatch:
-		return "Updated successfully"
+		key = "api_text.messages.updated_successfully"
 	case http.MethodDelete:
-		return "Deleted successfully"
-	default:
-		return "OK"
+		key = "api_text.messages.deleted_successfully"
 	}
+	return i18n.Translate(language, key)
+}
+
+func localizedAPIStatusMessage(status int, language string) string {
+	key := "api_text.messages.http_error"
+	switch status {
+	case http.StatusBadRequest:
+		key = "errors.bad_request"
+	case http.StatusUnauthorized:
+		key = "errors.unauthorized"
+	case http.StatusForbidden:
+		key = "errors.forbidden"
+	case http.StatusNotFound:
+		key = "errors.not_found"
+	case http.StatusMethodNotAllowed:
+		key = "errors.method_not_allowed"
+	case http.StatusRequestEntityTooLarge:
+		key = "errors.payload_too_large"
+	case http.StatusUnsupportedMediaType:
+		key = "errors.unsupported_media_type"
+	case http.StatusTooManyRequests:
+		key = "errors.rate_limited"
+	case http.StatusServiceUnavailable:
+		key = "errors.service_unavailable"
+	case http.StatusRequestTimeout:
+		key = "api_text.messages.request_timeout"
+	case http.StatusBadGateway, http.StatusInternalServerError, http.StatusGatewayTimeout:
+		key = "errors.server_error"
+	}
+	if key == "api_text.messages.http_error" || key == "api_text.messages.request_timeout" {
+		return i18n.TranslateFormat(language, "api_text.messages.http_error", map[string]string{"status": strconv.Itoa(status)})
+	}
+	return i18n.Translate(language, key)
 }
 
 func scalarText(value any) string {

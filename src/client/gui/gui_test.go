@@ -199,6 +199,26 @@ func TestExecuteSearchRendersLocalizedResultRows(t *testing.T) {
 	}
 }
 
+func TestExecuteSearchFormatsResultCountForLocale(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_ = json.NewEncoder(w).Encode(api.SearchResponse{
+			Query:   "ls",
+			Total:   1234,
+			Results: []api.SearchResult{{Name: "ls", Section: "1", Title: "list files"}},
+		})
+	}))
+	defer server.Close()
+
+	client := api.New(server.URL, "")
+	got, err := execute(client, "search", "ls", "es")
+	if err != nil {
+		t.Fatalf("execute search: %v", err)
+	}
+	if !strings.Contains(got, "Se encontraron 1.234 resultados para 'ls':") {
+		t.Fatalf("search result count was not formatted for Spanish: %q", got)
+	}
+}
+
 func TestRenderGUIStatsUsesLocalizedAndStableSections(t *testing.T) {
 	got := renderGUIStats("es", &api.Stats{
 		TotalPages: 1234,

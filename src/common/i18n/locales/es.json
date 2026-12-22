@@ -6,6 +6,17 @@
     "direction": "ltr",
     "version": "1.0.0"
   },
+  "api_text": {
+    "messages": {
+      "retrieved_successfully": "Recuperado correctamente",
+      "created_successfully": "Creado correctamente",
+      "updated_successfully": "Actualizado correctamente",
+      "deleted_successfully": "Eliminado correctamente",
+      "ok": "Correcto",
+      "items_found": "Se encontraron {count} elementos",
+      "http_error": "La solicitud falló con el código de estado HTTP {status}."
+    }
+  },
   "format": {
     "date": "02/01/2006",
     "time": "15:04",

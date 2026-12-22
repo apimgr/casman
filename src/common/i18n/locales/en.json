@@ -6,6 +6,17 @@
     "direction": "ltr",
     "version": "1.0.0"
   },
+  "api_text": {
+    "messages": {
+      "retrieved_successfully": "Retrieved successfully",
+      "created_successfully": "Created successfully",
+      "updated_successfully": "Updated successfully",
+      "deleted_successfully": "Deleted successfully",
+      "ok": "OK",
+      "items_found": "{count} items found",
+      "http_error": "The request failed with HTTP status {status}."
+    }
+  },
   "format": {
     "date": "01/02/2006",
     "time": "3:04 PM",

@@ -922,7 +922,11 @@ coverage before synchronizing the sitemap and user documentation.
   synopsis, and Tor/I2P access sections now use the selected locale. Contact
   webhook summaries and public security-report acknowledgments are localized;
   Spanish regressions cover the form, security page, plain-text preference
-  export, and empty `apropos` query. Remaining audits include other
+  export, and empty `apropos` query. Plain-text API responses now resolve
+  route success messages through the same localized Swagger operation keys,
+  translate default success messages, and use localized HTTP-status fallbacks;
+  Spanish serializer regressions cover route, default, and error output.
+  Remaining audits include other
   handler/export response strings and complete accessibility acceptance.
   OpenAPI operations, tags, parameters, request bodies, responses, and nested
   schemas now expose translated `x-description` values alongside their
@@ -1195,7 +1199,11 @@ coverage before synchronizing the sitemap and user documentation.
   all other human-facing CLI output; translate and audit every human-facing
   server, client, API, GraphQL, and email string; wire language selection
   through all binary and API response paths; integrate the
-  locale formatters across every user-facing timestamp and number output. The
+  locale formatters across every user-facing timestamp and number output.
+  Plain-text API route and default messages now use request-language keys,
+  including localized HTTP-status and list-count messages; list sizes use
+  locale-aware digits. CLI and GUI search totals plus token-maintenance counts
+  now use locale-aware integer formatting. The
   full E2E suite passes its PART 16 responsive and RTL checks across 28 routes,
   14 viewport sizes, both
   themes, and English/Arabic; axe-core reports no WCAG 2.1 A/AA violations on

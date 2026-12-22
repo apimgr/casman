@@ -516,6 +516,27 @@ func TestSerializeAPITextFormatsScalarAndPrimaryResponses(t *testing.T) {
 	}
 }
 
+func TestSerializeAPITextLocalizesMessagesAndHTTPFallbacks(t *testing.T) {
+	route := &swagger.Route{Operation: swagger.Operation{OperationID: "getHomepage", Message: "Homepage data retrieved."}}
+	localizedRoute := serializeAPITextWithRouteLanguage([]byte(`{"count":1}`), http.StatusOK, http.MethodGet, route, "es")
+	if want := "OK: Datos de la página de inicio recuperados.\ncount: 1\n"; localizedRoute != want {
+		t.Fatalf("localized route message = %q, want %q", localizedRoute, want)
+	}
+	localizedDefault := serializeAPITextWithRouteLanguage([]byte(`{"count":1}`), http.StatusOK, http.MethodGet, nil, "es")
+	if want := "OK: Recuperado correctamente\ncount: 1\n"; localizedDefault != want {
+		t.Fatalf("localized default message = %q, want %q", localizedDefault, want)
+	}
+	localizedStatus := serializeAPITextWithRouteLanguage(nil, http.StatusNotFound, http.MethodGet, nil, "es")
+	wantStatus := "ERROR: HTTP_ERROR: " + i18n.Translate("es", "errors.not_found") + "\n"
+	if localizedStatus != wantStatus {
+		t.Fatalf("localized HTTP status fallback = %q, want %q", localizedStatus, wantStatus)
+	}
+	localizedList := serializeAPITextWithRouteLanguage([]byte("["+strings.Repeat("0,", 1233)+"0]"), http.StatusOK, http.MethodGet, nil, "es")
+	if !strings.HasPrefix(localizedList, "OK: Se encontraron 1.234 elementos\n") {
+		t.Fatalf("localized list count = %q", localizedList[:min(len(localizedList), 80)])
+	}
+}
+
 func TestContentNegotiationUsesRoutePrimaryFieldForText(t *testing.T) {
 	registry := swagger.NewRouteRegistry()
 	if err := registry.Add(swagger.Route{Method: http.MethodGet, Path: "/api/v1/man/{name}", Operation: swagger.Operation{Primary: "content_text"}, PathParams: middlewareTestPathParams("/api/v1/man/{name}")}); err != nil {
@@ -532,6 +553,32 @@ func TestContentNegotiationUsesRoutePrimaryFieldForText(t *testing.T) {
 	handler.ServeHTTP(w, r)
 	if got, want := w.Body.String(), "list directory contents\n"; got != want {
 		t.Fatalf("primary text = %q, want %q", got, want)
+	}
+}
+
+func TestContentNegotiationLocalizesAPIRouteMessage(t *testing.T) {
+	registry := swagger.NewRouteRegistry()
+	if err := registry.Add(swagger.Route{
+		Method: http.MethodGet,
+		Path:   "/api/v1/homepage",
+		Operation: swagger.Operation{
+			OperationID: "getHomepage",
+			Message:     "Homepage data retrieved.",
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	handler := ContentNegotiationMiddlewareWithRegistry(registry)(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		_, _ = w.Write([]byte(`{"count":1}`))
+	}))
+	r := httptest.NewRequest(http.MethodGet, "/api/v1/homepage.txt?lang=es", nil)
+	r.Header.Set("Accept", "text/plain")
+	r.Header.Set("User-Agent", "Mozilla/5.0")
+	w := httptest.NewRecorder()
+	handler.ServeHTTP(w, r)
+	if want := "OK: Datos de la página de inicio recuperados.\ncount: 1\n"; w.Body.String() != want {
+		t.Fatalf("localized API text = %q, want %q", w.Body.String(), want)
 	}
 }
 
