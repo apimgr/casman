@@ -90,6 +90,13 @@ func (n *Notifier) SetLanguageResolver(resolve LanguageFunc) {
 	}
 }
 
+func (n *Notifier) outputLanguage() string {
+	if n != nil && n.language != nil {
+		return i18n.NormalizeLanguage(n.language())
+	}
+	return "en"
+}
+
 func (n *Notifier) SetIdentityResolver(resolve IdentityFunc) {
 	if n != nil {
 		n.identity = resolve
@@ -105,17 +112,20 @@ func (n *Notifier) DatabaseError(since, message string) {
 
 // DatabaseRecovered reports completion of remote database mirror replay and sync.
 func (n *Notifier) DatabaseRecovered(duration string, replayed, conflicts uint64) {
+	language := n.outputLanguage()
 	n.dispatch("database_recovered", map[string]string{
-		"app_name": n.appName, "outage_duration": duration,
-		"replayed_writes": fmt.Sprint(replayed), "conflicts": fmt.Sprint(conflicts),
+		"app_name": n.appName, "outage_duration": i18n.FormatUptime(duration, language),
+		"replayed_writes": i18n.FormatUint(replayed, language), "conflicts": i18n.FormatUint(conflicts, language),
 		"timestamp": time.Now().UTC().Format(time.RFC3339),
 	})
 }
 
-func (n *Notifier) DiskLow(path, usedPercent, freeSpace, threshold string) {
+func (n *Notifier) DiskLow(path string, usedPercent float64, freeBytes uint64, threshold float64) {
+	language := n.outputLanguage()
+	freeSpace := formatEmailBytes(freeBytes, language)
 	n.dispatch("disk_low", map[string]string{
-		"app_name": n.appName, "path": path, "used_percent": usedPercent,
-		"free": freeSpace, "threshold_percent": threshold, "free_space": freeSpace, "threshold": threshold,
+		"app_name": n.appName, "path": path, "used_percent": i18n.FormatPercent(usedPercent/100, language),
+		"free": freeSpace, "threshold_percent": i18n.FormatPercent(threshold/100, language), "free_space": freeSpace, "threshold": i18n.FormatPercent(threshold/100, language),
 		"timestamp": time.Now().UTC().Format(time.RFC3339),
 	})
 }
@@ -157,7 +167,7 @@ func (n *Notifier) MaintenanceRecovered(recoveryTime, status, recoveryCause stri
 func (n *Notifier) BackupComplete(filename string, sizeBytes int64) {
 	n.dispatch("backup_complete",
 		map[string]string{
-			"app_name": n.appName, "filename": filename, "size": formatBytes(sizeBytes),
+			"app_name": n.appName, "filename": filename, "size": formatSignedEmailBytes(sizeBytes, n.outputLanguage()),
 			"timestamp": time.Now().UTC().Format(time.RFC3339),
 		})
 }
@@ -176,7 +186,7 @@ func (n *Notifier) BackupFailed(reason string) {
 func (n *Notifier) SSLExpiring(domain string, daysLeft int, expiryDate time.Time) {
 	n.dispatch("ssl_expiring",
 		map[string]string{
-			"app_name": n.appName, "fqdn": domain, "expires_in": fmt.Sprint(daysLeft), "expiry_date": expiryDate.UTC().Format(time.RFC3339),
+			"app_name": n.appName, "fqdn": domain, "expires_in": i18n.FormatInteger(daysLeft, n.outputLanguage()), "expiry_date": expiryDate.UTC().Format(time.RFC3339),
 			"timestamp": time.Now().UTC().Format(time.RFC3339),
 		})
 }
@@ -194,7 +204,7 @@ func (n *Notifier) SSLRenewed(domain string, validUntil time.Time) {
 func (n *Notifier) SSLRenewalFailed(domain, failure string, daysLeft int, expiryDate, nextRetry time.Time) {
 	n.dispatch("ssl_renewal_failed",
 		map[string]string{
-			"app_name": n.appName, "fqdn": domain, "expires_in": fmt.Sprint(daysLeft),
+			"app_name": n.appName, "fqdn": domain, "expires_in": i18n.FormatInteger(daysLeft, n.outputLanguage()),
 			"expiry_date": expiryDate.UTC().Format(time.RFC3339), "next_retry": nextRetry.Format(time.RFC3339),
 			"error": failure, "timestamp": time.Now().UTC().Format(time.RFC3339),
 		})
@@ -351,5 +361,26 @@ func formatBytes(n int64) string {
 		return fmt.Sprintf("%.1f MB", float64(n)/(k*k))
 	default:
 		return fmt.Sprintf("%.2f GB", float64(n)/(k*k*k))
+	}
+}
+
+func formatSignedEmailBytes(n int64, language string) string {
+	if n < 0 {
+		return i18n.FormatInteger(int(n), language) + " B"
+	}
+	return formatEmailBytes(uint64(n), language)
+}
+
+func formatEmailBytes(n uint64, language string) string {
+	const k = 1024
+	switch {
+	case n < k:
+		return i18n.FormatUint(n, language) + " B"
+	case n < k*k:
+		return i18n.FormatDecimal(float64(n)/k, 1, language) + " KB"
+	case n < k*k*k:
+		return i18n.FormatDecimal(float64(n)/(k*k), 1, language) + " MB"
+	default:
+		return i18n.FormatDecimal(float64(n)/(k*k*k), 2, language) + " GB"
 	}
 }

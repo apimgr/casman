@@ -55,20 +55,24 @@ func FormatUptime(compact, lang string) string {
 	result := make([]string, 0, len(parts))
 	units := map[byte]string{'d': "days", 'h': "hours", 'm': "minutes", 's': "seconds"}
 	for _, part := range parts {
-		if len(part) < 2 {
-			continue
-		}
-		unit := units[part[len(part)-1]]
-		if unit == "" {
-			continue
-		}
-		amount, err := strconv.Atoi(strings.TrimSuffix(part, string(part[len(part)-1])))
-		if err != nil || amount < 0 {
-			continue
-		}
-		result = append(result, TranslatePlural(lang, "plurals.health_"+unit, amount))
-		if len(result) == 2 {
-			break
+		for offset := 0; offset < len(part); {
+			start := offset
+			for offset < len(part) && part[offset] >= '0' && part[offset] <= '9' {
+				offset++
+			}
+			if start == offset || offset == len(part) {
+				break
+			}
+			amount, err := strconv.Atoi(part[start:offset])
+			unit := units[part[offset]]
+			offset++
+			if err != nil || amount < 0 || unit == "" {
+				continue
+			}
+			result = append(result, TranslatePlural(lang, "plurals.health_"+unit, amount))
+			if len(result) == 2 {
+				return strings.Join(result, " ")
+			}
 		}
 	}
 	if len(result) == 0 {
@@ -79,7 +83,17 @@ func FormatUptime(compact, lang string) string {
 
 // FormatNumber formats a decimal with two fractional digits for the locale.
 func FormatNumber(value float64, lang string) string {
-	return message.NewPrinter(formatLanguage(lang)).Sprintf("%.2f", value)
+	formatted := message.NewPrinter(formatLanguage(lang)).Sprintf("%.2f", value)
+	return localizeDigits(formatted, Translate(NormalizeLanguage(lang), "format.digits"))
+}
+
+// FormatDecimal formats a decimal with at most the requested fractional digits.
+func FormatDecimal(value float64, maxFractionDigits int, lang string) string {
+	if maxFractionDigits < 0 {
+		maxFractionDigits = 0
+	}
+	formatted := message.NewPrinter(formatLanguage(lang)).Sprint(number.Decimal(value, number.MaxFractionDigits(maxFractionDigits)))
+	return localizeDigits(formatted, Translate(NormalizeLanguage(lang), "format.digits"))
 }
 
 // FormatInteger formats an integer with locale-specific grouping and digits.
@@ -87,10 +101,15 @@ func FormatInteger(value int, lang string) string {
 	return localizeDigits(message.NewPrinter(formatLanguage(lang)).Sprint(value), Translate(NormalizeLanguage(lang), "format.digits"))
 }
 
+// FormatUint formats an unsigned integer with locale-specific grouping and digits.
+func FormatUint(value uint64, lang string) string {
+	return localizeDigits(message.NewPrinter(formatLanguage(lang)).Sprint(value), Translate(NormalizeLanguage(lang), "format.digits"))
+}
+
 // FormatPercent formats a fraction as a locale-aware percentage with one optional decimal.
 func FormatPercent(value float64, lang string) string {
 	formatted := number.Percent(value, number.MaxFractionDigits(1))
-	return message.NewPrinter(formatLanguage(lang)).Sprint(formatted)
+	return localizeDigits(message.NewPrinter(formatLanguage(lang)).Sprint(formatted), Translate(NormalizeLanguage(lang), "format.digits"))
 }
 
 // FormatCurrency formats an amount using the currency associated with the locale.
@@ -101,7 +120,7 @@ func FormatCurrency(value float64, lang string) string {
 		unit = currency.USD
 	}
 	formatted := currency.Symbol.Default(unit).Kind(currency.Standard)(unit.Amount(value))
-	return message.NewPrinter(tag).Sprint(formatted)
+	return localizeDigits(message.NewPrinter(tag).Sprint(formatted), Translate(NormalizeLanguage(lang), "format.digits"))
 }
 
 func requestTimezone(r *http.Request) string {

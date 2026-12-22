@@ -3,7 +3,6 @@ package notify
 import (
 	"log"
 	"regexp"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -109,7 +108,7 @@ func (m *HealthMonitor) DiskUsage(now time.Time, volumes []DiskVolumeUsage, repe
 		free := formatBytes(int64(volume.FreeBytes))
 		log.Printf("WARN: disk space low path=%s used_percent=%.1f free_space=%s threshold=%.1f", volume.Path, volume.UsedPercent, free, threshold)
 		if m.notifier != nil {
-			m.notifier.DiskLow(volume.Path, formatPercent(volume.UsedPercent), free, formatPercent(threshold))
+			m.notifier.DiskLow(volume.Path, volume.UsedPercent, volume.FreeBytes, threshold)
 		}
 	}
 	for key := range m.disk {
@@ -123,8 +122,4 @@ func sanitizeDatabaseError(message string) string {
 	message = databaseURLCredentialPattern.ReplaceAllString(message, `${1}xxxxx:xxxxx@`)
 	message = databaseSecretPattern.ReplaceAllString(message, `${1}${2}xxxxx`)
 	return strings.TrimSpace(message)
-}
-
-func formatPercent(value float64) string {
-	return strings.TrimRight(strings.TrimRight(strconv.FormatFloat(value, 'f', 1, 64), "0"), ".") + "%"
 }

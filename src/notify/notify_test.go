@@ -30,7 +30,7 @@ func TestNotifierLoadsCustomTemplateOnEachDispatch(t *testing.T) {
 	n := New(c, "casman", func() []string { return []string{"admin@example.com"} })
 	n.SetTemplateDirectory(dir)
 	n.BackupComplete("one.tar", 1024)
-	if len(c.sent) != 1 || c.sent[0].Subject != "First casman" || !strings.Contains(c.sent[0].Body, "one.tar 1.0 KB") {
+	if len(c.sent) != 1 || c.sent[0].Subject != "First casman" || !strings.Contains(c.sent[0].Body, "one.tar 1 KB") {
 		t.Fatalf("custom template message = %#v", c.sent)
 	}
 	second := "Subject: Second {app_name}\n---\n{filename}\n"
@@ -77,6 +77,35 @@ func TestUserFacingEmailDatesUseSelectedLocale(t *testing.T) {
 	}
 }
 
+func TestNotifierFormatsHumanFacingEmailNumbersForLocale(t *testing.T) {
+	client := &fakeClient{available: true}
+	notifier := New(client, "casman", func() []string { return []string{"admin@example.com"} })
+	notifier.SetLanguageResolver(func() string { return "de" })
+	notifier.DatabaseRecovered("2m30s", 1234, 567)
+	notifier.BackupComplete("backup.tar", 1536)
+	notifier.DiskLow("/data", 93.5, 1536, 85)
+	notifier.SSLExpiring("example.test", 1234, time.Date(2026, time.January, 5, 0, 0, 0, 0, time.UTC))
+	if len(client.sent) != 4 {
+		t.Fatalf("sent %d localized email messages, want 4", len(client.sent))
+	}
+	for _, expected := range []string{"Wiederholte Schreibvorgänge: 1.234", "Konflikte (entfernter Wert beibehalten): 567"} {
+		if !strings.Contains(client.sent[0].Body, expected) {
+			t.Errorf("localized database recovery email omitted %q: %q", expected, client.sent[0].Body)
+		}
+	}
+	if !strings.Contains(client.sent[1].Body, "Größe: 1,5 KB") {
+		t.Errorf("localized backup email omitted the decimal size: %q", client.sent[1].Body)
+	}
+	for _, expected := range []string{"Belegt: 93,5\u00a0%", "Frei: 1,5 KB", "Grenzwert: 85\u00a0%"} {
+		if !strings.Contains(client.sent[2].Body, expected) {
+			t.Errorf("localized disk email omitted %q: %q", expected, client.sent[2].Body)
+		}
+	}
+	if !strings.Contains(client.sent[3].Body, "läuft in 1.234 Tag(en) ab") {
+		t.Errorf("localized SSL email omitted the grouped day count: %q", client.sent[3].Body)
+	}
+}
+
 func TestMaintenanceRecoveredNamesLocalizedRecoveryCause(t *testing.T) {
 	client := &fakeClient{available: true}
 	notifier := New(client, "casman", func() []string { return []string{"admin@example.com"} })
@@ -92,7 +121,7 @@ func TestDatabaseRecoveredIncludesMirrorRecoveryStats(t *testing.T) {
 	notifier := New(client, "casman", func() []string { return []string{"admin@example.com"} })
 	notifier.DatabaseRecovered("2m30s", 4, 1)
 	if len(client.sent) != 1 || client.sent[0].Subject != "Database Recovered - casman" ||
-		!strings.Contains(client.sent[0].Body, "2m30s") ||
+		!strings.Contains(client.sent[0].Body, "2 minutes 30 seconds") ||
 		!strings.Contains(client.sent[0].Body, "Replayed writes: 4") ||
 		!strings.Contains(client.sent[0].Body, "Conflicts (remote value kept): 1") {
 		t.Fatalf("database recovery notification = %#v", client.sent)
@@ -211,7 +240,7 @@ func TestNotifier_BackupComplete_FansOut(t *testing.T) {
 		if !strings.Contains(msg.Body, "backup_2026.tar.gz.enc") {
 			t.Errorf("body missing filename: %q", msg.Body)
 		}
-		if !strings.Contains(msg.Body, "2.0 MB") {
+		if !strings.Contains(msg.Body, "2 MB") {
 			t.Errorf("body missing humanized size: %q", msg.Body)
 		}
 	}

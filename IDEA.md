@@ -27,6 +27,8 @@ casman is a read-only public catalog of Unix and operating-system manual pages. 
 
 Operators can configure a shared or language-specific branding tagline and metadata description. The description appears in discovery and health metadata and does not replace visible About page content.
 
+Notification email counts, durations, and sizes use locale-aware number formatting. Machine-readable timestamps in API responses, logs, audit entries, and webhook payloads remain RFC 3339 UTC.
+
 The `/server/preferences/bookmarks` page is titled “Bookmarks”; it explains the browser-local bookmark list and its import and export data.
 
 ### Roles & permissions

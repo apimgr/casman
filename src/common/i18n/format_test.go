@@ -2,6 +2,7 @@ package i18n
 
 import (
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -62,17 +63,26 @@ func TestFormatNumberPercentAndCurrency(t *testing.T) {
 	if got, want := FormatNumber(1234.56, "de"), "1.234,56"; got != want {
 		t.Fatalf("German number = %q, want %q", got, want)
 	}
+	if got, want := FormatNumber(1234.56, "ar"), "١٬٢٣٤٫٥٦"; got != want {
+		t.Fatalf("Arabic number = %q, want %q", got, want)
+	}
 	if got, want := FormatPercent(0.455, "en"), "45.5%"; got != want {
 		t.Fatalf("English percent = %q, want %q", got, want)
 	}
 	if got, want := FormatPercent(0.455, "de"), "45,5 %"; got != want {
 		t.Fatalf("German percent = %q, want %q", got, want)
 	}
+	if got := FormatPercent(0.455, "ar"); !strings.Contains(got, "٤٥") {
+		t.Fatalf("Arabic percent has no Arabic-Indic digits: %q", got)
+	}
 	if got := FormatCurrency(1234.56, "en"); got == "" || got == "1,234.56" {
 		t.Fatalf("English currency is not localized: %q", got)
 	}
 	if got := FormatCurrency(1234.56, "de"); got == "" || got == "1.234,56" {
 		t.Fatalf("German currency is not localized: %q", got)
+	}
+	if got := FormatCurrency(1234.56, "ar"); !strings.Contains(got, "١٬٢٣٤") {
+		t.Fatalf("Arabic currency has no Arabic-Indic digits: %q", got)
 	}
 }
 
@@ -91,6 +101,25 @@ func TestFormatIntegerUsesLocaleGroupingAndDigits(t *testing.T) {
 	}
 }
 
+func TestFormatDecimalAndUintUseLocaleFormatting(t *testing.T) {
+	for _, test := range []struct {
+		language string
+		decimal  string
+		integer  string
+	}{
+		{language: "en", decimal: "1.5", integer: "1,234"},
+		{language: "de", decimal: "1,5", integer: "1.234"},
+		{language: "ar", decimal: "١٫٥", integer: "١٬٢٣٤"},
+	} {
+		if got := FormatDecimal(1.5, 1, test.language); got != test.decimal {
+			t.Errorf("FormatDecimal(1.5, 1, %q) = %q, want %q", test.language, got, test.decimal)
+		}
+		if got := FormatUint(1234, test.language); got != test.integer {
+			t.Errorf("FormatUint(1234, %q) = %q, want %q", test.language, got, test.integer)
+		}
+	}
+}
+
 func TestFormatUptimeUsesLocalizedPluralUnits(t *testing.T) {
 	tests := []struct {
 		language string
@@ -101,6 +130,7 @@ func TestFormatUptimeUsesLocalizedPluralUnits(t *testing.T) {
 		{language: "es", compact: "1h 2m", want: "1 hora 2 minutos"},
 		{language: "ar", compact: "3h", want: "٣ ساعات"},
 		{language: "de", compact: "0s", want: "0 Sekunden"},
+		{language: "en", compact: "2m30s", want: "2 minutes 30 seconds"},
 		{language: "fr", compact: "invalid", want: "0 seconde"},
 	}
 	for _, test := range tests {

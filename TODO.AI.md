@@ -927,6 +927,9 @@ coverage before synchronizing the sitemap and user documentation.
   data-sale state, and configuration exposes only the two category switches
   allowed by AI.md. English and Spanish regressions cover the dialog and the
   sold/not-sold privacy-page disclosure.
+  Maintenance email counts and durations, disk percentages and sizes, backup
+  sizes, and SSL day counts now use locale-aware number formatting; machine
+  log and webhook timestamps remain RFC 3339 UTC.
   Contact form titles, field labels, displayed enum labels, validation failures,
   security overview content, preference-sync plain-text labels, man-page TOC
   synopsis, and Tor/I2P access sections now use the selected locale. Contact
