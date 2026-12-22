@@ -74,7 +74,7 @@ type Handlers struct {
 	hasOperatorToken       bool
 	cacheStatus            func() string
 	cacheFallback          func() bool
-	mcpHelpTools           []template.MCPHelpTool
+	mcpHelpTools           []swagger.MCPTool
 	mcpOperatorTools       bool
 	queryLogger            func(string, time.Duration, int64, int, error)
 	securityLogger         func(serverlogging.SecurityEvent) error
@@ -260,14 +260,14 @@ func (h *Handlers) SetMCPHelpTools(tools []swagger.MCPTool) {
 	if h == nil {
 		return
 	}
-	h.mcpHelpTools = make([]template.MCPHelpTool, 0, len(tools))
+	h.mcpHelpTools = make([]swagger.MCPTool, 0, len(tools))
 	h.mcpOperatorTools = false
 	for _, tool := range tools {
 		if tool.OperatorOnly {
 			h.mcpOperatorTools = true
 			continue
 		}
-		h.mcpHelpTools = append(h.mcpHelpTools, template.MCPHelpTool{Name: tool.Name, Description: tool.Description})
+		h.mcpHelpTools = append(h.mcpHelpTools, tool)
 	}
 }
 
@@ -1730,6 +1730,7 @@ func (h *Handlers) ServerPage(w http.ResponseWriter, r *http.Request) {
 		}
 		data.SourceNotices = notices
 	}
+	data.Lang = language
 	h.populateMCPHelp(&data)
 	data.CCPAOptedOut = h.ccpaOptedOut(r)
 	if wantsResponseFormat(r, "json") {
@@ -1767,6 +1768,7 @@ func (h *Handlers) APIServerPage(w http.ResponseWriter, r *http.Request) {
 		}
 		data.SourceNotices = notices
 	}
+	data.Lang = language
 	h.populateMCPHelp(&data)
 	data.CCPAOptedOut = h.ccpaOptedOut(r)
 	if wantsResponseFormat(r, "text") {
@@ -1791,7 +1793,11 @@ func (h *Handlers) populateMCPHelp(data *template.ServerPageData) {
 	if h == nil || data == nil || data.MCPHelp == nil {
 		return
 	}
-	data.MCPHelp.Tools = append([]template.MCPHelpTool(nil), h.mcpHelpTools...)
+	data.MCPHelp.Tools = make([]template.MCPHelpTool, 0, len(h.mcpHelpTools))
+	for _, tool := range h.mcpHelpTools {
+		localized := swagger.LocalizeMCPTool(data.Lang, tool)
+		data.MCPHelp.Tools = append(data.MCPHelp.Tools, template.MCPHelpTool{Name: localized.Name, Description: localized.Description})
+	}
 	data.MCPHelp.OperatorToolsAvailable = h.mcpOperatorTools
 }
 

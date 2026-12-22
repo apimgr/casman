@@ -115,6 +115,46 @@ func TestMCPHelpHTMLAndAPIShareRegisteredToolModel(t *testing.T) {
 	}
 }
 
+func TestMCPHelpLocalizesToolDescriptionsForSpanish(t *testing.T) {
+	h := &Handlers{cfg: &config.Config{}, version: "1.0.0"}
+	h.SetMCPHelpTools(swagger.New("v1", "https://example.com").MCPTools())
+	var err error
+	h.tmpl, err = template.New()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	html := httptest.NewRecorder()
+	h.ServerPage(html, httptest.NewRequest(http.MethodGet, "https://example.com/server/help/mcp?lang=es", nil))
+	htmlBody := html.Body.String()
+	if html.Code != http.StatusOK || !strings.Contains(htmlBody, `lang="es"`) || !strings.Contains(htmlBody, "Consulta de búsqueda") {
+		t.Fatalf("Spanish MCP help HTML did not localize the page language and search tool description: %d", html.Code)
+	}
+
+	api := httptest.NewRecorder()
+	h.APIServerPage(api, httptest.NewRequest(http.MethodGet, "https://example.com/api/v1/server/help/mcp?lang=es", nil))
+	var response struct {
+		Data struct {
+			Tools []template.MCPHelpTool `json:"tools"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(api.Body.Bytes(), &response); err != nil {
+		t.Fatalf("decode Spanish MCP help API: %v", err)
+	}
+	if api.Code != http.StatusOK {
+		t.Fatalf("Spanish MCP help API status = %d", api.Code)
+	}
+	for _, tool := range response.Data.Tools {
+		if tool.Name == "getSearch" {
+			if tool.Description != "Consulta de búsqueda" {
+				t.Fatalf("Spanish MCP help API description = %q", tool.Description)
+			}
+			return
+		}
+	}
+	t.Fatal("Spanish MCP help API omitted getSearch")
+}
+
 func TestOperatorPageContentUsesSharedRequestRenderer(t *testing.T) {
 	h := &Handlers{cfg: &config.Config{}, version: "1.2.3"}
 	h.cfg.Server.Branding.Content.Header = config.PageContentConfig{Format: "html", Body: `<p class="operator-header" onclick="evil()">Header {project_version}</p>`}

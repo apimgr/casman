@@ -931,7 +931,9 @@ coverage before synchronizing the sitemap and user documentation.
   MCP `tools/list` responses now localize tool descriptions, summary fallbacks,
   and input-schema property descriptions for the request language without
   changing tool schemas used for dispatch. A Spanish regression covers the
-  search tool and its query parameter description.
+  search tool and its query parameter description. Public MCP help now retains
+  the base tool metadata and localizes the displayed descriptions per request;
+  Spanish regressions cover both its HTML and JSON API responses.
   OpenAPI operations, tags, parameters, request bodies, responses, and nested
   schemas now expose translated `x-description` values alongside their
   descriptions. A locale-key regression audit covers every generated human
