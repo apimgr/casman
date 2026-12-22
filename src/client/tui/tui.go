@@ -199,7 +199,7 @@ func RunWithPreferences(client *api.Client, preferences Preferences) error {
 		var err error
 		logger, err = logging.New(preferences.LogFile, preferences.LogLevel, preferences.LogRotate, preferences.LogKeep)
 		if err != nil {
-			return fmt.Errorf("configure CLI logger: %w", err)
+			return i18n.NewLocalizedError(i18n.Translate(client.Language, "cli.client_config.logger_setup_failed"), err)
 		}
 	}
 	applyPreferences(preferences)

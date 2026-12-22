@@ -28,6 +28,21 @@ type Locale struct {
 	Required   bool
 }
 
+// LocalizedError exposes translated text while keeping its underlying cause available.
+type LocalizedError struct {
+	message string
+	cause   error
+}
+
+// NewLocalizedError creates a translated error that can still be inspected with errors.Is or errors.As.
+func NewLocalizedError(message string, cause error) *LocalizedError {
+	return &LocalizedError{message: message, cause: cause}
+}
+
+func (e *LocalizedError) Error() string { return e.message }
+
+func (e *LocalizedError) Unwrap() error { return e.cause }
+
 var registry = []Locale{
 	{Code: "en", Name: "English", NativeName: "English", Direction: "ltr", Tag: language.English, PluralKeys: []string{"one", "other"}, Required: true},
 	{Code: "es", Name: "Spanish", NativeName: "Español", Direction: "ltr", Tag: language.Spanish, PluralKeys: []string{"one", "other"}, Required: true},

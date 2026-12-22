@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/apimgr/casman/src/client/cmd"
+	"github.com/apimgr/casman/src/common/i18n"
 )
 
 func TestResolveClientConfigPath(t *testing.T) {
@@ -1057,7 +1058,7 @@ func TestEnsureClientRuntimeDirsCreatesPrivateUserDirectories(t *testing.T) {
 	t.Setenv("USERPROFILE", home)
 	t.Setenv("APPDATA", appData)
 	t.Setenv("LOCALAPPDATA", localAppData)
-	if err := ensureClientRuntimeDirs(); err != nil {
+	if err := ensureClientRuntimeDirs("en"); err != nil {
 		t.Fatal(err)
 	}
 	configPath, err := defaultClientConfigPath()
@@ -1089,5 +1090,29 @@ func TestEnsureClientRuntimeDirsCreatesPrivateUserDirectories(t *testing.T) {
 		if runtime.GOOS != "windows" && info.Mode().Perm() != 0o700 {
 			t.Errorf("runtime directory %s permissions = %04o, want 0700", directory, info.Mode().Perm())
 		}
+	}
+}
+
+func TestEnsureClientRuntimeDirsLocalizesFilesystemErrors(t *testing.T) {
+	root := t.TempDir()
+	homeFile := filepath.Join(root, "home-file")
+	if err := os.WriteFile(homeFile, []byte("file"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HOME", homeFile)
+	t.Setenv("USERPROFILE", homeFile)
+	t.Setenv("APPDATA", homeFile)
+	t.Setenv("LOCALAPPDATA", homeFile)
+	configPath, err := defaultClientConfigPath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := i18n.TranslateFormat("fr", "cli.client_config.runtime_directory_create_failed", map[string]string{"path": filepath.Dir(configPath)})
+	err = ensureClientRuntimeDirs("fr")
+	if err == nil || err.Error() != want {
+		t.Fatalf("runtime directory error = %v, want %q", err, want)
+	}
+	if errors.Unwrap(err) == nil {
+		t.Fatalf("runtime directory error did not preserve its cause: %v", err)
 	}
 }

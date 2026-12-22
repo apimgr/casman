@@ -48,15 +48,6 @@ type HTTPStatusError struct {
 	hasRetryAfter bool
 }
 
-type localizedCauseError struct {
-	message string
-	cause   error
-}
-
-func (e *localizedCauseError) Error() string { return e.message }
-
-func (e *localizedCauseError) Unwrap() error { return e.cause }
-
 func (e *HTTPStatusError) Error() string { return fmt.Sprintf("http status %d", e.Status) }
 
 func (e *ResponseError) Unwrap() error { return e.statusError }
@@ -421,7 +412,7 @@ func (c *Client) AutodiscoverCheck() error {
 		} `json:"data"`
 	}
 	if err := json.Unmarshal(body, &response); err != nil {
-		return &localizedCauseError{message: i18n.Translate(c.Language, "cli.client_config.invalid_autodiscovery_response"), cause: err}
+		return i18n.NewLocalizedError(i18n.Translate(c.Language, "cli.client_config.invalid_autodiscovery_response"), err)
 	}
 	if !response.OK || response.Data.Name != paths.ProjectName {
 		return errors.New(i18n.TranslateFormat(c.Language, "cli.client_config.autodiscovery_identity_failed", map[string]string{"project": paths.ProjectName}))

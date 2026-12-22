@@ -39,20 +39,20 @@ func newResponseCache(directory, language string, ttl time.Duration, maxBytes in
 		return nil, errors.New(i18n.Translate(language, "cli.client_config.response_cache_size_invalid"))
 	}
 	if err := os.MkdirAll(directory, 0o700); err != nil {
-		return nil, &localizedCauseError{message: i18n.Translate(language, "cli.client_config.response_cache_directory_create_failed"), cause: err}
+		return nil, i18n.NewLocalizedError(i18n.Translate(language, "cli.client_config.response_cache_directory_create_failed"), err)
 	}
 	info, err := os.Lstat(directory)
 	if err != nil {
-		return nil, &localizedCauseError{message: i18n.Translate(language, "cli.client_config.response_cache_directory_inspect_failed"), cause: err}
+		return nil, i18n.NewLocalizedError(i18n.Translate(language, "cli.client_config.response_cache_directory_inspect_failed"), err)
 	}
 	if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
 		return nil, errors.New(i18n.Translate(language, "cli.client_config.response_cache_path_invalid"))
 	}
 	if err := permissions.VerifyOwner(directory); err != nil {
-		return nil, &localizedCauseError{message: i18n.Translate(language, "cli.client_config.response_cache_directory_owner_failed"), cause: err}
+		return nil, i18n.NewLocalizedError(i18n.Translate(language, "cli.client_config.response_cache_directory_owner_failed"), err)
 	}
 	if err := os.Chmod(directory, 0o700); err != nil {
-		return nil, &localizedCauseError{message: i18n.Translate(language, "cli.client_config.response_cache_directory_secure_failed"), cause: err}
+		return nil, i18n.NewLocalizedError(i18n.Translate(language, "cli.client_config.response_cache_directory_secure_failed"), err)
 	}
 	return &responseCache{directory: directory, ttl: ttl, maxBytes: maxBytes}, nil
 }

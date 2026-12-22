@@ -2,6 +2,7 @@ package tui
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -13,6 +14,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 
 	"github.com/apimgr/casman/src/client/api"
+	"github.com/apimgr/casman/src/common/i18n"
 )
 
 func newTestModel() model {
@@ -54,6 +56,19 @@ func TestCommandMenuUsesConfiguredLanguage(t *testing.T) {
 	}
 	if got := items[1].(commandItem).Title(); got != "Buscar" {
 		t.Fatalf("Spanish search label = %q, want Buscar", got)
+	}
+}
+
+func TestRunWithPreferencesLocalizesLoggerErrors(t *testing.T) {
+	client := api.New("http://example.com", "")
+	client.Language = "es"
+	err := RunWithPreferences(client, Preferences{LogFile: t.TempDir()})
+	want := i18n.Translate("es", "cli.client_config.logger_setup_failed")
+	if err == nil || err.Error() != want {
+		t.Fatalf("logger setup error = %v, want %q", err, want)
+	}
+	if errors.Unwrap(err) == nil {
+		t.Fatalf("logger setup error did not preserve its cause: %v", err)
 	}
 }
 

@@ -115,8 +115,7 @@ func TestResponseCacheConfigurationErrorsAreLocalized(t *testing.T) {
 			if err == nil || err.Error() != i18n.Translate(language, "cli.client_config.response_cache_directory_create_failed") {
 				t.Fatalf("cache creation error = %v", err)
 			}
-			var causeErr *localizedCauseError
-			if !errors.As(err, &causeErr) || causeErr.Unwrap() == nil {
+			if errors.Unwrap(err) == nil {
 				t.Fatalf("cache creation error does not preserve its cause: %v", err)
 			}
 		})

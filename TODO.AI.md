@@ -1288,6 +1288,9 @@ coverage before synchronizing the sitemap and user documentation.
   exposing operating-system text to users. The command runner sets its output
   language before configuring the cache; regressions cover the validation and
   filesystem error paths.
+  CLI runtime-directory preparation, TUI logger startup, and persistence of a
+  validated server flag now return localized errors while retaining underlying
+  causes. Regressions cover runtime-directory and logger filesystem failures.
   Server status now formats the health endpoint's compact uptime with shared
   locale plural keys in CLI and both HTML/text health output, with unit and
   Spanish CLI and HTML regressions.

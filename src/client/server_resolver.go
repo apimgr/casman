@@ -80,7 +80,7 @@ func resolveServerAddress(cfg *cmd.Config, flags clientFlags) ([]string, error) 
 		cfg.ServerURL = candidate.value
 		if candidate.source == "--server" {
 			if err := saveServerFlagIfUnset(cfg.ConfigPath, candidate.value); err != nil {
-				return tried, fmt.Errorf("save validated --server value: %w", err)
+				return tried, i18n.NewLocalizedError(i18n.Translate(cfg.Language, "cli.client_config.server_save_failed"), err)
 			}
 		}
 		return tried, nil

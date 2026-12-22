@@ -149,7 +149,7 @@ func main() {
 		}
 		return
 	}
-	if err := ensureClientRuntimeDirs(); err != nil {
+	if err := ensureClientRuntimeDirs(bootstrapClientLanguage(flags.language)); err != nil {
 		fmt.Fprint(os.Stderr, clientGenericError(bootstrapClientLanguage(flags.language), err))
 		os.Exit(78)
 	}

@@ -131,41 +131,42 @@ func defaultClientDataDir() (string, error) {
 	return filepath.Join(home, ".local", "share", "apimgr", "casman"), nil
 }
 
-func ensureClientRuntimeDirs() error {
+func ensureClientRuntimeDirs(language string) error {
+	resolveError := i18n.Translate(language, "cli.client_config.runtime_directories_resolve_failed")
 	cacheDir, err := defaultClientCacheDir()
 	if err != nil {
-		return err
+		return i18n.NewLocalizedError(resolveError, err)
 	}
 	dataDir, err := defaultClientDataDir()
 	if err != nil {
-		return err
+		return i18n.NewLocalizedError(resolveError, err)
 	}
 	logFile, err := defaultClientLogFile()
 	if err != nil {
-		return err
+		return i18n.NewLocalizedError(resolveError, err)
 	}
 	configDir, err := defaultClientConfigPath()
 	if err != nil {
-		return err
+		return i18n.NewLocalizedError(resolveError, err)
 	}
 	directories := []string{filepath.Dir(configDir), dataDir, cacheDir, filepath.Dir(logFile)}
 	for _, directory := range directories {
 		if err := os.MkdirAll(directory, 0o700); err != nil {
-			return fmt.Errorf("create CLI runtime directory %s: %w", directory, err)
+			return i18n.NewLocalizedError(i18n.TranslateFormat(language, "cli.client_config.runtime_directory_create_failed", map[string]string{"path": directory}), err)
 		}
 		info, err := os.Lstat(directory)
 		if err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
 			if err == nil {
-				err = errors.New("path is not a real directory")
+				return errors.New(i18n.TranslateFormat(language, "cli.client_config.runtime_directory_invalid", map[string]string{"path": directory}))
 			}
-			return fmt.Errorf("inspect CLI runtime directory %s: %w", directory, err)
+			return i18n.NewLocalizedError(i18n.TranslateFormat(language, "cli.client_config.runtime_directory_inspect_failed", map[string]string{"path": directory}), err)
 		}
 		if err := permissions.VerifyOwner(directory); err != nil {
-			return fmt.Errorf("verify CLI runtime directory owner %s: %w", directory, err)
+			return i18n.NewLocalizedError(i18n.TranslateFormat(language, "cli.client_config.runtime_directory_owner_failed", map[string]string{"path": directory}), err)
 		}
 		if runtime.GOOS != "windows" {
 			if err := os.Chmod(directory, 0o700); err != nil {
-				return fmt.Errorf("secure CLI runtime directory %s: %w", directory, err)
+				return i18n.NewLocalizedError(i18n.TranslateFormat(language, "cli.client_config.runtime_directory_secure_failed", map[string]string{"path": directory}), err)
 			}
 		}
 	}
