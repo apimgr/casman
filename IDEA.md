@@ -733,6 +733,10 @@ Save favorite man pages locally without requiring an account.
 Bookmark export is available only when JavaScript can read localStorage. After
 the visitor explicitly selects Export JSON, the browser creates the file
 locally. This browser-local export never sends bookmark data to the server.
+Clearing browser-local bookmarks uses a confirmation popover and requires
+JavaScript because the server cannot access localStorage. Without JavaScript,
+an uploaded bookmark file's in-memory working copy can be cleared through a
+native confirmation popover and CSRF-protected form.
 Without JavaScript, visitors can explicitly select a JSON bookmark file and
 edit that request's working copy using server-rendered forms. The server
 validates and processes the selected file in memory, returns the updated file,

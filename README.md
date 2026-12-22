@@ -18,7 +18,7 @@ casman is a self-contained man page application with an embedded collection of 6
 - **Compare** - Side-by-side comparison across platforms
 - **TLDR Summaries** - Auto-generated concise examples
 - **Whatis/Apropos** - Traditional man page utilities
-- **Bookmarks** - Save favorites locally (no account required)
+- **Bookmarks** - Save and clear favorites locally after confirmation (no account required)
 - **History** - Track recently viewed pages
 - **Export** - Download PDF, EPUB, MOBI, or standalone HTML with a no-JavaScript options form for TOC, TLDR, SEE ALSO pages, platform bundles, and catalog languages; create a local HTML book from bookmarked pages already saved for offline use
 - **Update Feeds** - Atom and JSON feeds

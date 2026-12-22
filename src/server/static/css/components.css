@@ -486,7 +486,7 @@
     }
 
     .modal[open] { max-inline-size: min(36rem, calc(100% - var(--space-8))); max-block-size: calc(100% - var(--space-8)); margin: auto; padding: var(--space-6); border: var(--border-width) solid var(--color-border); border-radius: var(--radius-lg); background: var(--color-bg-card); color: var(--color-text); }
-    .modal::backdrop, .modal[popover]::backdrop { background: var(--color-overlay); }
+    .modal:not([popover])::backdrop { background: var(--color-overlay); }
     .modal-body { display: grid; max-inline-size: var(--container-sm); gap: var(--space-4); padding: var(--space-8); border-radius: var(--radius-md); background: var(--color-bg-secondary); }
     .modal-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-3); }
     .modal-preview[data-gallery-state="closing"] { inline-size: fit-content; max-inline-size: min(32rem, 100%); margin-block: var(--space-3); padding: var(--space-4); border: var(--border-width) solid var(--color-border-hover); border-radius: var(--radius-md); background: var(--color-bg-card); color: var(--color-text); opacity: var(--opacity-disabled); transform: translateY(var(--space-2)); }
@@ -983,7 +983,6 @@
 
 .selectable-value { overflow-wrap: anywhere; user-select: all; padding: var(--space-3); background: var(--color-bg-hover); border-radius: var(--radius-base); }
 .modal[popover] { position: fixed; inset-block: auto; inset-inline: auto; max-inline-size: min(var(--container-md), calc(100% - var(--space-8))); padding: var(--space-4); color: var(--color-text); background: var(--color-bg-card); border: var(--border-width) solid var(--color-border); border-radius: var(--radius-md); }
-.modal[popover]::backdrop { background: var(--color-overlay); }
 .update-banner { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: var(--space-3); padding: var(--space-3) var(--space-4); color: var(--color-text); background: var(--color-bg-secondary); border-block-end: var(--border-width) solid var(--color-border); }
 .update-banner[hidden] { display: none; }
 .update-banner-message { margin: 0; }

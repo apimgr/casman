@@ -94,6 +94,16 @@ func TestManageBookmarksRemoveAddAndClear(t *testing.T) {
 		if strings.Contains(response.Body.String(), `href="/man/linux/1/ls">ls(1) · linux</a>`) || strings.Contains(response.Body.String(), `href="/man/linux/1/cat">cat(1) · linux</a>`) {
 			t.Errorf("cleared bookmark state remained in response")
 		}
+		for _, expected := range []string{
+			`id="bookmark-file-clear-confirm" popover="auto" role="dialog"`,
+			`method="post" action="/server/preferences/bookmarks/manage"`,
+			`<input type="hidden" name="action" value="clear">`,
+			`type="submit" popovertarget="bookmark-file-clear-confirm" popovertargetaction="hide"`,
+		} {
+			if !strings.Contains(response.Body.String(), expected) {
+				t.Errorf("cleared bookmark working copy omitted native confirmation control %q", expected)
+			}
+		}
 	})
 }
 
@@ -158,7 +168,10 @@ func TestBookmarkManagerPageProvidesNativeTransferForms(t *testing.T) {
 		`<noscript>`,
 		`method="post" action="/server/preferences/bookmarks/import" enctype="multipart/form-data"`,
 		`type="file" name="file"`,
-		`data-js-bookmarks-clear hidden`,
+		`data-js-bookmarks-clear popovertarget="bookmark-clear-confirm" hidden`,
+		`id="bookmark-clear-confirm" popover="auto" role="dialog"`,
+		`popovertargetaction="hide"`,
+		`data-js-bookmark-clear-action`,
 	} {
 		if !strings.Contains(response.Body.String(), expected) {
 			t.Errorf("bookmark page omitted native control %q", expected)

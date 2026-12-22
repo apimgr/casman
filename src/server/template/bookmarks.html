@@ -15,18 +15,18 @@
             </div>
             <ul class="hub-list" data-js-bookmarks-list></ul>
             <div data-bookmark-list-controls>
-                <button class="btn btn-danger" type="button" data-js-bookmarks-clear hidden>{{t .Lang "server_ui.bookmarks_clear"}}</button>
+                <button class="btn btn-danger" type="button" data-js-bookmarks-clear popovertarget="bookmark-clear-confirm" hidden>{{t .Lang "server_ui.bookmarks_clear"}}</button>
             </div>
         </div>
-        <dialog class="modal" data-js-bookmark-clear-confirm aria-labelledby="bookmark-clear-heading">
+        <div class="modal" id="bookmark-clear-confirm" popover="auto" role="dialog" data-js-bookmark-clear-confirm aria-labelledby="bookmark-clear-heading">
             <div class="modal-body stack">
                 <h2 id="bookmark-clear-heading">{{t .Lang "frontend.remove_all_bookmarks"}}</h2>
                 <div class="button-row">
-                    <form method="dialog"><button class="btn btn-secondary" type="submit">{{t .Lang "server_ui.cancel"}}</button></form>
-                    <form method="dialog"><button class="btn btn-danger" type="submit" value="clear">{{t .Lang "server_ui.bookmarks_clear"}}</button></form>
+                    <button class="btn btn-secondary" type="button" popovertarget="bookmark-clear-confirm" popovertargetaction="hide">{{t .Lang "server_ui.cancel"}}</button>
+                    <button class="btn btn-danger" type="button" data-js-bookmark-clear-action popovertarget="bookmark-clear-confirm" popovertargetaction="hide">{{t .Lang "server_ui.bookmarks_clear"}}</button>
                 </div>
             </div>
-        </dialog>
+        </div>
         <noscript>
             <p>{{t .Lang "server_ui.bookmarks_javascript_required"}}</p>
             <section class="stack" aria-labelledby="bookmarks-file-heading">
@@ -97,12 +97,21 @@
             <input class="input" id="bookmark-platform" name="platform" required>
             <button class="btn btn-primary" type="submit">{{t .Lang "server_ui.bookmarks_add"}}</button>
         </form>
-        <form method="post" action="{{path "/server/preferences/bookmarks/manage"}}">
-            <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
-            <input type="hidden" name="action" value="clear">
-            <input type="hidden" name="bookmarks" value="{{.BookmarkStateJSON}}">
-            <button class="btn btn-danger" type="submit">{{t .Lang "server_ui.bookmarks_clear"}}</button>
-        </form>
+        <button class="btn btn-danger" type="button" popovertarget="bookmark-file-clear-confirm">{{t .Lang "server_ui.bookmarks_clear"}}</button>
+        <div class="modal" id="bookmark-file-clear-confirm" popover="auto" role="dialog" aria-labelledby="bookmark-file-clear-heading">
+            <div class="modal-body stack">
+                <h3 id="bookmark-file-clear-heading">{{t .Lang "frontend.remove_all_bookmarks"}}</h3>
+                <div class="button-row">
+                    <button class="btn btn-secondary" type="button" popovertarget="bookmark-file-clear-confirm" popovertargetaction="hide">{{t .Lang "server_ui.cancel"}}</button>
+                    <form method="post" action="{{path "/server/preferences/bookmarks/manage"}}">
+                        <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
+                        <input type="hidden" name="action" value="clear">
+                        <input type="hidden" name="bookmarks" value="{{.BookmarkStateJSON}}">
+                        <button class="btn btn-danger" type="submit" popovertarget="bookmark-file-clear-confirm" popovertargetaction="hide">{{t .Lang "server_ui.bookmarks_clear"}}</button>
+                    </form>
+                </div>
+            </div>
+        </div>
         <form method="post" action="{{path "/server/preferences/bookmarks/manage"}}">
             <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
             <input type="hidden" name="action" value="export">

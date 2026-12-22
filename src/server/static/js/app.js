@@ -548,6 +548,24 @@
 
     function initConsent() {
         const dialog = document.getElementById('cookie-preferences-modal');
+        if (dialog) dialog.addEventListener('keydown', function(event) {
+            if (event.key !== 'Tab' || !dialog.open) return;
+            const focusable = Array.from(dialog.querySelectorAll('a[href], button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])'))
+                .filter(element => !element.hidden && element.getClientRects().length > 0);
+            if (!focusable.length) {
+                event.preventDefault();
+                return;
+            }
+            const first = focusable[0];
+            const last = focusable[focusable.length - 1];
+            if (event.shiftKey && document.activeElement === first) {
+                event.preventDefault();
+                last.focus();
+            } else if (!event.shiftKey && document.activeElement === last) {
+                event.preventDefault();
+                first.focus();
+            }
+        });
         document.querySelectorAll('[data-js-cookie-preferences]').forEach(function(trigger) {
             trigger.addEventListener('click', function(event) {
                 if (!dialog || typeof dialog.showModal !== 'function') return;

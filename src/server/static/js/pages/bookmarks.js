@@ -51,15 +51,15 @@
 
         render();
         const clear = manager.querySelector('[data-js-bookmarks-clear]');
-        const clearDialog = manager.querySelector('[data-js-bookmark-clear-confirm]');
+        const clearPopover = manager.querySelector('[data-js-bookmark-clear-confirm]');
+        const clearAction = manager.querySelector('[data-js-bookmark-clear-action]');
         if (clear) {
             clear.hidden = false;
-            clear.addEventListener('click', function() {
-                if (clearDialog && typeof clearDialog.showModal === 'function') clearDialog.showModal();
-            });
         }
-        if (clearDialog) clearDialog.addEventListener('close', function() {
-            if (clearDialog.returnValue !== 'clear') return;
+        if (clearPopover && clear) clearPopover.addEventListener('toggle', function() {
+            if (!clearPopover.matches(':popover-open')) clear.focus();
+        });
+        if (clearPopover && clearAction) clearAction.addEventListener('click', function() {
             saveBookmarks({});
             render();
         });

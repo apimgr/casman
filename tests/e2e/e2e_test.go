@@ -355,7 +355,7 @@ func TestCLIBinaryRoutePreservesBytesForTextClients(t *testing.T) {
 		})
 	}
 	response := getPage(t, "/api/v1/cli/binaries/"+binaryName+".txt", "text/plain")
-	if response.status != http.StatusNotFound || !strings.HasPrefix(response.header.Get("Content-Type"), "text/plain") || !strings.Contains(response.body, "ERROR: NOT_FOUND:") {
+	if response.status != http.StatusNotFound || !strings.HasPrefix(response.header.Get("Content-Type"), "text/plain") || !strings.Contains(response.body, "Error: NOT_FOUND:") {
 		t.Fatalf("binary .txt response = (%d, %q, %q)", response.status, response.header.Get("Content-Type"), response.body)
 	}
 }
@@ -783,6 +783,65 @@ func TestConsentManageDialogSavesGranularChoices(t *testing.T) {
 	}
 	if err := chromedp.Do(ctx, chromedp.Click(`#cookie-consent [data-js-cookie-preferences]`), chromedp.WaitVisible("#cookie-preferences-modal[open]")); err != nil {
 		t.Fatalf("open granular consent dialog: %v", err)
+	}
+	initialFocus, err := chromedp.Run(ctx, chromedp.Evaluate[bool](`(() => {
+		const dialog = document.querySelector('#cookie-preferences-modal');
+		return Boolean(dialog && dialog.matches(':modal') && dialog.contains(document.activeElement));
+	})()`))
+	if err != nil || !initialFocus {
+		t.Fatalf("consent dialog did not take initial focus: focused=%t, error=%v", initialFocus, err)
+	}
+	focusedSave, err := chromedp.Run(ctx, chromedp.Evaluate[bool](`(() => {
+		const save = document.querySelector('#cookie-preferences-save button[type="submit"]');
+		if (!save) return false;
+		save.focus();
+		return document.activeElement === save;
+	})()`))
+	if err != nil {
+		t.Fatalf("focus consent dialog save control: %v", err)
+	}
+	if !focusedSave {
+		t.Fatal("consent dialog save control did not receive focus")
+	}
+	if err := chromedp.Do(ctx, chromedp.KeyEvent(kb.Tab)); err != nil {
+		t.Fatalf("tab forward from the last consent dialog control: %v", err)
+	}
+	forwardTrapped, err := chromedp.Run(ctx, chromedp.Evaluate[bool](`document.querySelector('#cookie-preferences-modal').contains(document.activeElement)`))
+	if err != nil || !forwardTrapped {
+		t.Fatalf("Tab escaped the consent dialog from its last control: focused=%t, error=%v", forwardTrapped, err)
+	}
+	focusedFirst, err := chromedp.Run(ctx, chromedp.Evaluate[bool](`(() => {
+		const first = document.querySelector('#cookie-preferences-modal input[name="consent_preferences"]');
+		if (!first) return false;
+		first.focus();
+		return document.activeElement === first;
+	})()`))
+	if err != nil {
+		t.Fatalf("focus first consent dialog control: %v", err)
+	}
+	if !focusedFirst {
+		t.Fatal("first consent dialog control did not receive focus")
+	}
+	if err := chromedp.Do(ctx, chromedp.KeyEvent(kb.Tab, chromedp.KeyModifiers(chromedp.ModifierShift))); err != nil {
+		t.Fatalf("tab backward from the first consent dialog control: %v", err)
+	}
+	backwardTrapped, err := chromedp.Run(ctx, chromedp.Evaluate[bool](`document.querySelector('#cookie-preferences-modal').contains(document.activeElement)`))
+	if err != nil || !backwardTrapped {
+		t.Fatalf("Shift+Tab escaped the consent dialog from its first control: focused=%t, error=%v", backwardTrapped, err)
+	}
+	if err := chromedp.Do(ctx, chromedp.KeyEvent(kb.Escape)); err != nil {
+		t.Fatalf("close consent dialog with Escape: %v", err)
+	}
+	closedAndRestored, err := chromedp.Run(ctx, chromedp.Evaluate[bool](`(() => {
+		const dialog = document.querySelector('#cookie-preferences-modal');
+		const trigger = document.querySelector('#cookie-consent [data-js-cookie-preferences]');
+		return Boolean(dialog && !dialog.open && trigger && document.activeElement === trigger);
+	})()`))
+	if err != nil || !closedAndRestored {
+		t.Fatalf("Escape did not close consent settings and restore focus: restored=%t, error=%v", closedAndRestored, err)
+	}
+	if err := chromedp.Do(ctx, chromedp.Click(`#cookie-consent [data-js-cookie-preferences]`), chromedp.WaitVisible("#cookie-preferences-modal[open]")); err != nil {
+		t.Fatalf("reopen granular consent dialog: %v", err)
 	}
 	controls, err := chromedp.Run(ctx, chromedp.Evaluate[map[string]bool](`(() => {
 		const dialog = document.querySelector('#cookie-preferences-modal');
@@ -3369,11 +3428,55 @@ func TestBookmarkClearRemovesBrowserLocalData(t *testing.T) {
 	}
 	if err := chromedp.Do(ctx,
 		chromedp.Click(`[data-js-bookmarks-clear]`),
-		chromedp.WaitVisible(`[data-js-bookmark-clear-confirm][open]`),
+		chromedp.WaitVisible(`#bookmark-clear-confirm:popover-open`),
 	); err != nil {
-		t.Fatalf("open bookmark-clear confirmation: %v", err)
+		t.Fatalf("open bookmark-clear popover: %v", err)
 	}
-	if _, err := chromedp.Run(ctx, chromedp.Click(`[data-js-bookmark-clear-confirm] button[value="clear"]`)); err != nil {
+	popoverOpen, err := chromedp.Run(ctx, chromedp.Evaluate[bool](`(() => {
+		const popover = document.querySelector('#bookmark-clear-confirm');
+		const trigger = document.querySelector('[data-js-bookmarks-clear]');
+		return Boolean(popover && popover.matches(':popover-open') && !popover.matches(':modal') && document.activeElement === trigger && getComputedStyle(popover, '::backdrop').backgroundColor === 'rgba(0, 0, 0, 0)');
+	})()`))
+	if err != nil || !popoverOpen {
+		t.Fatalf("bookmark clear did not open as a non-modal popover: open=%t, error=%v", popoverOpen, err)
+	}
+	if err := chromedp.Do(ctx, chromedp.KeyEvent(kb.Escape)); err != nil {
+		t.Fatalf("dismiss bookmark-clear popover with Escape: %v", err)
+	}
+	dismissedWithFocus, err := chromedp.Run(ctx, chromedp.Evaluate[bool](`(() => {
+		const popover = document.querySelector('#bookmark-clear-confirm');
+		const trigger = document.querySelector('[data-js-bookmarks-clear]');
+		return Boolean(popover && !popover.matches(':popover-open') && trigger && document.activeElement === trigger);
+	})()`))
+	if err != nil || !dismissedWithFocus {
+		t.Fatalf("Escape did not dismiss bookmark-clear popover and retain trigger focus: dismissed=%t, error=%v", dismissedWithFocus, err)
+	}
+	if err := chromedp.Do(ctx,
+		chromedp.Click(`[data-js-bookmarks-clear]`),
+		chromedp.WaitVisible(`#bookmark-clear-confirm:popover-open`),
+		chromedp.Click(`#bookmarks-list-heading`),
+		chromedp.Sleep(50*time.Millisecond),
+	); err != nil {
+		t.Fatalf("dismiss bookmark-clear popover by clicking outside: %v", err)
+	}
+	dismissedOutside, err := chromedp.Run(ctx, chromedp.Evaluate[map[string]bool](`(() => {
+		const popover = document.querySelector('#bookmark-clear-confirm');
+		const trigger = document.querySelector('[data-js-bookmarks-clear]');
+		return {
+			closed: Boolean(popover && !popover.matches(':popover-open')),
+			focusReturned: Boolean(trigger && document.activeElement === trigger)
+		};
+	})()`))
+	if err != nil || !dismissedOutside["closed"] || !dismissedOutside["focusReturned"] {
+		t.Fatalf("outside click did not dismiss bookmark-clear popover and restore focus: state=%v, error=%v", dismissedOutside, err)
+	}
+	if err := chromedp.Do(ctx,
+		chromedp.Click(`[data-js-bookmarks-clear]`),
+		chromedp.WaitVisible(`#bookmark-clear-confirm:popover-open`),
+	); err != nil {
+		t.Fatalf("reopen bookmark-clear popover for confirmation: %v", err)
+	}
+	if _, err := chromedp.Run(ctx, chromedp.Click(`[data-js-bookmark-clear-action]`)); err != nil {
 		t.Fatalf("confirm clearing browser-local bookmarks: %v", err)
 	}
 	deadline := time.Now().Add(5 * time.Second)
@@ -3385,6 +3488,10 @@ func TestBookmarkClearRemovesBrowserLocalData(t *testing.T) {
 			return Boolean(list && empty && list.children.length === 0 && !empty.hidden && Array.isArray(bookmarks) && bookmarks.length === 0);
 		})()`))
 		if err == nil && cleared {
+			restored, focusErr := chromedp.Run(ctx, chromedp.Evaluate[bool](`document.activeElement === document.querySelector('[data-js-bookmarks-clear]')`))
+			if focusErr != nil || !restored {
+				t.Fatalf("bookmark clear did not return focus to its trigger: restored=%t, error=%v", restored, focusErr)
+			}
 			return
 		}
 		time.Sleep(50 * time.Millisecond)
@@ -4341,8 +4448,16 @@ func TestBookmarkImportMultipartHTTPFlow(t *testing.T) {
 		if err != nil {
 			t.Fatalf("read bookmark working copy: %v", err)
 		}
-		if !strings.Contains(string(data), `href="/man/linux/1/ls">ls(1) · linux</a>`) || !strings.Contains(string(data), `value="export"`) {
-			t.Fatalf("bookmark working-copy response omitted its row or export form: %s", data[:min(len(data), 1000)])
+		for _, expected := range []string{
+			`href="/man/linux/1/ls">ls(1) · linux</a>`,
+			`value="export"`,
+			`id="bookmark-file-clear-confirm" popover="auto" role="dialog"`,
+			`<input type="hidden" name="action" value="clear">`,
+			`type="submit" popovertarget="bookmark-file-clear-confirm" popovertargetaction="hide"`,
+		} {
+			if !strings.Contains(string(data), expected) {
+				t.Fatalf("bookmark working-copy response omitted native control %q: %s", expected, data[:min(len(data), 1000)])
+			}
 		}
 	})
 }

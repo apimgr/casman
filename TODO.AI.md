@@ -944,8 +944,10 @@ coverage before synchronizing the sitemap and user documentation.
   and routing responses.
   Windows rollback notification context now uses localized email keys for the
   previous version and failure stage, with a Spanish email regression.
-  Remaining audits include other
-  handler/export response strings and complete accessibility acceptance.
+  A targeted audit of handler and export response builders found no remaining
+  untranslated user-facing strings; literals passed through locale resolvers
+  or are fixed protocol/product text under AI.md. Broader runtime response
+  audits and complete accessibility acceptance remain open.
   MCP `tools/list` responses now localize tool descriptions, summary fallbacks,
   and input-schema property descriptions for the request language without
   changing tool schemas used for dispatch. A Spanish regression covers the
@@ -997,6 +999,13 @@ coverage before synchronizing the sitemap and user documentation.
   validation responses now focus the first enabled, visible invalid field;
   browser coverage verifies focus after a real invalid submission and skips a
   hidden invalid control when finding the first field to focus.
+  The cookie-preferences dialog now has browser checks for initial focus,
+  Tab/Shift+Tab containment, Escape, and focus restoration. Bookmark clearing
+  uses the required non-modal light-dismiss popover, with browser checks for
+  Escape, outside-click dismissal, and trigger focus restoration. The focused
+  consent and bookmark browser tests pass. The no-JavaScript bookmark working
+  copy also confirms clear through a native popover and CSRF-protected POST;
+  full browser acceptance remains.
   A build-time regression scans literal Go translation calls and embedded HTML
   template keys for references missing from `en.json`.
   The scanner now also checks literal JavaScript `tr()` calls against the
