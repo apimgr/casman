@@ -677,22 +677,25 @@ window, and an absolute burst ceiling per IP or valid Bearer token. Repeated inv
 counted per IP and lock that IP out for the `auth_failures.window` duration
 after `auth_failures.requests` failures. Windows are seconds.
 
-`server.limits` belongs in `server.d/security.yml`:
+`limit` belongs at the top level of `server.d/security.yml`:
 
 ```yaml
-server:
-  limits:
-    max_body_size: 10MB
-    read_timeout: 30s
-    write_timeout: 30s
-    idle_timeout: 120s
+limit:
+  max_body_size: 10MB
+  max_active_requests: 128
+  read_timeout: 30s
+  write_timeout: 30s
+  idle_timeout: 120s
 ```
 
 Body-size values use byte units (`B`, `KB`, `MB`, `GB`, or `TB`) with 1024-based
 scaling. Missing, malformed, zero, and negative values use the defaults above
-and emit a warning. A valid body-size change applies to new requests on reload.
-Timeout changes replace the active HTTP server over the existing listener and
-gracefully drain existing requests without a restart.
+and emit a warning when explicitly configured. Omit `max_active_requests` to
+use `max(32, min(4096, logical CPUs × 64))`; valid overrides range from 1 to
+65,536. At the active request ceiling, new work receives `503 Service
+Unavailable` and `Retry-After: 1` immediately, without waiting in a queue.
+Changes to any `limit.*` setting gracefully replace the active HTTP server on
+its existing listener and drain existing requests without a restart.
 
 Site-wide announcements are configured in `server.d/web.yml` under
 `web.announcements`. Active messages render above the site header; `start` and

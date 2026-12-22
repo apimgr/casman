@@ -255,53 +255,61 @@ A GET without `query` returns `422 Unprocessable Content` with
 `Content-Type: application/graphql-response+json` and an error stating
 `Missing required query parameter: query`; the response has no `data` field.
 The schema is read-only and exposes these query fields:
+The committed SDL snapshot is generated from the public route registry by running
+`go generate` in `src/graphql` inside the project Docker toolchain.
 
 | Field | Arguments | Result |
 |-------|-----------|--------|
-| `version` | — | Server version string |
-| `apiInfo` | — | API service information and route links |
+| `get` | — | API service information and route links; release maps are key/value entries |
 | `homepage` | — | Localized homepage response with title, description, actions, and sections |
 | `health` | — | Public health response |
-| `serverAbout` | — | Public service information |
-| `serverPrivacy` | — | Public privacy and data-use information |
-| `contactForm` | `type: String`, `securityID: String` | Public contact-form descriptors for the selected report type |
-| `dpo` | — | Public data-protection contact information |
-| `help` | — | Localized help content and registered help-page links |
-| `mcpHelp` | — | MCP endpoint, authentication, and tool guidance |
-| `terms` | — | Public terms of service |
-| `securityInfo` | — | Public security contact and disclosure information |
-| `securityPolicy` | — | Public vulnerability-disclosure policy |
-| `securityThanks` | — | Public researcher acknowledgments |
-| `serverPage` | `path: String!` | Public server-page content and sections |
-| `manPage` | `name: String!`, optional `section`, `platform`, and `language` | Man-page formats, timestamps, references, and source URL, revision, and license metadata |
-| `search` | `query: String!`, optional `section`, `platform`, `page` (default `1`), `limit` (default `20`) | Search metadata and matching pages |
-| `browse` | optional `section`, `platform`, and `page` (default `1`) | Paginated catalog summaries and available section/platform filters |
+| `stats` | — | Catalog totals and per-section/platform counts; dynamic maps are key/value entries |
+| `browse` | optional `page` | Paginated catalog summaries and available section/platform filters |
+| `browseSection` | `section: String!`, optional `page` | Manual pages in the requested section |
+| `browseOS` | `os: String!`, optional `page` | Manual pages for the requested platform |
 | `sections` | — | Catalog sections and counts |
 | `platforms` | — | Catalog platforms and counts |
 | `languages` | — | Stored language coverage and page counts |
 | `popular` | — | Most-viewed page summaries |
-| `compare` | `name: String!`, optional `section` | Cross-platform page comparison |
-| `autocomplete` | `query: String!` | Matching page summaries |
-| `suggest` | `query: String!` | Related page summaries |
-| `tldr` | `name: String!`, optional `section` | Stored quick summary and examples |
+| `manName` | `name: String!` | Best matching manual page |
+| `manSectionName` | `section: String!`, `name: String!` | Manual page in a section |
+| `manOsSectionName` | `os: String!`, `section: String!`, `name: String!` | Manual page for a platform and section |
+| `manLangOsSectionName` | `lang: String!`, `os: String!`, `section: String!`, `name: String!` | Exact translated manual page |
+| `search` | `q: String!`, optional `section`, `platform`, `page`, `limit` | Search metadata and matching pages |
+| `apropos` | `q: String!` | Description search results |
+| `autocomplete` | `q: String!` | Matching page summaries |
+| `suggest` | `q: String!` | Related page summaries |
+| `compareName` | `name: String!`, optional `section` | Cross-platform page comparison |
+| `compareSectionName` | `section: String!`, `name: String!` | Section-scoped page comparison |
+| `whatisName` | `name: String!` | One-line descriptions |
+| `tldrName` | `name: String!` | Stored quick summary and examples |
 | `exportFormats` | — | Supported export formats |
-| `stats` | — | Catalog totals and per-section/platform counts |
-| `whatis` | `name: String!` | One-line descriptions |
-| `apropos` | `query: String!` | Description search results |
+| `serverSecurityPolicy` | — | Public vulnerability-disclosure policy |
+| `serverAbout` | — | Public service information |
+| `serverPrivacy` | — | Public privacy and data-use information |
+| `serverDpo` | — | Public data-protection contact information |
+| `serverHelp` | — | Localized help content and registered help-page links |
+| `serverHelpMcp` | — | MCP endpoint, authentication, and tool guidance |
+| `serverTerms` | — | Public terms of service |
+| `serverSecurity` | — | Public security contact and disclosure information |
+| `serverSecurityThanks` | — | Public researcher acknowledgments |
 
 ### Example Query
 
 ```graphql
 query {
-  browse(section: "1", platform: "linux", page: 1)
-  manPage(name: "ls", section: "1") {
+  browseSection(section: "1", page: 1) {
+    page
+    pages { name section platform }
+  }
+  manName(name: "ls") {
     name
     section
     title
     synopsis
     description
   }
-  serverPage(path: "about") {
+  serverAbout {
     title
     heading
     content

@@ -492,7 +492,7 @@ along with GraphQL type, field, and argument descriptions, use that language too
 
 ### Homepage
 
-- Title: `casman`
+- Title: Search manual pages.
 - Description: Browse and search the Unix manual page catalog.
 - Actions: none.
 - Lead component: `search-form`, a GET form that searches the catalog without JavaScript.
