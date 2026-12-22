@@ -3836,8 +3836,7 @@ func (s *Server) RunContextReady(ctx context.Context, listener net.Listener, rea
 	if ctx == nil {
 		return fmt.Errorf("server context is required")
 	}
-	injectedListener := listener != nil
-	if os.Geteuid() == 0 && s.startup == nil && !injectedListener {
+	if os.Geteuid() == 0 && s.startup == nil {
 		return fmt.Errorf("root startup requires a prepared startup plan before full configuration is loaded")
 	}
 	if s.provisioner != nil && listener != nil {

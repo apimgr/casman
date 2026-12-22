@@ -33,8 +33,17 @@ func TestRunContextRejectsUnpreparedRootStartup(t *testing.T) {
 	if os.Geteuid() != 0 {
 		t.Skip("root startup guard applies only to privileged processes")
 	}
+	listener, listenErr := net.Listen("tcp", "127.0.0.1:0")
+	if listenErr != nil {
+		t.Fatal(listenErr)
+	}
+	defer func() {
+		if err := listener.Close(); err != nil {
+			t.Errorf("close listener: %v", err)
+		}
+	}()
 	server := &Server{cfg: &config.Config{}}
-	err := server.RunContext(context.Background(), nil)
+	err := server.RunContext(context.Background(), listener)
 	if err == nil || !strings.Contains(err.Error(), "prepared startup plan") {
 		t.Fatalf("RunContext error = %v, want an early startup-plan error", err)
 	}

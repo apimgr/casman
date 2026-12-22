@@ -45,7 +45,7 @@ func RunWithStartup(ctx context.Context, cfg *config.Config, listener net.Listen
 	if startup != nil {
 		defer startup.Close()
 	}
-	if os.Geteuid() == 0 && startup == nil && listener == nil {
+	if os.Geteuid() == 0 && startup == nil {
 		return errors.New("root startup requires a prepared startup plan before full configuration is loaded")
 	}
 	if !startupDaemonCheckComplete(cfg) && shouldDaemonize(cfg) {

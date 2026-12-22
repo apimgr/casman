@@ -15,6 +15,9 @@ import (
 )
 
 func TestRunWithListenerServesAndStopsOnContextCancel(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root listener startup requires a prepared startup plan")
+	}
 	configDir := t.TempDir()
 	dataDir := t.TempDir()
 	secrets := fmt.Sprintf(`server:
@@ -100,7 +103,16 @@ func TestRunWithStartupRejectsUnpreparedRootStartup(t *testing.T) {
 	if os.Geteuid() != 0 {
 		t.Skip("root startup guard applies only to privileged processes")
 	}
-	err := RunWithStartup(context.Background(), &config.Config{}, nil, nil, nil)
+	listener, listenErr := net.Listen("tcp", "127.0.0.1:0")
+	if listenErr != nil {
+		t.Fatal(listenErr)
+	}
+	defer func() {
+		if err := listener.Close(); err != nil {
+			t.Errorf("close listener: %v", err)
+		}
+	}()
+	err := RunWithStartup(context.Background(), &config.Config{}, listener, nil, nil)
 	if err == nil || !strings.Contains(err.Error(), "prepared startup plan") {
 		t.Fatalf("RunWithStartup error = %v, want an early startup-plan error", err)
 	}

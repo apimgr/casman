@@ -639,6 +639,9 @@ func TestApplyConfigReloadRestartsTorForChangedSettings(t *testing.T) {
 }
 
 func TestGracefulTimeoutReloadKeepsHTTPListenerAvailable(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root listener startup requires a prepared startup plan")
+	}
 	cfg := &config.Config{}
 	cfg.Server.Limits = config.ServerLimitsConfig{ReadTimeout: "30s", WriteTimeout: "30s", IdleTimeout: "120s"}
 	s := &Server{cfg: cfg, router: chi.NewRouter()}
