@@ -1237,5 +1237,10 @@ coverage before synchronizing the sitemap and user documentation.
   Continue the remaining human-facing
   string audit and
   accessibility acceptance.
+  The operator-only `/debug/components` gallery now resolves its visible
+  labels, accessible names, form samples, and generated size/state labels from
+  the shared six-locale catalogue. Generated phrases use translated templates,
+  and the gallery's example counts use locale-aware digits. Spanish and Arabic
+  regressions cover localized labels and reject English gallery leakage.
   Relevant files: `src/common/i18n/`, `src/server/`, `src/client/`,
   `src/graphql/`, `src/config/`, `docs/`, `README.md`.

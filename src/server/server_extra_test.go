@@ -19,6 +19,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	_ "modernc.org/sqlite"
 
+	"github.com/apimgr/casman/src/common/i18n"
 	"github.com/apimgr/casman/src/config"
 	"github.com/apimgr/casman/src/graphql"
 	"github.com/apimgr/casman/src/metrics"
@@ -1073,6 +1074,75 @@ func TestDebugRoutesRequireOperatorTokenAndExposeDiagnostics(t *testing.T) {
 	router.ServeHTTP(wrong, request)
 	if wrong.Code != http.StatusUnauthorized {
 		t.Fatalf("wrong operator token status = %d, want 401", wrong.Code)
+	}
+}
+
+func TestDebugComponentsLocalizesGalleryText(t *testing.T) {
+	s := newRoutableServer(t)
+	s.cfg.RuntimeOverrides = map[string]interface{}{"debug.enabled": true}
+	s.cfg.Server.Debug.RuntimeEndpoints = true
+	s.handlers.ConfigureOperatorToken("operator-secret")
+	router := s.setupRouter()
+	for _, test := range []struct {
+		language string
+		want     []string
+		unwanted []string
+	}{
+		{
+			language: "es",
+			want:     []string{"Galería de componentes", "Botones", "Interruptor Mediano encendido", "Buscar páginas del manual"},
+			unwanted: []string{"Component gallery", "Buttons", "Search man pages", "Medium interaction states"},
+		},
+		{
+			language: "ar",
+			want:     []string{"معرض المكونات", "الأزرار", "مفتاح متوسط يعمل", "ابحث في صفحات الدليل"},
+			unwanted: []string{"Component gallery", "Buttons", "Search man pages", "Medium interaction states"},
+		},
+	} {
+		request := httptest.NewRequest(http.MethodGet, "/debug/components?lang="+test.language, nil)
+		request.Header.Set("Authorization", "Bearer operator-secret")
+		response := httptest.NewRecorder()
+		router.ServeHTTP(response, request)
+		if response.Code != http.StatusOK {
+			t.Fatalf("GET /debug/components?lang=%s status = %d, want 200", test.language, response.Code)
+		}
+		body := response.Body.String()
+		for _, phrase := range test.want {
+			if !strings.Contains(body, phrase) {
+				t.Errorf("%s gallery is missing translated phrase %q", test.language, phrase)
+			}
+		}
+		for _, phrase := range test.unwanted {
+			if strings.Contains(body, phrase) {
+				t.Errorf("%s gallery contains untranslated phrase %q", test.language, phrase)
+			}
+		}
+		for source, key := range debugGalleryLabels {
+			translated := i18n.Translate(test.language, "debug_gallery."+key)
+			bodyWithoutTranslated := strings.ReplaceAll(body, translated, "")
+			if translated != source && strings.Contains(bodyWithoutTranslated, source) {
+				t.Errorf("%s gallery contains untranslated label %q", test.language, source)
+			}
+		}
+		generated := []string{"Page 1", "Linux · section 1", "1,234", "56,789", "40%", "Select Medium read-only"}
+		for _, size := range []string{"Medium", "Small", "Large", "Extra large"} {
+			for _, state := range []string{"interaction states", "disabled", "pressed", "unpressed", "off and focus", "on", "off and disabled", "on and disabled", "default tile", "selected"} {
+				generated = append(generated, size+" "+state)
+			}
+		}
+		for _, control := range []string{"Text input", "Select", "Textarea"} {
+			for _, size := range []string{"md", "sm", "lg"} {
+				for _, state := range []string{"default", "invalid", "disabled", "read-only"} {
+					generated = append(generated, control+" "+size+" "+state)
+				}
+				generated = append(generated, control+" "+size+" focus and hover")
+			}
+		}
+		for _, source := range generated {
+			if strings.Contains(body, source) {
+				t.Errorf("%s gallery contains untranslated generated label %q", test.language, source)
+			}
+		}
 	}
 }
 

@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"sort"
 	"strings"
 
 	"github.com/apimgr/casman/src/common/i18n"
@@ -246,7 +247,8 @@ func (s *Server) debugComponents(w http.ResponseWriter, r *http.Request) {
 <form class="theme-toggle-form" action="/server/preferences" method="get"><button class="theme-button" type="submit" name="theme" value="light">Light theme</button><button class="theme-button" type="submit" name="theme" value="dark">Dark theme</button></form>
 </div></section>
 %s
-</main>%s</body></html>`, html.EscapeString(lang), theme, theme, direction, renderGalleryControlMatrix(), debugAppScript(lang))
+</main>%s</body></html>`, html.EscapeString(lang), theme, theme, direction, renderGalleryControlMatrix(lang), debugAppScript(lang))
+	markup = localizeDebugGallery(markup, lang)
 	page := template.AddSubmitLoadingLabels([]byte(markup))
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write(page)
@@ -256,16 +258,16 @@ func debugAppScript(lang string) string {
 	return `<script defer src="/static/js/app.js" data-baseurl="/" data-messages="` + html.EscapeString(template.FrontendMessages(lang)) + `"></script>`
 }
 
-func renderGalleryControlMatrix() string {
+func renderGalleryControlMatrix(lang string) string {
 	var markup strings.Builder
-	markup.WriteString(`<section class="section-card"><h2>Input, select, and textarea size/state matrix</h2><div class="grid">`)
+	markup.WriteString(`<section class="section-card"><h2>` + galleryText(lang, "matrix_title") + `</h2><div class="grid">`)
 	for _, control := range []struct {
 		name  string
 		label string
 	}{
-		{name: "input", label: "Text input"},
-		{name: "select", label: "Select"},
-		{name: "textarea", label: "Textarea"},
+		{name: "input", label: galleryText(lang, "text_input")},
+		{name: "select", label: galleryText(lang, "select")},
+		{name: "textarea", label: galleryText(lang, "textarea")},
 	} {
 		for _, size := range []string{"md", "sm", "lg"} {
 			className := "input"
@@ -275,7 +277,7 @@ func renderGalleryControlMatrix() string {
 			for _, state := range []string{"default", "invalid", "disabled", "readonly"} {
 				if control.name == "select" && state == "readonly" {
 					id := control.name + "-" + size + "-" + state
-					fmt.Fprintf(&markup, `<div class="form-group"><span class="form-group-label" id="%s-label">Select %s read-only</span><span class="%s" role="combobox" aria-labelledby="%s-label" aria-readonly="true" aria-expanded="false" tabindex="0" data-gallery-focus data-gallery-control="%s">Read-only option</span></div>`, id, size, className, id, id)
+					fmt.Fprintf(&markup, `<div class="form-group"><span class="form-group-label" id="%s-label">%s</span><span class="%s" role="combobox" aria-labelledby="%s-label" aria-readonly="true" aria-expanded="false" tabindex="0" data-gallery-focus data-gallery-control="%s">%s</span></div>`, id, galleryFormat(lang, "matrix_readonly", map[string]string{"control": galleryText(lang, "select"), "size": gallerySize(lang, size)}), className, id, id, galleryText(lang, "readonly_option"))
 					continue
 				}
 				id := control.name + "-" + size + "-" + state
@@ -284,7 +286,7 @@ func renderGalleryControlMatrix() string {
 					groupClass += " form-group--error"
 				}
 				fmt.Fprintf(&markup, `<label class="%s"><span class="form-group-label">`, groupClass)
-				markup.WriteString(control.label + " " + size + " " + state)
+				markup.WriteString(galleryFormat(lang, "matrix_control_state", map[string]string{"control": control.label, "size": gallerySize(lang, size), "state": galleryText(lang, "state_"+state)}))
 				markup.WriteString(`</span>`)
 				stateAttrs := ""
 				switch state {
@@ -297,30 +299,127 @@ func renderGalleryControlMatrix() string {
 				}
 				switch control.name {
 				case "input":
-					fmt.Fprintf(&markup, `<input class="%s" type="text" value="Sample value" data-gallery-control="%s"%s>`, className, id, stateAttrs)
+					fmt.Fprintf(&markup, `<input class="%s" type="text" value="%s" data-gallery-control="%s"%s>`, className, galleryText(lang, "sample_value"), id, stateAttrs)
 				case "select":
-					fmt.Fprintf(&markup, `<select class="%s" data-gallery-control="%s"%s><option>Sample option</option></select>`, className, id, stateAttrs)
+					fmt.Fprintf(&markup, `<select class="%s" data-gallery-control="%s"%s><option>%s</option></select>`, className, id, stateAttrs, galleryText(lang, "sample_option"))
 				case "textarea":
-					fmt.Fprintf(&markup, `<textarea class="%s" data-gallery-control="%s"%s>Sample text</textarea>`, className, id, stateAttrs)
+					fmt.Fprintf(&markup, `<textarea class="%s" data-gallery-control="%s"%s>%s</textarea>`, className, id, stateAttrs, galleryText(lang, "sample_text"))
 				}
 				if state == "invalid" {
-					message := "Correct this value."
+					message := galleryText(lang, "correct_value")
 					if control.name == "select" {
-						message = "Choose a valid option."
+						message = galleryText(lang, "choose_valid_option")
 					}
 					fmt.Fprintf(&markup, `<span class="form-group-error" id="%s-error">%s</span>`, id, message)
 				}
 				markup.WriteString(`</label>`)
 			}
 			if control.name == "select" {
-				fmt.Fprintf(&markup, `<label class="form-group"><span class="form-group-label">Select %s focus and hover</span><select class="%s" data-gallery-control-interaction="select-%s" data-gallery-focus><option>Focus and hover option</option></select></label>`, size, className, size)
+				fmt.Fprintf(&markup, `<label class="form-group"><span class="form-group-label">%s</span><select class="%s" data-gallery-control-interaction="select-%s" data-gallery-focus><option>%s</option></select></label>`, galleryFormat(lang, "matrix_focus_hover", map[string]string{"control": control.label, "size": gallerySize(lang, size)}), className, size, galleryText(lang, "focus_hover_option"))
 			} else {
-				fmt.Fprintf(&markup, `<label class="form-group"><span class="form-group-label">%s %s focus and hover</span><%s class="%s" data-gallery-control-interaction="%s-%s" data-gallery-focus>Focus and hover value</%s></label>`, control.label, size, control.name, className, control.name, size, control.name)
+				fmt.Fprintf(&markup, `<label class="form-group"><span class="form-group-label">%s</span><%s class="%s" data-gallery-control-interaction="%s-%s" data-gallery-focus>%s</%s></label>`, galleryFormat(lang, "matrix_focus_hover", map[string]string{"control": control.label, "size": gallerySize(lang, size)}), control.name, className, control.name, size, galleryText(lang, "focus_hover_value"), control.name)
 			}
 		}
 	}
 	markup.WriteString(`</div></section>`)
 	return markup.String()
+}
+
+func gallerySize(lang, size string) string {
+	key := map[string]string{"md": "size_medium", "sm": "size_small", "lg": "size_large", "xl": "size_extra_large"}[size]
+	if key == "" {
+		return size
+	}
+	return i18n.Translate(lang, "debug_gallery."+key)
+}
+
+func galleryFormat(lang, key string, values map[string]string) string {
+	return html.EscapeString(i18n.TranslateFormat(lang, "debug_gallery.templates."+key, values))
+}
+
+func galleryText(lang, key string) string {
+	return html.EscapeString(i18n.Translate(lang, "debug_gallery."+key))
+}
+
+var debugGalleryLabels = map[string]string{
+	"Component gallery": "component_gallery", "Skip to content": "skip_to_content", "Gallery appearance": "gallery_appearance",
+	"Light LTR": "light_ltr", "Dark LTR": "dark_ltr", "Light RTL": "light_rtl", "Dark RTL": "dark_rtl", "Automatic": "automatic",
+	"Buttons": "buttons", "Primary": "primary", "Secondary": "secondary", "Danger": "danger", "Ghost": "ghost", "Icon button": "icon_button",
+	"Unavailable in this fixture": "unavailable_fixture", "Disabled": "disabled", "Saving…": "saving", "Pressed": "pressed", "Unpressed": "unpressed", "Block": "block",
+	"Button size state matrix": "button_size_state_matrix", "Links": "links", "Default and interaction states": "default_interaction_states", "Current page": "current_page",
+	"Inputs and form groups": "inputs_form_groups", "Text input": "text_input", "Small input": "small_input", "Large input": "large_input", "Select": "select", "Textarea": "textarea",
+	"Default": "default", "Default option": "default_option", "Invalid": "invalid", "Correct this value.": "correct_value", "Valid": "valid", "This value is valid.": "valid_value",
+	"Read only": "read_only", "Help text": "help_text", "Helpful field instructions.": "helpful_field_instructions", "Toggles, checks, radios": "toggles_checks_radios",
+	"Unchecked": "unchecked", "Checked": "checked", "Indeterminate": "indeterminate", "Radio unchecked and focus": "radio_unchecked_focus", "Radio checked": "radio_checked",
+	"Radio disabled and unchecked": "radio_disabled_unchecked", "Radio disabled and checked": "radio_disabled_checked", "Checkbox disabled and checked": "checkbox_disabled_checked",
+	"Checkbox disabled and unchecked": "checkbox_disabled_unchecked", "Tiles": "tiles", "Tile selected and disabled size matrix": "tile_state_matrix", "Badges and status": "badges_status",
+	"OK": "ok", "Warning": "warning", "Error": "error", "Information": "information", "Neutral": "neutral", "Production": "production", "Development": "development", "Debug": "debug",
+	"Success": "success", "Unknown": "unknown", "Alerts and toasts": "alerts_toasts", "Informational message.": "informational_message", "Successful message.": "successful_message",
+	"Warning message.": "warning_message", "Error message.": "error_message", "Success toast": "success_toast", "Information toast": "information_toast", "Warning toast": "warning_toast",
+	"Closing error toast": "closing_error_toast", "Close": "close", "Dialogs and popovers": "dialogs_popovers", "Open dialog": "open_dialog", "Dialog content and backdrop fixture.": "dialog_fixture",
+	"Cancel": "cancel", "Save": "save", "Open popover": "open_popover", "Popover content": "popover_content", "Dialog closing preview": "dialog_closing_preview",
+	"Popover closing preview": "popover_closing_preview", "Open the dialog and popover to inspect their native modal and open states; the faded panels preview their closing appearance.": "dialog_popover_instructions",
+	"Tables": "tables", "Empty table": "empty_table", "Name": "name", "State": "state", "No rows are available.": "no_rows", "One row": "one_row", "First item": "first_item",
+	"Ready": "ready", "Many rows": "many_rows", "Second item": "second_item", "Pending": "pending", "Third item": "third_item", "Complete": "complete",
+	"Navigation, header, footer": "navigation_header_footer", "Example": "example", "Current": "current", "Browse": "browse", "Menu": "menu", "Drawer": "drawer", "Home": "home",
+	"Brand": "brand", "About": "about", "Footer": "footer", "Hub, info, empty, banner, icons": "hub_info_empty_banner_icons", "Explore the catalog.": "explore_catalog",
+	"Version": "version", "No results": "no_results", "Try another search.": "try_another_search", "Information banner": "information_banner", "Warning banner": "warning_banner",
+	"Error banner": "error_banner", "Success banner": "success_banner", "Dismiss": "dismiss", "Search, results and pagination": "search_results_pagination", "Search man pages": "search_man_pages",
+	"Enter a command or keyword": "search_placeholder", "Searching...": "searching", "Any section": "any_section", "List directory contents.": "list_directory_contents", "Open page": "open_page",
+	"Previous": "previous", "Feature components": "feature_components", "Cookie preferences": "cookie_preferences", "Choose whether optional preferences may be stored.": "cookie_message",
+	"Privacy policy": "privacy_policy", "Decline": "decline", "Accept": "accept", "Operational": "operational", "Degraded": "degraded", "Unavailable": "unavailable",
+	"Service is operational": "service_operational", "Loading": "loading", "Copy node address": "copy_node_address", "Copy": "copy", "Pages": "pages", "Requests": "requests",
+	"Search enabled": "search_enabled", "Optional export disabled": "optional_export_disabled", "Notifications": "notifications", "Operator": "operator", "Preferences": "preferences",
+	"Operator navigation": "operator_navigation", "Overview": "overview", "Operator tools": "operator_tools", "Light theme": "light_theme", "Dark theme": "dark_theme",
+	"Status states": "status_states", "Search results": "search_results", "Remove recent search": "remove_recent_search", "Search": "search", "Section": "section",
+		"Example text": "example_text", "Sample value": "sample_value", "Sample option": "sample_option", "Sample text": "sample_text", "OP": "operator_abbr",
+}
+
+func localizeDebugGallery(markup, lang string) string {
+	pairs := make([]string, 0, len(debugGalleryLabels)*2+96)
+	for source, key := range debugGalleryLabels {
+		pairs = append(pairs, source, html.EscapeString(i18n.Translate(lang, "debug_gallery."+key)))
+	}
+	for _, size := range []struct{ code, source string }{{"md", "Medium"}, {"sm", "Small"}, {"lg", "Large"}, {"xl", "Extra large"}} {
+		translatedSize := gallerySize(lang, size.code)
+		pairs = append(pairs, size.source, html.EscapeString(translatedSize))
+		for _, state := range []struct{ source, key string }{{"interaction states", "interaction_states"}, {"disabled", "size_disabled"}, {"pressed", "size_pressed"}, {"unpressed", "size_unpressed"}} {
+			pairs = append(pairs, size.source+" "+state.source, html.EscapeString(galleryFormat(lang, state.key, map[string]string{"size": translatedSize})))
+		}
+		for _, state := range []struct{ source, key string }{{"off and focus", "toggle_off_focus"}, {"on", "toggle_on"}, {"off and disabled", "toggle_off_disabled"}, {"on and disabled", "toggle_on_disabled"}} {
+			pairs = append(pairs, size.source+" "+state.source, html.EscapeString(galleryFormat(lang, state.key, map[string]string{"size": translatedSize})))
+		}
+		for _, state := range []struct{ source, key string }{{"default tile", "tile_default"}, {"selected", "tile_selected"}} {
+			pairs = append(pairs, size.source+" "+state.source, html.EscapeString(galleryFormat(lang, state.key, map[string]string{"size": translatedSize})))
+		}
+	}
+	pairs = append(pairs,
+		"Page 1", html.EscapeString(galleryFormat(lang, "page", map[string]string{"page": i18n.FormatInteger(1, lang)})),
+		"Linux · section 1", html.EscapeString(galleryFormat(lang, "sample_page_meta", map[string]string{"platform": "Linux", "section": i18n.FormatInteger(1, lang)})),
+		"1,234", i18n.FormatInteger(1234, lang),
+		"56,789", i18n.FormatInteger(56789, lang),
+		"40%", i18n.FormatPercent(0.4, lang),
+		"recent", html.EscapeString(i18n.Translate(lang, "debug_gallery.recent")),
+	)
+	ordered := make([]int, len(pairs)/2)
+	for i := range ordered {
+		ordered[i] = i
+	}
+	sort.Slice(ordered, func(i, j int) bool {
+		left, right := pairs[ordered[i]*2], pairs[ordered[j]*2]
+		if len(left) != len(right) {
+			return len(left) > len(right)
+		}
+		return left < right
+	})
+	orderedPairs := make([]string, 0, len(pairs))
+	for _, index := range ordered {
+		orderedPairs = append(orderedPairs, pairs[index*2], pairs[index*2+1])
+	}
+	localized := strings.NewReplacer(orderedPairs...).Replace(markup)
+	localized = strings.Replace(localized, `<span class="pagination-link" aria-current="page">1</span>`, `<span class="pagination-link" aria-current="page">`+i18n.FormatInteger(1, lang)+`</span>`, 1)
+	localized = strings.Replace(localized, `<a class="pagination-link" href="/search?q=ls&amp;page=2">2</a>`, `<a class="pagination-link" href="/search?q=ls&amp;page=2">`+i18n.FormatInteger(2, lang)+`</a>`, 1)
+	return localized
 }
 
 func writeDebugJSON(w http.ResponseWriter, status int, value any) {
