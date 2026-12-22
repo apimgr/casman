@@ -993,8 +993,11 @@ coverage before synchronizing the sitemap and user documentation.
   Docker subnet conflicts while retaining the existing default. The full
   wrapped `./tests/e2e.sh` suite passed on 2026-12-22. Focused browser tests
   also run axe WCAG 2.1 A/AA checks on the open cookie-preferences dialog and
-  invalid contact form; both passed. Manual WAVE, Lighthouse, NVDA/VoiceOver,
-  and remaining page-state acceptance remain open.
+  invalid contact form; both passed. Every PART 16 browser-review route also
+  passed axe WCAG 2.1 A/AA checks at a 390px mobile viewport in all six
+  registered languages, with matching document language and direction, on
+  2026-12-22. Manual WAVE, Lighthouse, NVDA/VoiceOver, and remaining
+  page-state acceptance remain open.
   Section and platform catalogue names/descriptions now resolve through the
   request language for REST metadata, browse/search pages, GraphQL queries, and
   visible-catalogue metadata. Client configuration diagnostics for invalid

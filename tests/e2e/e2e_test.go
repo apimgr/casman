@@ -173,6 +173,14 @@ func assertAxeWCAG21AA(t *testing.T, ctx context.Context, state string) {
 	}
 }
 
+var part16BrowserReviewRoutes = []string{
+	"/", "/browse", "/search?q=ls", "/search?q=casman-e2e-no-matches", "/man/ls", "/compare/ls", "/whatis/ls", "/apropos?q=files", "/apropos?q=casman-e2e-no-matches",
+	"/server/about", "/server/dpo", "/server/privacy", "/server/contact", "/server/help",
+	"/server/help/mcp", "/server/terms", "/server/security", "/server/security/policy",
+	"/server/security/thanks", "/server/security/report/sec_0000000000000000?token=invalid", "/server/preferences", "/server/preferences/sync", "/server/preferences/tokens", "/server/preferences/bookmarks", "/server/healthz", "/healthz",
+	"/server/docs/swagger", "/server/docs/graphql", "/__e2e_missing_page__", "/debug/error500",
+}
+
 func TestMain(m *testing.M) {
 	binary := os.Getenv("CASMAN_E2E_BINARY")
 	artifactDir = os.Getenv("CASMAN_E2E_ARTIFACT_DIR")
@@ -4516,13 +4524,7 @@ func TestPart16BrowserReviewMatrix(t *testing.T) {
 			}
 		}
 	}()
-	pages := []string{
-		"/", "/browse", "/search?q=ls", "/search?q=casman-e2e-no-matches", "/man/ls", "/compare/ls", "/whatis/ls", "/apropos?q=files", "/apropos?q=casman-e2e-no-matches",
-		"/server/about", "/server/dpo", "/server/privacy", "/server/contact", "/server/help",
-		"/server/help/mcp", "/server/terms", "/server/security", "/server/security/policy",
-		"/server/security/thanks", "/server/security/report/sec_0000000000000000?token=invalid", "/server/preferences", "/server/preferences/sync", "/server/preferences/tokens", "/server/preferences/bookmarks", "/server/healthz", "/healthz",
-		"/server/docs/swagger", "/server/docs/graphql", "/__e2e_missing_page__", "/debug/error500",
-	}
+	pages := append([]string(nil), part16BrowserReviewRoutes...)
 	if routeFilter := os.Getenv("CASMAN_E2E_MATRIX_ROUTE"); routeFilter != "" {
 		pages = []string{routeFilter}
 	}
@@ -4805,6 +4807,42 @@ func TestPart16BrowserReviewMatrix(t *testing.T) {
 		t.Errorf("browser console reported errors or warnings during the page matrix: %v", consoleWarnings)
 	}
 	consoleMu.Unlock()
+}
+
+func TestPart30AllLocalesHaveAccessiblePublicPages(t *testing.T) {
+	ctx, cancel := newBrowserWithTimeout(t, false, 10*time.Minute)
+	defer cancel()
+	if err := browserCDPCall(ctx, network.SetExtraHTTPHeaders, network.SetExtraHTTPHeadersParams{Headers: network.Headers{"Authorization": "Bearer " + operatorToken}}); err != nil {
+		t.Fatalf("set operator credentials for locale accessibility matrix: %v", err)
+	}
+	if _, err := chromedp.Run(ctx, chromedp.EmulateViewport(390, 844)); err != nil {
+		t.Fatalf("set mobile viewport for locale accessibility matrix: %v", err)
+	}
+	for _, locale := range i18n.Languages() {
+		for _, route := range part16BrowserReviewRoutes {
+			if _, err := chromedp.Run(ctx, chromedp.Navigate(matrixRouteURL(route, "light", locale.Code))); err != nil {
+				t.Errorf("navigate %s in %s: %v", route, locale.Code, err)
+				continue
+			}
+			if _, err := chromedp.Run(ctx, chromedp.WaitReady("body")); err != nil {
+				t.Errorf("wait for %s in %s: %v", route, locale.Code, err)
+				continue
+			}
+			document, err := chromedp.Run(ctx, chromedp.Evaluate[struct {
+				Lang string `json:"lang"`
+				Dir  string `json:"dir"`
+			}](`(() => ({lang: document.documentElement.lang, dir: document.documentElement.dir}))()`))
+			if err != nil {
+				t.Errorf("read document language for %s in %s: %v", route, locale.Code, err)
+				continue
+			}
+			if document.Lang != locale.Code || document.Dir != locale.Direction {
+				t.Errorf("document language for %s = %s/%s, want %s/%s", route, document.Lang, document.Dir, locale.Code, locale.Direction)
+				continue
+			}
+			assertAxeWCAG21AA(t, ctx, route+" ("+locale.Code+")")
+		}
+	}
 }
 
 func browserCDPCall[P, R any](ctx context.Context, command cdp.Command[P, R], params P) error {
