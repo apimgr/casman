@@ -23,10 +23,7 @@ func BuildEPUB(doc *Document) ([]byte, error) {
 	if doc == nil {
 		return nil, fmt.Errorf("build EPUB: document is nil")
 	}
-	language := strings.TrimSpace(doc.Language)
-	if language == "" {
-		language = "en"
-	}
+	language := epubDocumentLanguage(doc)
 	identifier := epubIdentifier(doc)
 	var output bytes.Buffer
 	archive := zip.NewWriter(&output)
@@ -36,7 +33,7 @@ func BuildEPUB(doc *Document) ([]byte, error) {
 	if err := writeEPUBEntry(archive, "META-INF/container.xml", epubContainer, zip.Deflate); err != nil {
 		return nil, err
 	}
-	if err := writeEPUBEntry(archive, "EPUB/nav.xhtml", epubNavigation(doc), zip.Deflate); err != nil {
+	if err := writeEPUBEntry(archive, "EPUB/nav.xhtml", epubNavigation(doc, language), zip.Deflate); err != nil {
 		return nil, err
 	}
 	for index, page := range doc.Pages {
@@ -76,7 +73,7 @@ func epubIdentifier(doc *Document) string {
 	return "urn:sha256:" + hex.EncodeToString(digest[:])
 }
 
-func epubNavigation(doc *Document) string {
+func epubNavigation(doc *Document, language string) string {
 	var items strings.Builder
 	for index, page := range doc.Pages {
 		if page == nil {
@@ -85,8 +82,25 @@ func epubNavigation(doc *Document) string {
 		label := fmt.Sprintf("%s(%s)", page.Name, page.Section)
 		_, _ = fmt.Fprintf(&items, `<li><a href="page-%d.xhtml">%s</a></li>`, index+1, htmlstd.EscapeString(label))
 	}
+	language = epubLanguage(language)
 	return `<?xml version="1.0" encoding="UTF-8"?>` +
-		`<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops" lang="` + htmlstd.EscapeString(epubLanguage(doc.Language)) + `" xml:lang="` + htmlstd.EscapeString(epubLanguage(doc.Language)) + `"><head><title>` + htmlstd.EscapeString(doc.Title) + `</title></head><body><nav epub:type="toc" id="toc"><h1>` + htmlstd.EscapeString(i18n.Translate(doc.Language, "server_ui.bookmarks_bundle_contents")) + `</h1><ol>` + items.String() + `</ol></nav></body></html>`
+		`<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops" lang="` + htmlstd.EscapeString(language) + `" xml:lang="` + htmlstd.EscapeString(language) + `"><head><title>` + htmlstd.EscapeString(doc.Title) + `</title></head><body><nav epub:type="toc" id="toc"><h1>` + htmlstd.EscapeString(i18n.Translate(language, "server_ui.bookmarks_bundle_contents")) + `</h1><ol>` + items.String() + `</ol></nav></body></html>`
+}
+
+func epubDocumentLanguage(doc *Document) string {
+	if doc == nil {
+		return "en"
+	}
+	language := strings.TrimSpace(doc.Language)
+	if language == "" {
+		for _, page := range doc.Pages {
+			if page != nil && strings.TrimSpace(page.Language) != "" {
+				language = page.Language
+				break
+			}
+		}
+	}
+	return i18n.NormalizeLanguage(language)
 }
 
 func epubPackage(doc *Document, language, identifier string) string {
@@ -124,7 +138,7 @@ func epubPage(page *model.ManPage, language string, includeTLDR bool) (string, e
 		body.WriteString(`<section><h2>` + htmlstd.EscapeString(i18n.Translate(language, "server_ui.synopsis")) + `</h2><pre>` + htmlstd.EscapeString(page.Synopsis) + `</pre></section>`)
 	}
 	if includeTLDR {
-		body.WriteString(`<section><h2>TLDR</h2><p>` + htmlstd.EscapeString(page.Title) + `</p></section>`)
+		body.WriteString(`<section><h2>` + htmlstd.EscapeString(i18n.Translate(language, "export.tldr_heading")) + `</h2><p>` + htmlstd.EscapeString(page.Title) + `</p></section>`)
 	}
 	fragment := page.ContentHTML
 	if fragment == "" {
@@ -139,7 +153,7 @@ func epubPage(page *model.ManPage, language string, includeTLDR bool) (string, e
 			return "", err
 		}
 	}
-	lang := epubLanguage(page.Language)
+	lang := epubLanguage(language)
 	return `<?xml version="1.0" encoding="UTF-8"?>` + `<html xmlns="http://www.w3.org/1999/xhtml" lang="` + htmlstd.EscapeString(lang) + `" xml:lang="` + htmlstd.EscapeString(lang) + `"><head><title>` + htmlstd.EscapeString(page.Name+"("+page.Section+")") + `</title><meta charset="UTF-8"/><style>body{font-family:serif;line-height:1.5}pre{white-space:pre-wrap;overflow-wrap:anywhere}img{max-width:100%}</style></head><body>` + body.String() + `</body></html>`, nil
 }
 

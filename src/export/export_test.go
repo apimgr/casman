@@ -77,6 +77,8 @@ func TestCatalogForLanguageTranslatesFormatDescriptions(t *testing.T) {
 
 func TestBuildEPUB_Smoke(t *testing.T) {
 	doc := sampleDoc()
+	doc.Language = "es"
+	doc.IncludeTLDR = true
 	doc.Pages[0].ContentHTML = `<p onclick="alert(1)">List <em>FILEs</em>.</p><script>alert(1)</script><br>`
 	out, ct, err := Build(doc, FormatEPUB)
 	if err != nil {
@@ -127,6 +129,27 @@ func TestBuildEPUB_Smoke(t *testing.T) {
 	if strings.Contains(entries["EPUB/page-1.xhtml"], "onclick") || strings.Contains(entries["EPUB/page-1.xhtml"], "<script") {
 		t.Error("EPUB retained active or executable page content")
 	}
+	if !strings.Contains(entries["EPUB/page-1.xhtml"], "<h2>Resumen rápido</h2>") {
+		t.Error("Spanish EPUB did not localize the TLDR heading")
+	}
+	if !strings.Contains(entries["EPUB/page-1.xhtml"], "<h2>Sinopsis</h2>") {
+		t.Error("Spanish EPUB did not localize the synopsis heading")
+	}
+	if !strings.Contains(entries["EPUB/page-1.xhtml"], `lang="es" xml:lang="es"`) || !strings.Contains(entries["EPUB/package.opf"], "<dc:language>es</dc:language>") {
+		t.Error("Spanish EPUB did not apply its resolved language to page and package metadata")
+	}
+}
+
+func TestEPUBDocumentLanguageUsesSupportedFallbacks(t *testing.T) {
+	doc := sampleDoc()
+	doc.Pages[0].Language = "fr"
+	if got := epubDocumentLanguage(doc); got != "fr" {
+		t.Fatalf("EPUB page-language fallback = %q, want fr", got)
+	}
+	doc.Language = "unsupported"
+	if got := epubDocumentLanguage(doc); got != "en" {
+		t.Fatalf("EPUB unsupported-language fallback = %q, want en", got)
+	}
 }
 
 func TestBuildHTML_Smoke(t *testing.T) {
@@ -143,6 +166,22 @@ func TestBuildHTML_Smoke(t *testing.T) {
 	}
 	if ct != "text/html; charset=utf-8" {
 		t.Errorf("content-type = %q", ct)
+	}
+}
+
+func TestBuildHTMLUnsupportedLanguageUsesEnglishFallback(t *testing.T) {
+	doc := sampleDoc()
+	doc.Language = "unsupported"
+	doc.IncludeTOC = true
+	out, err := BuildHTML(doc)
+	if err != nil {
+		t.Fatalf("BuildHTML with unsupported language: %v", err)
+	}
+	content := string(out)
+	for _, expected := range []string{`<html lang="en">`, `aria-label="Table of contents"`, "<h2>Contents</h2>"} {
+		if !strings.Contains(content, expected) {
+			t.Errorf("English-fallback HTML export missing %q", expected)
+		}
 	}
 }
 
@@ -167,7 +206,7 @@ func TestBuildHTMLPreservesConditionalLinuxLicenseHeader(t *testing.T) {
 
 func TestBuildHTML_ExportOptions(t *testing.T) {
 	doc := sampleDoc()
-	doc.Language = "fr"
+	doc.Language = "es"
 	doc.IncludeTOC = true
 	doc.IncludeTLDR = true
 	out, _, err := Build(doc, FormatHTML)
@@ -175,10 +214,48 @@ func TestBuildHTML_ExportOptions(t *testing.T) {
 		t.Fatalf("BuildHTML with options: %v", err)
 	}
 	content := string(out)
-	for _, expected := range []string{`<html lang="fr">`, `aria-label="Table of contents"`, `href="#ls-1-linux"`, "<h3>TLDR</h3><p>list directory contents</p>"} {
+	for _, expected := range []string{`<html lang="es">`, `aria-label="Tabla de contenido"`, "<h2>Contenido</h2>", "<h3>Sinopsis</h3>", "<h3>Resumen rápido</h3>", "Generado por casman", `href="#ls-1-linux"`} {
 		if !strings.Contains(content, expected) {
 			t.Errorf("standalone export missing %q", expected)
 		}
+	}
+}
+
+func TestBuildMOBITOCUsesDocumentLanguage(t *testing.T) {
+	doc := sampleDoc()
+	doc.Language = "es"
+	doc.IncludeTOC = true
+	title, content := mobiTOC(doc)
+	if title != "Contenido" || !strings.Contains(content, "<h1>Contenido</h1>") {
+		t.Fatalf("Spanish MOBI table of contents = (%q, %q)", title, content)
+	}
+}
+
+func TestMOBIPageChapterLocalizesSectionHeadings(t *testing.T) {
+	page := sampleDoc().Pages[0]
+	chapter, content := mobiPageChapter(page, true, "es")
+	if chapter.Title != "ls(1)" || !strings.Contains(content, "<h2>Sinopsis</h2>") || !strings.Contains(content, "<h2>Resumen rápido</h2>") {
+		t.Fatalf("Spanish MOBI chapter = title %q, content %q", chapter.Title, content)
+	}
+}
+
+func TestMOBILanguageTagUsesResolvedSupportedLocale(t *testing.T) {
+	doc := sampleDoc()
+	doc.Language = "es"
+	if got := mobiLanguageTag(doc).String(); got != "es" {
+		t.Fatalf("MOBI language tag = %q, want es", got)
+	}
+	doc.Language = ""
+	if got := mobiLanguageTag(doc).String(); got != "en" {
+		t.Fatalf("MOBI language fallback = %q, want en", got)
+	}
+	doc.Pages[0].Language = "es"
+	if got := mobiLanguageTag(doc).String(); got != "es" {
+		t.Fatalf("MOBI page-language fallback = %q, want es", got)
+	}
+	doc.Language = "unsupported"
+	if got := mobiLanguageTag(doc).String(); got != "en" {
+		t.Fatalf("unsupported MOBI language fallback = %q, want en", got)
 	}
 }
 

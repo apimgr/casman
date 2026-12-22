@@ -4254,6 +4254,7 @@
     "pdf_platform_section": "المنصة: {platform}   القسم: {section}",
     "synopsis_heading": "موجز",
     "tldr_heading": "ملخص سريع",
+    "generated_by": "أنشأه {name}",
     "description_heading": "الوصف",
     "no_text_content": "لا يتوفر محتوى نصي",
     "formats": {

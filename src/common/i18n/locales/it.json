@@ -4231,6 +4231,7 @@
     "pdf_platform_section": "Piattaforma: {platform}   Sezione: {section}",
     "synopsis_heading": "Sinossi",
     "tldr_heading": "Riepilogo",
+    "generated_by": "Generato da {name}",
     "description_heading": "Descrizione",
     "no_text_content": "Contenuto testuale non disponibile",
     "formats": {

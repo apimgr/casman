@@ -4230,6 +4230,7 @@
     "pdf_platform_section": "Plattform: {platform}   Abschnitt: {section}",
     "synopsis_heading": "Zusammenfassung",
     "tldr_heading": "Kurzfassung",
+    "generated_by": "Erstellt von {name}",
     "description_heading": "Beschreibung",
     "no_text_content": "Kein Textinhalt verfügbar",
     "formats": {

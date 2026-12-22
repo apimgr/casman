@@ -4230,6 +4230,7 @@
     "pdf_platform_section": "Plateforme : {platform}   Section : {section}",
     "synopsis_heading": "Synopsis",
     "tldr_heading": "Résumé rapide",
+    "generated_by": "Généré par {name}",
     "description_heading": "Description",
     "no_text_content": "Aucun contenu textuel disponible",
     "formats": {

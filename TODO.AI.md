@@ -934,6 +934,18 @@ coverage before synchronizing the sitemap and user documentation.
   search tool and its query parameter description. Public MCP help now retains
   the base tool metadata and localizes the displayed descriptions per request;
   Spanish regressions cover both its HTML and JSON API responses.
+  Standalone HTML, EPUB, and MOBI exports now translate table-of-contents,
+  synopsis, and TLDR headings; the HTML generated-by footer also uses locale
+  keys.
+  Standalone HTML language metadata now follows the normalized locale used by
+  its labels; unsupported values fall back to English in both document
+  metadata and visible content.
+  EPUB document, package, and page language metadata now use the same resolved
+  locale as its translated content; MOBI language metadata also derives from
+  the supported locale with English fallback. Spanish regressions cover the
+  HTML heading/ARIA label, synopsis, TLDR, and footer; EPUB synopsis/TLDR
+  headings and language metadata; MOBI chapter synopsis/TLDR headings and
+  language-tag helper.
   OpenAPI operations, tags, parameters, request bodies, responses, and nested
   schemas now expose translated `x-description` values alongside their
   descriptions. A locale-key regression audit covers every generated human
