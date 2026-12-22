@@ -138,6 +138,7 @@ func graphQLQueryParameters() []Parameter {
 type MCPTool struct {
 	Name         string         `json:"name"`
 	Description  string         `json:"description"`
+	Summary      string         `json:"-"`
 	InputSchema  MCPInputSchema `json:"inputSchema"`
 	Annotations  MCPAnnotations `json:"annotations"`
 	Method       string         `json:"-"`
@@ -364,7 +365,7 @@ func (h *Handler) MCPTools() []MCPTool {
 		if route.OperationID == "" || !route.MCPAllowed || !h.isVersionedAPIRoute(route.Path) {
 			continue
 		}
-		tool := MCPTool{Name: route.OperationID, Description: route.Description, InputSchema: MCPInputSchema{Type: "object", Properties: map[string]map[string]any{}, AdditionalProperties: false}, Method: route.Method, Path: route.Path}
+		tool := MCPTool{Name: route.OperationID, Description: route.Description, Summary: route.Summary, InputSchema: MCPInputSchema{Type: "object", Properties: map[string]map[string]any{}, AdditionalProperties: false}, Method: route.Method, Path: route.Path}
 		tool.OperatorOnly = route.OperatorOnly
 		if tool.Description == "" {
 			tool.Description = route.Summary
@@ -398,6 +399,54 @@ func (h *Handler) MCPTools() []MCPTool {
 	}
 	sort.Slice(tools, func(i, j int) bool { return tools[i].Name < tools[j].Name })
 	return tools
+}
+
+// LocalizeMCPTool returns a copy of one MCP tool with its human-readable
+// operation and input-property descriptions resolved for the requested locale.
+func LocalizeMCPTool(language string, tool MCPTool) MCPTool {
+	language = i18n.NormalizeLanguage(language)
+	operationID := tool.Name
+	if translated, found := swaggerLookup(language, swaggerOperationKey(operationID, "description")); found {
+		tool.Description = translated
+	} else if translated, found := swaggerLookup(language, swaggerOperationKey(operationID, "summary")); found {
+		tool.Description = translated
+	}
+	properties := make(map[string]map[string]any, len(tool.InputSchema.Properties))
+	for name, property := range tool.InputSchema.Properties {
+		properties[name] = localizeMCPProperty(language, operationID, name, property)
+	}
+	tool.InputSchema.Properties = properties
+	return tool
+}
+
+func localizeMCPProperty(language, operationID, name string, property map[string]any) map[string]any {
+	localized := make(map[string]any, len(property))
+	for key, value := range property {
+		localized[key] = value
+	}
+	if description, ok := localized["description"].(string); ok && description != "" {
+		specificKey := swaggerOperationKey(operationID, "parameters."+name)
+		sharedKey := "swagger.parameters." + name
+		if translated, found := swaggerLookup(language, specificKey); found {
+			localized["description"] = translated
+		} else if translated, found := swaggerLookup(language, sharedKey); found {
+			localized["description"] = translated
+		} else if translated, found := swaggerLookup(language, "swagger.schema_fields."+name); found {
+			localized["description"] = translated
+		}
+	}
+	if nested, ok := localized["properties"].(map[string]any); ok {
+		localizedNested := make(map[string]any, len(nested))
+		for childName, child := range nested {
+			if childProperty, ok := child.(map[string]any); ok {
+				localizedNested[childName] = localizeMCPProperty(language, operationID, childName, childProperty)
+			} else {
+				localizedNested[childName] = child
+			}
+		}
+		localized["properties"] = localizedNested
+	}
+	return localized
 }
 
 func mcpSchemaProperty(schema Schema, description string) map[string]any {

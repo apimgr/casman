@@ -928,6 +928,10 @@ coverage before synchronizing the sitemap and user documentation.
   Spanish serializer regressions cover route, default, and error output.
   Remaining audits include other
   handler/export response strings and complete accessibility acceptance.
+  MCP `tools/list` responses now localize tool descriptions, summary fallbacks,
+  and input-schema property descriptions for the request language without
+  changing tool schemas used for dispatch. A Spanish regression covers the
+  search tool and its query parameter description.
   OpenAPI operations, tags, parameters, request bodies, responses, and nested
   schemas now expose translated `x-description` values alongside their
   descriptions. A locale-key regression audit covers every generated human

@@ -121,6 +121,7 @@ func (h *Handlers) MCPHandler(tools []swagger.MCPTool, api http.Handler) http.Ha
 		switch request.Method {
 		case "tools/list":
 			public := make([]map[string]any, 0, len(tools))
+			language := i18n.LangFromRequest(r)
 			for _, tool := range tools {
 				if tool.OperatorOnly && credential.Kind != "operator" {
 					continue
@@ -128,7 +129,8 @@ func (h *Handlers) MCPHandler(tools []swagger.MCPTool, api http.Handler) http.Ha
 				if credential.Scope == "read" && tool.Method != http.MethodGet {
 					continue
 				}
-				public = append(public, map[string]any{"name": tool.Name, "description": tool.Description, "inputSchema": tool.InputSchema, "annotations": tool.Annotations})
+				localized := swagger.LocalizeMCPTool(language, tool)
+				public = append(public, map[string]any{"name": localized.Name, "description": localized.Description, "inputSchema": localized.InputSchema, "annotations": localized.Annotations})
 			}
 			mcpWrite(w, http.StatusOK, mcpResponse{JSONRPC: "2.0", ID: request.ID, Result: map[string]any{"tools": public}})
 		case "tools/call":

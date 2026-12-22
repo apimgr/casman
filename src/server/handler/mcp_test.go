@@ -204,6 +204,58 @@ func TestMCPValidationAndInProcessToolDispatch(t *testing.T) {
 	}
 }
 
+func TestMCPToolsListLocalizesOperationAndParameterDescriptions(t *testing.T) {
+	h := newTestHandlers(t)
+	h.ConfigureOperatorToken("operator-secret")
+	tools := swagger.New("v", "http://localhost").MCPTools()
+	mcp := h.MCPHandler(tools, http.NotFoundHandler())
+	body := `{"jsonrpc":"2.0","id":1,"method":"tools/list","_meta":{"io.modelcontextprotocol/protocolVersion":"` + mcpProtocolVersion + `"}}`
+	request := httptest.NewRequest(http.MethodPost, "/mcp?lang=es", strings.NewReader(body))
+	request.Header.Set("Authorization", "Bearer operator-secret")
+	request.Header.Set("MCP-Protocol-Version", mcpProtocolVersion)
+	request.Header.Set("Mcp-Method", "tools/list")
+	response := httptest.NewRecorder()
+	mcp.ServeHTTP(response, request)
+	if response.Code != http.StatusOK {
+		t.Fatalf("localized tools/list status = %d: %s", response.Code, response.Body.String())
+	}
+	var result struct {
+		Result struct {
+			Tools []struct {
+				Name        string `json:"name"`
+				Description string `json:"description"`
+				InputSchema struct {
+					Type       string `json:"type"`
+					Properties map[string]struct {
+						Type        string `json:"type"`
+						Description string `json:"description"`
+					} `json:"properties"`
+					Required []string `json:"required"`
+				} `json:"inputSchema"`
+			} `json:"tools"`
+		} `json:"result"`
+	}
+	if err := json.Unmarshal(response.Body.Bytes(), &result); err != nil {
+		t.Fatalf("decode localized tools/list: %v", err)
+	}
+	for _, tool := range result.Result.Tools {
+		if tool.Name != "getSearch" {
+			continue
+		}
+		if tool.Description != "Consulta de búsqueda" {
+			t.Errorf("Spanish tool description = %q", tool.Description)
+		}
+		if tool.InputSchema.Type != "object" || len(tool.InputSchema.Required) != 1 || tool.InputSchema.Required[0] != "q" {
+			t.Errorf("localized input schema shape changed: %#v", tool.InputSchema)
+		}
+		if got := tool.InputSchema.Properties["q"]; got.Type != "string" || got.Description != "Texto de búsqueda o sugerencia." {
+			t.Errorf("Spanish query property = %#v", got)
+		}
+		return
+	}
+	t.Fatal("getSearch MCP tool was not listed")
+}
+
 func TestMCPToolDispatchKeepsPathArgumentsOutOfRequestBody(t *testing.T) {
 	h := newTestHandlers(t)
 	tool := swagger.MCPTool{Name: "patchToken", Method: http.MethodPatch, Path: "/api/v1/server/preferences/tokens/{id}", InputSchema: swagger.MCPInputSchema{Properties: map[string]map[string]any{"id": {"type": "string"}, "name": {"type": "string"}}, Required: []string{"id"}}}
