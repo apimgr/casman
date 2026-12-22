@@ -925,7 +925,9 @@ coverage before synchronizing the sitemap and user documentation.
   export, and empty `apropos` query. Plain-text API responses now resolve
   route success messages through the same localized Swagger operation keys,
   translate default success messages, and use localized HTTP-status fallbacks;
-  Spanish serializer regressions cover route, default, and error output.
+  Spanish serializer regressions cover route, default, and error output. The
+  plain-text API error prefix now uses a translated locale key in both
+  structured and malformed-body fallback responses, with Spanish regressions.
   Remaining audits include other
   handler/export response strings and complete accessibility acceptance.
   MCP `tools/list` responses now localize tool descriptions, summary fallbacks,

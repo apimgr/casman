@@ -7,6 +7,7 @@
     "version": "1.0.0"
   },
   "api_text": {
+    "error_label": "Error",
     "messages": {
       "retrieved_successfully": "Retrieved successfully",
       "created_successfully": "Created successfully",

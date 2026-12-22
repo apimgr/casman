@@ -76,7 +76,7 @@ func TestRegisteredCLIBinaryRoutePassesThroughTextNegotiation(t *testing.T) {
 	request.Header.Set("Accept", "text/plain")
 	response := httptest.NewRecorder()
 	router.ServeHTTP(response, request)
-	if response.Code != http.StatusNotFound || !strings.Contains(response.Body.String(), "ERROR: NOT_FOUND:") {
+	if response.Code != http.StatusNotFound || !strings.Contains(response.Body.String(), i18n.Translate("en", "api_text.error_label")+": NOT_FOUND:") {
 		t.Fatalf("binary .txt response = (%d, %q)", response.Code, response.Body.String())
 	}
 }

@@ -468,7 +468,7 @@ func TestContentNegotiationMiddlewarePreservesAPIErrorStatus(t *testing.T) {
 	if w.Code != http.StatusNotFound {
 		t.Fatalf("status = %d, want 404", w.Code)
 	}
-	if want := "ERROR: NOT_FOUND: Page not found\n"; w.Body.String() != want {
+	if want := i18n.Translate("en", "api_text.error_label") + ": NOT_FOUND: Page not found\n"; w.Body.String() != want {
 		t.Fatalf("body = %q, want %q", w.Body.String(), want)
 	}
 }
@@ -527,9 +527,18 @@ func TestSerializeAPITextLocalizesMessagesAndHTTPFallbacks(t *testing.T) {
 		t.Fatalf("localized default message = %q, want %q", localizedDefault, want)
 	}
 	localizedStatus := serializeAPITextWithRouteLanguage(nil, http.StatusNotFound, http.MethodGet, nil, "es")
-	wantStatus := "ERROR: HTTP_ERROR: " + i18n.Translate("es", "errors.not_found") + "\n"
+	errorLabel := i18n.Translate("es", "api_text.error_label")
+	wantStatus := errorLabel + ": HTTP_ERROR: " + i18n.Translate("es", "errors.not_found") + "\n"
 	if localizedStatus != wantStatus {
 		t.Fatalf("localized HTTP status fallback = %q, want %q", localizedStatus, wantStatus)
+	}
+	localizedStructuredError := serializeAPITextWithRouteLanguage([]byte(`{"error":"NOT_FOUND","message":"No encontrado."}`), http.StatusNotFound, http.MethodGet, nil, "es")
+	if want := errorLabel + ": NOT_FOUND: No encontrado.\n"; localizedStructuredError != want {
+		t.Fatalf("localized structured error = %q, want %q", localizedStructuredError, want)
+	}
+	localizedMalformedError := serializeAPITextWithRouteLanguage([]byte("not-json"), http.StatusBadRequest, http.MethodGet, nil, "es")
+	if want := errorLabel + ": HTTP_ERROR: not-json\n"; localizedMalformedError != want {
+		t.Fatalf("localized malformed error = %q, want %q", localizedMalformedError, want)
 	}
 	localizedList := serializeAPITextWithRouteLanguage([]byte("["+strings.Repeat("0,", 1233)+"0]"), http.StatusOK, http.MethodGet, nil, "es")
 	if !strings.HasPrefix(localizedList, "OK: Se encontraron 1.234 elementos\n") {
@@ -630,7 +639,7 @@ func TestContentNegotiationMiddlewarePreservesBinaryAPIResponse(t *testing.T) {
 	r.Header.Set("Accept", "text/plain")
 	w := httptest.NewRecorder()
 	handler.ServeHTTP(w, r)
-	if w.Code != http.StatusNotFound || !strings.Contains(w.Body.String(), "ERROR: NOT_FOUND:") {
+	if w.Code != http.StatusNotFound || !strings.Contains(w.Body.String(), i18n.Translate("en", "api_text.error_label")+": NOT_FOUND:") {
 		t.Fatalf("binary .txt response = (%d, %q)", w.Code, w.Body.String())
 	}
 }
@@ -809,7 +818,7 @@ func TestContentNegotiationPreservesBinarySuccessAndNegotiatesBinaryErrors(t *te
 		if response.Code != http.StatusNotFound || response.Header().Get("Content-Type") != "text/plain; charset=utf-8" {
 			t.Fatalf("error response = (%d, %q)", response.Code, response.Header().Get("Content-Type"))
 		}
-		if got, want := response.Body.String(), "ERROR: NOT_FOUND: file not found\n"; got != want {
+		if got, want := response.Body.String(), i18n.Translate("en", "api_text.error_label")+": NOT_FOUND: file not found\n"; got != want {
 			t.Fatalf("text error = %q, want %q", got, want)
 		}
 	})
@@ -825,7 +834,7 @@ func TestContentNegotiationPreservesBinarySuccessAndNegotiatesBinaryErrors(t *te
 		if response.Code != http.StatusNotFound || response.Header().Get("Content-Type") != "text/plain; charset=utf-8" {
 			t.Fatalf("binary text-suffix response = (%d, %q), want 404 text/plain", response.Code, response.Header().Get("Content-Type"))
 		}
-		if got, want := response.Body.String(), "ERROR: NOT_FOUND: The requested resource was not found.\n"; got != want {
+		if got, want := response.Body.String(), i18n.Translate("en", "api_text.error_label")+": NOT_FOUND: The requested resource was not found.\n"; got != want {
 			t.Fatalf("binary text-suffix body = %q, want %q", got, want)
 		}
 	})

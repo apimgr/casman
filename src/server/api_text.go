@@ -126,7 +126,7 @@ func serializeAPITextWithRouteLanguage(body []byte, status int, method string, r
 			if text == "" {
 				text = localizedAPIStatusMessage(status, language)
 			}
-			return "ERROR: HTTP_ERROR: " + text + "\n"
+			return i18n.Translate(language, "api_text.error_label") + ": HTTP_ERROR: " + text + "\n"
 		}
 		return ensureOneNewline(text)
 	}
@@ -412,7 +412,7 @@ func serializeAPIError(value any, status int, language string) string {
 			}
 		}
 	}
-	return "ERROR: " + code + ": " + message + "\n"
+	return i18n.Translate(language, "api_text.error_label") + ": " + code + ": " + message + "\n"
 }
 
 func normalizeErrorCode(code string) string {
