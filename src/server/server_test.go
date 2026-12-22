@@ -624,6 +624,46 @@ func TestSecurityMaintenanceTasksAreRegistered(t *testing.T) {
 	}
 }
 
+func TestI2PHealthTaskIsRegisteredOnlyWhenI2PIsEnabled(t *testing.T) {
+	disabled := &Server{cfg: &config.Config{Paths: config.PathConfig{ConfigDir: t.TempDir()}, Server: config.ServerConfig{I2P: &config.I2PConfig{Enabled: false}}}, scheduler: scheduler.New("UTC")}
+	disabled.initI2P()
+	if _, ok := disabled.scheduler.GetTask("i2p_health"); ok {
+		t.Fatal("i2p_health registered while I2P is disabled")
+	}
+
+	enabled := &Server{cfg: &config.Config{Paths: config.PathConfig{ConfigDir: t.TempDir()}, Server: config.ServerConfig{I2P: &config.I2PConfig{Enabled: true}}}, scheduler: scheduler.New("UTC")}
+	enabled.initI2P()
+	task, ok := enabled.scheduler.GetTask("i2p_health")
+	if !ok {
+		t.Fatal("i2p_health was not registered while I2P is enabled")
+	}
+	if task.Schedule != "@every 10m" || !task.Enabled {
+		t.Fatalf("i2p_health task = schedule %q, enabled %t; want @every 10m and enabled", task.Schedule, task.Enabled)
+	}
+}
+
+func TestTorHealthTaskIsRegisteredOnlyWhenTorIsAvailable(t *testing.T) {
+	missing := &Server{cfg: &config.Config{Paths: config.PathConfig{ConfigDir: t.TempDir()}, Server: config.ServerConfig{Tor: &config.TorConfig{Binary: filepath.Join(t.TempDir(), "missing-tor")}}}, scheduler: scheduler.New("UTC")}
+	missing.initTor()
+	if _, ok := missing.scheduler.GetTask("tor_health"); ok {
+		t.Fatal("tor_health registered without a Tor binary")
+	}
+
+	binary := filepath.Join(t.TempDir(), "tor")
+	if err := os.WriteFile(binary, []byte("test"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	available := &Server{cfg: &config.Config{Paths: config.PathConfig{ConfigDir: t.TempDir()}, Server: config.ServerConfig{Tor: &config.TorConfig{Binary: binary}}}, scheduler: scheduler.New("UTC")}
+	available.initTor()
+	task, ok := available.scheduler.GetTask("tor_health")
+	if !ok {
+		t.Fatal("tor_health was not registered when Tor is available")
+	}
+	if task.Schedule != "@every 10m" || !task.Enabled {
+		t.Fatalf("tor_health task = schedule %q, enabled %t; want @every 10m and enabled", task.Schedule, task.Enabled)
+	}
+}
+
 func TestScheduledCookieSigningKeyRotationWritesAuditEvent(t *testing.T) {
 	directory := t.TempDir()
 	handlers := handler.New(&config.Config{}, "1.0.0", "commit", "date")

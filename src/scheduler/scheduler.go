@@ -204,6 +204,14 @@ func (s *Scheduler) AddTaskWithOptions(task *Task) {
 	s.defaults[task.ID] = task.Enabled
 }
 
+// RemoveTask removes a task from the scheduler and its default settings.
+func (s *Scheduler) RemoveTask(name string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.tasks, name)
+	delete(s.defaults, name)
+}
+
 // ApplyEnabledSettings resets task states to their registered defaults and
 // applies explicit configuration overrides.
 func (s *Scheduler) ApplyEnabledSettings(settings map[string]bool) {

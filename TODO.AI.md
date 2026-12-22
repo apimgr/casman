@@ -853,8 +853,17 @@ coverage before synchronizing the sitemap and user documentation.
   `i2p.sam_address` now remains empty by default in both the server
   config and I2P manager, and validation accepts the unset value while still
   rejecting malformed configured addresses; regression coverage and the
-  configuration example match AI.md. The surrounding I2P host-default,
-  runtime-health, and complete verification review is still open. A new
+  configuration example match AI.md. The application-container default enables
+  I2P while service-managed system containers and hosts leave it opt-in. The
+  built-in `i2p_health` task is registered every ten minutes only while I2P is
+  enabled; missing providers wait for that task, and i2pd SAM startup failures
+  get the specified 30/60/120-second retries before scheduled recovery. The
+  `tor_health` task is registered every ten minutes only when Tor is available
+  and can restart an unavailable service. Both task overrides are retained by
+  scheduler migration and applied on config reload. Config, manager, scheduler,
+  server, and Tor tests pass; the wrapped full Docker test gate passed on
+  2026-12-22 at 66.1% coverage, including healthy Tor and I2P runtime checks.
+  VM default and cold-boot acceptance still require a usable VM backend. A new
   table-driven I2P health test covers disabled, starting, healthy (exposed and
   hidden), and unavailable responses, including check omission, overall
   degradation, and suppression of a non-running provider's error-shaped

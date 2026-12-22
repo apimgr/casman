@@ -114,6 +114,27 @@ func TestAvailableFalseForMissingBinary(t *testing.T) {
 	}
 }
 
+func TestHealthCheckRetriesTorAfterRestartFailure(t *testing.T) {
+	dir := t.TempDir()
+	binary := filepath.Join(dir, "tor")
+	if err := os.WriteFile(binary, []byte("not an executable"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	service := New(Config{Binary: binary, ConfigDir: filepath.Join(dir, "config"), DataDir: filepath.Join(dir, "data")})
+	service.mu.Lock()
+	service.status = "unavailable"
+	service.mu.Unlock()
+
+	for attempt := 1; attempt <= 2; attempt++ {
+		if err := service.HealthCheck(context.Background()); err == nil {
+			t.Fatalf("HealthCheck attempt %d succeeded for an invalid Tor executable", attempt)
+		}
+		if service.Status() != "unavailable" {
+			t.Fatalf("status after failed restart %d = %q, want unavailable", attempt, service.Status())
+		}
+	}
+}
+
 func TestNilReceivers(t *testing.T) {
 	var s *Service
 	if s.Available() || s.IsRunning() || s.OnionAddress() != "" || s.Status() != "disabled" {

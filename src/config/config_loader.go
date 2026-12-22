@@ -379,7 +379,7 @@ func migrateLegacySchedulerSchedules(values map[string]interface{}) bool {
 		"ssl_renewal": {}, "geoip_update": {}, "blocklist_update": {},
 		"cve_update": {}, "update_check": {}, "token_cleanup": {},
 		"keyserver_retry": {}, "log_rotation": {}, "backup_daily": {},
-		"backup_hourly": {}, "healthcheck_self": {}, "public_ip_refresh": {}, "tor_health": {},
+		"backup_hourly": {}, "healthcheck_self": {}, "public_ip_refresh": {}, "tor_health": {}, "i2p_health": {},
 		"database_check": {}, "disk_check": {},
 	}
 	changed := false
@@ -435,6 +435,7 @@ func migrateSchedulerTasks(values map[string]interface{}) bool {
 		"healthcheck_self":  {"enabled": true, "schedule": "@every 5m"},
 		"public_ip_refresh": {"enabled": true, "schedule": "@every 12h"},
 		"tor_health":        {"enabled": true, "schedule": "@every 10m"},
+		"i2p_health":        {"enabled": true, "schedule": "@every 10m"},
 		"database_check":    {"enabled": true, "schedule": "@every 1m"},
 		"disk_check":        {"enabled": true, "schedule": "@every 5m"},
 	}

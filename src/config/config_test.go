@@ -863,6 +863,9 @@ func TestLoadMigratesSchedulerTaskKeysAndBuiltInDefaults(t *testing.T) {
         enabled: false
         schedule: '@every 15m'
         retention: 4
+      i2p_health:
+        enabled: false
+        schedule: '@every 5m'
 `)
 	if err := os.WriteFile(path, content, 0o600); err != nil {
 		t.Fatal(err)
@@ -886,6 +889,12 @@ func TestLoadMigratesSchedulerTaskKeysAndBuiltInDefaults(t *testing.T) {
 	}
 	if enabled, exists := getConfigPath(values, "server.scheduler.tasks.token_cleanup.enabled"); !exists || enabled != false {
 		t.Errorf("token_cleanup enabled = %#v, exists=%v; want explicit false", enabled, exists)
+	}
+	if enabled, exists := getConfigPath(values, "server.scheduler.tasks.i2p_health.enabled"); !exists || enabled != false {
+		t.Errorf("i2p_health enabled = %#v, exists=%v; want explicit false", enabled, exists)
+	}
+	if schedule, exists := getConfigPath(values, "server.scheduler.tasks.i2p_health.schedule"); !exists || schedule != "@every 5m" {
+		t.Errorf("i2p_health schedule = %#v, exists=%v; want @every 5m", schedule, exists)
 	}
 	if _, err := os.Stat(path + ".bak"); err != nil {
 		t.Errorf("scheduler migration backup missing: %v", err)

@@ -63,6 +63,7 @@ func DefaultConfig() Config {
 // Service owns one dedicated Tor process and its hidden-service backend.
 type Service struct {
 	cfg                Config
+	restartMu          sync.Mutex
 	mu                 sync.RWMutex
 	cmd                *exec.Cmd
 	cmdDone            chan struct{}
@@ -299,15 +300,20 @@ func (s *Service) monitorProcess(cmd *exec.Cmd, done <-chan struct{}) {
 		}
 		timer := time.NewTimer(delay)
 		<-timer.C
+		s.restartMu.Lock()
 		s.mu.RLock()
 		stopped := s.stopped
+		active := s.cmd != nil
 		s.mu.RUnlock()
-		if stopped {
+		if stopped || active {
+			s.restartMu.Unlock()
 			return
 		}
 		if err := s.Start(context.Background()); err == nil {
+			s.restartMu.Unlock()
 			return
 		} else {
+			s.restartMu.Unlock()
 			log.Printf("WARN: Tor restart failed: %v", err)
 		}
 	}
@@ -572,6 +578,35 @@ func (s *Service) Status() string {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	return s.status
+}
+
+// HealthCheck restarts an available Tor service when its hidden service is
+// unavailable. The process monitor owns ordinary child-process recovery.
+func (s *Service) HealthCheck(ctx context.Context) error {
+	if s == nil || !s.Available() {
+		return nil
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	s.restartMu.Lock()
+	defer s.restartMu.Unlock()
+	s.mu.RLock()
+	status, stopped := s.status, s.stopped
+	s.mu.RUnlock()
+	if stopped || status == "healthy" || status == "starting" {
+		return nil
+	}
+	if err := s.Stop(ctx); err != nil {
+		return err
+	}
+	err := s.Start(ctx)
+	if err != nil {
+		s.mu.Lock()
+		s.started, s.stopped = false, false
+		s.mu.Unlock()
+	}
+	return err
 }
 
 func (s *Service) NetworkStatus() (int, bool) {

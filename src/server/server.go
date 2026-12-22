@@ -1118,6 +1118,7 @@ func (s *Server) applyConfigReload(change config.ConfigChange) {
 	}
 	if hasTorConfigChange(change.GracefulReload) {
 		s.restartTorForConfig(change.Config)
+		s.syncTorHealthTask(s.torAvailable())
 	}
 	if s.provisioner != nil && hasACMEConfigChange(change.HotReload) {
 		if err := s.applyACMEConfig(change.Config); err != nil {
@@ -1131,6 +1132,9 @@ func (s *Server) applyConfigReload(change config.ConfigChange) {
 			}
 			break
 		}
+	}
+	if hasI2PEnabledConfigChange(change.GracefulReload) && change.Config.Server.I2P != nil {
+		s.syncI2PHealthTask(change.Config.Server.I2P.Enabled)
 	}
 	if len(change.HotReload) == 0 {
 		return
@@ -1519,6 +1523,88 @@ func schedulerScheduleSettings(configDir string) (map[string]string, error) {
 	return schedules, nil
 }
 
+func (s *Server) addI2PHealthTask() {
+	if s.scheduler == nil {
+		return
+	}
+	if _, exists := s.scheduler.GetTask("i2p_health"); exists {
+		return
+	}
+	s.scheduler.AddTask("i2p_health", "@every 10m", true, func(ctx context.Context) error {
+		if s.i2p == nil {
+			return nil
+		}
+		return s.i2p.HealthCheck(ctx)
+	})
+}
+
+func (s *Server) syncTorHealthTask(available bool) {
+	if s.scheduler == nil {
+		return
+	}
+	if !available {
+		s.scheduler.RemoveTask("tor_health")
+		return
+	}
+	if _, exists := s.scheduler.GetTask("tor_health"); !exists {
+		s.scheduler.AddTask("tor_health", "@every 10m", true, func(ctx context.Context) error {
+			s.torMu.Lock()
+			defer s.torMu.Unlock()
+			if s.tor == nil {
+				return nil
+			}
+			return s.tor.HealthCheck(ctx)
+		})
+	}
+	applyScheduledTaskSettings(s.scheduler, s.cfg.Paths.ConfigDir, "tor_health")
+}
+
+func (s *Server) syncI2PHealthTask(enabled bool) {
+	if s.scheduler == nil {
+		return
+	}
+	if !enabled {
+		s.scheduler.RemoveTask("i2p_health")
+		return
+	}
+	s.addI2PHealthTask()
+	applyScheduledTaskSettings(s.scheduler, s.cfg.Paths.ConfigDir, "i2p_health")
+}
+
+func applyScheduledTaskSettings(sched *scheduler.Scheduler, configDir, taskName string) {
+	if settings, err := schedulerEnabledSettings(configDir); err == nil {
+		if value, ok := settings[taskName]; ok {
+			if value {
+				sched.EnableTask(taskName)
+			} else {
+				sched.DisableTask(taskName)
+			}
+		}
+	}
+	if schedules, err := schedulerScheduleSettings(configDir); err == nil {
+		if schedule, ok := schedules[taskName]; ok {
+			if err := sched.UpdateSchedule(taskName, schedule); err != nil {
+				log.Printf("WARNING: could not apply %s schedule: %v", taskName, err)
+			}
+		}
+	}
+}
+
+func hasI2PEnabledConfigChange(keys []string) bool {
+	for _, key := range keys {
+		if key == "server.i2p.enabled" {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *Server) torAvailable() bool {
+	s.torMu.Lock()
+	defer s.torMu.Unlock()
+	return s.tor != nil && s.tor.Available()
+}
+
 func hasLogConfigChange(keys []string) bool {
 	for _, key := range keys {
 		if strings.HasPrefix(key, "server.logs.") {
@@ -1672,6 +1758,7 @@ func (s *Server) replaceHTTPServer(cfg *config.Config) {
 // just tunes performance and bookkeeping. Errors here are non-fatal.
 func (s *Server) initTor() {
 	s.tor = s.newTorService(s.cfg)
+	s.syncTorHealthTask(s.torAvailable())
 	s.updateTorMetrics()
 }
 
@@ -1786,6 +1873,7 @@ func torConfigFrom(serverConfig *config.Config) tor.Config {
 
 func (s *Server) initI2P() {
 	s.i2p = i2p.New(i2pConfigFrom(s.cfg))
+	s.syncI2PHealthTask(s.cfg.Server.I2P != nil && s.cfg.Server.I2P.Enabled)
 }
 
 func i2pConfigFrom(cfg *config.Config) i2p.Config {

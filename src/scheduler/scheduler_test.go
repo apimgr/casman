@@ -142,6 +142,18 @@ func TestEnableDisableTask(t *testing.T) {
 	s.DisableTask("missing")
 }
 
+func TestRemoveTaskRemovesTaskAndDefault(t *testing.T) {
+	s := New("UTC")
+	s.AddTask("t", "@daily", true, func(context.Context) error { return nil })
+	s.RemoveTask("t")
+	if _, ok := s.GetTask("t"); ok {
+		t.Fatal("removed task remains registered")
+	}
+	if err := s.RunNow("t"); err == nil {
+		t.Fatal("RunNow succeeded for removed task")
+	}
+}
+
 func TestUpdateSchedule(t *testing.T) {
 	s := New("UTC")
 	s.AddTask("t", "@daily", true, func(context.Context) error { return nil })

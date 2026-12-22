@@ -90,6 +90,8 @@ type Manager struct {
 	sessionLost      chan struct{}
 	addressLogged    bool
 	warningIssued    bool
+	healthCheck      chan struct{}
+	waitingForHealth bool
 	listener         net.Listener
 	server           *http.Server
 	cancel           context.CancelFunc
@@ -110,7 +112,7 @@ func New(cfg Config) *Manager {
 	if cfg.Enabled {
 		state = "starting"
 	}
-	return &Manager{cfg: cfg, state: state, provider: "none"}
+	return &Manager{cfg: cfg, state: state, provider: "none", healthCheck: make(chan struct{}, 1)}
 }
 
 // Start returns immediately; provider startup and tunnel building happen in the background.
@@ -130,6 +132,7 @@ func (m *Manager) Start(parent context.Context, handler http.Handler) {
 
 func (m *Manager) run(ctx context.Context, handler http.Handler) {
 	backoff := 5 * time.Second
+	samPortRetries := 0
 	for {
 		if ctx.Err() != nil {
 			return
@@ -140,9 +143,26 @@ func (m *Manager) run(ctx context.Context, handler http.Handler) {
 			if errors.Is(err, errNoProvider) {
 				m.setState("no_provider")
 				m.warnOnce("WARN: I2P enabled but no provider is available")
-				if !sleep(ctx, 30*time.Second) {
+				if !m.waitForHealthCheck(ctx) {
 					return
 				}
+				continue
+			}
+			if errors.Is(err, errSAMPortNotReady) {
+				m.warnOnce(fmt.Sprintf("WARN: I2P provider startup failed: %v", err))
+				if delay, retry := samPortRetryDelay(samPortRetries); retry {
+					samPortRetries++
+					if !sleep(ctx, delay) {
+						return
+					}
+					continue
+				}
+				m.warnOnce(fmt.Sprintf("WARN: I2P restart attempts exhausted; waiting for i2p_health: %v", err))
+				m.setState("error")
+				if !m.waitForHealthCheck(ctx) {
+					return
+				}
+				samPortRetries = 0
 				continue
 			}
 			m.warnOnce(fmt.Sprintf("WARN: I2P eepsite unavailable: %v", err))
@@ -164,6 +184,7 @@ func (m *Manager) run(ctx context.Context, handler http.Handler) {
 		}
 		m.clearWarning()
 		backoff = 5 * time.Second
+		samPortRetries = 0
 		m.setState("running")
 		log.Printf("I2P eepsite started (%s): %s:%d", m.infoProvider(), m.address(), m.cfg.VirtualPort)
 		if !m.monitor(ctx) {
@@ -176,6 +197,53 @@ func (m *Manager) run(ctx context.Context, handler http.Handler) {
 		}
 		backoff = min(backoff*2, 300*time.Second)
 	}
+}
+
+func samPortRetryDelay(retry int) (time.Duration, bool) {
+	delays := [...]time.Duration{30 * time.Second, 60 * time.Second, 120 * time.Second}
+	if retry < 0 || retry >= len(delays) {
+		return 0, false
+	}
+	return delays[retry], true
+}
+
+func (m *Manager) waitForHealthCheck(ctx context.Context) bool {
+	m.mu.Lock()
+	m.waitingForHealth = true
+	m.mu.Unlock()
+	defer func() {
+		m.mu.Lock()
+		m.waitingForHealth = false
+		m.mu.Unlock()
+	}()
+	select {
+	case <-ctx.Done():
+		return false
+	case <-m.healthCheck:
+		return true
+	}
+}
+
+// HealthCheck requests a provider retry after the scheduled I2P health task
+// observes that startup is waiting for provider recovery.
+func (m *Manager) HealthCheck(ctx context.Context) error {
+	if m == nil {
+		return nil
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	m.mu.RLock()
+	waiting := m.cfg.Enabled && m.waitingForHealth
+	m.mu.RUnlock()
+	if !waiting {
+		return nil
+	}
+	select {
+	case m.healthCheck <- struct{}{}:
+	default:
+	}
+	return nil
 }
 
 func (m *Manager) startOnce(ctx context.Context, handler http.Handler) error {
@@ -319,7 +387,7 @@ func (m *Manager) startRouter(ctx context.Context, binary string) (string, error
 			return "", errors.New("i2pd exited before SAM became ready")
 		case <-deadline.C:
 			_ = stopChild(cmd, done)
-			return "", errors.New("i2pd SAM port did not become ready (see i2pd.log)")
+			return "", fmt.Errorf("%w %s", errSAMPortNotReady, filepath.Join(m.cfg.LogDir, "i2pd.log"))
 		case <-time.After(500 * time.Millisecond):
 		}
 	}
@@ -988,6 +1056,7 @@ func stopChild(cmd *exec.Cmd, done <-chan struct{}) error {
 
 var (
 	errNoProvider            = errors.New("no I2P provider available")
+	errSAMPortNotReady       = errors.New("i2pd SAM port did not become ready; see")
 	ErrI2PDisabled           = errors.New("i2p disabled (opt-in)")
 	errDuplicateDestination  = errors.New("another SAM session already uses the persisted destination")
 	errInvalidDestinationKey = errors.New("SAM rejected the persisted destination key; operator regeneration is required")

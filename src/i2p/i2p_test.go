@@ -126,6 +126,43 @@ func TestProviderResolutionKeepsStartingUntilProbeCompletes(t *testing.T) {
 	}
 }
 
+func TestHealthCheckRequestsRetryOnlyWhenManagerIsWaiting(t *testing.T) {
+	manager := New(Config{Enabled: true})
+	if err := manager.HealthCheck(context.Background()); err != nil {
+		t.Fatalf("HealthCheck before recovery wait: %v", err)
+	}
+	select {
+	case <-manager.healthCheck:
+		t.Fatal("health check queued a retry while manager was not waiting")
+	default:
+	}
+
+	manager.mu.Lock()
+	manager.waitingForHealth = true
+	manager.mu.Unlock()
+	if err := manager.HealthCheck(context.Background()); err != nil {
+		t.Fatalf("HealthCheck while waiting: %v", err)
+	}
+	select {
+	case <-manager.healthCheck:
+	default:
+		t.Fatal("health check did not queue provider retry")
+	}
+}
+
+func TestSAMPortRetryScheduleStopsAfterThreeRetries(t *testing.T) {
+	want := []time.Duration{30 * time.Second, 60 * time.Second, 120 * time.Second}
+	for retry, delay := range want {
+		got, ok := samPortRetryDelay(retry)
+		if !ok || got != delay {
+			t.Errorf("retry %d = (%s, %t), want (%s, true)", retry, got, ok, delay)
+		}
+	}
+	if delay, ok := samPortRetryDelay(len(want)); ok || delay != 0 {
+		t.Fatalf("retry after schedule = (%s, %t), want (0, false)", delay, ok)
+	}
+}
+
 func TestI2PDProcessArgsRequireExactBinaryAndConfigArguments(t *testing.T) {
 	binary := "/usr/local/bin/i2pd"
 	conf := "/var/lib/casman/i2p/i2pd.conf"
