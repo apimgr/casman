@@ -3,6 +3,7 @@ package i18n
 import (
 	"net/http"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 	_ "time/tzdata"
@@ -46,6 +47,34 @@ func FormatDate(r *http.Request, value time.Time, lang string) string {
 // FormatClock formats a request-facing time using the same timezone policy as FormatTime.
 func FormatClock(r *http.Request, value time.Time, lang string) string {
 	return formatDateTime(value, lang, requestTimezone(r), "format.time")
+}
+
+// FormatUptime localizes the compact duration returned by the health endpoint.
+func FormatUptime(compact, lang string) string {
+	parts := strings.Fields(compact)
+	result := make([]string, 0, len(parts))
+	units := map[byte]string{'d': "days", 'h': "hours", 'm': "minutes", 's': "seconds"}
+	for _, part := range parts {
+		if len(part) < 2 {
+			continue
+		}
+		unit := units[part[len(part)-1]]
+		if unit == "" {
+			continue
+		}
+		amount, err := strconv.Atoi(strings.TrimSuffix(part, string(part[len(part)-1])))
+		if err != nil || amount < 0 {
+			continue
+		}
+		result = append(result, TranslatePlural(lang, "plurals.health_"+unit, amount))
+		if len(result) == 2 {
+			break
+		}
+	}
+	if len(result) == 0 {
+		return TranslatePlural(lang, "plurals.health_seconds", 0)
+	}
+	return strings.Join(result, " ")
 }
 
 // FormatNumber formats a decimal with two fractional digits for the locale.

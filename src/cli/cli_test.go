@@ -464,6 +464,7 @@ func TestCLIStatusUsesResolvedLanguage(t *testing.T) {
 	})
 	for _, want := range []string{
 		"Estado del servidor: Degradado",
+		"Tiempo activo: 1 hora",
 		"Modo: production",
 		"Nodo: node-1",
 		"Clúster: conectado",

@@ -1225,7 +1225,7 @@ func showStatus(cfg *CLIConfig) int {
 	fmt.Printf("  %s: %s\n", cliStatusText(language, "port"), port)
 	fmt.Printf("  %s: %s\n", cliStatusText(language, "mode"), health.Mode)
 	fmt.Printf("  %s: %s\n", cliStatusText(language, "version"), health.Version)
-	fmt.Printf("  %s: %s\n", cliStatusText(language, "uptime"), health.Uptime)
+	fmt.Printf("  %s: %s\n", cliStatusText(language, "uptime"), i18n.FormatUptime(health.Uptime, language))
 	fmt.Println()
 
 	// Node/Cluster info

@@ -1228,6 +1228,9 @@ coverage before synchronizing the sitemap and user documentation.
   server, client, API, GraphQL, and email string; wire language selection
   through all binary and API response paths; integrate the
   locale formatters across every user-facing timestamp and number output.
+  Server status now formats the health endpoint's compact uptime with shared
+  locale plural keys in CLI and both HTML/text health output, with unit and
+  Spanish CLI and HTML regressions.
   Plain-text API route and default messages now use request-language keys,
   including localized HTTP-status and list-count messages; list sizes use
   locale-aware digits. CLI and GUI search totals plus token-maintenance counts

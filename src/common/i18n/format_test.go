@@ -90,3 +90,24 @@ func TestFormatIntegerUsesLocaleGroupingAndDigits(t *testing.T) {
 		}
 	}
 }
+
+func TestFormatUptimeUsesLocalizedPluralUnits(t *testing.T) {
+	tests := []struct {
+		language string
+		compact  string
+		want     string
+	}{
+		{language: "en", compact: "1d 2h 5m", want: "1 day 2 hours"},
+		{language: "es", compact: "1h 2m", want: "1 hora 2 minutos"},
+		{language: "ar", compact: "3h", want: "٣ ساعات"},
+		{language: "de", compact: "0s", want: "0 Sekunden"},
+		{language: "fr", compact: "invalid", want: "0 seconde"},
+	}
+	for _, test := range tests {
+		t.Run(test.language, func(t *testing.T) {
+			if got := FormatUptime(test.compact, test.language); got != test.want {
+				t.Errorf("FormatUptime(%q, %q) = %q, want %q", test.compact, test.language, got, test.want)
+			}
+		})
+	}
+}

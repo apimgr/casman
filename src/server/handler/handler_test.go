@@ -1036,11 +1036,12 @@ func TestHealthz_HTMLDefault(t *testing.T) {
 
 func TestHealthz_HTMLUsesRequestedLanguageForTitle(t *testing.T) {
 	h := newTestHandlers(t)
+	h.startTime = time.Now().Add(-time.Hour)
 	w := httptest.NewRecorder()
 	r := httptest.NewRequest(http.MethodGet, "/healthz?lang=es", nil)
 	h.Healthz(w, r)
-	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "Estado del sistema - casman") {
-		t.Fatalf("Spanish health page title missing: status=%d body=%q", w.Code, w.Body.String())
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "Estado del sistema - casman") || !strings.Contains(w.Body.String(), "1 hora") || strings.Contains(w.Body.String(), "1h</dd>") {
+		t.Fatalf("Spanish health page title or localized uptime missing: status=%d body=%q", w.Code, w.Body.String())
 	}
 }
 

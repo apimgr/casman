@@ -185,7 +185,7 @@ search and man-page helpers follow the configured API prefix.
 | `GET /compare/{name}` | Compare across platforms |
 | `GET /api/v1/*` | JSON API endpoints |
 | `GET /api/v1/server/metrics` | Prometheus metrics (service Bearer token required by default) |
-| `GET /server/healthz` | Public HTML, JSON, or plain-text health status; visible labels follow the request language |
+| `GET /server/healthz` | Public HTML, JSON, or plain-text health status; visible labels and human-readable uptime follow the request language |
 | `GET /api/v1/server/healthz` | Public health data with stable JSON status and check identifiers |
 | `GET, POST /api/v1/server/graphql` | Read-only GraphQL query endpoint |
 | `POST /api/v1/server/mcp` | Bearer-authenticated MCP tools |

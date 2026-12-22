@@ -219,6 +219,9 @@ func TestTranslationFallbackFormattingAndPluralRules(t *testing.T) {
 	if got := TranslatePlural("ar", "plurals.items", 0); got != "لا عناصر" {
 		t.Fatalf("Arabic zero plural = %q", got)
 	}
+	if got := TranslatePlural("ar", "plurals.items", 3); got != "٣ عناصر" {
+		t.Fatalf("Arabic plural count = %q, want Arabic-Indic digits", got)
+	}
 	if got := TranslatePluralFormat("en", "plurals.items", 2, map[string]string{"name": "reader"}); got != "2 items" {
 		t.Fatalf("plural interpolation = %q", got)
 	}

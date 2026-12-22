@@ -1482,6 +1482,7 @@ func (h *Handlers) Healthz(w http.ResponseWriter, r *http.Request) {
 		Lang:                       lang,
 		Title:                      i18n.Translate(lang, "health.page_title") + " - " + health.Project.Name,
 		TimestampText:              i18n.FormatTime(r, health.Timestamp, lang),
+		UptimeText:                 i18n.FormatUptime(health.Uptime, lang),
 		MaintenanceSinceText:       "",
 		MaintenanceNextAttemptText: "",
 		Health:                     health,
@@ -1517,7 +1518,7 @@ func formatFrontendHealthText(r *http.Request, health model.HealthResponse, lang
 		i18n.Translate(lang, "health.text.version") + ":   " + health.Version,
 		i18n.Translate(lang, "health.text.build") + ":     " + health.Build.Commit + " (" + buildDate + ")",
 		i18n.Translate(lang, "health.text.runtime") + ":        " + health.GoVersion,
-		i18n.Translate(lang, "health.text.uptime") + ":    " + formatFrontendUptime(health.Uptime, lang),
+		i18n.Translate(lang, "health.text.uptime") + ":    " + i18n.FormatUptime(health.Uptime, lang),
 		i18n.Translate(lang, "health.text.mode") + ":      " + localizedHealthMode(lang, health.Mode),
 		i18n.Translate(lang, "health.text.checked") + ":   " + checked,
 	}
@@ -1605,31 +1606,6 @@ func localizedOverlayStatus(lang, status string) string {
 	default:
 		return status
 	}
-}
-
-func formatFrontendUptime(compact, lang string) string {
-	parts := strings.Fields(compact)
-	var result []string
-	for _, part := range parts {
-		if len(part) < 2 {
-			continue
-		}
-		unit := part[len(part)-1]
-		key := map[byte]string{'d': "days", 'h': "hours", 'm': "minutes", 's': "seconds"}[unit]
-		if key == "" {
-			continue
-		}
-		count := strings.TrimSuffix(part, string(unit))
-		amount, err := strconv.Atoi(count)
-		if err != nil {
-			continue
-		}
-		result = append(result, i18n.TranslatePlural(lang, "plurals.health_"+key, amount))
-	}
-	if len(result) == 0 {
-		return i18n.TranslatePlural(lang, "plurals.health_seconds", 0)
-	}
-	return strings.Join(result, " ")
 }
 
 // APIHealthz handles the API health check endpoint.

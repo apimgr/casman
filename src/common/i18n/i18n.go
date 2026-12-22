@@ -414,7 +414,7 @@ func TranslatePluralFormat(lang, key string, count int, args map[string]string) 
 		texts, _ = translations["en"][key].(map[string]any)
 	}
 	if text, ok := texts["zero"].(string); ok && count == 0 {
-		return interpolate(text, withCount(args, count))
+		return interpolate(text, withCount(args, count, lang))
 	}
 	locale := registry[0]
 	for _, item := range registry {
@@ -425,22 +425,22 @@ func TranslatePluralFormat(lang, key string, count int, args map[string]string) 
 	}
 	forms := map[plural.Form]string{plural.Zero: "zero", plural.One: "one", plural.Two: "two", plural.Few: "few", plural.Many: "many", plural.Other: "other"}
 	if text, ok := texts[forms[plural.Cardinal.MatchPlural(locale.Tag, count, 0, 0, 0, 0)]].(string); ok {
-		args = withCount(args, count)
+		args = withCount(args, count, lang)
 		return interpolate(text, args)
 	}
 	if text, ok := texts["other"].(string); ok {
-		args = withCount(args, count)
+		args = withCount(args, count, lang)
 		return interpolate(text, args)
 	}
 	return missingTranslation(lang)
 }
 
-func withCount(args map[string]string, count int) map[string]string {
+func withCount(args map[string]string, count int, lang string) map[string]string {
 	result := make(map[string]string, len(args)+1)
 	for name, value := range args {
 		result[name] = value
 	}
-	result["count"] = fmt.Sprint(count)
+	result["count"] = FormatInteger(count, lang)
 	return result
 }
 

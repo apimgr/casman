@@ -782,6 +782,7 @@ type HealthData struct {
 	AssetStamp                 string
 	Title                      string
 	TimestampText              string
+	UptimeText                 string
 	MaintenanceSinceText       string
 	MaintenanceNextAttemptText string
 	SEO                        SEOData
