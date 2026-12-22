@@ -22845,6 +22845,8 @@ A response body written in a route table or contract as `200 { ... }`, `201 { ..
 
 #### Pagination (default: 250 items)
 
+Every list route takes the query `page` (from 1) and `limit` and answers with this one `pagination` object (`page`, `limit`, `total`, `pages`). `limit` defaults to 250 and is at most 250 unless the route states a lower default or maximum (the org session list: default 25, maximum 100). The names `per_page` and `total_pages` do not exist.
+
 ```json
 {
   "ok": true,
