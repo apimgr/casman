@@ -150,7 +150,7 @@
         if (!message || !pauseButton || markerIndex < 0) return;
 
         let remaining = 30;
-        let paused = false;
+        let paused = Boolean(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
         const countdown = document.createElement('span');
         countdown.id = 'countdown';
         countdown.textContent = String(remaining);
@@ -161,6 +161,8 @@
         );
         message.hidden = false;
         pauseButton.hidden = false;
+        pauseButton.setAttribute('aria-pressed', String(paused));
+        pauseButton.textContent = paused ? pauseButton.dataset.resumeLabel : pauseButton.dataset.pauseLabel;
         pauseButton.addEventListener('click', function() {
             paused = !paused;
             pauseButton.setAttribute('aria-pressed', String(paused));

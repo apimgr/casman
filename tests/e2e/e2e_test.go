@@ -3013,6 +3013,50 @@ func TestHubTitlesHaveLinkAffordance(t *testing.T) {
 	}
 }
 
+func TestHealthAutoRefreshHonorsReducedMotion(t *testing.T) {
+	for _, test := range []struct {
+		name   string
+		motion string
+		paused bool
+	}{{"reduced motion starts paused", "reduce", true}, {"normal motion starts active", "no-preference", false}} {
+		t.Run(test.name, func(t *testing.T) {
+			ctx, cancel := newBrowser(t, false)
+			defer cancel()
+			if err := browserCDPCall(ctx, emulation.SetEmulatedMedia, emulation.SetEmulatedMediaParams{Features: []*emulation.MediaFeature{{Name: "prefers-reduced-motion", Value: test.motion}}}); err != nil {
+				t.Fatalf("set %s motion preference: %v", test.motion, err)
+			}
+			if err := chromedp.Do(ctx, chromedp.Navigate(browserURL+"/server/healthz"), chromedp.WaitVisible("[data-js-health-auto-refresh-pause]"), chromedp.Sleep(1300*time.Millisecond)); err != nil {
+				t.Fatalf("load health page with %s motion preference: %v", test.motion, err)
+			}
+			state, err := chromedp.Run(ctx, chromedp.Evaluate[map[string]string](`(() => {
+				const button = document.querySelector('[data-js-health-auto-refresh-pause]');
+				const countdown = document.querySelector('#countdown');
+				return {pressed: button?.getAttribute('aria-pressed') || '', label: button?.textContent.trim() || '', countdown: countdown?.textContent || ''};
+			})()`))
+			if err != nil {
+				t.Fatalf("inspect health auto-refresh state: %v", err)
+			}
+			wantPressed, wantLabel := "false", "Pause"
+			if test.paused {
+				wantPressed, wantLabel = "true", "Resume"
+			}
+			if state["pressed"] != wantPressed || state["label"] != wantLabel {
+				t.Errorf("pause control state = pressed %q label %q, want %q %q", state["pressed"], state["label"], wantPressed, wantLabel)
+			}
+			countdown, err := strconv.Atoi(state["countdown"])
+			if err != nil {
+				t.Fatalf("parse auto-refresh countdown %q: %v", state["countdown"], err)
+			}
+			if test.paused && countdown != 30 {
+				t.Errorf("reduced-motion countdown = %d, want 30", countdown)
+			}
+			if !test.paused && countdown >= 30 {
+				t.Errorf("normal-motion countdown = %d, want it to advance below 30", countdown)
+			}
+		})
+	}
+}
+
 func TestFullBrowserAssetsThemeAndResponsiveLayout(t *testing.T) {
 	ctx, _ := newBrowser(t, false)
 	if err := chromedp.Do(ctx, chromedp.Func(func(ctx context.Context, target *chromedp.Target) error {

@@ -1199,6 +1199,11 @@ coverage before synchronizing the sitemap and user documentation.
   the mobile viewport matrix. Contact-form validation now marks only affected
   fields with `aria-invalid`, links them to the localized error text with
   `aria-describedby`, and has field-identification and template regressions.
+  The health page's JavaScript auto-refresh now starts paused for
+  `prefers-reduced-motion: reduce`, synchronizes its button state and Resume
+  label, and keeps the countdown still; a browser regression checks reduced
+  and normal motion. The focused browser regression, full Docker `make test`,
+  and repository-wide Go lint pass.
   Automated browser checks now also assert a skip link and target, main and
   navigation landmarks, image alt attributes, one visible `h1`, and no skipped
   heading levels on registered HTML routes. The full browser E2E suite passed
