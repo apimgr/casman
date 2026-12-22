@@ -487,7 +487,7 @@ func torControlLoopback(w http.ResponseWriter, r *http.Request) bool {
 	}
 	address, err := netip.ParseAddr(strings.Trim(peer, "[]"))
 	if err != nil || !address.IsLoopback() {
-		http.NotFound(w, r)
+		http.Error(w, i18n.Translate(i18n.LangFromRequest(r), "errors.not_found"), http.StatusNotFound)
 		return false
 	}
 	return true

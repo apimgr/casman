@@ -40,11 +40,12 @@ func TestTorControlStatusIsLoopbackOnlyAndCanonical(t *testing.T) {
 	}
 
 	request = httptest.NewRequest(http.MethodGet, "/server/tor/status", nil)
+	request.Header.Set("Accept-Language", "es")
 	request.RemoteAddr = "192.0.2.10:34567"
 	response = httptest.NewRecorder()
 	router.ServeHTTP(response, request)
-	if response.Code != http.StatusNotFound {
-		t.Fatalf("non-loopback status = %d, want 404", response.Code)
+	if response.Code != http.StatusNotFound || !strings.Contains(response.Body.String(), i18n.Translate("es", "errors.not_found")) {
+		t.Fatalf("non-loopback status = (%d, %q), want localized 404", response.Code, response.Body.String())
 	}
 }
 

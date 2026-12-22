@@ -929,8 +929,9 @@ coverage before synchronizing the sitemap and user documentation.
   plain-text API error prefix now uses a translated locale key in both
   structured and malformed-body fallback responses, with Spanish regressions.
   Unknown metrics services, static asset misses, out-of-prefix requests, and
-  hidden Tor control method mismatches now use the localized not-found message;
-  regressions cover Spanish static, metrics, and routing responses.
+  hidden Tor control method mismatches and remote Tor control access now use
+  the localized not-found message; regressions cover Spanish static, metrics,
+  and routing responses.
   Remaining audits include other
   handler/export response strings and complete accessibility acceptance.
   MCP `tools/list` responses now localize tool descriptions, summary fallbacks,
