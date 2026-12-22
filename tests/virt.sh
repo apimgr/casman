@@ -53,7 +53,9 @@ RUN_DIR=
 VMS=()
 BACKEND=
 LIBVIRT_ADDRESS=
+NETWORK_CREATED=0
 __random_suffix() { od -An -N4 -tx1 /dev/urandom | tr -d ' \n'; }
+INCUS_NETWORK=${PROJECT_NAME}-$(__random_suffix)
 __probe_ssh_tools() {
   local tool
   for tool in ssh scp ssh-keygen; do
@@ -186,7 +188,7 @@ fi
 __incus_create() {
   local args=()
   [ "${VIRT_SECUREBOOT:-default}" != off ] || args+=(-c security.secureboot=false -c security.csm=true)
-  timeout "$VIRT_OP_TIMEOUT" incus launch "$2" "$1" --vm -c "limits.cpu=$VIRT_CPUS" \
+  timeout "$VIRT_OP_TIMEOUT" incus launch "$2" "$1" --vm --network "$INCUS_NETWORK" -c "limits.cpu=$VIRT_CPUS" \
     -c "limits.memory=${VIRT_MEM_MB}MiB" -d "root,size=${VIRT_DISK_GB}GiB" "${args[@]}"
 }
 __incus_wait() {
@@ -210,6 +212,12 @@ __incus_delete() {
   if ! instances=$(timeout 30 incus list --format csv -c n); then return 1; fi
   if ! printf '%s\n' "$instances" | grep -Fxq -- "$vm"; then return 0; fi
   timeout "$VIRT_OP_TIMEOUT" incus delete --force "$vm"
+}
+__incus_network_delete() {
+  local networks
+  if ! networks=$(timeout 30 incus network list --format csv -c n); then return 1; fi
+  if ! printf '%s\n' "$networks" | grep -Fxq -- "$INCUS_NETWORK"; then return 0; fi
+  timeout 60 incus network delete "$INCUS_NETWORK"
 }
 
 __libvirt_addr() {
@@ -336,10 +344,19 @@ __cleanup() {
       status=1
     fi
   done
+  if [ "$NETWORK_CREATED" -eq 1 ] && ! __incus_network_delete; then
+    printf 'ERROR: could not remove Incus test network %s\n' "$INCUS_NETWORK" >&2
+    status=1
+  fi
   if [ -n "$RUN_DIR" ] && [ -d "$RUN_DIR" ] && ! rm -r -- "$RUN_DIR"; then status=1; fi
   exit "$status"
 }
 trap __cleanup EXIT INT TERM
+
+if [ "$BACKEND" = incus ]; then
+  timeout 60 incus network create "$INCUS_NETWORK"
+  NETWORK_CREATED=1
+fi
 
 VBOX_PORT=$(__vbox_port)
 mkdir -p "$BIN_DIR" "$GO_CACHE" "$GO_BUILD"

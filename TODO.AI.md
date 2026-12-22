@@ -874,7 +874,13 @@ coverage before synchronizing the sitemap and user documentation.
   `make test INCUS_ONLY=1` gate passes on 2026-12-19 under both systemd and
   OpenRC. OpenRC debug-route acceptance injects `DEBUG=true` before a direct
   `rc-service` restart so root CLI service refresh cannot overwrite the
-  test-only setting.
+  test-only setting. On 2026-12-22, `tests/virt.sh` was corrected to attach
+  Incus VMs to a unique isolated project network, remove it through the cleanup
+  trap, and use the AI.md-required `{project_name}-XXXXXXXX-{init}` VM names.
+  The wrapped `make test VIRT_ONLY=1` reached the VM launch but exited `69`
+  because the local Incus daemon cannot find `qemu-system-x86_64`; it removed
+  the test network and left no VM. Cold-boot acceptance remains open until a
+  usable QEMU/KVM backend is available.
   Docker and Incus now test every operator route with missing, wrong, owner,
   linked, operator, and query-string credentials; both also run health, two
   read commands, and the expected unknown-page failure with a linked CLI token.
