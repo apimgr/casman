@@ -74,12 +74,12 @@ func New(cfg *Config) *Runner {
 	}
 	client := api.NewConfigured(cfg.ServerURL, cfg.Token, cfg.APIVersion, cfg.Timeout, cfg.Retries, cfg.RetryDelay)
 	client.SearchLimit = cfg.Limit
+	client.Language = cfg.Language
 	if cfg.CacheEnabled {
 		if err := client.ConfigureResponseCache(cfg.CacheDir, true, cfg.CacheTTL, cfg.CacheMaxBytes); err != nil {
 			return &Runner{client: client, config: cfg, initErr: err}
 		}
 	}
-	client.Language = cfg.Language
 	var logger *logging.Logger
 	if cfg.LogFile != "" {
 		var err error

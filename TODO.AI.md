@@ -1283,6 +1283,11 @@ coverage before synchronizing the sitemap and user documentation.
   Malformed JSON retains its wrapped syntax error for diagnostics, and
   regressions cover all three error classes in each locale; CLI, TUI, and GUI
   setup consume the localized API error.
+  Response-cache configuration failures now use localized messages in all six
+  locales, including filesystem failures that retain wrapped causes without
+  exposing operating-system text to users. The command runner sets its output
+  language before configuring the cache; regressions cover the validation and
+  filesystem error paths.
   Server status now formats the health endpoint's compact uptime with shared
   locale plural keys in CLI and both HTML/text health output, with unit and
   Spanish CLI and HTML regressions.

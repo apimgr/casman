@@ -5,7 +5,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 	"sort"
@@ -14,6 +13,7 @@ import (
 	"time"
 
 	"github.com/apimgr/casman/src/client/permissions"
+	"github.com/apimgr/casman/src/common/i18n"
 )
 
 type responseCache struct {
@@ -28,31 +28,31 @@ type cachedResponse struct {
 	Body      []byte    `json:"body"`
 }
 
-func newResponseCache(directory string, ttl time.Duration, maxBytes int64) (*responseCache, error) {
+func newResponseCache(directory, language string, ttl time.Duration, maxBytes int64) (*responseCache, error) {
 	if strings.TrimSpace(directory) == "" {
-		return nil, errors.New("response cache directory is empty")
+		return nil, errors.New(i18n.Translate(language, "cli.client_config.response_cache_directory_empty"))
 	}
 	if ttl <= 0 {
-		return nil, errors.New("response cache TTL must be greater than zero")
+		return nil, errors.New(i18n.Translate(language, "cli.client_config.response_cache_ttl_invalid"))
 	}
 	if maxBytes <= 0 {
-		return nil, errors.New("response cache size must be greater than zero")
+		return nil, errors.New(i18n.Translate(language, "cli.client_config.response_cache_size_invalid"))
 	}
 	if err := os.MkdirAll(directory, 0o700); err != nil {
-		return nil, fmt.Errorf("create response cache directory: %w", err)
+		return nil, &localizedCauseError{message: i18n.Translate(language, "cli.client_config.response_cache_directory_create_failed"), cause: err}
 	}
 	info, err := os.Lstat(directory)
 	if err != nil {
-		return nil, fmt.Errorf("inspect response cache directory: %w", err)
+		return nil, &localizedCauseError{message: i18n.Translate(language, "cli.client_config.response_cache_directory_inspect_failed"), cause: err}
 	}
 	if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
-		return nil, errors.New("response cache path must be a real directory")
+		return nil, errors.New(i18n.Translate(language, "cli.client_config.response_cache_path_invalid"))
 	}
 	if err := permissions.VerifyOwner(directory); err != nil {
-		return nil, fmt.Errorf("verify response cache directory owner: %w", err)
+		return nil, &localizedCauseError{message: i18n.Translate(language, "cli.client_config.response_cache_directory_owner_failed"), cause: err}
 	}
 	if err := os.Chmod(directory, 0o700); err != nil {
-		return nil, fmt.Errorf("secure response cache directory: %w", err)
+		return nil, &localizedCauseError{message: i18n.Translate(language, "cli.client_config.response_cache_directory_secure_failed"), cause: err}
 	}
 	return &responseCache{directory: directory, ttl: ttl, maxBytes: maxBytes}, nil
 }

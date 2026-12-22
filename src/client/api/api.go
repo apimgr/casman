@@ -588,7 +588,7 @@ func (c *Client) ConfigureResponseCache(directory string, enabled bool, ttl time
 		c.cache = nil
 		return nil
 	}
-	cache, err := newResponseCache(directory, ttl, maxBytes)
+	cache, err := newResponseCache(directory, c.Language, ttl, maxBytes)
 	if err != nil {
 		return err
 	}

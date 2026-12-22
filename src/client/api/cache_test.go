@@ -2,6 +2,7 @@ package api
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -10,6 +11,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/apimgr/casman/src/common/i18n"
 )
 
 func TestResponseCacheReusesPrivateSuccessfulGETResponses(t *testing.T) {
@@ -59,7 +62,7 @@ func TestResponseCacheReusesPrivateSuccessfulGETResponses(t *testing.T) {
 }
 
 func TestResponseCacheExpiresEntries(t *testing.T) {
-	cache, err := newResponseCache(t.TempDir(), time.Minute, 1<<20)
+	cache, err := newResponseCache(t.TempDir(), "en", time.Minute, 1<<20)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -78,6 +81,45 @@ func TestResponseCacheExpiresEntries(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Clean(path)); !os.IsNotExist(err) {
 		t.Fatalf("expired response file remains: %v", err)
+	}
+}
+
+func TestResponseCacheConfigurationErrorsAreLocalized(t *testing.T) {
+	for _, language := range []string{"en", "es", "fr", "de", "it", "ar"} {
+		t.Run(language, func(t *testing.T) {
+			cases := []struct {
+				name      string
+				directory string
+				ttl       time.Duration
+				maxBytes  int64
+				key       string
+			}{
+				{"empty directory", "", time.Minute, 1 << 20, "response_cache_directory_empty"},
+				{"invalid lifetime", t.TempDir(), 0, 1 << 20, "response_cache_ttl_invalid"},
+				{"invalid size", t.TempDir(), time.Minute, 0, "response_cache_size_invalid"},
+			}
+			for _, tc := range cases {
+				t.Run(tc.name, func(t *testing.T) {
+					_, err := newResponseCache(tc.directory, language, tc.ttl, tc.maxBytes)
+					if err == nil || err.Error() != i18n.Translate(language, "cli.client_config."+tc.key) {
+						t.Errorf("cache configuration error = %v", err)
+					}
+				})
+			}
+
+			file := filepath.Join(t.TempDir(), "not-a-directory")
+			if err := os.WriteFile(file, []byte("file"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			_, err := newResponseCache(filepath.Join(file, "cache"), language, time.Minute, 1<<20)
+			if err == nil || err.Error() != i18n.Translate(language, "cli.client_config.response_cache_directory_create_failed") {
+				t.Fatalf("cache creation error = %v", err)
+			}
+			var causeErr *localizedCauseError
+			if !errors.As(err, &causeErr) || causeErr.Unwrap() == nil {
+				t.Fatalf("cache creation error does not preserve its cause: %v", err)
+			}
+		})
 	}
 }
 

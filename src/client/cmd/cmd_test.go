@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/apimgr/casman/src/client/api"
+	"github.com/apimgr/casman/src/common/i18n"
 )
 
 func TestNew(t *testing.T) {
@@ -20,6 +21,20 @@ func TestNew(t *testing.T) {
 	}
 	if r.config != cfg {
 		t.Error("config not stored")
+	}
+}
+
+func TestNewLocalizesResponseCacheConfigurationError(t *testing.T) {
+	runner := New(&Config{
+		CacheEnabled:  true,
+		CacheDir:      t.TempDir(),
+		CacheTTL:      0,
+		CacheMaxBytes: 1 << 20,
+		Language:      "fr",
+	})
+	want := i18n.Translate("fr", "cli.client_config.response_cache_ttl_invalid")
+	if runner.initErr == nil || runner.initErr.Error() != want {
+		t.Fatalf("cache configuration error = %v, want %q", runner.initErr, want)
 	}
 }
 
