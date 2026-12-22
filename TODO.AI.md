@@ -951,7 +951,10 @@ coverage before synchronizing the sitemap and user documentation.
   challenge wording does not break the browser flows. Focused tests, full
   `make test`, lint, strict documentation build, and the full Docker browser
   suite pass for this batch. PART 30 remains open for the audits listed above
-  and the remaining accessibility acceptance work.
+  and the remaining accessibility acceptance work. Server-rendered contact
+  validation responses now focus the first enabled, visible invalid field;
+  browser coverage verifies focus after a real invalid submission and skips a
+  hidden invalid control when finding the first field to focus.
   A build-time regression scans literal Go translation calls and embedded HTML
   template keys for references missing from `en.json`.
   The scanner now also checks literal JavaScript `tr()` calls against the

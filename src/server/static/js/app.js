@@ -137,9 +137,17 @@
         initThemeToggle();
         initPrintButton();
         initHealthAutoRefresh();
+        initValidationErrorFocus();
     }
 
     document.addEventListener('DOMContentLoaded', init, { once: true });
+
+    function initValidationErrorFocus() {
+        const invalidField = Array.from(document.querySelectorAll('form [aria-invalid="true"]')).find(function(field) {
+            return !field.matches(':disabled') && !field.closest('[hidden]') && field.getClientRects().length > 0;
+        });
+        if (invalidField) invalidField.focus();
+    }
 
     function initHealthAutoRefresh() {
         const message = document.querySelector('[data-js-health-auto-refresh]');

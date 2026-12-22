@@ -3475,6 +3475,69 @@ func TestContactFormDescriptorsDriveConditionalFieldsAndLimits(t *testing.T) {
 	}
 }
 
+func TestContactValidationFocusesFirstInvalidField(t *testing.T) {
+	ctx, cancel := newBrowser(t, false)
+	defer cancel()
+	if err := chromedp.Do(ctx, chromedp.Navigate(browserURL+"/server/contact?type=privacy")); err != nil {
+		t.Fatalf("contact form navigation: %v", err)
+	}
+	if _, err := chromedp.Run(ctx, chromedp.Evaluate[any](`(() => {
+		const form = document.querySelector('form[data-contact-form]');
+		if (!form) throw new Error('contact form not found');
+		form.elements.name.value = 'Accessibility test';
+		form.elements.email.value = 'invalid-email';
+		form.elements.subject.value = 'Validation focus';
+		form.elements.message.value = 'Check first invalid field focus.';
+		form.submit();
+	})()`)); err != nil {
+		t.Fatalf("submit invalid contact form: %v", err)
+	}
+	if err := chromedp.Do(ctx, chromedp.WaitVisible(`form [aria-invalid="true"]`)); err != nil {
+		t.Fatalf("wait for invalid contact field: %v", err)
+	}
+	focused, err := chromedp.Run(ctx, chromedp.Evaluate[bool](`(() => {
+		const invalid = document.querySelector('form [aria-invalid="true"]');
+		return Boolean(invalid && document.activeElement === invalid);
+	})()`))
+	if err != nil {
+		t.Fatalf("inspect first invalid field focus: %v", err)
+	}
+	if !focused {
+		t.Fatal("first invalid contact field did not receive focus")
+	}
+	hiddenCtx, hiddenCancel := newBrowser(t, false)
+	defer hiddenCancel()
+	if err := browserCDPCall(hiddenCtx, cdppage.AddScriptToEvaluateOnNewDocument, cdppage.AddScriptToEvaluateOnNewDocumentParams{Source: `document.addEventListener('DOMContentLoaded', () => {
+		const form = document.querySelector('form[data-contact-form]');
+		const hidden = document.createElement('div');
+		hidden.hidden = true;
+		hidden.innerHTML = '<input name="hidden-invalid" aria-invalid="true">';
+		const disabled = document.createElement('fieldset');
+		disabled.disabled = true;
+		disabled.innerHTML = '<input name="disabled-invalid" aria-invalid="true">';
+		form.elements.email.setAttribute('aria-invalid', 'true');
+		form.prepend(hidden, disabled);
+	}, {once: true});`}); err != nil {
+		t.Fatalf("install hidden invalid field fixture: %v", err)
+	}
+	if err := chromedp.Do(hiddenCtx, chromedp.Navigate(browserURL+"/server/contact?type=privacy")); err != nil {
+		t.Fatalf("hidden invalid contact form navigation: %v", err)
+	}
+	if err := chromedp.Do(hiddenCtx, chromedp.WaitVisible(`form input[type="email"][aria-invalid="true"]`)); err != nil {
+		t.Fatalf("wait for visible invalid contact field: %v", err)
+	}
+	focused, err = chromedp.Run(hiddenCtx, chromedp.Evaluate[bool](`(() => {
+		const visibleInvalid = Array.from(document.querySelectorAll('form [aria-invalid="true"]')).find((field) => !field.matches(':disabled') && !field.closest('[hidden]') && field.getClientRects().length > 0);
+		return Boolean(visibleInvalid && visibleInvalid.name === 'email' && document.activeElement === visibleInvalid);
+	})()`))
+	if err != nil {
+		t.Fatalf("inspect focus with hidden invalid field: %v", err)
+	}
+	if !focused {
+		t.Fatal("hidden invalid field prevented focus from reaching the first visible error")
+	}
+}
+
 func TestNoJavaScriptContactFormCompletesHoneypotReview(t *testing.T) {
 	jar, err := cookiejar.New(nil)
 	if err != nil {
