@@ -990,8 +990,11 @@ coverage before synchronizing the sitemap and user documentation.
   and light, using an emulated dark system preference; the full browser suite
   passed across every registered page, both locales, and every configured
   viewport. The E2E runner accepts `CASMAN_E2E_NETWORK_SUBNET` to avoid local
-  Docker subnet conflicts while retaining the existing default. Accessibility
-  acceptance remains open for the other page states and checks.
+  Docker subnet conflicts while retaining the existing default. The full
+  wrapped `./tests/e2e.sh` suite passed on 2026-12-22. Focused browser tests
+  also run axe WCAG 2.1 A/AA checks on the open cookie-preferences dialog and
+  invalid contact form; both passed. Manual WAVE, Lighthouse, NVDA/VoiceOver,
+  and remaining page-state acceptance remain open.
   Section and platform catalogue names/descriptions now resolve through the
   request language for REST metadata, browse/search pages, GraphQL queries, and
   visible-catalogue metadata. Client configuration diagnostics for invalid

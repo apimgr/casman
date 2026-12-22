@@ -151,6 +151,28 @@ func browserCookie(ctx context.Context, name string) (*network.Cookie, error) {
 //go:embed vendor/axe.min.js
 var axeCoreScript string
 
+func assertAxeWCAG21AA(t *testing.T, ctx context.Context, state string) {
+	t.Helper()
+	if _, err := chromedp.Run(ctx, chromedp.Evaluate[chromedp.Void](axeCoreScript)); err != nil {
+		t.Fatalf("inject axe-core for %s: %v", state, err)
+	}
+	violations, err := chromedp.Run(ctx, chromedp.Evaluate[string](`axe.run(document, {runOnly: {type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']}}).then(results => JSON.stringify(results.violations.map(v => ({id: v.id, impact: v.impact, nodes: v.nodes.map(n => n.target.join(' '))}))))`, chromedp.EvalAwaitPromise))
+	if err != nil {
+		t.Fatalf("axe-core audit for %s: %v", state, err)
+	}
+	var findings []struct {
+		ID     string   `json:"id"`
+		Impact string   `json:"impact"`
+		Nodes  []string `json:"nodes"`
+	}
+	if err := json.Unmarshal([]byte(violations), &findings); err != nil {
+		t.Fatalf("decode axe-core result for %s: %v", state, err)
+	}
+	for _, finding := range findings {
+		t.Errorf("axe-core %s impact=%s for %s: %v", finding.ID, finding.Impact, state, finding.Nodes)
+	}
+}
+
 func TestMain(m *testing.M) {
 	binary := os.Getenv("CASMAN_E2E_BINARY")
 	artifactDir = os.Getenv("CASMAN_E2E_ARTIFACT_DIR")
@@ -784,6 +806,7 @@ func TestConsentManageDialogSavesGranularChoices(t *testing.T) {
 	if err := chromedp.Do(ctx, chromedp.Click(`#cookie-consent [data-js-cookie-preferences]`), chromedp.WaitVisible("#cookie-preferences-modal[open]")); err != nil {
 		t.Fatalf("open granular consent dialog: %v", err)
 	}
+	assertAxeWCAG21AA(t, ctx, "open cookie preferences dialog")
 	initialFocus, err := chromedp.Run(ctx, chromedp.Evaluate[bool](`(() => {
 		const dialog = document.querySelector('#cookie-preferences-modal');
 		return Boolean(dialog && dialog.matches(':modal') && dialog.contains(document.activeElement));
@@ -3612,6 +3635,7 @@ func TestContactValidationFocusesFirstInvalidField(t *testing.T) {
 	if !focused {
 		t.Fatal("first invalid contact field did not receive focus")
 	}
+	assertAxeWCAG21AA(t, ctx, "contact form with validation errors")
 	hiddenCtx, hiddenCancel := newBrowser(t, false)
 	defer hiddenCancel()
 	if err := browserCDPCall(hiddenCtx, cdppage.AddScriptToEvaluateOnNewDocument, cdppage.AddScriptToEvaluateOnNewDocumentParams{Source: `document.addEventListener('DOMContentLoaded', () => {
