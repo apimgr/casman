@@ -8108,7 +8108,7 @@ func (req *CreateResourceRequest) Parse() (*Resource, error) {
 
 ## Environment Variables
 
-**Which variables are read when.** An environment variable is read at EVERY start only when it locates the app's files, binds its listener, names the host, selects the run mode or shapes terminal output: values a service definition or a container sets per deployment, which must win over the files and must never be stored. Every other variable is INIT-ONLY: it is read once, on the first run, to seed `server.yml` (a credential goes to `secrets.yml`), and is ignored afterwards; a later change of an init-only variable has no effect, and the setting is changed in the files instead ("Configuration Files"). An every-start variable is never written to any file, overrides every file, and appears in `--maintenance config show` with the variable named as its source (a variable that has no configuration key, such as `DATABASE_DIR`, is listed there in its own `environment` group with its name, effective value and source `environment`), except `PID_FILE` and `DEBUG`: the PID file path is an operational path with no configuration key (`server.pid` only turns the PID file on or off) and the debug flag is a per-run opt-in that deliberately has no `server.yml` key ("Debug Flag"), so neither is stored and `--maintenance config show` does not list them. No other variable is read (there is no generic `{PROJECT_NAME}_*` override, and the client binaries follow the same rule with their own closed lists), with one explicit exception: a variable that the operator names in a `${NAME}` reference inside a configuration value ("Connection Strings" → "References") is read at every configuration load. That is the operator's own indirection, so the name needs no declaration and is never written to a file. The closed lists govern configuration overrides only: operational detection inputs are read where their own sections define them and never feed a key or appear in `--maintenance config show` as a source. They are `DISPLAY` and `WAYLAND_DISPLAY` (display and privilege detection), `container`, `KUBERNETES_SERVICE_HOST`, `INVOCATION_ID`, `RC_SVCNAME`, `SVDIR` and `S6_LOGGING` (container and service-manager detection) and, for CLI output only, `LANG` and `LC_ALL` (the system-locale step of language selection; a configured language key or flag outranks them).
+**Which variables are read when.** An environment variable is read at EVERY start only when it locates the app's files, binds its listener, names the host, selects the run mode or shapes terminal output: values a service definition or a container sets per deployment, which must win over the files and must never be stored. Every other variable is INIT-ONLY: it is read once, on the first run, to seed `server.yml` (a credential goes to `secrets.yml`), and is ignored afterwards; a later change of an init-only variable has no effect, and the setting is changed in the files instead ("Configuration Files"). An every-start variable is never written to any file, overrides every file, and appears in `--maintenance config show` with the variable named as its source (a variable that has no configuration key, such as `DATABASE_DIR`, is listed there in its own `environment` group with its name, effective value and source `environment`), except `PID_FILE` and `DEBUG`: the PID file path is an operational path with no configuration key (`server.pid` only turns the PID file on or off) and the debug flag is a per-run opt-in that deliberately has no `server.yml` key ("Debug Flag"), so neither is stored and `--maintenance config show` does not list them. No other variable is read (there is no generic `{PROJECT_NAME}_*` override, and the client binaries follow the same rule with their own closed lists), with one explicit exception: a variable that the operator names in a `${NAME}` reference inside a configuration value ("Connection Strings" → "References") is read at every configuration load. That is the operator's own indirection, so the name needs no declaration and is never written to a file. The closed lists govern configuration overrides only: operational detection inputs are read where their own sections define them and never feed a key or appear in `--maintenance config show` as a source. They are `DISPLAY` and `WAYLAND_DISPLAY` (display and privilege detection), `container`, `KUBERNETES_SERVICE_HOST`, `INVOCATION_ID`, `RC_SVCNAME`, `SVDIR` and `S6_LOGGING` (container and service-manager detection), `SSH_CLIENT`, `SSH_TTY`, `SSH_CONNECTION`, `MOSH`, `TMUX`, `STY`, `__CFBundleIdentifier` (macOS) and `SESSIONNAME` (Windows) (remote, multiplexer and GUI-session detection), `SHELL` (completion shell detection), the platform base directories `HOME`, `USERPROFILE`, `APPDATA`, `LOCALAPPDATA`, `ProgramData` and `TMPDIR` (default paths) and, for CLI output only, `LANG` and `LC_ALL` (the system-locale step of language selection; a configured language key or flag outranks them).
 
 ### Every-Start Variables
 
@@ -11060,6 +11060,8 @@ package display
 
 import (
     "os"
+    "strings"
+
     "golang.org/x/sys/windows"
 )
 
@@ -11085,7 +11087,7 @@ func (e *DisplayEnv) detectPlatformDisplay() {
     }
 
     // Check for remote desktop session
-    if os.Getenv("SESSIONNAME") == "RDP-Tcp#0" || os.Getenv("SESSIONNAME") != "" {
+    if strings.HasPrefix(os.Getenv("SESSIONNAME"), "RDP-Tcp") {
         // Remote desktop - has display but may want different behavior
         e.HasDisplay = true
         e.DisplayType = "windows-rdp"
@@ -11582,7 +11584,7 @@ One table for every binary and script of every project. Codes `65`-`78` are the 
 
 **All binaries (server, client) MUST respect the [NO_COLOR](https://no-color.org/) standard.**
 
-All output policy applies to stdout. ANSI color and emoji output are allowed only when stdout is a TTY; no CLI flag or config setting enables either for a pipe or file. **A non-empty `NO_COLOR` turns off ALL color and ALL emojis, and the output is plain text: nothing overrides it, not `--color`, not `output.color` or `output.emoji`, not `{PROJECT_NAME}_OUTPUT_*`.** This is stricter than the NO_COLOR spec's per-invocation override, on purpose. `NO_COLOR` unset or empty means automatic: on a capable TTY color and emojis are on. `TERM=dumb` blocks configured color and all emojis; while `NO_COLOR` is not set, `--color=on` is the only way to restore ANSI color under `TERM=dumb`, and it never enables emojis, TUI, cursor control or other terminal features.
+All output policy applies to stdout. ANSI color and emoji output are allowed only when stdout is a TTY; no CLI flag or config setting enables either for a pipe or file. **A non-empty `NO_COLOR` turns off ALL color and ALL emojis, and the output is plain text (no color and no emojis; bold, underline and italic may remain): nothing overrides it, not `--color`, not `output.color` or `output.emoji`, not `{PROJECT_NAME}_OUTPUT_*`.** This is stricter than the NO_COLOR spec's per-invocation override, on purpose. `NO_COLOR` unset or empty means automatic: on a capable TTY color and emojis are on. `TERM=dumb` blocks configured color and all emojis; while `NO_COLOR` is not set, `--color=on` is the only way to restore ANSI color under `TERM=dumb`, and it never enables emojis, TUI, cursor control or other terminal features.
 
 **`--color` values:** `auto` (the default) or any truthy or falsey value of "Boolean Handling" (`on`/`off`, `yes`/`no`, `1`/`0`, `true`/`false`, ...), written `--color=value` or `--color value`; help and completions show `auto|on|off`.
 
@@ -11666,7 +11668,7 @@ output:
 # Colors and emojis enabled (default)
 {project_name} --status
 
-# NO_COLOR: plain text, and nothing overrides it
+# NO_COLOR: no color and no emojis, and nothing overrides it
 NO_COLOR=1 {project_name} --status
 NO_COLOR=1 {project_name} --status --color=on
 
@@ -13535,7 +13537,7 @@ CREATE INDEX IF NOT EXISTS idx_api_tokens_active   ON api_tokens(revoked_at) WHE
 
 **Legacy integer token key (upgrades).** A database created with an integer `api_tokens.id` keeps that column as its internal key (a primary key is never converted and the table is never rebuilt). The migration adds `public_id TEXT` (nullable) with a unique index, fills it with a UUID v7 for every row, and from then on every URL, JSON body, log line and audit event uses `public_id` only: the integer is never exposed, never accepted from a client and never logged. New rows of such a database get both values. A fresh database has the canonical `id` as UUID v7 and no `public_id`.
 
-**`audit_log` is a queryable mirror, `audit.log` is the authoritative record ("Audit Logging"):** every event is appended to the append-only `audit.log` FIRST (ULID `id`, hash chain, fsync), then inserted into `audit_log` on a best-effort basis; the entry's ULID is kept inside `details` as `audit_id` and the table `id` is only a local row number. A failed insert is logged (`audit.mirror_failed`) and never blocks or drops the event. The daily `security_cleanup` task deletes mirror rows older than 90 days; this fixed database-mirror retention is independent of `audit.log` rotation/retention. The file is never edited from the table. When the two disagree the file wins; the table may be dropped at any time and refills from new events. **Mirror retention:** the daily `security_cleanup` task deletes mirror rows older than one horizon, which is not a separate key: `log.audit.keep` when it is an age (`Nd`, `Nw`, `Nm`), 90 days when it is `none` or a file count `N` (the mirror is a query convenience: the file is the record), and never when it is `forever`; the horizon is never shorter than the strictest minimum of the enabled compliance standards (the "Audit log retention (min)" row of the compliance matrix).
+**`audit_log` is a queryable mirror, `audit.log` is the authoritative record ("Audit Logging"):** every event is appended to the append-only `audit.log` FIRST (ULID `id`, hash chain, fsync), then inserted into `audit_log` on a best-effort basis; the entry's ULID is kept inside `details` as `audit_id` and the table `id` is only a local row number. A failed insert is logged (`audit.mirror_failed`) and never blocks or drops the event. The file is never edited from the table. When the two disagree the file wins; the table may be dropped at any time and refills from new events. **Mirror retention:** the daily `security_cleanup` task deletes mirror rows older than one horizon, which is not a separate key: `log.audit.keep` when it is an age (`Nd`, `Nw`, `Nm`), 90 days when it is `none` or a file count `N` (the mirror is a query convenience: the file is the record), and never when it is `forever`; the horizon is never shorter than the strictest minimum of the enabled compliance standards (the "Audit log retention (min)" row of the compliance matrix).
 
 
 **Configuration is never stored in the database.** The merged files (`server.yml`, `server.d/*`, `secrets.yml`) are the only source of operator-editable settings (PART 5); the database holds resource state only.
@@ -14655,7 +14657,7 @@ This properly handles complex suffixes like `.co.uk`, `.com.au`, `.org.uk`, etc.
 | Valid | Invalid |
 |-------|---------|
 | `api.example.com` | `192.168.1.1` (IP address) |
-| `localhost` | `myhost` (single-label, not localhost) |
+| `localhost`, exact `{project_name}` | any other single-label host |
 | `dev.local` | `devbox` (single-label) |
 | `app.test` | |
 | `staging.internal` | |
@@ -14665,7 +14667,7 @@ This properly handles complex suffixes like `.co.uk`, `.com.au`, `.org.uk`, etc.
 | Mode | Rules |
 |------|-------|
 | **Production** | Must have valid public suffix (ICANN TLD), no IPs, no dev TLDs |
-| **Development** | Must have dot OR be localhost, no IPs, dev TLDs allowed |
+| **Development** | Must have a dot, be `localhost`, or exactly equal `{project_name}`; no IPs, dev TLDs allowed |
 
 **Internal/Dev-Only TLDs (blocked in production):**
 - `localhost` (literal)
@@ -14713,6 +14715,11 @@ func IsValidHost(host string, devMode bool, projectName string) bool {
     // Handle localhost
     if lower == "localhost" {
         return devMode
+    }
+
+    // Allow only the exact project name as a single-label development host.
+    if devMode && projectName != "" && lower == strings.ToLower(projectName) {
+        return true
     }
 
     // Must contain at least one dot
@@ -14773,7 +14780,8 @@ func IsValidHost(host string, devMode bool, projectName string) bool {
 | `localhost` | ✗ | ✓ | Dev only |
 | `co.uk` | ✗ | ✗ | No eTLD+1 (suffix only) |
 | `192.168.1.1` | ✗ | ✗ | IP address |
-| `myhost` | ✗ | ✗ | No dot (single-label) |
+| `{project_name}` | ✗ | ✓ | Exact project name is permitted only as a development `DOMAIN` value |
+| other single-label | ✗ | ✗ | No dot and not the exact project name |
 
 **Note:** DOMAIN and HOSTNAME environment variables MUST pass host validation for the current mode, and an environment value never carries an overlay TLD (`.onion`, `.i2p`, `.exit`): `IsValidHost` accepts those for internal validation only, so the environment loader rejects them before calling it. The loader cleans every `DOMAIN` entry first ("Normalize on load"); `IsValidHost` itself receives only bare host names. Invalid values are skipped with ONE warning at startup (`DOMAIN` entries and `HOSTNAME` alike) and detection continues to the next source. A development `DOMAIN` entry of `localhost` is a valid entry (it counts for the own-origin set) but is never `{fqdn}`: resolution skips it, without a warning, and continues with the next entry, then the next source. `IsValidHost` validates host NAMES and rejects IP literals always; it is not applied to the runtime public-IP fallback of `{fqdn}` (priorities 5 and 6), which is an address the server discovered itself, never input.
 
@@ -14786,9 +14794,8 @@ When requesting SSL certificates (Let's Encrypt), the FQDN must be **publicly re
 func IsValidSSLHost(host string) bool {
     lower := strings.ToLower(host)
 
-    // .onion addresses cannot use Let's Encrypt (not publicly resolvable)
-    // Tor provides end-to-end encryption, so SSL is optional for .onion
-    if strings.HasSuffix(lower, ".onion") {
+    // Overlay hosts never get a certificate, issued or self-signed: the overlay already encrypts
+    if strings.HasSuffix(lower, ".onion") || strings.HasSuffix(lower, ".i2p") || strings.HasSuffix(lower, ".exit") {
         return false
     }
 
@@ -14800,9 +14807,9 @@ func IsValidSSLHost(host string) bool {
 
 **Behavior:**
 - SSL with Let's Encrypt: Must pass production-mode validation (no dev TLDs)
-- .onion addresses: Cannot use Let's Encrypt (Tor provides encryption)
+- Overlay hosts (`.onion`, `.i2p`, `.exit`): no certificate is ever issued or self-signed; the overlay layer already encrypts
 - If Let's Encrypt requested with invalid host: Log warning, skip cert request, continue without SSL
-- Self-signed certs: Can use any valid host for current mode
+- Self-signed certs: any valid host for the current mode, never an overlay host
 
 ### Reverse Proxy Header Support (All Headers Supported)
 
@@ -33774,7 +33781,7 @@ Every project MUST include these scheduled tasks:
 | `ssl_renewal` | Daily at 03:00 | Renew `{config_dir}/ssl/letsencrypt/{fqdn}/` certs when 30 days or fewer remain (the 30-day window is fixed; the run time is `scheduler.ssl_renewal.schedule`) | No |
 | `geoip_update` | Weekly (Sunday 03:00) | Refresh ip-location-db databases; disabling this scheduler task does not disable GeoIP lookups or country/content policy | Yes (refresh only) |
 | `blocklist_update` | Daily at 04:00 | Download/update IP/domain blocklists | Yes |
-| `security_cleanup` | Daily at 03:30 | Delete closed security reports `security.reports.retention_days` (default `365`) after `closed_at`; delete `audit_log` mirror rows older than 90 days; delete the retired PGP private key (`pgp.priv.old.asc.enc`) 30 days after a rotation | No |
+| `security_cleanup` | Daily at 03:30 | Delete closed security reports `security.reports.retention_days` (default `365`) after `closed_at`; delete `audit_log` mirror rows older than the mirror-retention horizon ("Audit Logging" → Mirror retention); delete the retired PGP private key (`pgp.priv.old.asc.enc`) 30 days after a rotation | No |
 | `keyserver_retry` | Every 15 minutes | Submit due keyserver attempts from `keyservers.state`; quietly skip when no public key exists or no publish attempt is pending (PART 11) | No |
 | `cve_update` | Daily at 05:00 | Download/update CVE (NVD) and Trivy vulnerability databases; NVD failures are non-fatal and preserve the last valid data | Yes |
 | `cookie_key_rotation` | Daily at 03:20 (`scheduler.cookie_key_rotation.schedule`) | Rotate `cookie_signing_key` once it is 90 days old ("Scheduled rotation of `cookie_signing_key`") | No |
@@ -37868,6 +37875,7 @@ This allows any port configuration without service file changes.
 ```ini
 [Unit]
 Description={project_name} service
+# Canonical docs URL (PART 29 item 7): written only when a docs host is configured and answers, otherwise omitted
 Documentation=https://{project_org}.github.io/{project_name}
 After=network-online.target
 Wants=network-online.target
@@ -53343,7 +53351,7 @@ defaults:
 | 3 | Config file | `output.format: json` |
 | 4 | Compiled default | `table` |
 
-**Environment variables (the complete list).** The client reads exactly these names and no others; there is no generic `{PROJECT_NAME}_*` mapping, so a config key without a row here has no environment variable.
+**Environment variables (the complete list).** The client reads exactly these names as configuration overrides and no others (operational detection inputs, PART 5 → "Which variables are read when", never set a key); there is no generic `{PROJECT_NAME}_*` mapping, so a config key without a row here has no environment variable.
 
 | Variable | Config key |
 |----------|------------|
