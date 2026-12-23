@@ -37,8 +37,8 @@ type ServerBannerInfo struct {
 
 // ResolveFQDN follows the startup-only FQDN priority order in AI.md.
 func ResolveFQDN() string {
-	if domains := ssl.GetAllDomains(); len(domains) > 0 {
-		if value := validDisplayHost(domains[0]); value != "" {
+	for _, domain := range ssl.GetAllDomains() {
+		if value := validDisplayHost(domain); value != "" {
 			return value
 		}
 	}

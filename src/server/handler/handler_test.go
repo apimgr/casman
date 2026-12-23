@@ -447,10 +447,13 @@ func TestSecurityPolicyPageUsesConfiguredContentInHTMLAndAPI(t *testing.T) {
 
 	page := httptest.NewRecorder()
 	h.ServerPage(page, httptest.NewRequest(http.MethodGet, "/server/security/policy", nil))
-	for _, expected := range []string{`class="breadcrumb"`, `href="/server/security"`, "Security</a>", "Contact the operator privately."} {
+	for _, expected := range []string{"Security", "Contact the operator privately."} {
 		if !strings.Contains(page.Body.String(), expected) {
 			t.Errorf("security policy page is missing %q: %s", expected, page.Body.String())
 		}
+	}
+	if strings.Contains(page.Body.String(), `class="breadcrumb"`) {
+		t.Errorf("security policy page has a breadcrumb: %s", page.Body.String())
 	}
 	if strings.Contains(page.Body.String(), "Good-faith research") {
 		t.Error("configured disclosure policy must replace the built-in policy")

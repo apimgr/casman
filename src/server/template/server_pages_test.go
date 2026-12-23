@@ -652,15 +652,15 @@ func TestServerPageUsesSharedShellAndOneCardPerSection(t *testing.T) {
 	}
 }
 
-func TestSecurityPolicyUsesConfiguredPolicyAndBreadcrumb(t *testing.T) {
+func TestSecurityPolicyUsesConfiguredPolicyWithoutBreadcrumb(t *testing.T) {
 	cfg := &config.Config{}
 	cfg.Web.Security.Policy = "# Coordinated disclosure\n\nPlease contact the operator privately."
 	page, ok := ServerPageContentFor("security/policy", "1.2.3", "https://man.example", "en", cfg)
 	if !ok || !page.PolicyCustom || page.ContentMarkdown != cfg.Web.Security.Policy {
 		t.Fatalf("configured security policy was not applied: ok=%t custom=%t content=%q", ok, page.PolicyCustom, page.ContentMarkdown)
 	}
-	if page.BreadcrumbURL != "/server/security" || page.BreadcrumbKey != "nav.security" {
-		t.Fatalf("security policy breadcrumb = %q / %q", page.BreadcrumbURL, page.BreadcrumbKey)
+	if page.BreadcrumbURL != "" || page.BreadcrumbKey != "" {
+		t.Fatalf("security policy must not have a breadcrumb: %q / %q", page.BreadcrumbURL, page.BreadcrumbKey)
 	}
 }
 

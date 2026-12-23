@@ -30,8 +30,8 @@ func TestServerPageShellConformance(t *testing.T) {
 		{"owner_tokens.html", OwnerTokensData{Title: "Tokens", CSRFToken: "csrf"}, "/server/preferences"},
 		{"owner_tokens.html", OwnerTokensData{Title: "Tokens", CSRFToken: "csrf", HasOwner: true, RevealValue: "primary-token", Primary: OwnerTokenItem{Revealed: "linked-token"}}, "/server/preferences"},
 		{"healthz.html", HealthData{Title: "Health", Health: model.HealthResponse{Project: model.ProjectInfo{Name: "casman", Tagline: "Man pages", Description: "Reference pages"}, Status: "healthy", Cluster: model.ClusterInfo{Enabled: true, Primary: "node", Nodes: []string{"node"}}, Features: model.FeaturesInfo{Tor: model.TorInfo{Enabled: true, Status: "healthy", Hostname: "example.onion"}}}}, ""},
-		{"security_thanks.html", SecurityThanksData{Title: "Acknowledgments"}, "/server/security"},
-		{"security_report_status.html", SecurityReportStatusData{Title: "Report status", TrackingID: "tracking"}, "/server/security"},
+		{"security_thanks.html", SecurityThanksData{Title: "Acknowledgments"}, ""},
+		{"security_report_status.html", SecurityReportStatusData{Title: "Report status", TrackingID: "tracking"}, ""},
 		{"error.html", ErrorData{Title: "Not found", Code: 404, Message: "Not found"}, ""},
 		{"server_page.html", ServerPageData{Title: "About", Heading: "About", Intro: "About this service", Sections: []ServerPageSection{{Heading: "Details", Body: "Information"}}}, ""},
 		{"server_page.html", ServerPageData{Title: "About", Heading: "About", Intro: "About this service", Sections: []ServerPageSection{{Heading: "Reference", Body: "[Help for MCP](/server/help/mcp)\n\n| Name | Value |\n| --- | --- |\n| one | two |", BodyFormat: "markdown"}}}, ""},
@@ -45,8 +45,6 @@ func TestServerPageShellConformance(t *testing.T) {
 		switch path {
 		case "help/mcp":
 			breadcrumb = "/server/help"
-		case "security/policy":
-			breadcrumb = "/server/security"
 		}
 		pages = append(pages, struct {
 			name       string
@@ -100,12 +98,12 @@ func TestServerPageShellConformance(t *testing.T) {
 	if !strings.Contains(output.String(), "GET /api/v1/server/healthz") || strings.Contains(output.String(), "<p>Interactive</p>") || strings.Contains(output.String(), "<noscript>") {
 		t.Fatalf("text-browser Swagger fallback is incomplete: operation=%t tool=%t noscript=%t", strings.Contains(output.String(), "GET /api/v1/server/healthz"), strings.Contains(output.String(), "<p>Interactive</p>"), strings.Contains(output.String(), "<noscript>"))
 	}
-	graphqlFallback := DocsPageFallback{GraphQLQuery: "{ version }", GraphQLLabel: "GraphQL query", GraphQLSubmit: "Run query"}
+	graphqlFallback := DocsPageFallback{GraphQLQuery: "{ __typename }", GraphQLLabel: "GraphQL query", GraphQLSubmit: "Run query"}
 	output.Reset()
 	if err := RenderDocsPage(&output, textRequest, "GraphQL API", "/server/docs/graphql", "Explore GraphQL.", "GraphQL", "dark", htmltemplate.HTML("<p>Interactive</p>"), "/api/v1/server/graphql", "https://example.test", "1.0.0", graphqlFallback); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(output.String(), `method="get" action="/api/v1/server/graphql"`) || !strings.Contains(output.String(), `name="query"`) || !strings.Contains(output.String(), "{ version }") {
+	if !strings.Contains(output.String(), `method="get" action="/api/v1/server/graphql"`) || !strings.Contains(output.String(), `name="query"`) || !strings.Contains(output.String(), "{ __typename }") {
 		t.Fatal("text-browser GraphQL fallback did not render its GET query form")
 	}
 }

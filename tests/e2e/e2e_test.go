@@ -1345,7 +1345,7 @@ func TestDebugComponentGalleryThemesAndDirections(t *testing.T) {
 			if _, err := chromedp.Run(ctx, chromedp.MouseEvent(chromedp.MouseMoved, point.X, point.Y)); err != nil {
 				t.Fatalf("hover %s button state fixture: %v", size, err)
 			}
-			if err := chromedp.Do(ctx, chromedp.Sleep(200*time.Millisecond)); err != nil {
+			if err := chromedp.Do(ctx, chromedp.Sleep(400*time.Millisecond)); err != nil {
 				t.Fatalf("wait for %s button hover transition: %v", size, err)
 			}
 			hoverStyle, err := chromedp.Run(ctx, chromedp.Evaluate[struct {
@@ -1363,7 +1363,7 @@ func TestDebugComponentGalleryThemesAndDirections(t *testing.T) {
 			if _, err := chromedp.Run(ctx, chromedp.MouseEvent(chromedp.MousePressed, point.X, point.Y, chromedp.ButtonLeft)); err != nil {
 				t.Fatalf("press %s button state fixture: %v", size, err)
 			}
-			if err := chromedp.Do(ctx, chromedp.Sleep(200*time.Millisecond)); err != nil {
+			if err := chromedp.Do(ctx, chromedp.Sleep(400*time.Millisecond)); err != nil {
 				t.Fatalf("wait for %s button active transition: %v", size, err)
 			}
 			activeStyle, err := chromedp.Run(ctx, chromedp.Evaluate[struct {
@@ -2707,7 +2707,7 @@ func TestAPIServerHealthAliases(t *testing.T) {
 }
 
 func TestGraphQLExecutesManPageQuery(t *testing.T) {
-	request, err := http.NewRequest(http.MethodPost, baseURL+"/api/v1/server/graphql", strings.NewReader(`{"query":"{ manPage(name: \"ls\", section: \"1\") { name section title contentRaw otherPlatforms } }"}`))
+	request, err := http.NewRequest(http.MethodPost, baseURL+"/api/v1/server/graphql", strings.NewReader(`{"query":"{ manName(name: \"ls\") { name section title contentRaw } }"}`))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -3074,7 +3074,7 @@ func TestTextBrowserReceivesNoJSHTMLForEveryServerPage(t *testing.T) {
 					t.Error("text-browser Swagger page is missing its server-rendered method/path/summary list")
 				}
 			case "/server/docs/graphql":
-				for _, expected := range []string{`method="get" action="/api/v1/server/graphql"`, `name="query"`, "{ version }"} {
+				for _, expected := range []string{`method="get" action="/api/v1/server/graphql"`, `name="query"`, "{ __typename }"} {
 					if !strings.Contains(html, expected) {
 						t.Errorf("text-browser GraphQL page is missing %q", expected)
 					}

@@ -68,6 +68,12 @@ func TestResolveFQDN_RejectsLoopbackDomain(t *testing.T) {
 	}
 }
 
+func TestResolveFQDN_SkipsLocalhostDomainAndContinues(t *testing.T) {
+	if got := resolveFQDN("localhost,example.test", "host.example", "", "", ""); got != "example.test" {
+		t.Fatalf("resolveFQDN(localhost,example.test) = %q, want example.test", got)
+	}
+}
+
 func TestIsLoopback(t *testing.T) {
 	cases := map[string]bool{
 		"localhost":   true,

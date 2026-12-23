@@ -21,6 +21,13 @@ func TestPublicURLUsesConfiguredBasePathAndCanonicalPorts(t *testing.T) {
 	}
 }
 
+func TestResolveFQDNSkipsLocalhostAndUsesNextDomain(t *testing.T) {
+	t.Setenv("DOMAIN", "localhost,docs.example.test")
+	if got := ResolveFQDN(); got != "docs.example.test" {
+		t.Fatalf("ResolveFQDN() = %q, want docs.example.test", got)
+	}
+}
+
 func TestRenderHonorsResponsiveWidthsAndPlainOutput(t *testing.T) {
 	t.Setenv("NO_COLOR", "1")
 	info := ServerBannerInfo{AppName: "CASMAN", Version: "1.2.3", AppMode: "production", URLs: []string{"https://docs.example/manual/"}}

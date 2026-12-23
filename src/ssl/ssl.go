@@ -60,7 +60,7 @@ func GetHostFromRequest(headers map[string]string, projectName string) string {
 }
 
 // GetFQDN resolves the FQDN when no request context is available.
-// Returns first domain from DOMAIN env var (comma-separated list supported).
+// Returns the first non-loopback domain from DOMAIN (comma-separated values supported).
 // See AI.md PART 15 for details.
 func GetFQDN(projectName string) string {
 	hostname, _ := os.Hostname()
@@ -83,8 +83,10 @@ func GetFQDN(projectName string) string {
 }
 
 func resolveFQDN(domain, hostname, envHostname, ipv6, ipv4 string) string {
-	if domains := normalizeDomainEntries(domain); len(domains) > 0 && !isLoopback(domains[0]) {
-		return domains[0]
+	for _, candidate := range normalizeDomainEntries(domain) {
+		if !isLoopback(candidate) {
+			return candidate
+		}
 	}
 	for _, host := range []string{hostname, envHostname, ipv6, ipv4} {
 		if host != "" && !isLoopback(host) {

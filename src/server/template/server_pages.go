@@ -265,7 +265,6 @@ func ServerPageContentForRequest(r *http.Request, path, version, baseURL, apiBas
 		data.Title, data.Heading = pageT(language, "pages.security.policy_title"), pageT(language, "pages.security.policy_title")
 		data.Intro = pageT(language, "pages.security.policy_intro")
 		data.Sections = []ServerPageSection{{Heading: pageT(language, "pages.security.scope_heading"), Body: pageTF(language, "pages.security.scope_body", map[string]string{"url": baseURL})}, {Heading: pageT(language, "pages.security.out_of_scope_heading"), Body: pageT(language, "pages.security.out_of_scope_body")}, {Heading: pageT(language, "pages.security.safe_harbor_heading"), Body: pageT(language, "pages.security.safe_harbor_body"), Links: []ServerPageLink{{Label: pageT(language, "pages.security.reporting_link"), URL: "/server/security"}}}}
-		data.BreadcrumbURL, data.BreadcrumbKey = "/server/security", "nav.security"
 		if cfg != nil && strings.TrimSpace(cfg.Web.Security.Policy) != "" {
 			policy := strings.TrimSpace(cfg.Web.Security.Policy)
 			data.Intro = pageT(language, "pages.security.custom_intro")

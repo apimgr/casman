@@ -992,7 +992,7 @@ startup; their flags take precedence when supplied:
 | `BACKUP_DIR` | `--backup` | Backup files |
 | `CACHE_DIR` | `--cache` | Cache files |
 | `DATABASE_DIR` | — | SQLite database directory |
-| `DOMAIN` | — | Public hostname list used for generated URLs and email identity |
+| `DOMAIN` | — | Comma-separated hosts for generated URLs, own-origin checks, and email identity; in development, `localhost` is allowed for own-origin checks but skipped when resolving `{fqdn}` |
 | `PORT` | `--port` | Listener port or HTTP/HTTPS port pair |
 | `LISTEN` | `--address` | Listener bind address |
 | `MODE` | `--mode` | Application mode (`production`, `development`, or `debug`) |
