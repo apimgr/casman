@@ -22948,10 +22948,11 @@ Before proceeding, confirm you understand:
 | Rule | Detail |
 |------|--------|
 | **Records** | Adds the TXT record `_acme-challenge.{domain}.` and, after validation, deletes exactly that record: never another TXT record. A wildcard certificate uses the same name. A CNAME at `_acme-challenge` is followed, so the key only needs rights on the zone the CNAME points to |
+| **Default algorithm** | When a key and secret are given and `DNSUPDATE_TSIG_ALGORITHM` is empty, the server sets `hmac-sha256.` itself: lego's own default is `hmac-sha1.`, which a SHA-256 key refuses. A `DNSUPDATE_TSIG_FILE` supplies its own algorithm; a file that names `hmac-md5.sig-alg.reg.int.` is rejected as unsupported, and the key is made again with `tsig-keygen -a hmac-sha256` |
 | **Unsigned updates** | With no TSIG key and secret the update is sent unsigned, which only a server that trusts the sender's address accepts; one warning says so (`rfc2136: unsigned update`) |
 | **Secrets** | `DNSUPDATE_TSIG_SECRET` and `DNSUPDATE_TSIG_GSS_PASSWORD` are encrypted at rest like every `dns_credentials` value; a missing or invalid variable is reported by NAME only |
 | **Errors** | A refused update (`REFUSED`, `NOTAUTH`, `NOTZONE`), a bad signature (`BADSIG`, `BADKEY`, `BADTIME`) and a timeout are reported as these words, never with the secret or the packet |
-| **Tests** | An in-process DNS server accepts a signed UPDATE and the test checks the INSERT then the REMOVE of the one TXT record, a wrong key (`BADSIG`), an unsigned update, a port-less nameserver (port 53), and that both the `DNSUPDATE_*` and the `RFC2136_*` spellings work |
+| **Tests** | An in-process DNS server accepts a signed UPDATE and the test checks the INSERT then the REMOVE of the one TXT record, a wrong key (`BADSIG`), an unsigned update, a port-less nameserver (port 53), that a key and secret with no algorithm sign with `hmac-sha256.`, and that both the `DNSUPDATE_*` and the `RFC2136_*` spellings work |
 
 ```yaml
 ssl:
