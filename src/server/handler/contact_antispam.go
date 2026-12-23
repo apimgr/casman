@@ -168,7 +168,7 @@ func (e *contactEngine) contactLinkAllowed(h *Handlers, r *http.Request, raw str
 	if base, err := url.Parse(h.siteBaseURL(r)); err == nil {
 		allowed = append(allowed, strings.ToLower(base.Hostname()))
 	}
-	allowed = append(allowed, configuredDomains()...)
+	allowed = append(allowed, h.configuredDomains()...)
 	for _, host := range allowed {
 		if strings.EqualFold(parsed.Hostname(), host) {
 			return true

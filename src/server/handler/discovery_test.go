@@ -91,7 +91,7 @@ func TestAPIAutodiscoverReturnsRequestOriginAndEmptyCLIInventory(t *testing.T) {
 	t.Setenv("DOMAIN", "")
 	h := newTestHandlers(t)
 	w := httptest.NewRecorder()
-	r := httptest.NewRequest(http.MethodGet, "https://public.example/api/autodiscover", nil)
+	r := httptest.NewRequest(http.MethodGet, "https://public.example.com/api/autodiscover", nil)
 	h.APIAutodiscover(w, r)
 	var response struct {
 		OK   bool `json:"ok"`
@@ -119,7 +119,7 @@ func TestAPIAutodiscoverReturnsRequestOriginAndEmptyCLIInventory(t *testing.T) {
 	if response.Data.Name != config.ProjectName || response.Data.Version != h.version || response.Data.API.CurrentVersion != "v1" {
 		t.Fatalf("autodiscover identity = %+v", response.Data)
 	}
-	if !reflect.DeepEqual(response.Data.URLs, []string{"https://public.example"}) {
+	if !reflect.DeepEqual(response.Data.URLs, []string{"https://public.example.com"}) {
 		t.Fatalf("autodiscover URLs = %#v", response.Data.URLs)
 	}
 	if response.Data.CLI == nil || len(response.Data.CLI) != 0 || response.Data.Onion != "" || response.Data.I2P != "" {
@@ -137,7 +137,7 @@ func TestAPIAutodiscoverPublishesRunningOptedInOverlayAddresses(t *testing.T) {
 	i2pHost := strings.Repeat("b", 52) + ".b32.i2p"
 	h.SetI2PHealthBackend(testI2PHealthBackend{info: model.I2PInfo{Enabled: true, Running: true, Hostname: i2pHost}})
 	w := httptest.NewRecorder()
-	h.APIAutodiscover(w, httptest.NewRequest(http.MethodGet, "https://public.example/api/autodiscover", nil))
+	h.APIAutodiscover(w, httptest.NewRequest(http.MethodGet, "https://public.example.com/api/autodiscover", nil))
 	var response struct {
 		Data struct {
 			Onion string `json:"onion"`
@@ -179,14 +179,14 @@ func TestLLMsTxtUsesRequestOriginAndRouteSummaries(t *testing.T) {
 		RequestDetails: []string{"q (query, string)"}, ResponseDetails: []string{"200: Search results"},
 		ResponseModel: "SearchResults", PrimaryFields: []string{"results", "total"},
 	}})
-	r := httptest.NewRequest(http.MethodGet, "http://public.example/.well-known/llms.txt", nil)
+	r := httptest.NewRequest(http.MethodGet, "http://public.example.com/.well-known/llms.txt", nil)
 	w := httptest.NewRecorder()
 	h.LLMsTxt(w, r)
 	body := w.Body.String()
 	for _, want := range []string{
-		"Base URL: http://public.example/api/v1",
-		"Authentication: REST reads are public; an owner Bearer token links created resources to you. Get one from POST http://public.example/api/v1/server/preferences/tokens/primary or the New token button on http://public.example/server/preferences/tokens, then create one linked token per MCP client there.",
-		"MCP: http://public.example/mcp",
+		"Base URL: http://public.example.com/api/v1",
+		"Authentication: REST reads are public; an owner Bearer token links created resources to you. Get one from POST http://public.example.com/api/v1/server/preferences/tokens/primary or the New token button on http://public.example.com/server/preferences/tokens, then create one linked token per MCP client there.",
+		"MCP: http://public.example.com/mcp",
 		"Rate limit: 180 requests/minute",
 		"Detailed limits: read 75/30s, write 8/60s, health 100/60s, global burst 180/minute.",
 		"GET /api/v1/search - Search manual pages (none)",
@@ -211,7 +211,7 @@ func TestLLMsTxtUsesLocalizedBrandingDescription(t *testing.T) {
 	h := newTestHandlers(t)
 	h.cfg.Server.Branding.Description = config.LocalizedText{Entries: []config.LocalizedTextEntry{{Language: "en", Text: "English catalog description"}, {Language: "es", Text: "Descripción del catálogo en español"}}}
 	w := httptest.NewRecorder()
-	r := httptest.NewRequest(http.MethodGet, "http://public.example/.well-known/llms.txt?lang=es", nil)
+	r := httptest.NewRequest(http.MethodGet, "http://public.example.com/.well-known/llms.txt?lang=es", nil)
 	h.LLMsTxt(w, r)
 	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "> Descripción del catálogo en español") {
 		t.Fatalf("localized llms.txt branding description missing: status=%d body=%q", w.Code, w.Body.String())
@@ -220,7 +220,7 @@ func TestLLMsTxtUsesLocalizedBrandingDescription(t *testing.T) {
 
 func TestLLMsTxtLocalizesStaticDiscoveryText(t *testing.T) {
 	h := newTestHandlers(t)
-	r := httptest.NewRequest(http.MethodGet, "http://public.example/.well-known/llms.txt?lang=es", nil)
+	r := httptest.NewRequest(http.MethodGet, "http://public.example.com/.well-known/llms.txt?lang=es", nil)
 	w := httptest.NewRecorder()
 	h.LLMsTxt(w, r)
 	body := w.Body.String()
@@ -233,7 +233,7 @@ func TestLLMsTxtLocalizesStaticDiscoveryText(t *testing.T) {
 
 func TestLLMsTxtOmitsUnconfiguredContacts(t *testing.T) {
 	h := newTestHandlers(t)
-	r := httptest.NewRequest(http.MethodGet, "http://public.example/.well-known/llms.txt", nil)
+	r := httptest.NewRequest(http.MethodGet, "http://public.example.com/.well-known/llms.txt", nil)
 	w := httptest.NewRecorder()
 	h.LLMsTxt(w, r)
 

@@ -54,6 +54,7 @@ func TestContactAPIDescriptorsExposeConditionalRules(t *testing.T) {
 
 func TestSameSiteFormPostRequiresTrustedOriginEvidence(t *testing.T) {
 	cfg := &config.Config{}
+	cfg.Server.Mode = "development"
 	h := New(cfg, "test", "", "")
 	tests := []struct {
 		name    string

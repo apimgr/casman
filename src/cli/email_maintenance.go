@@ -183,7 +183,7 @@ func emailSampleValues(appCfg *config.Config, language string) map[string]string
 	}
 	fqdn := strings.TrimSpace(appCfg.Server.FQDN)
 	if fqdn == "" {
-		fqdn = ssl.GetFQDN(config.ProjectName)
+		fqdn = ssl.GetFQDN(config.ProjectName, appCfg.Server.Mode == "development" || appCfg.Server.Mode == "debug")
 	}
 	scheme := "http"
 	if appCfg.Server.SSL.Enabled || appCfg.Server.SSL.LetsEncrypt.Enabled {

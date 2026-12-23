@@ -660,7 +660,7 @@ func NewWithStartup(cfg *config.Config, version, commitID, buildDate string, sta
 		}
 		fqdn := strings.TrimSpace(active.Server.FQDN)
 		if fqdn == "" {
-			fqdn = ssl.GetFQDN(config.ProjectName)
+			fqdn = ssl.GetFQDN(config.ProjectName, active.Server.Mode == "development" || active.Server.Mode == "debug")
 		}
 		if fqdn == "" {
 			return "", ""
@@ -695,7 +695,7 @@ func NewWithStartup(cfg *config.Config, version, commitID, buildDate string, sta
 			}
 			fqdn := strings.TrimSpace(active.Server.FQDN)
 			if fqdn == "" {
-				fqdn = ssl.GetFQDN(config.ProjectName)
+				fqdn = ssl.GetFQDN(config.ProjectName, active.Server.Mode == "development" || active.Server.Mode == "debug")
 			}
 			if fqdn == "" {
 				return version, ""
@@ -971,7 +971,7 @@ func SMTPConfigFrom(cfg *config.Config) smtp.Config {
 			smtpCfg.FromName = cfg.Server.Branding.Title
 		}
 		smtpCfg.FromAddr = email.From.Email
-		smtpCfg.FQDN = ssl.GetFQDN(config.ProjectName)
+		smtpCfg.FQDN = ssl.GetFQDN(config.ProjectName, cfg.Server.Mode == "development" || cfg.Server.Mode == "debug")
 		if smtpCfg.FromAddr == "" && smtpCfg.FQDN != "" {
 			smtpCfg.FromAddr = "no-reply@" + smtpCfg.FQDN
 		}
@@ -1365,7 +1365,7 @@ func (s *Server) recoverUnavailableDatabase(cfg *config.Config) {
 			}
 			fqdn := strings.TrimSpace(active.Server.FQDN)
 			if fqdn == "" {
-				fqdn = ssl.GetFQDN(config.ProjectName)
+				fqdn = ssl.GetFQDN(config.ProjectName, active.Server.Mode == "development" || active.Server.Mode == "debug")
 			}
 			if fqdn == "" {
 				return s.version, ""
@@ -1656,7 +1656,7 @@ func (s *Server) applyACMEConfig(cfg *config.Config) error {
 	}
 	email := cfg.Server.SSL.LetsEncrypt.Email
 	if email == "" {
-		if fqdn := ssl.GetFQDN(config.ProjectName); fqdn != "" {
+		if fqdn := ssl.GetFQDN(config.ProjectName, cfg.Server.Mode == "development" || cfg.Server.Mode == "debug"); fqdn != "" {
 			email = "noreply@" + fqdn
 		}
 	}
@@ -2023,7 +2023,7 @@ func (s *Server) initSSL() error {
 	if provCfg.Email == "" {
 		// Static cert deployments don't need ACME; provisioner is still
 		// useful for serving the cert via GetCertificate.
-		if fqdn := ssl.GetFQDN(config.ProjectName); fqdn != "" {
+		if fqdn := ssl.GetFQDN(config.ProjectName, s.cfg.Server.Mode == "development" || s.cfg.Server.Mode == "debug"); fqdn != "" {
 			provCfg.Email = "noreply@" + fqdn
 		}
 	}
@@ -4152,7 +4152,7 @@ func (s *Server) printStartupBanner(ctx context.Context, proto, listenAddr strin
 	for _, listener := range additionalListeners {
 		_, additionalPort, splitErr := net.SplitHostPort(listener)
 		if splitErr == nil {
-			if address := serverbanner.PublicURL("http", serverbanner.ResolveFQDN(), additionalPort, s.cfg.Server.BaseURL); address != "" {
+			if address := serverbanner.PublicURL("http", serverbanner.ResolveFQDN(s.cfg.Server.Mode), additionalPort, s.cfg.Server.BaseURL); address != "" {
 				info.URLs = append([]string{address}, info.URLs...)
 			}
 		}

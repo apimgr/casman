@@ -24,7 +24,7 @@ func TestAPIDPOContactFallbackAndRequestResolvedPrivacyURL(t *testing.T) {
 			cfg.Server.Contact.General.Email = test.generalEmail
 			cfg.Server.Contact.Admin.Email = test.adminEmail
 			h := &Handlers{cfg: cfg}
-			request := httptest.NewRequest(http.MethodGet, "https://privacy.example.test/api/v1/server/dpo", nil)
+			request := httptest.NewRequest(http.MethodGet, "https://privacy.example.com/api/v1/server/dpo", nil)
 			response := httptest.NewRecorder()
 			h.APIDPO(response, request)
 			if response.Code != http.StatusOK {
@@ -41,7 +41,7 @@ func TestAPIDPOContactFallbackAndRequestResolvedPrivacyURL(t *testing.T) {
 			if body.Name != test.wantName || body.Email != test.wantEmail {
 				t.Fatalf("DPO response = %+v", body)
 			}
-			if body.PrivacyURL == nil || *body.PrivacyURL != "https://privacy.example.test/server/privacy" {
+			if body.PrivacyURL == nil || *body.PrivacyURL != "https://privacy.example.com/server/privacy" {
 				t.Errorf("privacy_url = %v", body.PrivacyURL)
 			}
 			if test.adminEmail != "" && body.Email == test.adminEmail {

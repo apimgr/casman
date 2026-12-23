@@ -1362,7 +1362,7 @@ func TestBrowserReportRouteContractAndHeaders(t *testing.T) {
 
 	request = httptest.NewRequest(http.MethodGet, "http://backend.internal/", nil)
 	request.RemoteAddr = "127.0.0.1:1234"
-	request.Header.Set("X-Forwarded-Host", "public.example")
+	request.Header.Set("X-Forwarded-Host", "public.example.com")
 	request.Header.Set("X-Forwarded-Proto", "https")
 	response = httptest.NewRecorder()
 	router.ServeHTTP(response, request)
@@ -1374,7 +1374,7 @@ func TestBrowserReportRouteContractAndHeaders(t *testing.T) {
 	if got := response.Header().Get("Content-Security-Policy"); !strings.Contains(got, "/api/v1/server/reports/csp") {
 		t.Errorf("CSP report URI does not use the mounted API version: %q", got)
 	}
-	if got := response.Header().Get("Reporting-Endpoints"); !strings.Contains(got, `https://public.example/api/v1/server/reports/default`) {
+	if got := response.Header().Get("Reporting-Endpoints"); !strings.Contains(got, `https://public.example.com/api/v1/server/reports/default`) {
 		t.Errorf("report URL did not use the trusted proxy origin: %q", got)
 	}
 	if got := response.Header().Get("Strict-Transport-Security"); got == "" {

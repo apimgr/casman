@@ -13,9 +13,12 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"golang.org/x/net/publicsuffix"
 )
 
 var normalizedDomainLogs sync.Map
+var invalidEnvironmentLogs sync.Map
 
 // ChallengeType represents an ACME challenge type.
 type ChallengeType string
@@ -43,29 +46,35 @@ type Config struct {
 // GetHostFromRequest resolves host from HTTP request headers.
 // Use this for request-time host resolution (preferred).
 // See AI.md PART 15 for details.
-func GetHostFromRequest(headers map[string]string, projectName string) string {
+func GetHostFromRequest(headers map[string]string, projectName string, devMode ...bool) string {
 	// 1. Reverse proxy headers (highest priority - we prefer to be behind a proxy)
+	development := len(devMode) > 0 && devMode[0]
 	for _, header := range []string{"X-Forwarded-Host", "X-Real-Host", "X-Original-Host"} {
 		if host, ok := headers[header]; ok && host != "" {
 			// Strip port if present (we handle port separately)
 			if h, _, err := net.SplitHostPort(host); err == nil {
-				return h
+				host = h
 			}
-			return host
+			if IsValidHost(host, development, projectName) {
+				return strings.ToLower(strings.TrimSuffix(host, "."))
+			}
 		}
 	}
 
 	// 2. Fall back to static resolution
-	return GetFQDN(projectName)
+	return GetFQDN(projectName, devMode...)
 }
 
 // GetFQDN resolves the FQDN when no request context is available.
 // Returns the first non-loopback domain from DOMAIN (comma-separated values supported).
 // See AI.md PART 15 for details.
-func GetFQDN(projectName string) string {
+func GetFQDN(projectName string, devMode ...bool) string {
+	development := len(devMode) > 0 && devMode[0]
 	hostname, _ := os.Hostname()
 	envHostname := os.Getenv("HOSTNAME")
-	if host := resolveFQDN(os.Getenv("DOMAIN"), hostname, envHostname, "", ""); host != "" {
+	domain := os.Getenv("DOMAIN")
+	warnInvalidEnvironmentHosts(domain, envHostname, development, projectName)
+	if host := resolveFQDN(domain, hostname, envHostname, "", "", development, projectName); host != "" {
 		return host
 	}
 	if cachedPublicIP(6) == "" && cachedPublicIP(4) == "" {
@@ -79,17 +88,21 @@ func GetFQDN(projectName string) string {
 	if ipv6 == "" {
 		ipv6 = getGlobalIPv6()
 	}
-	return resolveFQDN("", hostname, envHostname, ipv6, cachedPublicIP(4))
+	return resolveFQDN("", hostname, envHostname, ipv6, cachedPublicIP(4), development, projectName)
 }
 
-func resolveFQDN(domain, hostname, envHostname, ipv6, ipv4 string) string {
-	for _, candidate := range normalizeDomainEntries(domain) {
+func resolveFQDN(domain, hostname, envHostname, ipv6, ipv4 string, development bool, projectName string) string {
+	for _, candidate := range resolveDomainEntries(domain, development, projectName) {
 		if !isLoopback(candidate) {
 			return candidate
 		}
 	}
-	for _, host := range []string{hostname, envHostname, ipv6, ipv4} {
-		if host != "" && !isLoopback(host) {
+	for index, host := range []string{hostname, envHostname, ipv6, ipv4} {
+		valid := index >= 2 && net.ParseIP(host) != nil
+		if index < 2 {
+			valid = IsValidEnvironmentHost(host, development, projectName)
+		}
+		if host != "" && valid && !isLoopback(host) {
 			return host
 		}
 	}
@@ -132,10 +145,120 @@ func IsPublicIP(ip net.IP) bool {
 	return ip.IsGlobalUnicast() && !ip.IsPrivate() && !ip.IsLoopback() && !ip.IsLinkLocalUnicast()
 }
 
-// GetAllDomains returns all domains from DOMAIN env var.
+// GetAllDomains returns valid domains from DOMAIN for the active mode.
 // Used for CORS configuration and SSL certificates.
-func GetAllDomains() []string {
-	return normalizeDomainEntries(os.Getenv("DOMAIN"))
+func GetAllDomains(projectName string, devMode ...bool) []string {
+	development := len(devMode) > 0 && devMode[0]
+	domain := os.Getenv("DOMAIN")
+	warnInvalidEnvironmentHosts(domain, os.Getenv("HOSTNAME"), development, projectName)
+	return resolveDomainEntries(domain, development, projectName)
+}
+
+func resolveDomainEntries(value string, devMode bool, projectName string) []string {
+	var domains []string
+	for _, domain := range normalizeDomainEntries(value) {
+		if IsValidEnvironmentHost(domain, devMode, projectName) {
+			domains = append(domains, domain)
+		}
+	}
+	return domains
+}
+
+func warnInvalidEnvironmentHosts(domain, hostname string, devMode bool, projectName string) {
+	var invalidDomainIndexes []string
+	for index, raw := range strings.Split(domain, ",") {
+		if domain == "" {
+			break
+		}
+		value := NormalizeDomainEntry(raw)
+		if value == "" || !IsValidEnvironmentHost(value, devMode, projectName) {
+			invalidDomainIndexes = append(invalidDomainIndexes, strconv.Itoa(index+1))
+		}
+	}
+	invalidHostname := hostname != "" && !IsValidEnvironmentHost(hostname, devMode, projectName)
+	if len(invalidDomainIndexes) == 0 && !invalidHostname {
+		return
+	}
+	key := domain + "\x00" + hostname + "\x00" + strconv.FormatBool(devMode) + "\x00" + projectName
+	if _, loaded := invalidEnvironmentLogs.LoadOrStore(key, struct{}{}); loaded {
+		return
+	}
+	var details []string
+	if len(invalidDomainIndexes) > 0 {
+		details = append(details, "DOMAIN entry positions "+strings.Join(invalidDomainIndexes, ", "))
+	}
+	if invalidHostname {
+		details = append(details, "HOSTNAME")
+	}
+	log.Printf("WARN: invalid %s ignored", strings.Join(details, " and "))
+}
+
+var devOnlyTLDs = map[string]bool{
+	"localhost": true, "test": true, "example": true, "invalid": true,
+	"local": true, "lan": true, "internal": true, "home": true,
+	"localdomain": true, "home.arpa": true, "intranet": true,
+	"corp": true, "private": true,
+}
+
+// IsValidHost validates a host name for the active deployment mode.
+func IsValidHost(host string, devMode bool, projectName string) bool {
+	lower := strings.ToLower(strings.TrimSpace(host))
+	if lower == "" || net.ParseIP(lower) != nil {
+		return false
+	}
+	if lower == "localhost" {
+		return devMode
+	}
+	if !strings.Contains(lower, ".") {
+		return false
+	}
+	if len(lower) > 253 || strings.HasPrefix(lower, ".") || strings.HasSuffix(lower, ".") {
+		return false
+	}
+	for _, label := range strings.Split(lower, ".") {
+		if label == "" || len(label) > 63 || label[0] == '-' || label[len(label)-1] == '-' {
+			return false
+		}
+		for _, char := range label {
+			if !(char >= 'a' && char <= 'z' || char >= '0' && char <= '9' || char == '-') {
+				return false
+			}
+		}
+	}
+	if strings.HasSuffix(lower, ".onion") || strings.HasSuffix(lower, ".i2p") || strings.HasSuffix(lower, ".exit") {
+		return true
+	}
+	projectName = strings.ToLower(strings.TrimSpace(projectName))
+	if projectName != "" && strings.HasSuffix(lower, "."+projectName) {
+		return devMode
+	}
+	suffix, icann := publicsuffix.PublicSuffix(lower)
+	if devOnlyTLDs[suffix] {
+		return devMode
+	}
+	if !devMode && !icann {
+		return false
+	}
+	_, err := publicsuffix.EffectiveTLDPlusOne(lower)
+	return err == nil
+}
+
+// IsValidEnvironmentHost rejects overlay network names from environment input.
+func IsValidEnvironmentHost(host string, devMode bool, projectName string) bool {
+	lower := strings.ToLower(strings.TrimSpace(host))
+	if strings.HasSuffix(lower, ".onion") || strings.HasSuffix(lower, ".i2p") || strings.HasSuffix(lower, ".exit") {
+		return false
+	}
+	return IsValidHost(lower, devMode, projectName)
+}
+
+// IsValidSSLHost accepts only publicly resolvable names suitable for ACME.
+func IsValidSSLHost(host string) bool {
+	lower := strings.ToLower(strings.TrimSpace(host))
+	if strings.HasSuffix(lower, ".onion") || strings.HasSuffix(lower, ".i2p") || strings.HasSuffix(lower, ".exit") {
+		return false
+	}
+	return IsValidHost(lower, false, "")
 }
 
 // NormalizeDomainEntry returns a bare host name from one DOMAIN value.
@@ -185,7 +308,6 @@ func normalizeDomainEntries(value string) []string {
 	for index, raw := range parts {
 		domain := NormalizeDomainEntry(raw)
 		if domain == "" {
-			logDomainChange(value, index, raw, "", "invalid")
 			continue
 		}
 		if _, exists := seen[domain]; exists {
@@ -207,10 +329,6 @@ func normalizeDomainEntries(value string) []string {
 func logDomainChange(value string, index int, raw, normalized, action string) {
 	key := value + "\x00" + action + "\x00" + strconv.Itoa(index)
 	if _, loaded := normalizedDomainLogs.LoadOrStore(key, struct{}{}); loaded {
-		return
-	}
-	if normalized == "" {
-		log.Printf("WARN: ignored invalid DOMAIN entry %q", raw)
 		return
 	}
 	log.Printf("INFO: DOMAIN entry %q %s as %q", raw, action, normalized)

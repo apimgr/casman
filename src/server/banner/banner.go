@@ -36,21 +36,22 @@ type ServerBannerInfo struct {
 }
 
 // ResolveFQDN follows the startup-only FQDN priority order in AI.md.
-func ResolveFQDN() string {
-	for _, domain := range ssl.GetAllDomains() {
+func ResolveFQDN(mode ...string) string {
+	devMode := len(mode) > 0 && (mode[0] == "development" || mode[0] == "debug")
+	for _, domain := range ssl.GetAllDomains(paths.ProjectName, devMode) {
 		if value := validDisplayHost(domain); value != "" {
 			return value
 		}
 	}
 	if value, err := os.Hostname(); err == nil {
-		if value = validDisplayHost(value); value != "" {
+		if ssl.IsValidHost(value, devMode, paths.ProjectName) {
 			return value
 		}
 	}
-	if value := validDisplayHost(os.Getenv("HOSTNAME")); value != "" {
+	if value := strings.TrimSpace(os.Getenv("HOSTNAME")); ssl.IsValidHost(value, devMode, paths.ProjectName) {
 		return value
 	}
-	return ssl.GetFQDN(paths.ProjectName)
+	return ssl.GetFQDN(paths.ProjectName, devMode)
 }
 
 // PublicURL constructs the public URL without substituting a guessed host.
@@ -281,7 +282,7 @@ func BuildInfo(version, mode, proto, port, baseURL string, now time.Time) Server
 	}
 	now = now.In(location)
 	info.StartupDatetime = now.Format("January 02, 2006 at 15:04:05 MST")
-	if value := PublicURL(proto, ResolveFQDN(), port, baseURL); value != "" {
+	if value := PublicURL(proto, ResolveFQDN(mode), port, baseURL); value != "" {
 		info.URLs = append(info.URLs, value)
 	}
 	return info

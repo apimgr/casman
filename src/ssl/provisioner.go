@@ -306,6 +306,10 @@ func (p *Provisioner) GetCertificate(hello *tls.ClientHelloInfo) (*tls.Certifica
 	}
 	p.mu.RUnlock()
 
+	if !IsValidSSLHost(host) {
+		log.Printf("WARN: SSL certificate request skipped for invalid host %q", host)
+		return nil, fmt.Errorf("ssl: invalid public certificate host %q", host)
+	}
 	cert, err := p.Provision(context.Background(), []string{host})
 	if err != nil {
 		return nil, fmt.Errorf("ssl: provision %s: %w", host, err)
@@ -319,6 +323,12 @@ func (p *Provisioner) GetCertificate(hello *tls.ClientHelloInfo) (*tls.Certifica
 func (p *Provisioner) Provision(ctx context.Context, domains []string) (*tls.Certificate, error) {
 	if len(domains) == 0 {
 		return nil, errors.New("ssl: provision requires at least one domain")
+	}
+	for _, domain := range domains {
+		if !IsValidSSLHost(domain) {
+			log.Printf("WARN: SSL certificate request skipped for invalid host %q", domain)
+			return nil, fmt.Errorf("ssl: invalid public certificate host %q", domain)
+		}
 	}
 	p.clientMu.Lock()
 	defer p.clientMu.Unlock()

@@ -178,7 +178,7 @@ func (h *Handlers) autodiscoverURLs(r *http.Request) []string {
 	}
 	urls := []string{base.Scheme + "://" + base.Host}
 	seen := map[string]struct{}{urls[0]: {}}
-	for _, domain := range configuredDomains() {
+	for _, domain := range h.configuredDomains() {
 		origin := base.Scheme + "://" + domain
 		if _, exists := seen[origin]; exists {
 			continue

@@ -992,7 +992,8 @@ startup; their flags take precedence when supplied:
 | `BACKUP_DIR` | `--backup` | Backup files |
 | `CACHE_DIR` | `--cache` | Cache files |
 | `DATABASE_DIR` | — | SQLite database directory |
-| `DOMAIN` | — | Comma-separated hosts for generated URLs, own-origin checks, and email identity; in development, `localhost` is allowed for own-origin checks but skipped when resolving `{fqdn}` |
+| `DOMAIN` | — | Comma-separated host names for generated URLs, own-origin checks, and email identity. Names are validated for the active mode; production rejects IP literals and development-only suffixes, while development permits `localhost` and internal suffixes. `localhost` remains in the own-origin set but is skipped when resolving `{fqdn}`. Invalid entries and overlay-network suffixes are ignored. |
+| `HOSTNAME` | — | System/container hostname fallback after `os.Hostname()`; it is read-only input, mode-validated, and never treated as an operator override |
 | `PORT` | `--port` | Listener port or HTTP/HTTPS port pair |
 | `LISTEN` | `--address` | Listener bind address |
 | `MODE` | `--mode` | Application mode (`production`, `development`, or `debug`) |

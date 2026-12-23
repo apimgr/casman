@@ -219,7 +219,7 @@ func queueSecurityStatusWebhook(appCfg *config.Config, reports *securityreport.S
 	}
 	fqdn := strings.TrimSpace(appCfg.Server.FQDN)
 	if fqdn == "" {
-		fqdn = ssl.GetFQDN(config.ProjectName)
+		fqdn = ssl.GetFQDN(config.ProjectName, appCfg.Server.Mode == "development" || appCfg.Server.Mode == "debug")
 	}
 	appURL := ""
 	if fqdn != "" {
@@ -281,7 +281,7 @@ func sendSecurityStatusNotice(appCfg *config.Config, reports *securityreport.Sto
 	}
 	emailConfig := server.SMTPConfigFrom(appCfg)
 	if emailConfig.FQDN == "" {
-		emailConfig.FQDN = ssl.GetFQDN(config.ProjectName)
+		emailConfig.FQDN = ssl.GetFQDN(config.ProjectName, appCfg.Server.Mode == "development" || appCfg.Server.Mode == "debug")
 	}
 	if emailConfig.FQDN == "" {
 		return i18nMessageError(language, "cli.security_maintenance.researcher_fqdn_required", nil)

@@ -3120,11 +3120,11 @@ func (h *Handlers) siteBaseURL(r *http.Request) string {
 		scheme = "https"
 	}
 	trustedProxy := requestUsesTrustedProxy(r)
-	domains := configuredDomains()
+	domains := h.configuredDomains()
 	var host, port string
 	if trustedProxy {
 		for _, header := range []string{"X-Forwarded-Host", "X-Real-Host", "X-Original-Host"} {
-			if candidate := strings.TrimSpace(strings.Split(r.Header.Get(header), ",")[0]); validRequestHost(candidate) && domainAllowed(candidate, domains) {
+			if candidate := strings.TrimSpace(strings.Split(r.Header.Get(header), ",")[0]); h.validInputRequestHost(candidate) && domainAllowed(candidate, domains) {
 				host, port = splitHostPort(candidate)
 				break
 			}
@@ -3149,7 +3149,7 @@ func (h *Handlers) siteBaseURL(r *http.Request) string {
 	}
 	if host == "" {
 		candidate := strings.TrimSpace(r.Host)
-		if validRequestHost(candidate) && domainAllowed(candidate, domains) {
+		if h.validInputRequestHost(candidate) && domainAllowed(candidate, domains) {
 			host, port = splitHostPort(candidate)
 		}
 	}
@@ -3157,7 +3157,7 @@ func (h *Handlers) siteBaseURL(r *http.Request) string {
 		host = domains[0]
 	}
 	if host == "" {
-		host = ssl.GetFQDN(config.ProjectName)
+		host = ssl.GetFQDN(config.ProjectName, h.developmentMode())
 	}
 	if host == "" || !validRequestHost(host) {
 		return ""
@@ -3249,15 +3249,31 @@ func requestUsesTrustedProxy(r *http.Request) bool {
 	return trustedProxyPeer(requestinfo.OriginalPeer(r.Context()))
 }
 
-func configuredDomains() []string {
+func (h *Handlers) configuredDomains() []string {
 	var domains []string
-	for _, domain := range ssl.GetAllDomains() {
+	for _, domain := range ssl.GetAllDomains(config.ProjectName, h.developmentMode()) {
 		if validRequestHost(domain) {
 			host, _ := splitHostPort(domain)
 			domains = append(domains, strings.ToLower(host))
 		}
 	}
 	return domains
+}
+
+func (h *Handlers) developmentMode() bool {
+	cfg := h.ConfigSnapshot()
+	if cfg == nil {
+		cfg = h.cfg
+	}
+	return cfg != nil && (cfg.Server.Mode == "development" || cfg.Server.Mode == "debug")
+}
+
+func (h *Handlers) validInputRequestHost(host string) bool {
+	if !validRequestHost(host) {
+		return false
+	}
+	name, _ := splitHostPort(host)
+	return ssl.IsValidHost(name, h.developmentMode(), config.ProjectName)
 }
 
 func domainAllowed(host string, domains []string) bool {

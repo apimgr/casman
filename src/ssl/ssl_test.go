@@ -57,20 +57,80 @@ func TestGetFQDN_NoDomainNeverReturnsLocalhost(t *testing.T) {
 }
 
 func TestResolveFQDN_UnresolvedStaysEmpty(t *testing.T) {
-	if got := resolveFQDN("", "localhost", "127.0.0.1", "", ""); got != "" {
+	if got := resolveFQDN("", "localhost", "127.0.0.1", "", "", false, "casman"); got != "" {
 		t.Fatalf("resolveFQDN() = %q, want empty", got)
 	}
 }
 
 func TestResolveFQDN_RejectsLoopbackDomain(t *testing.T) {
-	if got := resolveFQDN("localhost", "", "", "", ""); got != "" {
+	if got := resolveFQDN("localhost", "", "", "", "", false, "casman"); got != "" {
 		t.Fatalf("resolveFQDN(localhost) = %q, want empty", got)
 	}
 }
 
 func TestResolveFQDN_SkipsLocalhostDomainAndContinues(t *testing.T) {
-	if got := resolveFQDN("localhost,example.test", "host.example", "", "", ""); got != "example.test" {
+	if got := resolveFQDN("localhost,example.test", "host.example", "", "", "", true, "casman"); got != "example.test" {
 		t.Fatalf("resolveFQDN(localhost,example.test) = %q, want example.test", got)
+	}
+}
+
+func TestIsValidHostByMode(t *testing.T) {
+	for _, test := range []struct {
+		host string
+		dev  bool
+		want bool
+	}{
+		{"api.example.com", false, true},
+		{"localhost", false, false},
+		{"localhost", true, true},
+		{"app.test", false, false},
+		{"app.test", true, true},
+		{"app.casman", true, true},
+		{"192.168.1.1", true, false},
+		{"myhost", true, false},
+		{"co.uk", false, false},
+		{"hidden.onion", true, true},
+	} {
+		if got := IsValidHost(test.host, test.dev, "casman"); got != test.want {
+			t.Errorf("IsValidHost(%q, %v) = %v, want %v", test.host, test.dev, got, test.want)
+		}
+	}
+	if IsValidEnvironmentHost("hidden.onion", true, "casman") {
+		t.Fatal("environment host accepted an app-managed overlay name")
+	}
+}
+
+func TestGetAllDomainsValidatesEnvironmentHostsByMode(t *testing.T) {
+	t.Setenv("DOMAIN", "localhost,app.test,api.example.com,192.168.1.1,hidden.onion")
+	production := GetAllDomains("casman")
+	if len(production) != 1 || production[0] != "api.example.com" {
+		t.Fatalf("production domains = %#v, want only api.example.com", production)
+	}
+	development := GetAllDomains("casman", true)
+	want := []string{"localhost", "app.test", "api.example.com"}
+	if len(development) != len(want) {
+		t.Fatalf("development domains = %#v, want %#v", development, want)
+	}
+	for index := range want {
+		if development[index] != want[index] {
+			t.Fatalf("development domains = %#v, want %#v", development, want)
+		}
+	}
+}
+
+func TestIsValidSSLHost(t *testing.T) {
+	for host, want := range map[string]bool{
+		"api.example.com": true,
+		"localhost":       false,
+		"hidden.onion":    false,
+		"hidden.i2p":      false,
+		"service.exit":    false,
+		"app.test":        false,
+		"192.0.2.1":       false,
+	} {
+		if got := IsValidSSLHost(host); got != want {
+			t.Errorf("IsValidSSLHost(%q) = %v, want %v", host, got, want)
+		}
 	}
 }
 
@@ -111,14 +171,14 @@ func TestIsPublicIP(t *testing.T) {
 
 func TestGetAllDomains_Empty(t *testing.T) {
 	_ = os.Unsetenv("DOMAIN")
-	if got := GetAllDomains(); got != nil {
+	if got := GetAllDomains("casman"); got != nil {
 		t.Errorf("got %v, want nil", got)
 	}
 }
 
 func TestGetAllDomains_Multiple(t *testing.T) {
 	t.Setenv("DOMAIN", "https://A.example.com/path, b.example.com:8443,c.example.com.")
-	got := GetAllDomains()
+	got := GetAllDomains("casman")
 	want := []string{"a.example.com", "b.example.com", "c.example.com"}
 	if len(got) != len(want) {
 		t.Fatalf("got %v, want %v", got, want)
@@ -148,7 +208,7 @@ func TestNormalizeDomainEntry(t *testing.T) {
 
 func TestGetAllDomainsCollapsesNormalizedDuplicates(t *testing.T) {
 	t.Setenv("DOMAIN", "https://Example.com/path,example.com.,EXAMPLE.COM:443")
-	got := GetAllDomains()
+	got := GetAllDomains("casman")
 	if len(got) != 1 || got[0] != "example.com" {
 		t.Fatalf("GetAllDomains() = %#v, want one normalized host", got)
 	}

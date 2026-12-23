@@ -542,12 +542,12 @@ func TestContactPageAndSecurityAPIResponses(t *testing.T) {
 	}
 	securityText := httptest.NewRecorder()
 	securityRequest := httptest.NewRequest(http.MethodGet, "/.well-known/security.txt", nil)
-	securityRequest.Host = "disclosure.example.test"
+	securityRequest.Host = "disclosure.example.com"
 	h.SecurityText(securityText, securityRequest)
 	if securityText.Code != http.StatusOK || !strings.Contains(securityText.Body.String(), "Expires:") {
 		t.Fatalf("security.txt = %d %s", securityText.Code, securityText.Body.String())
 	}
-	if !strings.Contains(securityText.Body.String(), "Policy: http://disclosure.example.test/server/security/policy") || !strings.Contains(securityText.Body.String(), "Canonical: http://disclosure.example.test/.well-known/security.txt") {
+	if !strings.Contains(securityText.Body.String(), "Policy: http://disclosure.example.com/server/security/policy") || !strings.Contains(securityText.Body.String(), "Canonical: http://disclosure.example.com/.well-known/security.txt") {
 		t.Fatalf("security.txt URLs were not resolved from the request host: %q", securityText.Body.String())
 	}
 }

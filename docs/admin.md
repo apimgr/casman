@@ -24,9 +24,9 @@ server configuration or create user accounts.
 ## Startup output
 
 In foreground mode, startup writes one responsive banner to stdout, followed
-by plain log messages on stderr. The banner's public URLs use `DOMAIN`'s first
-entry when set, then the system hostname, `HOSTNAME`, or a public IP; if no
-public host resolves, it omits the URL instead of displaying the bind address.
+by plain log messages on stderr. The banner's public URLs use the first valid
+`DOMAIN` entry, then a valid system hostname, a valid `HOSTNAME`, or a public
+IP. If no public host resolves, it omits the URL instead of displaying the bind address.
 In dual HTTP/HTTPS mode it lists both public URLs. `--color=no` disables ANSI
 colors while retaining the terminal layout; `NO_COLOR` selects plain output.
 Available Tor and I2P destinations appear as `http://` links because their

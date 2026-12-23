@@ -131,33 +131,33 @@ func TestEmbeddedCatalogUsesConfiguredCacheDirectory(t *testing.T) {
 
 func TestSiteBaseURLUsesRequestAndDomainAllowlist(t *testing.T) {
 	h := newTestHandlers(t)
-	t.Setenv("DOMAIN", "public.example,docs.public.example")
-	r := httptest.NewRequest(http.MethodGet, "http://attacker.example/path", nil)
-	r.Header.Set("X-Forwarded-Host", "spoof.example")
-	if got := h.siteBaseURL(r); got != "http://public.example" {
+	t.Setenv("DOMAIN", "public.example.com,docs.public.example.com")
+	r := httptest.NewRequest(http.MethodGet, "http://attacker.example.com/path", nil)
+	r.Header.Set("X-Forwarded-Host", "spoof.example.com")
+	if got := h.siteBaseURL(r); got != "http://public.example.com" {
 		t.Fatalf("untrusted host with DOMAIN = %q", got)
 	}
-	if got := h.BuildURL(r, "/man/linux/1/ls"); got != "http://public.example/man/linux/1/ls" {
+	if got := h.BuildURL(r, "/man/linux/1/ls"); got != "http://public.example.com/man/linux/1/ls" {
 		t.Fatalf("BuildURL() = %q", got)
 	}
-	if got := h.BuildURL(r, "/man/linux/1/a b"); got != "http://public.example/man/linux/1/a%20b" {
+	if got := h.BuildURL(r, "/man/linux/1/a b"); got != "http://public.example.com/man/linux/1/a%20b" {
 		t.Fatalf("BuildURL() did not escape the path: %q", got)
 	}
-	if got := h.BuildURL(r, "https://untrusted.example/path"); got != "http://public.example" {
+	if got := h.BuildURL(r, "https://untrusted.example.com/path"); got != "http://public.example.com" {
 		t.Fatalf("BuildURL() accepted an absolute external URL: %q", got)
 	}
-	r.Host = "docs.public.example:8443"
-	if got := h.siteBaseURL(r); got != "http://docs.public.example:8443" {
+	r.Host = "docs.public.example.com:8443"
+	if got := h.siteBaseURL(r); got != "http://docs.public.example.com:8443" {
 		t.Fatalf("allowlisted request host = %q", got)
 	}
 	r = r.WithContext(requestinfo.WithOriginalPeer(r.Context(), "10.0.0.2:443"))
-	r.Header.Set("X-Forwarded-Host", "api.public.example:443")
+	r.Header.Set("X-Forwarded-Host", "api.public.example.com:443")
 	r.Header.Set("X-Forwarded-Proto", "https")
 	r.Header.Set("X-Forwarded-Port", "443")
-	if got := h.siteBaseURL(r); got != "https://api.public.example" {
+	if got := h.siteBaseURL(r); got != "https://api.public.example.com" {
 		t.Fatalf("trusted forwarded origin = %q", got)
 	}
-	if got := h.BuildURL(r, "/server/docs/swagger"); got != "https://api.public.example/server/docs/swagger" {
+	if got := h.BuildURL(r, "/server/docs/swagger"); got != "https://api.public.example.com/server/docs/swagger" {
 		t.Fatalf("BuildURL() ignored the trusted forwarded origin: %q", got)
 	}
 }
@@ -167,11 +167,11 @@ func TestBuildURLUsesConfiguredBaseURLPrefix(t *testing.T) {
 	cfg := *h.ConfigSnapshot()
 	cfg.Server.BaseURL = "/manuals"
 	h.SetConfigSnapshot(&cfg)
-	r := httptest.NewRequest(http.MethodGet, "https://public.example/current", nil)
-	if got := h.BuildURL(r, "/server/contact"); got != "https://public.example/manuals/server/contact" {
+	r := httptest.NewRequest(http.MethodGet, "https://public.example.com/current", nil)
+	if got := h.BuildURL(r, "/server/contact"); got != "https://public.example.com/manuals/server/contact" {
 		t.Fatalf("BuildURL() = %q", got)
 	}
-	if got := h.BuildURL(r, "/manuals/server/contact"); got != "https://public.example/manuals/server/contact" {
+	if got := h.BuildURL(r, "/manuals/server/contact"); got != "https://public.example.com/manuals/server/contact" {
 		t.Fatalf("BuildURL() duplicated configured prefix: %q", got)
 	}
 }
@@ -196,8 +196,8 @@ func TestPrefixRequestPathScopesRedirects(t *testing.T) {
 func TestSiteBaseURLIgnoresConfiguredFQDN(t *testing.T) {
 	h := newTestHandlers(t)
 	t.Setenv("DOMAIN", "")
-	r := httptest.NewRequest(http.MethodGet, "http://request.example/path", nil)
-	if got := h.siteBaseURL(r); got != "http://request.example" {
+	r := httptest.NewRequest(http.MethodGet, "http://request.example.com/path", nil)
+	if got := h.siteBaseURL(r); got != "http://request.example.com" {
 		t.Fatalf("request origin = %q; server.fqdn must be reference-only", got)
 	}
 }
@@ -1107,16 +1107,16 @@ func TestSecurityTxt(t *testing.T) {
 	h := newTestHandlers(t)
 	w := httptest.NewRecorder()
 	r := httptest.NewRequest("GET", "/.well-known/security.txt", nil)
-	r.Host = "public.example.test"
+	r.Host = "public.example.com"
 	h.SecurityTxt(w, r)
 
 	if w.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200", w.Code)
 	}
-	if !strings.Contains(w.Body.String(), "Contact: mailto:security@public.example.test") {
+	if !strings.Contains(w.Body.String(), "Contact: mailto:security@public.example.com") {
 		t.Errorf("body = %q, missing expected contact line", w.Body.String())
 	}
-	if !strings.Contains(w.Body.String(), "Policy: http://public.example.test/server/security") || !strings.Contains(w.Body.String(), "Canonical: http://public.example.test/.well-known/security.txt") {
+	if !strings.Contains(w.Body.String(), "Policy: http://public.example.com/server/security") || !strings.Contains(w.Body.String(), "Canonical: http://public.example.com/.well-known/security.txt") {
 		t.Errorf("security.txt URLs were not resolved from the request host: %q", w.Body.String())
 	}
 }
