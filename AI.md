@@ -41219,10 +41219,10 @@ Forgejo is a community fork of Gitea - workflows are fully compatible between th
 
 | Platform | Directory | Variables | Self-Hosted |
 |----------|-----------|-----------|-------------|
-| Gitea | `.gitea/workflows/` | `GITEA_*`, `${{ gitea.* }}` | Yes (gitea.com + self-hosted) |
-| Forgejo | `.forgejo/workflows/` | `FORGEJO_*`, `${{ forgejo.* }}` | Yes (self-hosted only) |
+| Gitea | `.gitea/workflows/` | `GITHUB_*`, `${{ github.* }}` | Yes (gitea.com + self-hosted) |
+| Forgejo | `.forgejo/workflows/` | `GITHUB_*`, `${{ github.* }}` | Yes (self-hosted only) |
 
-**Compatibility:** Forgejo also reads `.gitea/workflows/` and accepts `GITEA_*` variables for backwards compatibility.
+**Compatibility:** Forgejo also reads `.gitea/workflows/`. Workflows use only the `github.*` context and `GITHUB_*` variables, the one set every runner provides: Forgejo has no `gitea` context (a workflow that names it is rejected as a whole) and no `GITEA_*` variables, Gitea has no `forge` or `forgejo` context, and `act` knows only `github`.
 
 Key differences from GitHub Actions:
 - Directory: `.gitea/workflows/` or `.forgejo/workflows/`
@@ -41295,12 +41295,12 @@ permissions:
   contents: read
 
 concurrency:
-  group: ${{ gitea.workflow }}-${{ gitea.ref }}
+  group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   lint:
-    if: gitea.event_name != 'schedule'
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-26.04
     container:
       image: casjaysdev/go:latest
@@ -41322,13 +41322,13 @@ jobs:
         id: range
         run: |
           BASE=""; HEAD=""
-          if [ "${{ gitea.event_name }}" = "push" ] && [ "${{ gitea.event.before }}" != "0000000000000000000000000000000000000000" ]; then
-            BASE="${{ gitea.event.before }}"; HEAD="${{ gitea.sha }}"
-          elif [ "${{ gitea.event_name }}" = "pull_request" ]; then
-            BASE="${{ gitea.event.pull_request.base.sha }}"; HEAD="${{ gitea.event.pull_request.head.sha }}"
+          if [ "${{ github.event_name }}" = "push" ] && [ "${{ github.event.before }}" != "0000000000000000000000000000000000000000" ]; then
+            BASE="${{ github.event.before }}"; HEAD="${{ github.sha }}"
+          elif [ "${{ github.event_name }}" = "pull_request" ]; then
+            BASE="${{ github.event.pull_request.base.sha }}"; HEAD="${{ github.event.pull_request.head.sha }}"
           fi
-          echo "base=$BASE" >> "$GITEA_OUTPUT"
-          echo "head=$HEAD" >> "$GITEA_OUTPUT"
+          echo "base=$BASE" >> "$GITHUB_OUTPUT"
+          echo "head=$HEAD" >> "$GITHUB_OUTPUT"
       - name: Scan for secrets (truffleHog)
         uses: trufflesecurity/trufflehog@b2b0a92070f206ab7b5a1105d82a7f2f48d92341  # v3.99.0
         with:
@@ -41352,7 +41352,7 @@ jobs:
           fi
 
   test:
-    if: gitea.event_name != 'schedule'
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-26.04
     container:
       image: casjaysdev/go:latest
@@ -41363,9 +41363,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - name: Run tests with coverage
         run: |
-          mkdir -p "${TMPDIR:-$HOME/.local/tmp}/${{ gitea.repository_owner }}/${{ env.INTERNAL_NAME }}/runs"
-          COVDIR=$(mktemp -d "${TMPDIR:-$HOME/.local/tmp}/${{ gitea.repository_owner }}/${{ env.INTERNAL_NAME }}/runs/${{ env.INTERNAL_NAME }}-XXXXXX")
-          echo "COVDIR=$COVDIR" >> "$GITEA_ENV"
+          mkdir -p "${TMPDIR:-$HOME/.local/tmp}/${{ github.repository_owner }}/${{ env.INTERNAL_NAME }}/runs"
+          COVDIR=$(mktemp -d "${TMPDIR:-$HOME/.local/tmp}/${{ github.repository_owner }}/${{ env.INTERNAL_NAME }}/runs/${{ env.INTERNAL_NAME }}-XXXXXX")
+          echo "COVDIR=$COVDIR" >> "$GITHUB_ENV"
           mkdir -p "$COVDIR/data"
           TMPDIR="$COVDIR" go test -cover ./... -args -test.gocoverdir="$COVDIR/data"
           go tool covdata textfmt -i="$COVDIR/data" -o="$COVDIR/coverage.out"
@@ -41379,7 +41379,7 @@ jobs:
           fi
 
   build:
-    if: gitea.event_name != 'schedule'
+    if: github.event_name != 'schedule'
     needs: [lint, test]
     runs-on: ubuntu-26.04
     container:
@@ -41419,7 +41419,7 @@ jobs:
           severity: CRITICAL,HIGH
 ```
 
-**Forgejo:** `.forgejo/workflows/ci.yml` has the same content with `forgejo.*` and `FORGEJO_ENV` (Variable Mapping below). The `secret-scan` and `image-scan` host-runner rule of the GitHub CI Workflow applies unchanged.
+**Forgejo:** `.forgejo/workflows/ci.yml` has the same content, `github.*` and `GITHUB_*` names included (Variable Mapping below). The `secret-scan` and `image-scan` host-runner rule of the GitHub CI Workflow applies unchanged.
 
 ## Release Workflow — Stable (Gitea/Forgejo Actions)
 
@@ -41437,7 +41437,7 @@ on:
   workflow_dispatch: {}
 
 concurrency:
-  group: release-${{ gitea.ref }}
+  group: release-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -41482,18 +41482,18 @@ jobs:
         env:
           SECRET_OFFICIAL_SITE: ${{ secrets.OFFICIAL_SITE }}
         run: |
-          echo "VERSION=${GITEA_REF_NAME#[vV]}" >> $GITEA_ENV
-          echo "COMMIT_ID=$(git rev-parse --short=7 HEAD)" >> $GITEA_ENV
+          echo "VERSION=${GITHUB_REF_NAME#[vV]}" >> $GITHUB_ENV
+          echo "COMMIT_ID=$(git rev-parse --short=7 HEAD)" >> $GITHUB_ENV
           BUILD_EPOCH=$(date -u +%s)
-          echo "BUILD_EPOCH=$BUILD_EPOCH" >> $GITEA_ENV
-          echo "BUILD_DATE=$(date -u -d @$BUILD_EPOCH +"%Y-%m-%dT%H:%M:%SZ")" >> $GITEA_ENV
+          echo "BUILD_EPOCH=$BUILD_EPOCH" >> $GITHUB_ENV
+          echo "BUILD_DATE=$(date -u -d @$BUILD_EPOCH +"%Y-%m-%dT%H:%M:%SZ")" >> $GITHUB_ENV
           # OFFICIAL_SITE (optional): site.txt wins; otherwise use repository secrets or leave empty
           # Never guess or assume - must be explicitly defined by user
           if [ -f site.txt ]; then SITE="$(head -n 1 site.txt)"; else SITE="${SECRET_OFFICIAL_SITE}"; fi
           # One line, empty or an http(s) URL without quotes, spaces or shell characters: it is data for -ldflags and the environment file, never shell source
           case "$SITE" in ''|http://*|https://*) ;; *) echo "::error::OFFICIAL_SITE must be an http(s) URL"; exit 1 ;; esac
           if printf '%s' "$SITE" | grep -q '[^A-Za-z0-9._~:/?#@!&()*+,;=%-]'; then echo "::error::OFFICIAL_SITE has characters outside a URL"; exit 1; fi
-          printf 'OFFICIAL_SITE=%s\n' "$SITE" >> "$GITEA_ENV"
+          printf 'OFFICIAL_SITE=%s\n' "$SITE" >> "$GITHUB_ENV"
 
       - name: Build server
         env:
@@ -41567,11 +41567,11 @@ jobs:
 
       - name: Set version
         run: |
-          TAG="${GITEA_REF_NAME}"
+          TAG="${GITHUB_REF_NAME}"
           # VERSION for version.txt (strip v if present)
-          echo "VERSION=${TAG#[vV]}" >> $GITEA_ENV
+          echo "VERSION=${TAG#[vV]}" >> $GITHUB_ENV
           # RELEASE_TAG: a stable tag already starts with v (the trigger is v*); a beta tag is kept as written
-          echo "RELEASE_TAG=$TAG" >> $GITEA_ENV
+          echo "RELEASE_TAG=$TAG" >> $GITHUB_ENV
 
       - name: Create version.txt
         run: echo "${{ env.VERSION }}" > binaries/version.txt
@@ -41589,7 +41589,7 @@ jobs:
 
       - name: Generate checksums
         run: |
-          cd "$GITEA_WORKSPACE/binaries"
+          cd "$GITHUB_WORKSPACE/binaries"
           FILES="$(ls)"
           sha256sum $FILES > sha256.txt
           sha512sum $FILES > sha512.txt
@@ -41630,7 +41630,7 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: beta-${{ gitea.ref }}
+  group: beta-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -41653,10 +41653,10 @@ jobs:
         id: set
         run: |
           # The pushed -beta tag carries the version; a manual run selects that existing tag as its ref and never computes a new stamp
-          if [[ "${GITEA_REF_TYPE}" != "tag" ]]; then echo "::error::beta.yml runs for an existing *-beta tag only (a manual run selects that tag as the ref)" >&2; exit 1; fi; if ! [[ "${GITEA_REF_NAME}" =~ ^([0-9]{14}|[vV]?[0-9]+\.[0-9]+\.[0-9]+)-beta$ ]]; then echo "::error::a beta tag is YYYYMMDDHHMMSS-beta, or MAJOR.MINOR.PATCH-beta with an optional leading v or V" >&2; exit 1; fi
-          BASE="${GITEA_REF_NAME%-beta}"
-          echo "version=${BASE#[vV]}-beta" >> "$GITEA_OUTPUT"
-          echo "tag=${GITEA_REF_NAME}" >> "$GITEA_OUTPUT"
+          if [[ "${GITHUB_REF_TYPE}" != "tag" ]]; then echo "::error::beta.yml runs for an existing *-beta tag only (a manual run selects that tag as the ref)" >&2; exit 1; fi; if ! [[ "${GITHUB_REF_NAME}" =~ ^([0-9]{14}|[vV]?[0-9]+\.[0-9]+\.[0-9]+)-beta$ ]]; then echo "::error::a beta tag is YYYYMMDDHHMMSS-beta, or MAJOR.MINOR.PATCH-beta with an optional leading v or V" >&2; exit 1; fi
+          BASE="${GITHUB_REF_NAME%-beta}"
+          echo "version=${BASE#[vV]}-beta" >> "$GITHUB_OUTPUT"
+          echo "tag=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
 
   build:
     needs: [version]
@@ -41693,18 +41693,18 @@ jobs:
         env:
           SECRET_OFFICIAL_SITE: ${{ secrets.OFFICIAL_SITE }}
         run: |
-          echo "VERSION=${{ needs.version.outputs.version }}" >> $GITEA_ENV
-          echo "COMMIT_ID=$(git rev-parse --short=7 HEAD)" >> $GITEA_ENV
+          echo "VERSION=${{ needs.version.outputs.version }}" >> $GITHUB_ENV
+          echo "COMMIT_ID=$(git rev-parse --short=7 HEAD)" >> $GITHUB_ENV
           BUILD_EPOCH=$(date -u +%s)
-          echo "BUILD_EPOCH=$BUILD_EPOCH" >> $GITEA_ENV
-          echo "BUILD_DATE=$(date -u -d @$BUILD_EPOCH +"%Y-%m-%dT%H:%M:%SZ")" >> $GITEA_ENV
+          echo "BUILD_EPOCH=$BUILD_EPOCH" >> $GITHUB_ENV
+          echo "BUILD_DATE=$(date -u -d @$BUILD_EPOCH +"%Y-%m-%dT%H:%M:%SZ")" >> $GITHUB_ENV
           # OFFICIAL_SITE (optional): site.txt wins; otherwise use repository secrets or leave empty
           # Never guess or assume - must be explicitly defined by user
           if [ -f site.txt ]; then SITE="$(head -n 1 site.txt)"; else SITE="${SECRET_OFFICIAL_SITE}"; fi
           # One line, empty or an http(s) URL without quotes, spaces or shell characters: it is data for -ldflags and the environment file, never shell source
           case "$SITE" in ''|http://*|https://*) ;; *) echo "::error::OFFICIAL_SITE must be an http(s) URL"; exit 1 ;; esac
           if printf '%s' "$SITE" | grep -q '[^A-Za-z0-9._~:/?#@!&()*+,;=%-]'; then echo "::error::OFFICIAL_SITE has characters outside a URL"; exit 1; fi
-          printf 'OFFICIAL_SITE=%s\n' "$SITE" >> "$GITEA_ENV"
+          printf 'OFFICIAL_SITE=%s\n' "$SITE" >> "$GITHUB_ENV"
 
       - name: Build server
         env:
@@ -41777,7 +41777,7 @@ jobs:
           merge-multiple: true
 
       - name: Set version
-        run: echo "VERSION=${{ needs.version.outputs.version }}" >> $GITEA_ENV
+        run: echo "VERSION=${{ needs.version.outputs.version }}" >> $GITHUB_ENV
 
       - name: Create version.txt
         run: echo "${{ env.VERSION }}" > binaries/version.txt
@@ -41795,7 +41795,7 @@ jobs:
 
       - name: Generate checksums
         run: |
-          cd "$GITEA_WORKSPACE/binaries"
+          cd "$GITHUB_WORKSPACE/binaries"
           FILES="$(ls)"
           sha256sum $FILES > sha256.txt
           sha512sum $FILES > sha512.txt
@@ -41847,8 +41847,8 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: devel-${{ gitea.ref }}
-  cancel-in-progress: ${{ gitea.ref == 'refs/heads/main' }}
+  group: devel-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref == 'refs/heads/main' }}
 
 permissions:
   contents: read
@@ -41869,7 +41869,7 @@ jobs:
       - name: Compute version
         id: set
         run: |
-          echo "version=$(git rev-parse --short=7 HEAD)" >> "$GITEA_OUTPUT"
+          echo "version=$(git rev-parse --short=7 HEAD)" >> "$GITHUB_OUTPUT"
 
   build:
     needs: [version]
@@ -41906,18 +41906,18 @@ jobs:
         env:
           SECRET_OFFICIAL_SITE: ${{ secrets.OFFICIAL_SITE }}
         run: |
-          echo "VERSION=${{ needs.version.outputs.version }}" >> $GITEA_ENV
-          echo "COMMIT_ID=$(git rev-parse --short=7 HEAD)" >> $GITEA_ENV
+          echo "VERSION=${{ needs.version.outputs.version }}" >> $GITHUB_ENV
+          echo "COMMIT_ID=$(git rev-parse --short=7 HEAD)" >> $GITHUB_ENV
           BUILD_EPOCH=$(date -u +%s)
-          echo "BUILD_EPOCH=$BUILD_EPOCH" >> $GITEA_ENV
-          echo "BUILD_DATE=$(date -u -d @$BUILD_EPOCH +"%Y-%m-%dT%H:%M:%SZ")" >> $GITEA_ENV
+          echo "BUILD_EPOCH=$BUILD_EPOCH" >> $GITHUB_ENV
+          echo "BUILD_DATE=$(date -u -d @$BUILD_EPOCH +"%Y-%m-%dT%H:%M:%SZ")" >> $GITHUB_ENV
           # OFFICIAL_SITE (optional): site.txt wins; otherwise use repository secrets or leave empty
           # Never guess or assume - must be explicitly defined by user
           if [ -f site.txt ]; then SITE="$(head -n 1 site.txt)"; else SITE="${SECRET_OFFICIAL_SITE}"; fi
           # One line, empty or an http(s) URL without quotes, spaces or shell characters: it is data for -ldflags and the environment file, never shell source
           case "$SITE" in ''|http://*|https://*) ;; *) echo "::error::OFFICIAL_SITE must be an http(s) URL"; exit 1 ;; esac
           if printf '%s' "$SITE" | grep -q '[^A-Za-z0-9._~:/?#@!&()*+,;=%-]'; then echo "::error::OFFICIAL_SITE has characters outside a URL"; exit 1; fi
-          printf 'OFFICIAL_SITE=%s\n' "$SITE" >> "$GITEA_ENV"
+          printf 'OFFICIAL_SITE=%s\n' "$SITE" >> "$GITHUB_ENV"
 
       - name: Build server
         env:
@@ -41990,7 +41990,7 @@ jobs:
           merge-multiple: true
 
       - name: Set version
-        run: echo "VERSION=${{ needs.version.outputs.version }}" >> $GITEA_ENV
+        run: echo "VERSION=${{ needs.version.outputs.version }}" >> $GITHUB_ENV
 
       - name: Create version.txt
         run: echo "${{ env.VERSION }}" > binaries/version.txt
@@ -42008,7 +42008,7 @@ jobs:
 
       - name: Generate checksums
         run: |
-          cd "$GITEA_WORKSPACE/binaries"
+          cd "$GITHUB_WORKSPACE/binaries"
           FILES="$(ls)"
           sha256sum $FILES > sha256.txt
           sha512sum $FILES > sha512.txt
@@ -42018,10 +42018,10 @@ jobs:
           # Use Gitea API to delete previous devel release
           curl -X DELETE \
             -H "Authorization: token ${{ secrets.GITEA_TOKEN }}" \
-            "${{ gitea.server_url }}/api/v1/repos/${{ gitea.repository }}/releases/tags/devel" || true
+            "${{ github.server_url }}/api/v1/repos/${{ github.repository }}/releases/tags/devel" || true
           curl -X DELETE \
             -H "Authorization: token ${{ secrets.GITEA_TOKEN }}" \
-            "${{ gitea.server_url }}/api/v1/repos/${{ gitea.repository }}/tags/devel" || true
+            "${{ github.server_url }}/api/v1/repos/${{ github.repository }}/tags/devel" || true
 
       - name: Create Release
         uses: softprops/action-gh-release@efb35369e0ad2afab669f228072c1b0d510eae64  # v3.0.3
@@ -42058,8 +42058,8 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: docker-${{ gitea.ref }}-${{ gitea.event_name }}
-  cancel-in-progress: ${{ gitea.ref == 'refs/heads/main' }}
+  group: docker-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: ${{ github.ref == 'refs/heads/main' }}
 
 env:
   PROJECT_NAME: {project_name}
@@ -42070,7 +42070,7 @@ env:
 jobs:
   build-standard:
     runs-on: ubuntu-26.04
-    if: gitea.event_name != 'schedule'
+    if: github.event_name != 'schedule'
     permissions:
       contents: read
       packages: write
@@ -42088,16 +42088,16 @@ jobs:
         run: |
           # Extract registry from Gitea server URL (works with self-hosted)
           # Example: https://git.example.com -> git.example.com
-          SERVER_URL="${{ gitea.server_url }}"
+          SERVER_URL="${{ github.server_url }}"
           REGISTRY="${SERVER_URL#https://}"
           REGISTRY="${REGISTRY#http://}"
-          echo "REGISTRY=${REGISTRY}" >> $GITEA_ENV
+          echo "REGISTRY=${REGISTRY}" >> $GITHUB_ENV
 
       - name: Log in to Container Registry
         uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f  # v4.6.0
         with:
           registry: ${{ env.REGISTRY }}
-          username: ${{ gitea.actor }}
+          username: ${{ github.actor }}
           password: ${{ secrets.GITEA_TOKEN }}
 
       - name: Set build info
@@ -42105,31 +42105,31 @@ jobs:
           SECRET_OFFICIAL_SITE: ${{ secrets.OFFICIAL_SITE }}
         run: |
           # ghcr.io requires a lowercase image path
-          echo "IMAGE_NAME=$(echo "${{ gitea.repository }}" | tr '[:upper:]' '[:lower:]')" >> $GITEA_ENV
-          echo "COMMIT_ID=$(git rev-parse --short=7 HEAD)" >> $GITEA_ENV
+          echo "IMAGE_NAME=$(echo "${{ github.repository }}" | tr '[:upper:]' '[:lower:]')" >> $GITHUB_ENV
+          echo "COMMIT_ID=$(git rev-parse --short=7 HEAD)" >> $GITHUB_ENV
           # OFFICIAL_SITE (optional): site.txt wins; otherwise use repository secrets or leave empty
           if [ -f site.txt ]; then SITE="$(head -n 1 site.txt)"; else SITE="${SECRET_OFFICIAL_SITE}"; fi
           # One line, empty or an http(s) URL without quotes, spaces or shell characters: it is data for -ldflags and the environment file, never shell source
           case "$SITE" in ''|http://*|https://*) ;; *) echo "::error::OFFICIAL_SITE must be an http(s) URL"; exit 1 ;; esac
           if printf '%s' "$SITE" | grep -q '[^A-Za-z0-9._~:/?#@!&()*+,;=%-]'; then echo "::error::OFFICIAL_SITE has characters outside a URL"; exit 1; fi
-          printf 'OFFICIAL_SITE=%s\n' "$SITE" >> "$GITEA_ENV"
-          echo "YYMM=$(date +"%y%m")" >> $GITEA_ENV
-          if [[ "${{ gitea.ref }}" == refs/tags/* && "${{ gitea.ref }}" != refs/tags/*-beta ]]; then
-            VERSION="${GITEA_REF_NAME}"
+          printf 'OFFICIAL_SITE=%s\n' "$SITE" >> "$GITHUB_ENV"
+          echo "YYMM=$(date +"%y%m")" >> $GITHUB_ENV
+          if [[ "${{ github.ref }}" == refs/tags/* && "${{ github.ref }}" != refs/tags/*-beta ]]; then
+            VERSION="${GITHUB_REF_NAME}"
             # Strip 'v' prefix
-            echo "VERSION=${VERSION#[vV]}" >> $GITEA_ENV
-            echo "IS_TAG=true" >> $GITEA_ENV
-          elif [[ "${{ gitea.ref }}" == refs/tags/*-beta ]]; then
-            BETA_TAG="${GITEA_REF_NAME}"
-            echo "VERSION=${BETA_TAG#[vV]}" >> $GITEA_ENV
-            echo "IS_TAG=false" >> $GITEA_ENV
+            echo "VERSION=${VERSION#[vV]}" >> $GITHUB_ENV
+            echo "IS_TAG=true" >> $GITHUB_ENV
+          elif [[ "${{ github.ref }}" == refs/tags/*-beta ]]; then
+            BETA_TAG="${GITHUB_REF_NAME}"
+            echo "VERSION=${BETA_TAG#[vV]}" >> $GITHUB_ENV
+            echo "IS_TAG=false" >> $GITHUB_ENV
           else
-            echo "VERSION=$(git rev-parse --short=7 HEAD)" >> $GITEA_ENV
-            echo "IS_TAG=false" >> $GITEA_ENV
+            echo "VERSION=$(git rev-parse --short=7 HEAD)" >> $GITHUB_ENV
+            echo "IS_TAG=false" >> $GITHUB_ENV
           fi
           BUILD_EPOCH=$(date -u +%s)
-          echo "BUILD_EPOCH=$BUILD_EPOCH" >> $GITEA_ENV
-          echo "BUILD_DATE=$(date -u -d @$BUILD_EPOCH +"%Y-%m-%dT%H:%M:%SZ")" >> $GITEA_ENV
+          echo "BUILD_EPOCH=$BUILD_EPOCH" >> $GITHUB_ENV
+          echo "BUILD_DATE=$(date -u -d @$BUILD_EPOCH +"%Y-%m-%dT%H:%M:%SZ")" >> $GITHUB_ENV
 
       - name: Determine tags (standard)
         id: tags
@@ -42144,12 +42144,12 @@ jobs:
             TAGS="$TAGS,${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ env.YYMM }}"
           else
             # A *-beta tag also gets the beta image tag
-            if [[ "${{ gitea.ref }}" == refs/tags/*-beta ]]; then
+            if [[ "${{ github.ref }}" == refs/tags/*-beta ]]; then
               TAGS="$TAGS,${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:beta"
             fi
           fi
 
-          echo "tags=$TAGS" >> $GITEA_OUTPUT
+          echo "tags=$TAGS" >> $GITHUB_OUTPUT
 
       - name: Build and push (standard)
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc  # v7.4.0
@@ -42175,9 +42175,9 @@ jobs:
             org.opencontainers.image.version=${{ env.VERSION }}
             org.opencontainers.image.created=${{ env.BUILD_DATE }}
             org.opencontainers.image.revision=${{ env.COMMIT_ID }}
-            org.opencontainers.image.url=${{ gitea.server_url }}/${{ gitea.repository }}
-            org.opencontainers.image.source=${{ gitea.server_url }}/${{ gitea.repository }}
-            org.opencontainers.image.documentation=${{ gitea.server_url }}/${{ gitea.repository }}
+            org.opencontainers.image.url=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.documentation=${{ github.server_url }}/${{ github.repository }}
             org.opencontainers.image.licenses=MIT
             maintainer={maintainer_name} <{maintainer_email}>
             org.opencontainers.image.schema-version=${{ env.VERSION }}
@@ -42192,9 +42192,9 @@ jobs:
             manifest:org.opencontainers.image.version=${{ env.VERSION }}
             manifest:org.opencontainers.image.created=${{ env.BUILD_DATE }}
             manifest:org.opencontainers.image.revision=${{ env.COMMIT_ID }}
-            manifest:org.opencontainers.image.url=${{ gitea.server_url }}/${{ gitea.repository }}
-            manifest:org.opencontainers.image.source=${{ gitea.server_url }}/${{ gitea.repository }}
-            manifest:org.opencontainers.image.documentation=${{ gitea.server_url }}/${{ gitea.repository }}
+            manifest:org.opencontainers.image.url=${{ github.server_url }}/${{ github.repository }}
+            manifest:org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            manifest:org.opencontainers.image.documentation=${{ github.server_url }}/${{ github.repository }}
             manifest:org.opencontainers.image.licenses=MIT
             manifest:maintainer={maintainer_name} <{maintainer_email}>
             manifest:org.opencontainers.image.schema-version=${{ env.VERSION }}
@@ -42203,7 +42203,7 @@ jobs:
 
   build-devel:
     runs-on: ubuntu-26.04
-    if: (gitea.event_name == 'schedule' || gitea.event_name == 'workflow_dispatch' || gitea.event_name == 'push') && (gitea.ref == 'refs/heads/main')
+    if: (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || github.event_name == 'push') && (github.ref == 'refs/heads/main')
     permissions:
       contents: read
       packages: write
@@ -42219,16 +42219,16 @@ jobs:
 
       - name: Set registry from server URL
         run: |
-          SERVER_URL="${{ gitea.server_url }}"
+          SERVER_URL="${{ github.server_url }}"
           REGISTRY="${SERVER_URL#https://}"
           REGISTRY="${REGISTRY#http://}"
-          echo "REGISTRY=${REGISTRY}" >> $GITEA_ENV
+          echo "REGISTRY=${REGISTRY}" >> $GITHUB_ENV
 
       - name: Log in to Container Registry
         uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f  # v4.6.0
         with:
           registry: ${{ env.REGISTRY }}
-          username: ${{ gitea.actor }}
+          username: ${{ github.actor }}
           password: ${{ secrets.GITEA_TOKEN }}
 
       - name: Set build info
@@ -42236,17 +42236,17 @@ jobs:
           SECRET_OFFICIAL_SITE: ${{ secrets.OFFICIAL_SITE }}
         run: |
           # ghcr.io requires a lowercase image path
-          echo "IMAGE_NAME=$(echo "${{ gitea.repository }}" | tr '[:upper:]' '[:lower:]')" >> $GITEA_ENV
-          echo "COMMIT_ID=$(git rev-parse --short=7 HEAD)" >> $GITEA_ENV
+          echo "IMAGE_NAME=$(echo "${{ github.repository }}" | tr '[:upper:]' '[:lower:]')" >> $GITHUB_ENV
+          echo "COMMIT_ID=$(git rev-parse --short=7 HEAD)" >> $GITHUB_ENV
           # OFFICIAL_SITE (optional): site.txt wins; otherwise use repository secrets or leave empty
           if [ -f site.txt ]; then SITE="$(head -n 1 site.txt)"; else SITE="${SECRET_OFFICIAL_SITE}"; fi
           # One line, empty or an http(s) URL without quotes, spaces or shell characters: it is data for -ldflags and the environment file, never shell source
           case "$SITE" in ''|http://*|https://*) ;; *) echo "::error::OFFICIAL_SITE must be an http(s) URL"; exit 1 ;; esac
           if printf '%s' "$SITE" | grep -q '[^A-Za-z0-9._~:/?#@!&()*+,;=%-]'; then echo "::error::OFFICIAL_SITE has characters outside a URL"; exit 1; fi
-          printf 'OFFICIAL_SITE=%s\n' "$SITE" >> "$GITEA_ENV"
+          printf 'OFFICIAL_SITE=%s\n' "$SITE" >> "$GITHUB_ENV"
           BUILD_EPOCH=$(date -u +%s)
-          echo "BUILD_EPOCH=$BUILD_EPOCH" >> $GITEA_ENV
-          echo "BUILD_DATE=$(date -u -d @$BUILD_EPOCH +"%Y-%m-%dT%H:%M:%SZ")" >> $GITEA_ENV
+          echo "BUILD_EPOCH=$BUILD_EPOCH" >> $GITHUB_ENV
+          echo "BUILD_DATE=$(date -u -d @$BUILD_EPOCH +"%Y-%m-%dT%H:%M:%SZ")" >> $GITHUB_ENV
 
       - name: Build and push (devel)
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc  # v7.4.0
@@ -42270,9 +42270,9 @@ jobs:
             org.opencontainers.image.description=${{ env.PROJECT_NAME }} - development image (alpine, debug mode)
             org.opencontainers.image.created=${{ env.BUILD_DATE }}
             org.opencontainers.image.revision=${{ env.COMMIT_ID }}
-            org.opencontainers.image.url=${{ gitea.server_url }}/${{ gitea.repository }}
-            org.opencontainers.image.source=${{ gitea.server_url }}/${{ gitea.repository }}
-            org.opencontainers.image.documentation=${{ gitea.server_url }}/${{ gitea.repository }}
+            org.opencontainers.image.url=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.documentation=${{ github.server_url }}/${{ github.repository }}
             org.opencontainers.image.licenses=MIT
             maintainer={maintainer_name} <{maintainer_email}>
             org.opencontainers.image.schema-version=${{ env.VERSION }}
@@ -42286,9 +42286,9 @@ jobs:
             manifest:org.opencontainers.image.description=${{ env.PROJECT_NAME }} - development image (alpine, debug mode)
             manifest:org.opencontainers.image.created=${{ env.BUILD_DATE }}
             manifest:org.opencontainers.image.revision=${{ env.COMMIT_ID }}
-            manifest:org.opencontainers.image.url=${{ gitea.server_url }}/${{ gitea.repository }}
-            manifest:org.opencontainers.image.source=${{ gitea.server_url }}/${{ gitea.repository }}
-            manifest:org.opencontainers.image.documentation=${{ gitea.server_url }}/${{ gitea.repository }}
+            manifest:org.opencontainers.image.url=${{ github.server_url }}/${{ github.repository }}
+            manifest:org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            manifest:org.opencontainers.image.documentation=${{ github.server_url }}/${{ github.repository }}
             manifest:org.opencontainers.image.licenses=MIT
             manifest:maintainer={maintainer_name} <{maintainer_email}>
             manifest:org.opencontainers.image.schema-version=${{ env.VERSION }}
@@ -42301,18 +42301,15 @@ jobs:
 
 ## Variable Mapping (GitHub → Gitea → Forgejo)
 
-| GitHub | Gitea | Forgejo | Description |
+| Use in every workflow | Gitea alias | Forgejo alias | Description |
 |--------|-------|---------|-------------|
-| `${{ github.* }}` | `${{ gitea.* }}` | `${{ forgejo.* }}` | Context variables |
+| `${{ github.* }}` | `${{ gitea.* }}` | `${{ forgejo.* }}`, `${{ forge.* }}` | Context variables |
 | `GITHUB_ENV` | `GITEA_ENV` | `FORGEJO_ENV` | Environment file |
 | `GITHUB_OUTPUT` | `GITEA_OUTPUT` | `FORGEJO_OUTPUT` | Output file |
 | `GITHUB_REF_NAME` | `GITEA_REF_NAME` | `FORGEJO_REF_NAME` | Reference name |
-| `github.token` | `secrets.GITEA_TOKEN` | `secrets.FORGEJO_TOKEN` | Auth token |
-| `github.actor` | `gitea.actor` | `forgejo.actor` | Username |
-| `github.repository` | `gitea.repository` | `forgejo.repository` | Repo path |
-| `github.server_url` | `gitea.server_url` | `forgejo.server_url` | Server URL |
+| `secrets.GITHUB_TOKEN` | `secrets.GITEA_TOKEN` | `secrets.FORGEJO_TOKEN` | Job token |
 
-**Note:** Forgejo accepts both `FORGEJO_*` and `GITEA_*` variables for backwards compatibility.
+**Note:** the alias columns are for reading an existing workflow. A template never uses them: an alias exists on its own provider only, and `act` rejects it.
 
 **Notes:**
 - Most GitHub Actions work on Gitea/Forgejo with minimal changes
