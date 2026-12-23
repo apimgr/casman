@@ -43488,10 +43488,8 @@ pipeline {
         // GIT_CREDENTIALS_ID = 'gitlab-token'  // Jenkins credentials ID
         // REGISTRY = "registry.${GIT_FQDN}/${PROJECT_ORG}/${INTERNAL_NAME}".toLowerCase()
 
-        // ----- DOCKER HUB -----
-        // GIT_FQDN = 'github.com'  // Git provider (separate from registry)
-        // GIT_CREDENTIALS_ID = 'github-token'
-        // REGISTRY = "docker.io/${PROJECT_ORG}/${INTERNAL_NAME}".toLowerCase()
+        // ----- DOCKER HUB OR ANOTHER THIRD-PARTY REGISTRY -----
+        // Keep the provider block above; also set DOCKER_USERNAME here and add the DOCKER_TOKEN credential: the same tags are copied there
 
         // =========================================================================
     }
@@ -44338,7 +44336,7 @@ Create a **Secret text** credential for your git provider's API token:
 | Gitea | `gitea-token` | User Settings → Applications → Access Tokens |
 | Forgejo | `forgejo-token` | User Settings → Applications → Access Tokens |
 | GitLab | `gitlab-token` | User Settings → Access Tokens |
-| Docker Hub | `dockerhub-token` | Account Settings → Security → Access Tokens |
+| Docker Hub or another third-party registry | `DOCKER_TOKEN` | Account Settings → Security → Access Tokens |
 
 **Required Token Permissions:**
 
