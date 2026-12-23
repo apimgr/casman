@@ -14517,17 +14517,18 @@ When reverse proxy headers are detected, the app:
 **Domain Learning Algorithm:**
 
 ```
-Observation History:
-  Request 1: myapp.com
-  Request 2: www.myapp.com
-  Request 3: api.myapp.com
-  Request 4: myapp.com
+Observation History (url_detection.min_samples: 3, counted PER HOST):
+  myapp.com:      4 trusted-proxy requests  (counts)
+  www.myapp.com:  3 trusted-proxy requests  (counts)
+  api.myapp.com:  1 trusted-proxy request   (below the threshold: does not count yet)
 
 Inference:
   Base domain: myapp.com
-  Pattern: *.myapp.com (wildcard detected)
+  Pattern: *.myapp.com (wildcard detected: two counted hosts share the base and one is a strict subdomain)
   Primary FQDN: myapp.com (most frequent non-www)
 ```
+
+**Counting rule.** `url_detection.min_samples` is a per-HOST threshold: a host counts toward the wildcard inference only after that host itself was seen in that many trusted-proxy requests. Requests of different hosts are never added together, and a pattern has no counter of its own. Explicit `DOMAIN` entries are not samples and need none. "Seen" in the table below means a host that has passed the threshold.
 
 **Detection Rules:**
 
