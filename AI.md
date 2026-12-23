@@ -38215,7 +38215,7 @@ func (ws *windowsService) Execute(args []string, r <-chan svc.ChangeRequest, s c
 
 # PART 25: MAKEFILE
 
-**Six targets (`build`, `test`, `release`, `docker`, `clean`, `help`). DO NOT ADD MORE.** `clean` is a housekeeping target that removes only `$PROJECT_TMP_DIR/go/bin/` and `$PROJECT_TMP_DIR/go/release/` and builds nothing; `help` lists the targets, builds nothing and is the default goal. There is no `all` target and none is required. A CI job named `lint` (or `secret-scan`, `vuln-scan`) is a job of the CI file and runs its tools directly in the toolchain container: it is not a Makefile target and adds none. A restricted build helper or scanner data that a project's `SPEC.md` requires is built by `make build` (a step of its recipe, output under `$PROJECT_TMP_DIR`), never by a seventh target such as `build-helper`. A shell helper such as the run guard is a Makefile variable (`DOCKER_GUARD`), never a target.
+**Six targets (`build`, `test`, `release`, `docker`, `clean`, `help`). DO NOT ADD MORE.** `clean` is a housekeeping target that removes only `$PROJECT_TMP_DIR/go/bin/` and `$PROJECT_TMP_DIR/go/release/` and builds nothing; `help` lists the targets, builds nothing and is the default goal. There is no `all` target and none is required. A CI job named `lint` (or `secret-scan`, `vuln-scan`) is a job of the CI file and runs its tools directly in the toolchain container: it is not a Makefile target and adds none. A restricted build helper or scanner data that a project's `SPEC.md` requires is built by `make build` (a step of its recipe, output under `$PROJECT_TMP_DIR`), never by a seventh target such as `build-helper`.
 
 ## Targets
 
@@ -38487,17 +38487,12 @@ DOCKER_CPU_SHARES ?= 256
 # Hard ceiling in seconds for ONE container run, so a hung step can never hold a container for hours (raise it for a very long cross-compile)
 DOCKER_TIMEOUT ?= 3600
 
-# One id per make invocation (or the id a calling script exported): every container of that run carries it as the run label, so the guard never counts a run's own phases or sidecars as a second run
-DOCKER_RUN_ID := $(if $(DOCKER_RUN_ID),$(DOCKER_RUN_ID),$(shell head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8))
-export DOCKER_RUN_ID
 
 # GO_DOCKER_RUN: shared docker run prefix (no image) so targets can add mounts before the image
 # --rm: never leave an exited container behind; --no-healthcheck: the toolchain image's service HEALTHCHECK must not poll a one-shot build container;
 # timeout: a hung run is stopped after DOCKER_TIMEOUT seconds (the signal is forwarded to the container, which stops)
-# DOCKER_GUARD runs first and exits 75 while another run of this project is live; owner and deadline labels let the next guard remove a leftover by exact name
-GO_DOCKER_RUN := sh -c "$$DOCKER_GUARD" && timeout -k 30 $(DOCKER_TIMEOUT) docker run --rm --no-healthcheck \
+GO_DOCKER_RUN := timeout -k 30 $(DOCKER_TIMEOUT) docker run --rm --no-healthcheck \
 	--name $(PROJECT_NAME)-$$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8) \
-	--label owner=$(PROJECT_NAME) --label deadline=$$(( $$(date +%s) + $(DOCKER_TIMEOUT) + 60 )) --label run=$(DOCKER_RUN_ID) \
 	--memory=$(DOCKER_MEM) --cpus=$(DOCKER_CPUS) --cpu-shares=$(DOCKER_CPU_SHARES) \
 	-v $(PWD):/app \
 	-v $(PROJECT_TMP_DIR):$(PROJECT_TMP_DIR) \
@@ -38513,23 +38508,6 @@ GO_DOCKER := $(GO_DOCKER_RUN) casjaysdev/go:latest
 # CGO_ENABLED=0 and GOFLAGS=-buildvcs=false are casjaysdev/go:latest defaults; set explicitly for clarity
 
 .DEFAULT_GOAL := help
-# DOCKER_GUARD: one run per project, a variable and never a target (the Makefile keeps its six targets). Removes this project's exited or past-deadline containers and past-deadline networks by exact name (label owner) and exits 75 while a live run exists; the run prefix runs it first
-define DOCKER_GUARD
-now=$$(date +%s); live=0; \
-for row in $$(docker ps -a --filter "label=owner=$(PROJECT_NAME)" --format '{{.Names}}|{{.State}}|{{.Label "deadline"}}|{{.Label "run"}}'); do \
-	name=$${row%%|*}; rest=$${row#*|}; state=$${rest%%|*}; rest=$${rest#*|}; deadline=$${rest%%|*}; run=$${rest#*|}; \
-	if [ "$$state" = running ] && [ "$${deadline:-0}" -gt "$$now" ]; then [ -n "$$run" ] && [ "$$run" = "$${DOCKER_RUN_ID:-}" ] || live=1; continue; fi; \
-	docker stop "$$name" >/dev/null 2>&1 || true; \
-	docker rm -v "$$name" >/dev/null && echo "removed leaked container $$name"; \
-done; \
-for row in $$(docker network ls --filter "label=owner=$(PROJECT_NAME)" --format '{{.Name}}|{{.Label "deadline"}}'); do \
-	name=$${row%%|*}; deadline=$${row#*|}; \
-	if [ "$${deadline:-0}" -le "$$now" ]; then docker network rm "$$name" >/dev/null 2>&1 && echo "removed leaked network $$name"; fi; \
-done; \
-if [ "$$live" = 1 ]; then echo "another run of $(PROJECT_NAME) is active" >&2; exit 75; fi
-endef
-export DOCKER_GUARD
-
 .PHONY: build release docker test clean help
 
 # =============================================================================
@@ -39506,7 +39484,7 @@ exec $APP_BIN --address "${LISTEN:-[::]}" $FLAGS "$@"
 | `image:` tag | `:latest` in `docker-compose.yml` (production) · `:devel` in `docker-compose.dev.yml` and `docker-compose.test.yml` |
 | `version:` | **NEVER include** |
 | `name:` | `{project_name}` (top-level); the test file uses the per-run `${TEST_RUN_NAME}` |
-| `container_name:` | **Always set**, one fixed name per service, the same in production and dev: `{project_name}-app`, `{project_name}-db`, `{project_name}-cache` (only the services that file includes). Dev never runs on a production host, so a clash fails `docker compose up` instead of replacing production; its compose `name:` and network stay identical to production (no `-dev` suffix); the fixed container names are what make a clash fail. Test is the exception, because concurrent test runs must not collide: the test script exports `TEST_RUN_NAME={project_name}-XXXXXXXX` (exactly 8 lowercase hex characters, the disposable-resource convention; the script also exports `TEST_RUN_OWNER` and `TEST_RUN_DEADLINE`, and every service and the network carry them as the `owner` and `deadline` labels, so the guard can remove a leftover run), and `docker-compose.test.yml` uses it for the compose `name:`, the network name and each container name (`${TEST_RUN_NAME}-app`, `${TEST_RUN_NAME}-cache`); `docker compose down -v --remove-orphans` from the run directory removes exactly that run's containers, network and volumes |
+| `container_name:` | **Always set**, one fixed name per service, the same in production and dev: `{project_name}-app`, `{project_name}-db`, `{project_name}-cache` (only the services that file includes). Dev never runs on a production host, so a clash fails `docker compose up` instead of replacing production; its compose `name:` and network stay identical to production (no `-dev` suffix); the fixed container names are what make a clash fail. Test is the exception, because concurrent test runs must not collide: the test script exports `TEST_RUN_NAME={project_name}-XXXXXXXX` (exactly 8 lowercase hex characters, the disposable-resource convention), and `docker-compose.test.yml` uses it for the compose `name:`, the network name and each container name (`${TEST_RUN_NAME}-app`, `${TEST_RUN_NAME}-cache`); `docker compose down -v --remove-orphans` from the run directory removes exactly that run's containers, network and volumes |
 | Main service name | `{project_name}` (matches project name) |
 | `pull_policy:` | `always` |
 | `restart:` | `always` in the production and dev compose files. Exception: `docker-compose.test.yml` uses `restart: "no"`, because a test stack runs once and exits |
@@ -44550,52 +44528,31 @@ Use mode `0700` for the project root and run directories when they may hold cred
 
 | Rule | Description |
 |------|-------------|
-| **`--rm` always** | Every `docker run` uses `--rm`, for debugging, one-off checks and build runs alike. The only exemption is a detached (`-d`) test server or sidecar kept alive so its logs can be read after a failure; it still takes the name, caps and labels of this table, is removed by exact name (`docker stop`, then `docker rm -v`) before the task ends and is never kept past its deadline. An exited container in `docker ps -a` means a run skipped `--rm`: the guard removes it by exact name (Docker Container Rules) and the command is fixed |
-| **Named by convention** | `--name "{project_name}-XXXXXXXX"` where `XXXXXXXX` is EXACTLY 8 lowercase hex characters, produced by the suffix snippet of "Run labels and the guard" below; never other characters, a word or a task label (`-focused5`, `-test-net`). A sidecar puts its service before the suffix, `{project_name}-{service}-XXXXXXXX`. A container without `--name` (Docker's random `nostalgic_kirch`) is a violation: nothing ties it to a project, so no cleanup rule can find it. Every container of the project is found with `docker ps -a --filter "name=^{project_name}-"`. A script that must stop a container later records its name in a variable |
-| **Shared run prefix** | Ad-hoc runs reuse the Makefile prefix flags: `--rm --no-healthcheck`, `--memory`, `--cpus`, `--cpu-shares`, the two run labels and the cache mounts. Every sidecar (a database engine, the browser) takes the same caps and labels: no container of the project runs without a memory and CPU limit. `--no-healthcheck` stops the toolchain image's service `HEALTHCHECK` from polling a one-shot container. Examples in this specification may show a shortened `docker run` (without `--name` or the shared prefix) to keep one subject visible; the rule governs every command a project ships (Makefile, scripts, docs, CI), where the full flags are written out |
+| **`--rm` always** | Every `docker run` uses `--rm`, for debugging, one-off checks and build runs alike. The only exemption is a detached (`-d`) test server or sidecar kept alive so its logs can be read after a failure; it still takes the name and caps of this table and is removed by exact name (`docker stop`, then `docker rm -v`) before the task ends. An exited container in `docker ps -a` means a run skipped `--rm`: remove it by exact name (Docker Container Rules) and fix the command |
+| **Named by convention** | `--name "{project_name}-XXXXXXXX"` where `XXXXXXXX` is EXACTLY 8 lowercase hex characters, produced by the snippet of "Name suffix" below; never other characters, a word or a task label (`-focused5`, `-test-net`). A sidecar puts its service before the suffix, `{project_name}-{service}-XXXXXXXX`. A container without `--name` (Docker's random `nostalgic_kirch`) is a violation: nothing ties it to a project, so no cleanup rule can find it. Every container of the project is found with `docker ps -a --filter "name=^{project_name}-"`. A script that must stop a container later records its name in a variable |
+| **Shared run prefix** | Ad-hoc runs reuse the Makefile prefix flags: `--rm --no-healthcheck`, `--memory`, `--cpus`, `--cpu-shares` and the cache mounts. Every sidecar (a database engine, the browser) takes the same caps: no container of the project runs without a memory and CPU limit. `--no-healthcheck` stops the toolchain image's service `HEALTHCHECK` from polling a one-shot container. Examples in this specification may show a shortened `docker run` (without `--name` or the shared prefix) to keep one subject visible; the rule governs every command a project ships (Makefile, scripts, docs, CI), where the full flags are written out |
 | **One container per phase** | Steps that belong together run in ONE `docker run ... sh -c "a && b && c"`, never a container per step (`go mod tidy`, then `go mod download`, then `gofmt`, then `go vet`, then one package's tests). Checks a Makefile target does not cover are batched into one container as well. The Makefile targets follow the same rule: `build`, `test` and `release` each run in ONE container per phase, the cross-compile loop over every platform included; the rule forbids a container per step, not a second phase, so `test` runs the toolchain gates in ONE toolchain container (Phase 1) and then `./tests/run_tests.sh` (the Phase 2 basic tier), whose binaries execute in their own Alpine container because they must run on the target libc |
 | **Gate once per change set** | `make test` is the bounded routine source-code gate and runs ONCE after the edits for a change are finished. It excludes load, stress and soak tests; `INCUS_TESTS=1` is read only by `tests/incus.sh` (it selects that script's Incus checks and never enables a soak); `make test` does not read it. A failure is fixed, then the full gate runs again; no container per hypothesis, per file or per formatting fix |
 | **Capture once** | Every long-running command an AI session runs (`make test`, `make build`, an image build, a `tests/*.sh` script, a sync) is captured to a log from its FIRST run, never rerun just to see its output. The log is a project-scoped temp file under `${TMPDIR:-$HOME/.local/tmp}/{project_org}/{internal_name}/runs/{internal_name}-XXXXXX/` (never in the project tree), written with `cmd 2>&1 | tee "$LOG" | tail -n 40` so the terminal shows only a short tail; the exit status is the command's own (`set -o pipefail`). After a failure the log is read with `grep` or `tail`, and the command is rerun only after a change that could alter the result. The log is removed when the task is done |
-| **Project-scoped concurrency** | At most ONE run per project at any moment. A run is ONE toolchain or test container plus the sidecars it declares (database engines, the browser), which start after it and are removed before it ends. A second toolchain or test container while one is live is a violation, a "focused" check included: its steps go into the container already planned, and the guard refuses the second one. A container is never kept alive to be entered later (`sleep infinity`, `tail -f /dev/null`, a `docker exec` loop): one `docker run` per phase, which then exits. Coordinate only within this repository: independent repositories may run concurrently and must not wait on a host-wide make/container lock. Sub-agents and forks never start containers: the main session runs the gate |
-| **Run labels** | Every container, network and named volume the project starts carries `--label owner={project_name}`, `--label deadline={epoch}` and `--label run={run_id}`; `run_id` is one value per `make` invocation or script run (`DOCKER_RUN_ID`, exported so the scripts a recipe starts reuse it), shared by the phases and sidecars of that run. The deadline is the start time plus the ceiling of that run (`DOCKER_TIMEOUT`, or the explicit ceiling of a longer run) plus 60 seconds. The Makefile prefix writes both; a script computes the deadline once at its start and passes it to every sidecar and network it creates |
-| **Guard before every run** | The run guard runs before every container start: the Makefile prefix runs it (the `DOCKER_GUARD` variable) and each `tests/*.sh` script calls its own copy of the `docker_guard` function first thing (a script never calls `make`). By exact name it removes every container of this project (label `owner`) that is exited or past its `deadline`, and every past-deadline network, and it exits `75` while a live run of ANOTHER run id exists: the caller stops there and never starts a second run. A live container whose `run` label equals this run's `DOCKER_RUN_ID` is a phase or sidecar of the same run (the toolchain phase of `make test` while `tests/run_tests.sh` starts, a database sidecar) and never blocks it. It never touches a container without the `owner` label or one of another project. It is a variable and a function, never a Makefile target (the Makefile keeps its six). CI runs on ephemeral runners and does not use it ("Run labels and the guard") |
+| **Project-scoped concurrency** | At most ONE run per project at any moment. A run is ONE toolchain or test container plus the sidecars it declares (database engines, the browser), which start after it and are removed before it ends. A second toolchain or test container while one is live is a violation, a "focused" check included: its steps go into the container already planned. A container is never kept alive to be entered later (`sleep infinity`, `tail -f /dev/null`, a `docker exec` loop): one `docker run` per phase, which then exits. Coordinate only within this repository: independent repositories may run concurrently and must not wait on a host-wide make/container lock. Sub-agents and forks never start containers: the main session runs the gate |
 | **Bounded** | Every routine container run has a time ceiling: the Makefile prefix wraps `docker run` in `timeout -k 30 $(DOCKER_TIMEOUT)` (default `3600`), and a script or an ad-hoc run does the same. Routine `make test` never includes performance, stress or soak runs. The 500,000-connection acceptance check is an explicit, manually started performance run, and the 24-hour soak runs only when the user explicitly asks for it; each has its own documented resource and time limits; never pass their opt-in settings through the routine test target or its container. A timed-out run is diagnosed, never retried with the same value. The signal is forwarded to the container's PID 1, and anything that survives is removed by exact name (Docker Container Rules) |
 | **Teardown even on failure** | A script that starts a container, sidecar, network or volume removes it in a `trap cleanup EXIT INT TERM` handler registered BEFORE the first one starts (see "Test Scripts (tests/ directory)") - a failed or interrupted run leaves nothing behind |
-| **Networks and volumes** | A test network is created as `{project_name}-XXXXXXXX` (the same suffix rule: never a fixed or task name such as `{project_name}-test-net`) with the run labels, never the default bridge or `--network host`, and removed by exact name (`docker network rm`) in the trap after its containers. A named volume a test creates follows the same name and label rules and is removed by `docker volume rm` in the trap. Anonymous volumes belong to their container and go with it (`--rm`, or `docker rm -v`). `docker network prune` and `docker volume prune` stay forbidden |
-| **Browser sidecar** | The E2E `chromedp/headless-shell` sidecar is named `{project_name}-browser-XXXXXXXX`, runs on the script's own test network with the memory and CPU caps and the run labels, and lives only while `tests/e2e.sh` runs: the script's trap removes it even when the run fails or is interrupted, and one found past its deadline is a leak that the guard removes |
+| **Networks and volumes** | A test network is created as `{project_name}-XXXXXXXX` (the same suffix rule: never a fixed or task name such as `{project_name}-test-net`), never the default bridge or `--network host`, and removed by exact name (`docker network rm`) in the trap after its containers. A named volume a test creates follows the same name rule and is removed by `docker volume rm` in the trap. Anonymous volumes belong to their container and go with it (`--rm`, or `docker rm -v`). `docker network prune` and `docker volume prune` stay forbidden |
+| **Browser sidecar** | The E2E `chromedp/headless-shell` sidecar is named `{project_name}-browser-XXXXXXXX`, runs on the script's own test network with the memory and CPU caps, and lives only while `tests/e2e.sh` runs: the script's trap removes it even when the run fails or is interrupted |
 | **One shared buildx builder** | `multiarch-builder` serves every project; never a builder per project (each is a long-lived buildkit container) |
 | **Caches are mounts, not containers** | Compile and download caches are host directories mounted into each run; a long-lived container is never kept just to hold a warm cache |
 | **End-of-task check** | Before reporting done, `docker ps -a --filter "name=^{project_name}-"`, `docker network ls --filter "name=^{project_name}-"` and `docker volume ls --filter "name=^{project_name}-"` list nothing; anything listed is removed by exact name (Docker Container Rules) |
 
-### Run labels and the guard
+### Name suffix
 
-The suffix of every name is produced by this one snippet (in a Makefile every `$` is doubled, `$$(...)`):
+The suffix of every container, network and named volume name is produced by this one snippet (in a Makefile every `$` is doubled, `$$(...)`):
 
 ```bash
 SUFFIX=$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)
-DEADLINE=$(( $(date +%s) + ${DOCKER_TIMEOUT:-3600} + 60 ))
-docker run --rm --name "${PROJECT_NAME}-${SUFFIX}" --label "owner=${PROJECT_NAME}" --label "deadline=${DEADLINE}" ...
+docker run --rm --name "${PROJECT_NAME}-${SUFFIX}" ...
 ```
 
-A script pastes this function at its top, calls `docker_guard` before its first container, sets `DOCKER_RUN_ID="${DOCKER_RUN_ID:-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)}"` and exports it when the caller did not, passes the same `owner`, `deadline` and `run` labels to every container, sidecar and network, and registers its `trap cleanup EXIT INT TERM` before the first one starts. The Makefile prefix runs the same body as its `DOCKER_GUARD` variable (every `$` doubled, `return` written `exit`; "Makefile"). A run that was killed or whose session ended leaves containers behind, and the next guard removes them, so a leak never outlives the next run by more than its ceiling.
-
-```bash
-docker_guard() {
-    local now row name rest state deadline run live=0
-    now=$(date +%s)
-    for row in $(docker ps -a --filter "label=owner=${PROJECT_NAME}" --format '{{.Names}}|{{.State}}|{{.Label "deadline"}}|{{.Label "run"}}'); do
-        name=${row%%|*}; rest=${row#*|}; state=${rest%%|*}; rest=${rest#*|}; deadline=${rest%%|*}; run=${rest#*|}
-        if [ "$state" = running ] && [ "${deadline:-0}" -gt "$now" ]; then [ -n "$run" ] && [ "$run" = "${DOCKER_RUN_ID:-}" ] || live=1; continue; fi
-        docker stop "$name" >/dev/null 2>&1 || true
-        docker rm -v "$name" >/dev/null && echo "removed leaked container $name"
-    done
-    for row in $(docker network ls --filter "label=owner=${PROJECT_NAME}" --format '{{.Name}}|{{.Label "deadline"}}'); do
-        name=${row%%|*}; deadline=${row#*|}
-        if [ "${deadline:-0}" -le "$now" ]; then docker network rm "$name" >/dev/null 2>&1 && echo "removed leaked network $name"; fi
-    done
-    if [ "$live" = 1 ]; then echo "another run of ${PROJECT_NAME} is active" >&2; return 75; fi
-}
-```
+A script that starts a container, sidecar or network records each exact name and registers its `trap cleanup EXIT INT TERM` before the first one starts; a run that was killed leaves its containers behind, and the next end-of-task check lists them for removal by exact name.
 
 ### Incus Discipline (Keep Usage Low)
 
@@ -45297,7 +45254,7 @@ fi
    - Test project-specific endpoints (from IDEA.md)
    - Test `server.token` authentication (see "Testing Operator-Token Routes")
    - **CLI full functionality** (with API token against running server)
-7. Call `docker_guard` (the function pasted at the top of the script) first thing, give every container, sidecar and network the run labels and a `{project_name}-XXXXXXXX` name ("Run labels and the guard"), and clean up on exit: register `trap cleanup EXIT INT TERM` BEFORE the first container starts; it removes every container, sidecar, network and volume the script started, by the exact names the script recorded, so a failed or interrupted run leaves nothing behind (see "Container Discipline")
+7. Give every container, sidecar and network a `{project_name}-XXXXXXXX` name ("Name suffix") and clean up on exit: register `trap cleanup EXIT INT TERM` BEFORE the first container starts; it removes every container, sidecar, network and volume the script started, by the exact names the script recorded, so a failed or interrupted run leaves nothing behind (see "Container Discipline")
 
 #### Testing Operator-Token Routes
 
@@ -46639,7 +46596,6 @@ rm -rf $TEST_DIR
 | `docker network ls --filter "name=^{project_name}-"` | List this project's networks (read-only) |
 | `docker network rm {network_name}` | Remove one network by its exact name (from the listing), after its containers |
 | `docker volume rm {volume_name}` | Remove one named volume this project's script created, by its exact name |
-| `docker_guard` | The function of a `tests/*.sh` script (and the `DOCKER_GUARD` variable of the Makefile prefix): remove this project's exited or past-deadline containers and networks by exact name; exit `75` while a live run exists |
 | `incus list "^{project_name}-"` | List this project's Incus instances (read-only) |
 | `incus delete --force {instance_name}` | Delete one Incus instance by its exact name (from the listing) |
 | `docker rmi {project_org}/{internal_name}:tag` | Remove specific image:tag |
@@ -56310,7 +56266,7 @@ make docker
 - [ ] No `incus delete --force` of an instance not created by the current test
 - [ ] All cleanup targets the SPECIFIC container/instance/PID created by the current task
 - [ ] Every disposable `docker run` in the Makefile, scripts and docs (tests, builds, debug runs, quick-start try-outs) has `--rm` (a detached container kept for log inspection is the only exemption and is removed by name before the task ends) and `--name "{project_name}-XXXXXXXX"`; toolchain runs also have `--no-healthcheck`; no exited `{project_name}-*` container remains after a run. Deployment examples (`docker run -d`, Compose) are long-lived by design: they use `--name {project_name}` and no `--rm`, and this item does not apply to them
-- [ ] Every `tests/*.sh` calls its `docker_guard` function first and registers `trap cleanup EXIT INT TERM` before it starts a container, sidecar, network or volume; every container, sidecar and network carries a `{project_name}-XXXXXXXX` name with 8 lowercase hex characters and the `owner` and `deadline` labels, and the Makefile defines the `DOCKER_GUARD` variable (never a seventh target)
+- [ ] Every `tests/*.sh` registers `trap cleanup EXIT INT TERM` before it starts a container, sidecar, network or volume; every container, sidecar and network carries a `{project_name}-XXXXXXXX` name with 8 lowercase hex characters
 - [ ] No container is kept alive to be entered later (`sleep infinity`, `tail -f /dev/null`), none runs without memory and CPU caps, and no test network has a fixed or task name
 - [ ] One shared `multiarch-builder`; no per-project buildx builder
 
