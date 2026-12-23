@@ -8285,10 +8285,10 @@ metrics:
 | `log.error.file` | `error.log` | The error log file name |
 | `tor.enabled` | `true` or `false` | Start the hidden service (needs the `tor` binary) |
 | `i2p.enabled` | `true` or `false` | Start the I2P eepsite (default on only in an application container) |
-| `web.cors` | `*` | Resolution continues with every origin allowed (the default) |
-| `web.cors` | `fqdn` | Only the origins of the resolved `{fqdn}` and the `DOMAIN` entries |
-| `web.cors` | `remote` | Only the hosts learned from a trusted reverse proxy |
-| `web.cors` | `fqdn,remote,https://app.example.com` | A mix of the keywords and explicit origins |
+| `web.cors` | `*` | Every origin allowed, credentials not allowed; `DOMAIN` entries and learned hosts are not consulted (the default) |
+| `web.cors` | `fqdn` | The origin of the resolved `{fqdn}`, plus the `DOMAIN` entries and the hosts learned from a trusted reverse proxy (a list is always additive) |
+| `web.cors` | `remote` | The hosts learned from a trusted reverse proxy, plus the `DOMAIN` entries (a list is always additive) |
+| `web.cors` | `fqdn,remote,https://app.example.com` | A mix of the keywords and explicit origins, plus the `DOMAIN` entries and the learned hosts |
 | `web.cors` | empty | No CORS headers (same-origin only) |
 | `metrics.loki.token.push` | secret | Bearer token sent to Loki on every push; the delivery-status endpoint has its own `metrics.loki.token.pull` |
 
@@ -22716,6 +22716,10 @@ Need additional compatible endpoints?"
 |----------|--------|------|-------------|
 | `/` | GET | None | Web interface (HTML) |
 | `/server/healthz` | GET | None | Health check (HTML/JSON/text via content negotiation) |
+| `/server/about` | GET | None | About page (HTML) |
+| `/server/help` | GET | None | Help page (HTML) |
+| `/server/terms` | GET | None | Terms of service page (HTML) |
+| `/server/contact` | GET, POST | None (POST: CSRF) | Report form page (HTML) and its submit; `POST` validates and files the report; linked from no page, reached from `security.txt` and `/server/security` |
 | `/server/help/mcp` | GET | None | MCP help page (HTML); always registered, the MCP endpoint is always on (JSON at `/api/{api_version}/server/help/mcp`) |
 | `/healthz` | GET | None | Optional direct alias to `/server/healthz` when `healthz.root.enabled` is `true` |
 | `/server/docs/swagger` | GET | None | Swagger UI (interactive REST explorer; fetches the spec from `/api/{api_version}/server/swagger`) |
@@ -32854,6 +32858,8 @@ page:
 | `/healthz` | Optional direct alias to `/server/healthz` when `healthz.root.enabled` is `true` |
 | `/server/docs/swagger` | Swagger UI (HTML) |
 | `/server/docs/graphql` | GraphQL UI (HTML) |
+
+**This table is descriptive, not a second inventory.** It has no method column, so the drift test does not read it. The methoded rows of the template pages are in the "Root-Level Endpoints" table (`/server/about`, `/server/help`, `/server/help/mcp`, `/server/terms`, `/server/contact`, `/server/healthz`), the "Public Pages" table (the `/server/security` pages) and the Compliance Routes table (`/server/privacy`, `/server/dpo`); those rows are the template page inventory the page-registry leg reads, and every page named here is a row in them. The IDEA.md `### Page routes` subsection adds only the project's own pages and never repeats a template page.
 
 **All /server/ pages follow standard frontend rules (PART 16):**
 - Full HTML with header/footer
