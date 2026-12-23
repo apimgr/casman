@@ -14775,7 +14775,7 @@ func IsValidHost(host string, devMode bool, projectName string) bool {
 | `192.168.1.1` | ✗ | ✗ | IP address |
 | `myhost` | ✗ | ✗ | No dot (single-label) |
 
-**Note:** DOMAIN and HOSTNAME environment variables MUST pass host validation for the current mode, and an environment value never carries an overlay TLD (`.onion`, `.i2p`, `.exit`): `IsValidHost` accepts those for internal validation only, so the environment loader rejects them before calling it. The loader cleans every `DOMAIN` entry first ("Normalize on load"); `IsValidHost` itself receives only bare host names. Invalid values are skipped with ONE warning at startup (`DOMAIN` entries and `HOSTNAME` alike) and detection continues to the next source. `IsValidHost` validates host NAMES and rejects IP literals always; it is not applied to the runtime public-IP fallback of `{fqdn}` (priorities 5 and 6), which is an address the server discovered itself, never input.
+**Note:** DOMAIN and HOSTNAME environment variables MUST pass host validation for the current mode, and an environment value never carries an overlay TLD (`.onion`, `.i2p`, `.exit`): `IsValidHost` accepts those for internal validation only, so the environment loader rejects them before calling it. The loader cleans every `DOMAIN` entry first ("Normalize on load"); `IsValidHost` itself receives only bare host names. Invalid values are skipped with ONE warning at startup (`DOMAIN` entries and `HOSTNAME` alike) and detection continues to the next source. A development `DOMAIN` entry of `localhost` is a valid entry (it counts for the own-origin set) but is never `{fqdn}`: resolution skips it, without a warning, and continues with the next entry, then the next source. `IsValidHost` validates host NAMES and rejects IP literals always; it is not applied to the runtime public-IP fallback of `{fqdn}` (priorities 5 and 6), which is an address the server discovered itself, never input.
 
 ### SSL/Let's Encrypt FQDN Requirements
 
@@ -23132,6 +23132,9 @@ func GetFQDN(projectName string, devMode bool) string {
             lower := strings.ToLower(candidate)
             if strings.HasSuffix(lower, ".onion") || strings.HasSuffix(lower, ".i2p") || strings.HasSuffix(lower, ".exit") {
                 continue // Overlay hosts are app-managed, never DOMAIN values.
+            }
+            if lower == "localhost" {
+                continue // Never a value of {fqdn}; the next entry or source supplies it.
             }
             if IsValidHost(candidate, devMode, projectName) {
                 return candidate
