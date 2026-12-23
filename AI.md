@@ -44565,9 +44565,9 @@ A script that starts a container, sidecar or network records each exact name and
 | **Resource caps** | Every launch sets `-c limits.cpu=` and `-c limits.memory=` (defaults `INCUS_CPUS=2` and `INCUS_MEM=6GiB`, overridable from the environment), the counterparts of `DOCKER_CPUS` and `DOCKER_MEM`. A container also sets `-c limits.cpu.priority=` (default `INCUS_CPU_PRIORITY=2`; the Incus default is `10`, the highest, and `0` the lowest), the counterpart of `DOCKER_CPU_SHARES`: it only matters while CPU is contended. The key is container-only, so an Incus `--vm` instance does not set it |
 | **One at a time** | One instance per init system, one after the other, and one `tests/incus.sh` per repository at any moment; instances are never started in parallel |
 | **Shared images** | Test instances launch from the cached `images:` remote (`debian/trixie`, `alpine/{latest_stable}`). Images are shared by every project and expire on their own, so a script never runs `incus image delete`, never publishes a per-run image, and never keeps an instance only to hold a warm package cache |
-| **Shared infrastructure** | Instances use the default profile, `incusbr0` and the `default` storage pool. A script never edits the default profile and never creates a profile, network, storage pool, project or custom volume unless the test needs it; when it does, it gives it a `{project_name}-XXXXXXXX` name and removes it in the same trap |
+| **Shared infrastructure** | Instances use the default profile, `incusbr0` and the `default` storage pool. A script never edits the default profile and never creates a profile, network, storage pool, project or custom volume unless the test needs it; when it does, it gives it a `{project_name}-XXXXXXXX` name and removes it in the same trap, with ONE exception: a NETWORK. An Incus bridge is named after its network and that name is a host interface name, which Linux limits to 15 characters (Incus rejects a longer one), so `{project_name}-XXXXXXXX` does not fit a project name of more than 6 characters. A network is named `{short_name}-XXXXXXXX`, where `{short_name}` is the first 6 characters of `{project_name}` (the whole name when shorter): 6 + 1 + 8 = 15. The script records the exact name, never builds one longer than 15 characters, and removes the network by that name in the same trap, after its instances |
 | **Bounded** | Every wait loop and every `incus exec` step in a script has a ceiling: a quick step runs under `timeout "$INCUS_OP_TIMEOUT"` (default `60`), a package install under `INCUS_INSTALL_TIMEOUT` (default `900`) and the remote test run under `INCUS_RUN_TIMEOUT` (default `3600`), all through one `iexec` helper; a counted loop such as `wait_boot` has probes that are themselves under `timeout`. A stuck instance fails the run instead of hanging it. A command typed by hand is not a script and is exempt |
-| **End-of-task check** | `incus list "^{project_name}-"` lists nothing; anything listed is deleted by exact name (Incus Instance Rules) |
+| **End-of-task check** | `incus list "^{project_name}-"` lists nothing, and neither does `incus network list` for a network this run created (`{short_name}-XXXXXXXX`, "Shared infrastructure"); anything listed is deleted by exact name (Incus Instance Rules) |
 
 ### Incus Virtual Machines (`--vm`)
 
@@ -45254,7 +45254,7 @@ fi
    - Test project-specific endpoints (from IDEA.md)
    - Test `server.token` authentication (see "Testing Operator-Token Routes")
    - **CLI full functionality** (with API token against running server)
-7. Give every container, sidecar and network a `{project_name}-XXXXXXXX` name ("Name suffix") and clean up on exit: register `trap cleanup EXIT INT TERM` BEFORE the first container starts; it removes every container, sidecar, network and volume the script started, by the exact names the script recorded, so a failed or interrupted run leaves nothing behind (see "Container Discipline")
+7. Give every container, sidecar and network a `{project_name}-XXXXXXXX` name ("Name suffix"; an Incus network uses the 15-character form `{short_name}-XXXXXXXX` of "Incus Discipline") and clean up on exit: register `trap cleanup EXIT INT TERM` BEFORE the first container starts; it removes every container, sidecar, network and volume the script started, by the exact names the script recorded, so a failed or interrupted run leaves nothing behind (see "Container Discipline")
 
 #### Testing Operator-Token Routes
 
@@ -46582,6 +46582,7 @@ rm -rf $TEST_DIR
 2. Verify every listed name starts with {project_name}-   # CHECK before deleting
 3. incus delete --force {instance_name}          # Delete ONE instance by its exact listed name (stops it first; its snapshots go with it)
 4. incus storage volume delete default {volume_name}   # Only a custom volume this test created
+5. incus network delete {network_name}                 # Only a network this test created, by the exact name it recorded (`{short_name}-XXXXXXXX`, at most 15 characters), after its instances
 ```
 
 ### Allowed Commands (Project-Scoped ONLY)
@@ -46597,6 +46598,7 @@ rm -rf $TEST_DIR
 | `docker network rm {network_name}` | Remove one network by its exact name (from the listing), after its containers |
 | `docker volume rm {volume_name}` | Remove one named volume this project's script created, by its exact name |
 | `incus list "^{project_name}-"` | List this project's Incus instances (read-only) |
+| `incus network delete {network_name}` | Delete one Incus network this test created, by the exact name it recorded, after its instances |
 | `incus delete --force {instance_name}` | Delete one Incus instance by its exact name (from the listing) |
 | `docker rmi {project_org}/{internal_name}:tag` | Remove specific image:tag |
 | `rm -rf $BUILD_DIR` | Remove temp build dir (from mktemp) |
@@ -56267,7 +56269,7 @@ make docker
 - [ ] All cleanup targets the SPECIFIC container/instance/PID created by the current task
 - [ ] Every disposable `docker run` in the Makefile, scripts and docs (tests, builds, debug runs, quick-start try-outs) has `--rm` (a detached container kept for log inspection is the only exemption and is removed by name before the task ends) and `--name "{project_name}-XXXXXXXX"`; toolchain runs also have `--no-healthcheck`; no exited `{project_name}-*` container remains after a run. Deployment examples (`docker run -d`, Compose) are long-lived by design: they use `--name {project_name}` and no `--rm`, and this item does not apply to them
 - [ ] Every `tests/*.sh` registers `trap cleanup EXIT INT TERM` before it starts a container, sidecar, network or volume; every container, sidecar and network carries a `{project_name}-XXXXXXXX` name with 8 lowercase hex characters
-- [ ] No container is kept alive to be entered later (`sleep infinity`, `tail -f /dev/null`), none runs without memory and CPU caps, and no test network has a fixed or task name
+- [ ] No container is kept alive to be entered later (`sleep infinity`, `tail -f /dev/null`), none runs without memory and CPU caps, and no test network has a fixed or task name; an Incus network is named `{short_name}-XXXXXXXX` (first 6 characters of `{project_name}`, at most 15 characters in all)
 - [ ] One shared `multiarch-builder`; no per-project buildx builder
 
 ### Documentation & Examples
