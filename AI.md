@@ -177,7 +177,7 @@ Free-form prose. This is the human-readable elevator pitch.)
 (All project variables in `key: value` form. Values are the canonical source used to
 resolve placeholders referenced in AI.md. Required keys at minimum: `project_name`, `project_org`,
 `internal_name`, `internal_org`. Add more as the project needs — `app_name` (the DISPLAY name people see, for example `VidVeil` or `Jokes API`; when absent it is `project_name`), `official_site` (only when the user supplies it — never invented),
-`maintainer_name`, `maintainer_email`, etc. Use lower_snake_case for keys.)
+`maintainer_name`, `maintainer_email`, `coverage_minimum` (a build variable: raises the 60% test floor, never lowers it), etc. Use lower_snake_case for keys.)
 
 Example:
 
@@ -29416,7 +29416,7 @@ document.querySelectorAll('[data-confirm-dialog]').forEach((btn) => {
 
 | Rule | Detail |
 |------|--------|
-| **Names** | `static/js/pages/{page}.js` for a page (`{page}` is its page hook, `page-{page}`) and `static/js/components/{component}.js` for a component (`{component}` is the `component/` partial or the IDEA.md `### UI components` row). One file per page or component, one directory level, no sub-folders, no shared file between scoped files: a function two pages need moves to `app.js` |
+| **Names** | `static/js/pages/{page}.js` for a page (`{page}` is its page hook, `page-{page}`) and `static/js/components/{component}.js` for a component (`{component}` is the `component/` partial or the IDEA.md `### UI components` row). One file per page or component, one directory level, no sub-folders, no shared file between scoped files: a feature two or more pages need is one component with its own `components/{component}.js`, requested by the component's partial on each of those pages; only what every page needs lives in `app.js` |
 | **Declared** | Every scoped file has one row in IDEA.md `### JavaScript features`: the file, the page or component, the user action, and why HTML, CSS and the server cannot do it. A scoped file without a row, or a row without a file, fails the lint |
 | **Loading** | The page template (or the component's `component/` partial) requests its file and `partial/scripts` emits one external `<script src="{{ asset "js/pages/{page}.js" }}" defer>` per requested file, once per page however many instances of a component appear, after the `app.js` tag. No inline script, no `import()` hook in markup, no bundler, no module graph: a scoped file never imports another file and never loads one, so `script-src 'self'` is unchanged |
 | **Progressive enhancement** | The page and the component work without the file, like without `app.js`; the file starts only when its own marker exists (the page hook or the component's `data-js-*` hook) and does nothing otherwise |
@@ -55652,7 +55652,7 @@ make docker
 - [ ] Business logic documented
 - [ ] Data models defined
 - [ ] API endpoints specified
-- [ ] Product-visible choices listed (the owner's decisions; configuration keys belong to AI.md and the README Configuration section, never to IDEA.md)
+- [ ] Product-visible choices listed (the owner's decisions; configuration keys belong to AI.md and the README Configuration section, never to IDEA.md; a build variable such as `coverage_minimum` is not a configuration key and lives in `## Project variables`)
 - [ ] No implementation details (AI.md defines HOW)
 
 ---
