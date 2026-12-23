@@ -157,7 +157,7 @@ IDEA.md is the project PLAN. AI.md (this file) is the authoritative template bas
 | IDEA.md MAY | IDEA.md MAY NOT |
 |-------------|-----------------|
 | Define product features, conceptual data models (entities, fields, sensitivity, and ownership in product terms), business rules and audience, and its API surface: the `### API routes` inventory of what callers can do (method, path, auth, purpose, request/response summary), never how a handler is written | Remove, weaken or waive a mandatory AI.md requirement (server baseline, configuration, security, health, build, CI/CD, i18n, accessibility, documentation, testing) |
-| Choose which of the template's explicitly OPTIONAL capabilities the project uses (the PARTs the template labels optional; for PARTS 34-36 IDEA.md only DESCRIBES the feature, and SPEC.md alone activates it) | Change how a mandatory requirement is implemented |
+| Choose which of the template's explicitly OPTIONAL capabilities the project uses (the PARTs the template labels optional) | Change how a mandatory requirement is implemented |
 | State non-goals in product terms (for example "no user accounts") | Use a non-goal as a reason to skip a mandatory part |
 
 **Non-goal vs mandatory requirement:** a non-goal limits the product's FEATURES, never AI.md's baseline. "No accounts" is honored by not enabling the optional multi-user parts; it does not remove the health endpoint, the config file, the security headers or any other mandatory part, which are built exactly as AI.md defines them. If an IDEA.md line contradicts a mandatory AI.md requirement, fix the IDEA.md line (reword it as product scope) — never change the implementation to match it. Log a template defect only when AI.md itself is ambiguous or self-contradictory.
@@ -1306,7 +1306,7 @@ Quick reference: Accept `yes/no`, `true/false`, `1/0`, `on/off`, `enable/disable
 | **Go files** | lowercase, snake_case | `user_service.go` | `UserService.go` |
 | **Config files** | lowercase, dot-extension | `server.yml`, `mkdocs.yml` | `SERVER.yml` |
 | **Documentation** | `UPPERCASE.md` for project-level files (the root and `.github/`); lowercase `.md` names for the pages under `docs/` (PART 30) and the files of `.claude/`, words joined with `-` | `README.md`, `LICENSE.md`; `docs/index.md`, `docs/brand-assets.md`, `.claude/rules/ai-rules.md` | `readme.md` in the root, `docs/Index.md`, `docs/brand_assets.md` |
-| **Scripts** | lowercase, snake_case | `run_tests.sh` | `RunTests.sh` |
+| **Scripts** | lowercase, snake_case; a script this spec names is written exactly as the spec names it (for example `scripts/verify-licenses.sh`) | `run_tests.sh` | `RunTests.sh` |
 | **Binaries** | `{project_name}-{os}-{arch}` | `echoip-linux-amd64` | `echoip_linux_amd64` |
 
 ### NEVER Create These Files
@@ -2934,7 +2934,7 @@ resize_for_context() {
 | "Publishes a raw TCP paste port 9999" | WHAT (AI.md says such a port is documented in IDEA.md) | Keep |
 | The `### API routes` inventory of the project's own routes (`/api/{api_version}/pastes`) | WHAT, by explicit exception: PART 14 requires this inventory in IDEA.md as the build-time route contract, so it stays even though routes are otherwise HOW | Keep; it lists only routes the project defines, never the template's own (health, auth, docs, well-known) |
 
-**IDEA.md may declare only what AI.md explicitly lets it declare:** the product's features, data models, business rules and audience; the template's explicitly OPTIONAL capabilities the project uses (except PARTS 34-36, whose activation is declared in SPEC.md only); and the specific items AI.md names as "declared in IDEA.md" (for example a custom build image, a custom raw port, a data class or compliance profile). Everything else IDEA.md says about HOW is either a copy of AI.md (remove it: duplicated rules drift when AI.md changes) or a contradiction (fix it). IDEA.md refers to AI.md by PART number instead of restating a rule.
+**IDEA.md may declare only what AI.md explicitly lets it declare:** the product's features, data models, business rules and audience; the template's explicitly OPTIONAL capabilities the project uses; and the specific items AI.md names as "declared in IDEA.md" (for example a custom build image, a custom raw port, a data class or compliance profile). Everything else IDEA.md says about HOW is either a copy of AI.md (remove it: duplicated rules drift when AI.md changes) or a contradiction (fix it). IDEA.md refers to AI.md by PART number instead of restating a rule.
 
 **When to check (every time, not only at setup):**
 
@@ -8499,7 +8499,7 @@ metrics:
 
 | Key | Default | Description |
 |-----|---------|-------------|
-| `web.cors` | `"*"` | `*` (default: origin resolution continues), `fqdn`, `remote`, an origin list or a mix; empty = no CORS |
+| `web.cors` | `"*"` | `*` (default: every origin allowed, credentials not allowed, no allow-list is built), `fqdn`, `remote`, an origin list or a mix; empty = no CORS |
 | `web.hsts.enabled` | `true` | Send the `Strict-Transport-Security` header |
 | `web.hsts.max_age_seconds` | `63072000` | HSTS lifetime in seconds (2 years, preload-list eligible) |
 | `web.hsts.include_subdomains` | `true` | Add `includeSubDomains` to the HSTS header |
@@ -14660,7 +14660,7 @@ This properly handles complex suffixes like `.co.uk`, `.com.au`, `.org.uk`, etc.
 | `app.test` | |
 | `staging.internal` | |
 
-**Validation Requirements:**
+**Validation Requirements** (for host NAMES taken from input: `DOMAIN`, `HOSTNAME`, the request `Host` and certificate names). The public-IP fallback of `{fqdn}` (resolution priorities 5 and 6) is a valid URL host: the server detects it itself, so it never passes through these rules, and no certificate is requested for it:
 
 | Mode | Rules |
 |------|-------|
@@ -14705,7 +14705,7 @@ func IsValidHost(host string, devMode bool, projectName string) bool {
         return false
     }
 
-    // Reject IP addresses always
+    // Reject IP literals: input only, the public-IP fallback of {fqdn} never passes through here
     if net.ParseIP(lower) != nil {
         return false
     }
@@ -31732,7 +31732,7 @@ func trackingScript(r *http.Request) template.HTML {
 |------|--------|
 | **Container** | `.container` plus ONE width modifier: `container-sm` (forms, 40rem), `container-md` (default, 56rem) or `container-lg` (data tables, 72rem). A page never sets its own width |
 | **Headings** | Exactly one `<h1 class="page-title">`; one `<h2>` per card; `<h3>` inside a card; levels are never skipped; the page title is never repeated in a card |
-| **Back link** | The `.breadcrumb` sits above the `<h1>` and its text is translation keys. It is defined for three areas, and a page outside them has none: (1) the public hubs: every registered page below `/server/preferences` has ONE link to `/server/preferences` (`← Preferences`) and every one below `/server/help` ONE link to `/server/help` (`← Help`); (2) the account hub, when the project implements PART 34: `/users/settings` is the hub and has none, every page below it (`/users/settings/privacy`, `/users/settings/appearance`, the email, password and 2FA pages) has ONE link `← Account settings` to `/users/settings`; every other account page (the profile, the tokens, the sessions) is reached from the account menu and has none; (3) the admin pages: no page has a back link, the `.breadcrumb` holds the trail `Dashboard > {section} > {page}`, built by the layout from the route: `Dashboard` links to `/server/{admin_path}`, `{section}` is the first segment after `{admin_path}` (a name of `validAdminRootPaths`, shown as its sidebar group label) and links to the section's own page when the hierarchy lists one (`/server/{admin_path}/settings`) and is plain text otherwise (`/server/{admin_path}/network/`), and `{page}` is the current page (plain text); the admin's own pages `/server/{admin_path}/{admin_username}/*` use `Dashboard > {admin_username} > {page}` with the middle item plain text. The hubs themselves, the dashboard and every other page have none |
+| **Back link** | The `.breadcrumb` sits above the `<h1>` and its text is translation keys. It is defined for the public hubs only: every registered page below `/server/preferences` has ONE link to `/server/preferences` (`← Preferences`) and every one below `/server/help` ONE link to `/server/help` (`← Help`). The hubs themselves and every other page have none |
 | **Cards** | Content lives in `.section-card`, one concern per card, each labelled by its `<h2>` (`aria-labelledby`). No bare `<h2>` sections on the page background, no card inside a card, no card without a heading. This rule is for the `/server/*` pages only: the homepage `/` follows "Homepage Rendering" and never wraps the project's tool or its results in cards |
 | **Classes** | Only the shared theme classes (see "Shared Theme Classes"). A page never borrows a wrapper class from another page type (a help page is not a `search-section`, a preferences page is not a `paste-view`) and never invents a page-specific wrapper or a class that styles anything. A hook-only name is allowed: a semantic scope or content class such as `about-page`, `privacy-policy`, `tagline` or `key-point` that has NO rule of its own in any stylesheet (it exists for anchors, tests and readable markup; every look comes from the shared classes and components). A hook-only name is only ever ADDED to an element that already carries the catalog class giving it its look: no section, card, grid, button row or code block relies on a hook-only name for its layout, because nothing styles it ("Homepage Rendering") |
 | **Frontend rules** | The "HTML5 & CSS Over JavaScript", "CSS Rules", "JavaScript Rules", "Template Rules" and "CSRF" sections apply unchanged: semantic HTML5 first, no inline `style`, executable `<script>` body (the `application/ld+json` data block is the one exception) or `on*` handler, every state-changing form is a `POST` with the CSRF token, and the page is fully usable without JavaScript |
