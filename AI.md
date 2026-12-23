@@ -2769,7 +2769,7 @@ Before I proceed, can you confirm [specific question]?
 
 | File | PARTs | Content Source |
 |------|-------|----------------|
-| `.claude/rules/ai-rules.md` | 0, 1 | AI Assistant Rules, Critical Rules |
+| `.claude/rules/ai-rules.md` | 0, 1, 33 | AI Assistant Rules, Critical Rules, IDEA.md Reference |
 | `.claude/rules/project-rules.md` | 2, 3, 4 | License & Attribution, Project Structure, OS-Specific Paths |
 | `.claude/rules/config-rules.md` | 5, 6, 12 | Configuration, Application Modes, Server Configuration |
 | `.claude/rules/binary-rules.md` | 7, 8, 32 | Binary Requirements, Server Binary CLI, Client |
@@ -6846,9 +6846,9 @@ require modernc.org/sqlite {version}
 | `https://` with token | `https://your-db.turso.io` + separate `token` field |
 | `http://` with token | `http://127.0.0.1:8080` + separate `token` field (a self-hosted sqld on a loopback or private-network host only) |
 
-**Self-hosted sqld.** sqld answers queries over plain HTTP by default, so a self-hosted target uses one of two forms. (1) `https://`: sqld behind a TLS-terminating reverse proxy (or with its own TLS); the certificate is verified against the system trust store, which is where a private CA goes (there is no `db.ssl_ca` in this template: libSQL trusts the system store only). (2) `http://`: a deliberately restricted local mode, accepted only when the host is loopback (`127.0.0.0/8`, `::1`) or a private address, where a host name counts only when EVERY address it resolves to is in those ranges (RFC 1918 and IPv6 unique-local `fc00::/7`); any other `http://` host is rejected at configuration validation with a clear error, so a credential never crosses a public network unencrypted. `libsql://` always means TLS.
+**Self-hosted sqld.** sqld answers queries over plain HTTP by default, so a self-hosted target uses one of two forms. (1) `https://`: sqld behind a TLS-terminating reverse proxy (or with its own TLS); the certificate is verified against the system trust store, which is where a private CA goes ("Private CA" below; `ssl_ca` does not apply to libSQL). (2) `http://`: a deliberately restricted local mode, accepted only when the host is loopback (`127.0.0.0/8`, `::1`) or a private address, where a host name counts only when EVERY address it resolves to is in those ranges (RFC 1918 and IPv6 unique-local `fc00::/7`); any other `http://` host is rejected at configuration validation with a clear error, so a credential never crosses a public network unencrypted. `libsql://` always means TLS.
 
-**libSQL token in a URL.** A libSQL URL that arrives with a token in its query (`authToken`, `auth_token` or `jwt`, for example from `DATABASE_URL` or an older `server.yml`) is normalized when the configuration is loaded: the value moves to `db.token` in `secrets.yml` (when that key is empty; a different existing token wins and the URL's copy is dropped with one warning that names the key, never the value), and the parameter is removed from the saved URL. The token never appears in a log, an error or the admin panel. **Private CA:** the pure-Go driver has no per-connection trust setting, so this template defines no database `ssl_ca` key (`tls_ca` is the cache's key and is unaffected): a self-hosted sqld behind a private CA needs that CA in the host's system trust store, and an `ssl_ca` found for a libSQL database is an unknown key, ignored with the one warning of "Unset, empty and invalid values".
+**libSQL token in a URL.** A libSQL URL that arrives with a token in its query (`authToken`, `auth_token` or `jwt`, for example from `DATABASE_URL` or an older `server.yml`) is normalized when the configuration is loaded: the value moves to `db.token` in `secrets.yml` (when that key is empty; a different existing token wins and the URL's copy is dropped with one warning that names the key, never the value), and the parameter is removed from the saved URL. The token never appears in a log, an error or the admin panel. **Private CA:** the pure-Go driver has no per-connection trust setting, so the database key `ssl_ca` ("Connection Strings" → TLS; `tls_ca` is the cache's key and is unaffected) does not apply to libSQL, and neither do `ssl_cert` and `ssl_key`: a self-hosted sqld behind a private CA needs that CA in the host's system trust store, and any of the three keys set for a libSQL database is simply not used (no error, no warning, "Connection Strings" → TLS).
 
 **Configuration:**
 ```yaml
@@ -8212,7 +8212,7 @@ func (req *CreateResourceRequest) Parse() (*Resource, error) {
 | **Order** | Lowest to highest: built-in defaults, `server.yml`, each `server.d/` drop-in in byte-wise filename order, `secrets.yml`, the every-start environment variables ("Environment Variables"), then command-line flags. A higher layer overrides a lower one key by key, so `secrets.yml` outranks every drop-in and a drop-in outranks `server.yml`; written highest first (the form of "Config priority"), the same order is flags > every-start environment variables > `secrets.yml` > drop-ins > `server.yml` > defaults. `secrets.yml` holds only credential keys ("Secrets File"), so for every other key the effective order is drop-ins over `server.yml` |
 | **Merge** | Maps merge key by key and recursively. A scalar or a list in a higher layer REPLACES the lower value whole; lists are never appended |
 | **Unset, empty and invalid values** | A layer sets a key only when it gives that key a usable value; otherwise the next LOWER layer's value applies, down to the built-in default. **Missing or `null`:** the layer does not set the key. **Empty** (`""`, `[]`, `{}`): the same as missing, except for a key whose definition in this specification states what empty means for it; for those keys empty is a real value and wins like any other. **Invalid** (the wrong type, out of range, failing the key's validation, or a scalar key duplicated inside one file): ignored with ONE warning naming the file, line and key, and the lower layer applies. **Shadowed:** a key whose value comes from an every-start environment variable or a flag is not validated in the files at all, so a missing, `0` or invalid value for it in `server.yml` or a drop-in logs nothing (for example `PORT=80` with `server.port: 0` runs on port 80 without a warning); it is checked again only when that variable or flag is removed. A file that cannot be parsed contributes nothing: while running, its last good copy stays active; at start, it is skipped; the error is logged either way. A value never stops startup (PART 12 → "Invalid → default"); the only configuration errors that do are an unusable `server.yml` or `secrets.yml` ("Permissions" below); a malformed `server.token` does NOT stop startup: the server starts with operator authentication failing closed and health `degraded` (`server_token_invalid`, "`server.token` — Global Operator Token") |
-| **Where a change is written** | A change the server makes itself (a CLI command, the first-run setup, a generated or rotated value) is written to the file that CURRENTLY SUPPLIES the key's effective value, so an operator finds a setting where they put it: the drop-in that sets it, `server.yml` when `server.yml` sets it, and `server.yml` when only the built-in default applies. A credential is always written to `secrets.yml`. The write changes only that key: the rest of the file, its key order and its comments stay exactly as they were, and the file is replaced atomically (temporary file, fsync, rename) with its `0600` mode. When the file that supplies the value cannot be written (a read-only mount), the change is refused with an error naming that file; the server never writes the value somewhere else instead |
+| **Where a change is written** | A change the server makes itself (a CLI command, the first-run setup, a generated or rotated value) is written to the file that CURRENTLY SUPPLIES the key's effective value, so an operator finds a setting where they put it: the drop-in that sets it, `server.yml` when `server.yml` sets it, and `server.yml` when only the built-in default applies. A credential is always written to `secrets.yml` (the DNS key file path `DNSUPDATE_TSIG_FILE` is not one: it is written like any other setting). The write changes only that key: the rest of the file, its key order and its comments stay exactly as they were, and the file is replaced atomically (temporary file, fsync, rename) with its `0600` mode. When the file that supplies the value cannot be written (a read-only mount), the change is refused with an error naming that file; the server never writes the value somewhere else instead |
 | **Generated values** | The first run writes `server.yml` with the values it generates or seeds (the saved random port, the init-only environment variables) and `secrets.yml` with the generated credentials. The server never creates a file in `server.d/` |
 | **No migration between files** | The server never splits `server.yml`, never moves a key from `server.yml` into `server.d/` or back, and never merges drop-ins together. A renamed key of an older version is renamed IN PLACE in the file where it is found ("Legacy Keys") |
 | **Old layout (`yaml.d/`)** | Earlier versions used `{config_dir}/yaml.d/`. At start, when `server.d/` does not exist and `yaml.d/` does, the directory is renamed to `server.d/` once (one rename; the files and their contents are unchanged, and the area files an earlier version wrote, such as `branding.yml`, keep working as ordinary drop-ins). When both exist, `server.d/` is used and `yaml.d/` is ignored with ONE warning per start. A read-only configuration directory keeps `yaml.d/` and reads it as `server.d/`, with ONE warning per start |
@@ -8298,7 +8298,7 @@ metrics:
 
 - A key of a PROJECT-SPECIFIC feature (a raw-service port, a limit on the project's own content) is not in these tables: the project lists it in IDEA.md `## Business logic` under a section named for the feature, with its default and meaning, and it follows the rules of this list; it is not an unknown key, and a key this specification defines is never redefined there.
 - Keys follow "Key Layout and Examples": up to four levels, short singular sections, a group for related settings, `_` only inside one setting's name.
-- Secrets (`*.password`, `*.token`, `*.api_key`, `*_secret_key`, `security.encryption_key`, `ssl.letsencrypt.dns_credentials`) belong in `secrets.yml`, which uses the same key paths.
+- Secrets (`*.password`, `*.token`, `*.api_key`, `*_secret_key`, `security.encryption_key`, `ssl.letsencrypt.dns_credentials`) belong in `secrets.yml`, which uses the same key paths. The one entry of `ssl.letsencrypt.dns_credentials` that is not a secret is the key file path `DNSUPDATE_TSIG_FILE`: a path is no credential, so it stays in `server.yml` or a drop-in and never moves to `secrets.yml` ("Secrets File").
 - Client keys (`cli.yml`) are defined in "Client Configuration Key Reference" (PART 32), never in these tables; the SERVER's own `cli.binary_download.*` keys (the CLI distribution) are the `cli.*` section below.
 - Reload: every key is live-reloadable except the restart-required settings of "Smart Config Reload" (a listener, a directory, the database connection, and the process-level keys `server.mode` (fixed at start), `server.daemonize`, `server.pid`, `log.audit.group` and `log.audit.file`), which apply at the next start.
 
@@ -8375,9 +8375,9 @@ metrics:
 | `db.pool.max_idle` | `5` | Max idle connections |
 | `db.pool.max_lifetime` | `5m` | Max connection lifetime |
 | `db.pool.max_idle_time` | `1m` | Max idle time before close |
-| `db.ssl_ca` | `""` | Private CA and client certificate |
-| `db.ssl_cert` | `""` | Client certificate path (mutual TLS) |
-| `db.ssl_key` | `""` | Client key path (mutual TLS) |
+| `db.ssl_ca` | `""` | Private CA (not used by `libsql`) |
+| `db.ssl_cert` | `""` | Client certificate path (mutual TLS; not used by `libsql`) |
+| `db.ssl_key` | `""` | Client key path (mutual TLS; not used by `libsql`) |
 
 #### `log.*`: Logging
 
@@ -8462,7 +8462,7 @@ metrics:
 | `ssl.letsencrypt.staging` | `false` | Use staging server for testing |
 | `ssl.letsencrypt.domains` | `[]` | Certificate domains |
 | `ssl.letsencrypt.dns_provider` | `""` | DNS provider ID; used by the `dns-01` challenge only |
-| `ssl.letsencrypt.dns_credentials` | `{}` | ONE flat map of the provider's lego environment variable names to string values (secrets, kept in `secrets.yml`), for example `DNSUPDATE_TSIG_KEY: "acme"` |
+| `ssl.letsencrypt.dns_credentials` | `{}` | ONE flat map of the provider's lego environment variable names to string values (secrets, kept in `secrets.yml`; the one exception is the key file path `DNSUPDATE_TSIG_FILE`, which stays in `server.yml` or a drop-in), for example `DNSUPDATE_TSIG_KEY: "acme"` |
 
 #### `limit.*`: Limits
 
@@ -9050,12 +9050,12 @@ These values are constants in code, never settings. A key of this name in a conf
 
 | Rule | Behavior |
 |------|----------|
-| **Keys** | Only these, for every one the project has: `server.token`; `security.encryption_key` and `security.encryption_key_version`; `notify.email.smtp_password`; `cache.password`; `db.password` and `db.token`; `db.url` and `cache.url` (each only while the URL carries a credential); `page.contact.captcha_secret_key`; `ssl.letsencrypt.dns_credentials`; `data.cve.api_key`; `backup.encryption.password`; `metrics.{prometheus,grafana}.token` and `metrics.loki.token.pull`; `metrics.loki.token.push`, `metrics.loki.username` and `metrics.loki.password`; every webhook URL `contact.{role}.webhooks_{transport}` and its `contact.{role}.webhooks_{transport}_secret`; `webhooks.{provider}.secret` for each provider of a one-per-provider inbound receiver that IDEA.md names ("Inbound webhooks"); and every PROJECT-SPECIFIC server-level credential (a billing provider key, a notification channel token, an OAuth client secret, a third-party API key) under its own dotted key, which the project lists as a secret key in IDEA.md `## Business logic`, so it gets every rule of this table. `secrets.yml` holds SERVER settings only: credentials that belong to a user or an organization (their tokens, their own webhooks and channel settings) are never in it; they live in the database, encrypted at rest (PART 11). `token.*` is token policy, not a secret. Every other key may live in `server.yml` or any drop-in ("Configuration Files"); a non-credential key found in `secrets.yml` is ignored with ONE warning naming it (it never overrides a drop-in or `server.yml`) and is left in the file for the operator to move |
+| **Keys** | Only these, for every one the project has: `server.token`; `security.encryption_key` and `security.encryption_key_version`; `notify.email.smtp_password`; `cache.password`; `db.password` and `db.token`; `db.url` and `cache.url` (each only while the URL carries a credential); `page.contact.captcha_secret_key`; `ssl.letsencrypt.dns_credentials` (every entry except `DNSUPDATE_TSIG_FILE`, a file path that is no credential and stays in `server.yml` or a drop-in; found in `secrets.yml` it is a non-credential key, ignored with the one warning at the end of this row); `data.cve.api_key`; `backup.encryption.password`; `metrics.{prometheus,grafana}.token` and `metrics.loki.token.pull`; `metrics.loki.token.push`, `metrics.loki.username` and `metrics.loki.password`; every webhook URL `contact.{role}.webhooks_{transport}` and its `contact.{role}.webhooks_{transport}_secret`; `webhooks.{provider}.secret` for each provider of a one-per-provider inbound receiver that IDEA.md names ("Inbound webhooks"); and every PROJECT-SPECIFIC server-level credential (a billing provider key, a notification channel token, an OAuth client secret, a third-party API key) under its own dotted key, which the project lists as a secret key in IDEA.md `## Business logic`, so it gets every rule of this table. `secrets.yml` holds SERVER settings only: credentials that belong to a user or an organization (their tokens, their own webhooks and channel settings) are never in it; they live in the database, encrypted at rest (PART 11). `token.*` is token policy, not a secret. Every other key may live in `server.yml` or any drop-in ("Configuration Files"); a non-credential key found in `secrets.yml` is ignored with ONE warning naming it (it never overrides a drop-in or `server.yml`) and is left in the file for the operator to move |
 | **Generated** | When one of these keys is empty or missing at start, the server generates it BEFORE it serves anything, writes it to `secrets.yml` (atomic, `0600`) and records `config.secret_generated` (the key name only) in `audit.log`: `server.token`; `security.encryption_key` (with `encryption_key_version: 1`); `metrics.prometheus.token`, `metrics.grafana.token` and `metrics.loki.token.pull`; a `contact.{role}.webhooks_{transport}_secret` whenever its webhook URL `contact.{role}.webhooks_{transport}` is set; and a `webhooks.{provider}.secret` (32 random bytes written as 64 lowercase hex characters, plain text in the `0600` file) for each provider IDEA.md names for a one-per-provider inbound receiver ("Inbound webhooks"). A nonempty `server.token` that fails the exact required `adm_` plus 32 random base62 characters format is preserved, never replaced automatically, and the server still starts: operator authentication fails closed and health is `degraded` with `server_token_invalid` in `degraded_reasons`; the log names the key, never the value. To repair, the operator removes only that key from `secrets.yml` and restarts, which generates and discloses a replacement once. `server.token` is an `adm_` token and each metrics service token an `mtr_` token, each plus 32 random base62 characters ("Token Catalogue") and the encryption key is 32 random bytes. Only `server.token` is printed, once, to the console at first creation ("First-start disclosure") and never logged; every other value is read from `secrets.yml` |
 | **Never generated** | Credentials that someone else issues stay empty until the operator sets them: `notify.email.smtp_password`, `cache.password`, `db.token`, `db.url` and `cache.url` with a credential in them, `page.contact.captcha_secret_key`, `ssl.letsencrypt.dns_credentials`, `data.cve.api_key`, `backup.encryption.password`, the webhook URLs and every project-specific credential that someone else issues (the secret of an inbound one-per-provider webhook, `webhooks.{provider}.secret`, is not one: the server issues it and generates it, see "Generated"); remote Loki credentials (`metrics.loki.token.push`, `metrics.loki.username` and `metrics.loki.password`) |
 | **Rotation** | Blank a generated key in `secrets.yml` and restart: a new value is generated. `--maintenance secret rotate {name}` rotates `installation_secret` or the encryption key with their grace periods (PART 11); those are the only two with a manual rotation, while `cookie_signing_key` and `csrf_token_secret` rotate automatically and any other name is rejected with a usage error |
 | **Written by** | The server writes the FILE-based secrets (every key of this list; PART 11 keeps three others in `app_secrets`) to `secrets.yml` and ONLY there, never to `server.yml` and never to a drop-in (this limits what the server writes; an operator may still hand-write a value elsewhere, see "Operator-set values"): the first-run `server.token`, `security.encryption_key` with its version, and its rotation (`--maintenance secret rotate encryption_key`). The `app_secrets` rows (`installation_secret`, `cookie_signing_key`, `csrf_token_secret`) are written to the database only (never to a file): `server.db` when the primary is SQLite, or the remote primary database when there is one, where the encrypted local mirror then holds a read-only copy refreshed by the sync ("Local SQLite Mirror" → "Secrets while degraded"; the remote copy always wins, and a backup takes the primary's rows, never the mirror's); a rotation of `installation_secret` (`--maintenance secret rotate installation_secret`) updates its row there |
-| **Operator-set values** | An operator MAY write a secret key in `server.yml` or a drop-in (for example from configuration management). At the next start the server moves it to `secrets.yml` (the ONE move between files the server ever makes, "Configuration Files"), where it wins over any other file; the source file is rewritten in place without that key, after a `.bak` copy. A value may also be an environment reference such as `${DB_TOKEN}`, which is moved like any other value. A plaintext DNS credential is encrypted as `enc:v1:` in `secrets.yml` by that same write, so it is never left as plaintext in `server.yml` or a drop-in. So `secrets.yml` is where a secret lives at rest, and a secret in `server.yml` or a drop-in is a hand-off that ends at the next start |
+| **Operator-set values** | An operator MAY write a secret key in `server.yml` or a drop-in (for example from configuration management). At the next start the server moves it to `secrets.yml` (the ONE move between files the server ever makes, "Configuration Files"), where it wins over any other file; the source file is rewritten in place without that key, after a `.bak` copy. A value may also be an environment reference such as `${DB_TOKEN}`, which is moved like any other value. A plaintext DNS credential is encrypted as `enc:v1:` in `secrets.yml` by that same write, so it is never left as plaintext in `server.yml` or a drop-in. The key file path `DNSUPDATE_TSIG_FILE` is the one `dns_credentials` entry that is no credential: it is neither moved nor encrypted and stays where the operator put it. So `secrets.yml` is where a secret lives at rest, and a secret in `server.yml` or a drop-in is a hand-off that ends at the next start |
 | **Migration** | At start, if `server.token` or `security.encryption_key` is found in `server.yml` and `secrets.yml` does not hold it, the server writes `secrets.yml` first (atomic, `0600`, fsynced) and only then rewrites `server.yml` without those keys, so a secret is never in both files and never lost |
 | **Early read** | The early peek (PART 8 startup, steps 7 and 8e) never opens `secrets.yml`: it reads only `data.dir`, `log.dir`, `cache.dir` and `backup.dir` at step 7 plus `update.branch` (the channel whose version format step 7b checks; absent or invalid means `stable`), and `server.port`, `server.address`, `server.daemonize` and `server.pid`, plus each raw-protocol listener's `{proto}.enabled`, `{proto}.address` and `{proto}.port`. The only separate system-mode pre-drop reads are `log.audit.group` and `log.audit.file`, from the merged `server.yml`/`server.d/` view, for audit-log permissions (PART 8 step 8d2), and the one path `ssl.letsencrypt.dns_credentials.DNSUPDATE_TSIG_FILE`, from the same view, for the DNS key file import (PART 8 step 8d4); user mode loads them with the rest of configuration, ignores a nonempty group with one warning, and keeps user-mode permissions |
 | **Permissions** | Always `0600` (PART 8 → "Directory Validation Rules": private paths); a wrong mode is fixed at start, and a file whose mode cannot be changed follows the read-only rule of the `server.yml` Permissions row |
@@ -9136,14 +9136,14 @@ These values are constants in code, never settings. A key of this name in a conf
 | `require` | TLS, certificate NOT verified. This is what any TLS request in a connection string means, unless verification is asked for below | `tls: true`, `tls_skip_verify: true` (the default whenever `tls` is on) |
 | `verify-full` | TLS, certificate chain and host name verified. Chosen explicitly: `sslmode: verify-full`, the PostgreSQL URL option `sslmode=verify-full` or `verify-ca`, `tls_skip_verify: false`, or by setting `ssl_ca` (cache: `tls_ca`) when no mode is stated (a private CA only makes sense when it is checked); an explicit `sslmode` stays as written, and `disable` together with `ssl_ca` (cache: `tls: false` with `tls_ca`) is a configuration error that is never a startup stop: the connection is rejected like an invalid URL ("Not accepted" above), so the process still starts, with the database in maintenance mode (for the cache, the in-process counters serve, "Counter backend unavailable"), and one error names the two keys | `tls: true`, `tls_skip_verify: false` |
 
-`ssl_cert` and `ssl_key` (cache: `tls_cert`, `tls_key`) add a client certificate and are used together: one without the other is a configuration error, and either one together with `sslmode: disable` (cache: `tls: false`) is the same configuration error as `disable` with `ssl_ca` (the connection is rejected like an invalid URL, the process still starts, one error names the keys); with no mode stated they turn TLS on as `require`. The behavior is the same for PostgreSQL, MySQL/MariaDB, SQL Server and libSQL, and for the cache. The three file keys take a path inside `{config_dir}/ssl/` (a relative name is resolved there) and are private paths (PART 8). These are files, not `secrets.yml` keys. PostgreSQL's own `verify-ca` is accepted and passed through unchanged. A scheme or URL option that turns TLS on (`rediss://`, `valkeys://`, `libsql://`, `https://`, `tls=true`, `encrypt=true`) selects `require`. `http://` to a libsql host is rejected unless the host is loopback (`127.0.0.0/8`, `::1`) or a private address (RFC 1918 `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, or IPv6 unique-local `fc00::/7`); a host name counts only when EVERY address it resolves to is in those ranges.
+`ssl_cert` and `ssl_key` (cache: `tls_cert`, `tls_key`) add a client certificate and are used together: one without the other is a configuration error, and either one together with `sslmode: disable` (cache: `tls: false`) is the same configuration error as `disable` with `ssl_ca` (the connection is rejected like an invalid URL, the process still starts, one error names the keys); with no mode stated they turn TLS on as `require`. The behavior is the same for PostgreSQL, MySQL/MariaDB, SQL Server and the cache. libSQL is the exception: its client exposes no private CA and no client certificate (only the system roots verify the server), so `ssl_ca`, `ssl_cert` or `ssl_key` set together with driver `libsql` are simply not used: no error, no warning, and the keys stay in the file; a libSQL deployment that needs a private CA installs it in the operating system trust store. The three file keys take a path inside `{config_dir}/ssl/` (a relative name is resolved there) and are private paths (PART 8). These are files, not `secrets.yml` keys. PostgreSQL's own `verify-ca` is accepted and passed through unchanged. A scheme or URL option that turns TLS on (`rediss://`, `valkeys://`, `libsql://`, `https://`, `tls=true`, `encrypt=true`) selects `require` (the one exception to "certificate NOT verified" is libSQL: its driver has no unverified TLS and no private CA, so `libsql://` and `https://` always verify the server certificate against the system trust store, whatever `sslmode` says, and `ssl_ca`, `ssl_cert` and `ssl_key` are not used). `http://` to a libsql host is rejected unless the host is loopback (`127.0.0.0/8`, `::1`) or a private address (RFC 1918 `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, or IPv6 unique-local `fc00::/7`); a host name counts only when EVERY address it resolves to is in those ranges.
 
 | Driver | URL option that sets the mode |
 |--------|-------------------------------|
 | PostgreSQL | `sslmode=disable\|prefer\|require\|verify-ca\|verify-full` (`allow` is read as `prefer`), `sslrootcert`, `sslcert`, `sslkey`. The one PostgreSQL exception to "an explicit `sslmode` stays as written": `sslmode=require` together with `sslrootcert` is libpq's own `verify-ca` (the chain is verified against that CA, the host name is not), the behavior of the PostgreSQL driver, which is kept and never overridden, because a private CA only makes sense when it is checked |
 | MySQL, MariaDB | `tls=false` or `ssl=false`/`ssl=disabled` (disable), `tls=preferred` or `ssl=optional`/`ssl=preferred` (prefer), `tls=skip-verify`, `tls=true` or `ssl=true`/`ssl=required` (require); verification only through the keys above |
 | SQL Server | `encrypt=disable` (disable), `encrypt=true` (require, the server certificate is trusted); verification only through the keys above |
-| libsql | always TLS |
+| libsql | always TLS, verified against the system roots; `ssl_ca`, `ssl_cert` and `ssl_key` are not used |
 | Valkey, Redis | the scheme (`valkey://` and `redis://` off; `valkeys://` and `rediss://` on), or `tls=true` |
 
 ## Port Rules
@@ -10061,18 +10061,18 @@ Before proceeding, confirm you understand:
 | `/debug/pprof/block` | GET | Blocking profile |
 | `/debug/pprof/mutex` | GET | Mutex contention profile |
 | `/debug/pprof/threadcreate` | GET | Thread creation profile |
-| `/debug/pprof/cmdline` | GET | Command line arguments |
+| `/debug/pprof/cmdline` | GET | The binary name only, never the process arguments |
 | `/debug/pprof/profile` | GET | CPU profile (30s default) |
 | `/debug/pprof/symbol` | GET, POST | Symbol lookup (`GET` for the status line, `POST` to look up the addresses of the body, as the standard handler defines) |
 | `/debug/pprof/trace` | GET | Execution trace |
 
-**Credentials and pprof.** The profiles served here are statistical (allocation sites, sizes, stack frames, counts): none contains heap contents, so none can expose a credential value, and the "always redacted in dumps" rule is met without a sanitizing layer. Two things need care and are fixed by this template: `/debug/pprof/cmdline` and the `cmdline` entry of `/debug/vars` print the process arguments, so they are replaced by handlers that print only the binary name; and no endpoint produces a heap dump or a core file (`runtime/debug.WriteHeapDump`, `gcore`), the one artifact that would hold credential bytes. Every `/debug/*` request still needs the operator token.
+**Credentials and pprof.** The profiles served here are statistical (allocation sites, sizes, stack frames, counts): none contains heap contents, so none can expose a credential value, and the "always redacted in dumps" rule is met without a sanitizing layer. Two things need care and are fixed by this template: `/debug/pprof/cmdline` and the `cmdline` entry of `/debug/vars` print the process arguments, so they are replaced by handlers that print only the binary name (`handleDebugCmdline` and `handleDebugVars` below; a test starts the server with a marker argument and asserts that neither response contains it); and no endpoint produces a heap dump or a core file (`runtime/debug.WriteHeapDump`, `gcore`), the one artifact that would hold credential bytes. Every `/debug/*` request still needs the operator token.
 
 ### Debug API Endpoints (OPTIONAL: mounted only while `--debug` or `DEBUG=true` is set, otherwise `404`)
 
 | Endpoint | Method | Purpose |
 |----------|--------|---------|
-| `/debug/vars` | GET | Runtime variables (expvar) |
+| `/debug/vars` | GET | Runtime variables (expvar) without its `cmdline` entry |
 | `/debug/config` | GET | Current configuration (sanitized) |
 | `/debug/routes` | GET | All registered routes |
 | `/debug/cache` | GET | Cache statistics |
@@ -10093,8 +10093,11 @@ import (
     "crypto/sha256"
     "crypto/subtle"
     "expvar"
+    "fmt"
     "net/http"
     "net/http/pprof"
+    "os"
+    "path/filepath"
     "runtime"
     "strings"
 
@@ -10114,7 +10117,8 @@ func (s *Server) registerDebugRoutes(r chi.Router) {
 
         // pprof endpoints
         r.Get("/pprof", pprof.Index)
-        r.Get("/pprof/cmdline", pprof.Cmdline)
+        // The binary name only: the process arguments can carry credentials
+        r.Get("/pprof/cmdline", s.handleDebugCmdline)
         r.Get("/pprof/profile", pprof.Profile)
         r.Get("/pprof/symbol", pprof.Symbol)
         r.Post("/pprof/symbol", pprof.Symbol)
@@ -10127,7 +10131,8 @@ func (s *Server) registerDebugRoutes(r chi.Router) {
         r.Get("/pprof/threadcreate", pprof.Handler("threadcreate").ServeHTTP)
 
         // expvar
-        r.Handle("/vars", expvar.Handler())
+        // expvar without its cmdline entry, which holds the process arguments
+        r.Get("/vars", s.handleDebugVars)
 
         // Custom debug endpoints
         r.Get("/config", s.handleDebugConfig)
@@ -10153,6 +10158,30 @@ func (s *Server) requireOperatorToken(next http.Handler) http.Handler {
         }
         next.ServeHTTP(w, r)
     })
+}
+
+// handleDebugCmdline prints only the binary name, never the process arguments
+func (s *Server) handleDebugCmdline(w http.ResponseWriter, r *http.Request) {
+    w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+    fmt.Fprint(w, filepath.Base(os.Args[0]))
+}
+
+// handleDebugVars serves every published expvar except cmdline, in the format of expvar.Handler
+func (s *Server) handleDebugVars(w http.ResponseWriter, r *http.Request) {
+    w.Header().Set("Content-Type", "application/json; charset=utf-8")
+    fmt.Fprint(w, "{")
+    first := true
+    expvar.Do(func(kv expvar.KeyValue) {
+        if kv.Key == "cmdline" {
+            return
+        }
+        if !first {
+            fmt.Fprint(w, ",")
+        }
+        first = false
+        fmt.Fprintf(w, "\n%q: %s", kv.Key, kv.Value)
+    })
+    fmt.Fprint(w, "\n}\n")
 }
 
 // handleDebugConfig returns sanitized configuration
@@ -11992,9 +12021,13 @@ func WritePIDFile(pidPath string) error {
         return fmt.Errorf("already running (pid %d)", existingPID)
     }
 
-    // Write our PID
+    // Write our PID: 0644 when the process started elevated (system mode), 0600 in user mode (the permissions table above)
+    mode := os.FileMode(0600)
+    if startedElevated {
+        mode = 0644
+    }
     pid := os.Getpid()
-    return os.WriteFile(pidPath, []byte(strconv.Itoa(pid)), 0644)
+    return os.WriteFile(pidPath, []byte(strconv.Itoa(pid)), mode)
 }
 
 // RemovePIDFile removes PID file on shutdown
@@ -12225,8 +12258,8 @@ PHASE 5: Server startup (actual server start)
     └─ Apply the runtime environment variables of PART 5 (never a generic {PROJECT_NAME}_* override)
 
 14. Reconfigure logging from config:
-    ├─ Set log level from logs.level when set, else from the mode (production info, development and debug debug)
-    ├─ Set each log kind's format from logs.{kind}.format
+    ├─ Set log level from log.level when set, else from the mode (production info, development and debug debug)
+    ├─ Set each log kind's format from log.{kind}.type
     └─ Configure rotation (per-log rotate/keep policies)
 
 15. Initialize database:
@@ -12389,7 +12422,7 @@ PHASE 5: Server startup (actual server start)
 | **Banner order** | One sequence, in this order: the startup log lines of steps 1–19, then the banner (step 20, one contiguous write), then the step 21 lines (`Listening on {address}:{port}`, `Mode`, `Tor`, `I2P`) and any work that finishes after step 20, then the main loop. Nothing credential- or setup-related comes before the banner: the first-start `token: ... (shown once)` line is part of the banner (in every layout) and the setup URL line follows it in the same write; neither is printed earlier or in any other wording |
 | **Disabled is silent** | An optional feature that is not active logs nothing at INFO or above: I2P with no provider (step 17b), or a feature the project does not have. A missing Tor binary logs only the one INFO line of step 17 |
 | **Failure wording** | `Failed to start {feature}: {reason}` is only for an enabled feature that failed, logged ONCE at WARN (step 17: "log WARN, continue") |
-| **Tests** | A startup test captures the console and asserts: no emoji outside the banner, every log message appears once, the banner lines are contiguous, the step 21 lines come after the banner and the step 1–19 lines before it, and a default start (I2P off) has no I2P line. A banner test renders every layout (Plain with stdout not a TTY, Boxed, Lines, Micro) and asserts the lines and their order from "Responsive Startup Banner", the `Server started on` timestamp format, no box and no emoji in Plain, no box line wider than the terminal, and the admin-token line right after the banner and nowhere else |
+| **Tests** | A startup test captures the console and asserts: no emoji outside the banner, every log message appears once, the banner lines are contiguous, the step 21 lines come after the banner and the step 1–19 lines before it, and a default start (I2P off) has no I2P line. A banner test renders every layout (Plain with stdout not a TTY, Boxed, Lines, Micro) and asserts the lines and their order from "Responsive Startup Banner", the `Server started on` timestamp format, no box and no emoji in Plain, no box line wider than the terminal, the `token: ... (shown once)` line inside the banner (only on a start that generated `server.token`) and nowhere else in the console output, and the setup URL line right after the banner (first run only) |
 
 ### Daemonization (--daemon flag)
 
@@ -14067,8 +14100,9 @@ $ kill -TERM $(cat /var/run/myorg/myapp/myapp.pid)
 | `--port` | `PORT` | Listen port |
 | `--address` | `LISTEN` | Listen address |
 | `--mode` | `MODE` | Application mode (production/development/debug) |
+| `--cache` | `CACHE_DIR` | Cache directory |
 | (none) | `DATABASE_DIR` | SQLite database directory (default `{data_dir}/db/`; the Docker image sets `/data/db/sqlite`) |
-| (none) | `BACKUP_DIR` | Backup directory (defaults to `/mnt/Backups/{internal_org}/{internal_name}` when writable, else `{data_dir}/backup/`; changeable) |
+| `--backup` | `BACKUP_DIR` | Backup directory (defaults to `/mnt/Backups/{internal_org}/{internal_name}` when writable, else `{data_dir}/backup/`; changeable) |
 
 **External backup mounts:** In production, `BACKUP_DIR` should typically point to external storage (NAS, separate disk, etc.) rather than staying under `{data_dir}`. Example: `BACKUP_DIR=/mnt/Backups/{internal_org}/{internal_name}`. The fallback `{data_dir}/backup/` is for development/testing only.
 
@@ -14512,7 +14546,7 @@ Inference:
 | Proto change (http→https) | Reload, log upgrade |
 | Conflicting headers | Log warning, use priority order |
 
-**Learning is request-time only.** What a trusted-proxy observation updates is request-time state: the learned hosts behind the CORS allow-list and the CSP `connect-src` list, the wildcard inference, and the learned scheme. The startup sequence has no request context, so reverse-proxy headers never apply to it and a learned host is never a startup `{fqdn}` source. The only learned value a startup consumer (the banner, `BuildStartupURL`) reads is the persisted scheme, through "Scheme without a request". The "Reload all URL vars" triggers above mean the resolver's request-time state.
+**Learning is request-time only.** What a trusted-proxy observation updates is request-time state: the learned hosts behind the CORS allow-list and the CSP `connect-src` list, the wildcard inference, and the scheme each learned host was reported with. The startup sequence has no request context, so reverse-proxy headers never apply to it, a learned host is never a startup `{fqdn}` source, and no learned scheme reaches a startup consumer (the banner, `BuildStartupURL`): this template keeps no learned proxy scheme, so those consumers use only the configured settings and "Scheme without a request", which reads the server's own listeners. The "Reload all URL vars" triggers above mean the resolver's request-time state.
 
 **Samples are process-local.** The request counters behind `min_samples` and `sample_window` live in memory and start again at zero after a restart. Only a host that has reached the threshold becomes a learned host (one entry per host); a candidate still below the threshold counts again from zero after a restart.
 
@@ -18858,7 +18892,7 @@ if !subtle.ConstantTimeCompare([]byte(got), []byte(want)) {
 
 **One per provider** (`/api/{api_version}/webhooks/{provider}`, with no `{webhook_id}`): the installation has ONE webhook for that provider; `{provider}` selects the webhook, its signature scheme and its secret, and its owner is the installation (the Server Admins), never an account. The secret is the project-specific secret `webhooks.{provider}.secret` of `secrets.yml` ("Secrets File"), its ONLY storage: the server generates it at start when the key is absent (32 random bytes), so the route is live from the first start; it is read only from `secrets.yml` as root (no API, page or log ever shows it), is shared by every node of a cluster like every key of that file, and is compared in constant time. Rotation and the revocation of a leaked value are the same step: blank the key and restart; the new value replaces the old one at that restart with no grace period, so the provider's configuration is updated right after. A `{provider}` that IDEA.md does not name answers `404`. IDEA.md declares no registration routes for this shape, only the provider and its events.
 
-**Both shapes.** Verification runs on the RAW body bytes before any parsing and compares in constant time: GitHub `X-Hub-Signature-256` (`sha256=` plus the hex HMAC-SHA256 of the body), Gitea and Forgejo `X-Gitea-Signature` or `X-Forgejo-Signature` (the hex HMAC-SHA256 of the body), GitLab `X-Gitlab-Token` (equal to the secret); any other provider uses its documented scheme as declared in IDEA.md. The body is at most 1 MiB (`413`) and its type is `application/json` (`415`). A delivery id header (`X-GitHub-Delivery`, `X-Gitea-Delivery`, `X-Forgejo-Delivery` or `X-Gitlab-Event-UUID`) is remembered for 24 hours and a repeat answers `200` without being processed again. The ids are kept in the project's own `webhook_deliveries` table (`provider`, `delivery_id`, `received_at`; primary key `(provider, delivery_id)`; server state, so `server.db`, and the `srv_` table of a shared remote database, "Project-owned tables"), written with one insert-if-absent BEFORE the event is queued: an insert that adds a row means process the delivery, a conflict means a repeat. The table is durable and, in a cluster, shared, so a restart and a retry routed to another node give the same answer; on a standalone node it is that node's own. A row older than 24 hours is deleted by the session cleanup task. When the row cannot be written, or queuing the event fails after the row was written (the row is then deleted), the answer is `503` with `Retry-After`: an event is never processed without its record. Answers: `401` with an empty body for a missing or wrong signature and `202` once the event is queued; the limits of the failed-authentication class apply per IP and per webhook (per provider in the one-per-provider shape). A rejected delivery is audited as `webhook.inbound_rejected` with the reason and the webhook id (the provider in the one-per-provider shape), never the body or the signature.
+**Both shapes.** Verification runs on the RAW body bytes before any parsing and compares in constant time: GitHub `X-Hub-Signature-256` (`sha256=` plus the hex HMAC-SHA256 of the body), Gitea and Forgejo `X-Gitea-Signature` or `X-Forgejo-Signature` (the hex HMAC-SHA256 of the body), GitLab `X-Gitlab-Token` (equal to the secret), Bitbucket Cloud and Data Center `X-Hub-Signature` (`sha256=` plus the hex HMAC-SHA256 of the body); any other provider uses its documented scheme as declared in IDEA.md. The body is at most 1 MiB (`413`) and its type is `application/json` (`415`). A delivery id header (`X-GitHub-Delivery`, `X-Gitea-Delivery`, `X-Forgejo-Delivery`, `X-Gitlab-Event-UUID`, Bitbucket Cloud `X-Request-UUID` or Bitbucket Data Center `X-Request-Id`) is remembered for 24 hours and a repeat answers `200` without being processed again; only the header of the webhook's own provider is read. A verified delivery with no such header, or an empty one, takes `sha256:` plus the hex SHA-256 of its raw body as its id, so it still gets its row before it is processed and a byte-identical repeat within 24 hours answers `200`. Bitbucket documents its header only as the UUID of the request, so a retry that arrives with a new id is a new delivery. The ids are kept in the project's own `webhook_deliveries` table (`provider`, `delivery_id`, `received_at`; primary key `(provider, delivery_id)`; server state, so `server.db`, and the `srv_` table of a shared remote database, "Project-owned tables"), written with one insert-if-absent BEFORE the event is queued: an insert that adds a row means process the delivery, a conflict means a repeat. The table is durable and, in a cluster, shared, so a restart and a retry routed to another node give the same answer; on a standalone node it is that node's own. A row older than 24 hours is deleted by the session cleanup task. When the row cannot be written, or queuing the event fails after the row was written (the row is then deleted), the answer is `503` with `Retry-After`: an event is never processed without its record. Answers: `401` with an empty body for a missing or wrong signature and `202` once the event is queued; the limits of the failed-authentication class apply per IP and per webhook (per provider in the one-per-provider shape). A rejected delivery is audited as `webhook.inbound_rejected` with the reason and the webhook id (the provider in the one-per-provider shape), never the body or the signature.
 
 **Failure handling:** a `2xx` answer is delivered. A timeout, a connection error, `408`, `429` and every `5xx` answer are retried with exponential backoff (1m, 5m, 15m, 1h, 6h, 24h — then drops); a `Retry-After` longer than the next step delays that attempt. Every other answer (`3xx` and the remaining `4xx`, for example `400`, `401`, `403`, `404`, `410`, `422`) is permanent: it is not retried and is logged at once as `notify.webhook_failed`. Retries reuse the same `X-Webhook-ID` so the receiver can dedupe. Permanent failures are logged as `notify.webhook_failed`, rate-limited per `{role}.{transport}` (at most one line per minute for each), because a background delivery has no request IP; a broken receiver therefore never floods the logs.
 
@@ -20727,7 +20761,7 @@ Same underlying health response as `/server/healthz`, but formatted using the st
 | Rule | Detail |
 |------|--------|
 | **One check per component** | `checks.{kind}_{id}` (`engine_duckduckgo`, `upstream_nominatim`), registered like a dataset check ("Dataset & Dependency Checks"), with the same `ok` / `degraded` / `error` meaning. A disabled component is omitted |
-| **One aggregate check** | `checks.{kind}s` (`engines`): `ok` when every enabled component is `ok`, `degraded` when some fail and at least one works, `error` when none works. It is registered `critical` when the app cannot do its core job without any of them (a metasearch with no working engine is `unhealthy`) |
+| **One aggregate check** | `checks.{kind}s` (`engines`): `ok` when every enabled component is `ok`, `degraded` when some fail and at least one works, `error` when none works. It is never registered `critical` when its components are third-party upstreams (search engines, upstream APIs, data providers): with none working it is `error` and the overall status is `degraded`, because a third-party upstream never makes the service `unhealthy` ("Dataset & Dependency Checks" → Aggregation). An aggregate of the project's own workers is registered `critical` only when the app cannot do its core job without any of them, the same rule as for a dataset check |
 | **Counters** | `stats.{kind}s_total` (enabled components) and `stats.{kind}s_healthy` (currently `ok`) |
 | **Detail endpoints** | A route such as `/api/{api_version}/engines` may return richer data (priority, categories, last check time, response time), but it reads the SAME registry as health and never disagrees with it. Error text, cooldown times and response times stay in the detail endpoint and never reach a health response |
 | **Stable ids** | `{id}` is a stable snake_case identifier, never a URL or a name with spaces |
@@ -22900,14 +22934,14 @@ Before proceeding, confirm you understand:
 **DNS-01 Provider Configuration (config file):**
 
 1. Set `ssl.letsencrypt.dns_provider` to the desired provider name
-2. Set provider credentials in `ssl.letsencrypt.dns_credentials` (encrypted at rest)
+2. Set provider credentials in `ssl.letsencrypt.dns_credentials` (encrypted at rest; the one plain entry is the key file path `DNSUPDATE_TSIG_FILE`, kept in `server.yml`)
 3. Server validates credentials on startup and before certificate requests
 
 **DNS-01 credential contract:**
 
 | Rule | Detail |
 |------|--------|
-| YAML shape | `ssl.letsencrypt.dns_provider` is the lego provider name (the lowercase identifier on the lego DNS provider list, e.g. `cloudflare`). `dns_credentials` is ONE flat map of that provider's lego environment variable names to string values, e.g. `CF_DNS_API_TOKEN: "..."`; no nesting. A plaintext value in the YAML is an INPUT form only: at the next start it is rewritten to `secrets.yml` as `enc:v1:` values and removed from the YAML file, so `secrets.yml` is the canonical location |
+| YAML shape | `ssl.letsencrypt.dns_provider` is the lego provider name (the lowercase identifier on the lego DNS provider list, e.g. `cloudflare`). `dns_credentials` is ONE flat map of that provider's lego environment variable names to string values, e.g. `CF_DNS_API_TOKEN: "..."`; no nesting. A plaintext value in the YAML is an INPUT form only: at the next start it is rewritten to `secrets.yml` as `enc:v1:` values and removed from the YAML file, so `secrets.yml` is the canonical location. The one exception is `DNSUPDATE_TSIG_FILE`, a file path and no credential: it stays in plain text in `server.yml` or the drop-in that sets it, is never written to `secrets.yml`, and the provider never sees it ("Key file formats"); the other rules of this table (encryption, masking, rotation) concern the other entries; the two files merge key by key into the one map |
 | Encryption at rest | The same `enc:v1:` representation protects `backup.encryption.password` (PART 21): a plaintext value, including one left by an earlier install, is migrated at the next start exactly as below, and an `enc:v1:` value that cannot be decrypted (the encryption key was lost) makes scheduled backups fail closed with `backup.password_unreadable` instead of writing an unencrypted archive. A plaintext value an operator writes is accepted at load and rewritten in place, in `secrets.yml` (where the server has already moved it, "Secrets File"), atomically and `0600` (PART 8 private paths), as `enc:v1:{base64 of nonce + AES-256-GCM ciphertext}` under `security.encryption_key`. A value that starts with `enc:v1:` is decrypted in memory only. A value is never logged, never returned by the API, and shown as `********` in every view and bundle |
 | Field discovery | The server hardcodes no field list for VALIDATION (lego decides what is missing); the table below only prefills the form. For one `dns.NewDNSChallengeProviderByName` call it sets the map as the provider's environment (under a mutex), then restores the environment. lego's error names a missing or invalid variable; the server reports the variable NAME only, never a value |
 | Passing to lego | Only through that constructor call: the resulting provider object is given to the ACME client as its DNS-01 solver. Credentials are never written to a file or kept in the process environment |
@@ -22938,7 +22972,7 @@ Before proceeding, confirm you understand:
 | `DNSUPDATE_TSIG_KEY` | With TSIG | Key name as written in the DNS server config |
 | `DNSUPDATE_TSIG_SECRET` | With TSIG | The base64 key |
 | `DNSUPDATE_TSIG_ALGORITHM` | No | `hmac-sha256.` (the default), `hmac-sha384.`, `hmac-sha512.`; `hmac-sha224.` only for a peer that does not support SHA-256; `hmac-sha1.` only for a legacy peer (both only in the Go build: the Rust build supports `hmac-sha256.`, `hmac-sha384.` and `hmac-sha512.`). `hmac-md5.sig-alg.reg.int.` is in neither build: lego rejects it as an unsupported algorithm and miekg/dns no longer supports it. Prefer `hmac-sha256.` or stronger. |
-| `DNSUPDATE_TSIG_FILE` | No | A key file, either one made by `tsig-keygen` or a certbot `dns-rfc2136` credentials file ("Key file formats"); a relative path is under `{config_dir}/ssl/` and an absolute path is used as given; at every start its values are imported into KEY, SECRET and ALGORITHM and, for a certbot file, into NAMESERVER when that entry is empty ("Key file import"), and the file itself is never written |
+| `DNSUPDATE_TSIG_FILE` | No | A key file, either one made by `tsig-keygen` or a certbot `dns-rfc2136` credentials file ("Key file formats"); a relative path is under `{config_dir}/ssl/` and an absolute path is used as given; at every start its values are imported into KEY, SECRET and ALGORITHM and, for a certbot file, into NAMESERVER when that entry is empty ("Key file import"), and the file itself is never written; the entry is a path, so it is kept in `server.yml` or a drop-in and never in `secrets.yml` |
 | `DNSUPDATE_ZONES` | No | Comma-separated candidate zones; by default the zone is found by an SOA lookup that walks up from the domain |
 | `DNSUPDATE_TTL` | No | TTL of the TXT record, in seconds (default `120`) |
 | `DNSUPDATE_PROPAGATION_TIMEOUT` | No | Longest wait for the record to be visible, in seconds (default `60`) |
@@ -22953,7 +22987,7 @@ Before proceeding, confirm you understand:
 | **Default algorithm** | When a key and secret are given and `DNSUPDATE_TSIG_ALGORITHM` is empty, the server sets `hmac-sha256.` itself: lego's own default is `hmac-sha1.`, which a SHA-256 key refuses. A `DNSUPDATE_TSIG_FILE` supplies its own algorithm; a file that names `hmac-md5.sig-alg.reg.int.` is rejected as unsupported, and the key is made again with `tsig-keygen -a hmac-sha256` |
 | **Key file formats** | The server reads `DNSUPDATE_TSIG_FILE` itself ("Key file import") and the provider never sees the file (the Go build's lego reader knows only the `tsig-keygen` format). The format follows the content. A line that starts `key ` marks a BIND key file (`key "name" { algorithm …; secret "…"; };`). A file with `dns_rfc2136_` keys is a certbot credentials file: `key = value` lines, `#` comments and blank lines; `dns_rfc2136_server` (a host name or an address), `dns_rfc2136_name` and `dns_rfc2136_secret` are required, `dns_rfc2136_port` is optional (default `53`), `dns_rfc2136_algorithm` is read without regard to case (`HMAC-SHA512` becomes `hmac-sha512.`), and `dns_rfc2136_sign_query` and any other key are ignored. The server and port fill `DNSUPDATE_NAMESERVER` only when that entry is empty, so an explicit value wins. A certbot file with no `dns_rfc2136_algorithm` means `HMAC-MD5` to certbot, and so does an explicit `HMAC-MD5`: both are refused, because no build supports MD5 (the operator adds `dns_rfc2136_algorithm = HMAC-SHA256` or the SHA-2 name the DNS server uses). Any other content is refused as an unknown format |
 | **Key file path** | The file must be a regular file (a symlink, a directory or a device is refused). It is read as given and is read-only to the server: never written, moved, copied or changed. One warning is logged when group or others can read it. A missing, unreadable or invalid file logs ONE error that names `DNSUPDATE_TSIG_FILE`, the path and a reason word, never a line of the file or the secret, and the start goes on with the settings as they were |
-| **Key file import** | The file is read at every start, once, by startup step 8d4 while the process is still root, so a root-owned `0600` file such as certbot's `/etc/certbot/dns.conf` is readable (a server started as a normal user reads it as that user). Only the path is read before the drop, from the merged `server.yml`/`server.d/` view (a path is not a secret; in Cluster Mode it is set in the node's own `server.yml`). The parsed values stay in memory until the full configuration load (step 13), which then creates or updates `DNSUPDATE_TSIG_KEY`, `DNSUPDATE_TSIG_SECRET` and `DNSUPDATE_TSIG_ALGORITHM` in `ssl.letsencrypt.dns_credentials`, and `DNSUPDATE_NAMESERVER` only when that entry is empty, through the same settings write as the admin panel (the secret is encrypted at rest as ever; an unchanged value is not rewritten). One `config.updated` event names the changed keys, never a value, with the actor `system`. While `DNSUPDATE_TSIG_FILE` is set the file is the source of those entries: an edit of them elsewhere is overwritten at the next start, and a changed file takes effect at the next start because a reload runs as the service user. After the import, issuance and renewal need no access to the file |
+| **Key file import** | The file is read at every start, once, by startup step 8d4 while the process is still root, so a root-owned `0600` file such as certbot's `/etc/certbot/dns.conf` is readable (a server started as a normal user reads it as that user). Only the path is read before the drop, from the merged `server.yml`/`server.d/` view (a path is not a secret, so this one `dns_credentials` entry lives in `server.yml` or a drop-in and never in `secrets.yml`; in Cluster Mode it is set in the node's own `server.yml`). The parsed values stay in memory until the full configuration load (step 13), which then creates or updates `DNSUPDATE_TSIG_KEY`, `DNSUPDATE_TSIG_SECRET` and `DNSUPDATE_TSIG_ALGORITHM` in `ssl.letsencrypt.dns_credentials`, and `DNSUPDATE_NAMESERVER` only when that entry is empty, through the same settings write as the admin panel (the secret is encrypted at rest as ever; an unchanged value is not rewritten). One `config.updated` event names the changed keys, never a value, with the actor `system`. While `DNSUPDATE_TSIG_FILE` is set the file is the source of those entries: an edit of them elsewhere is overwritten at the next start, and a changed file takes effect at the next start because a reload runs as the service user. After the import, issuance and renewal need no access to the file |
 | **Unsigned updates** | With no TSIG key and secret the update is sent unsigned, which only a server that trusts the sender's address accepts; one warning says so (`rfc2136: unsigned update`) |
 | **Secrets** | `DNSUPDATE_TSIG_SECRET` and `DNSUPDATE_TSIG_GSS_PASSWORD` are encrypted at rest like every `dns_credentials` value; a missing or invalid variable is reported by NAME only |
 | **Errors** | A refused update (`REFUSED`, `NOTAUTH`, `NOTZONE`), a bad signature (`BADSIG`, `BADKEY`, `BADTIME`) and a timeout are reported as these words, never with the secret or the packet |
@@ -25626,7 +25660,7 @@ No other stylesheet is written by hand: a project never adds a file per page. Th
 | Badge | `.badge` | `-ok`, `-warning`, `-error`, `-info`, `-neutral`, `-production`, `-development`, `-debug` | `sm`, `lg` | none |
 | Alert | `.alert`, `.alert-title` | `-info`, `-success`, `-warning`, `-error` | none | none |
 | Toast | `.toast-container`, `.toast`, `.toast-icon`, `.toast-message`, `.toast-progress`, `.toast-close` | `-success`, `-info`, `-warning`, `-error` | none | `.toast-removing` (the exit animation, set by `app.js` just before the toast is removed) |
-| Modal, popover | `.modal`, `.modal-body`, `.modal-actions` on a `<dialog>` (a MODAL) or on a `[popover]` element (a NON-modal popover only) | none | none | `[open]`, `:popover-open` |
+| Modal, popover | `.modal`, `.modal-header`, `.modal-body`, `.modal-actions` on a `<dialog>` (a MODAL) or on a `[popover]` element (a NON-modal popover only) | none | none | `[open]`, `:popover-open` |
 | Table | `.table-wrapper`, `.data-table` | none | `sm` | `[aria-sort]` |
 | Navigation | `.nav-links`, `.nav-link`, and the drawer: `.nav-panel`, `.nav-toggle`, `.nav-overlay`, `.nav-checkbox`, `.nav-close` | none | none | `[aria-current]`, `[aria-expanded]` |
 | Header, footer | `.site-header`, `.site-brand`, `.site-header-actions`, `.site-header-link`, `.site-footer`, `.footer-onion`, `.footer-i2p` | none | none | none |
@@ -26425,22 +26459,22 @@ window.addEventListener('pageshow', (event) => {
 
 ```html
 <!-- Modal structure using native <dialog> -->
-<dialog id="confirm-modal" aria-labelledby="modal-title">
-  <header>
+<dialog id="confirm-modal" class="modal" aria-labelledby="modal-title">
+  <div class="modal-header">
     <h2 id="modal-title">Modal Title</h2>
     <!-- form method="dialog" closes the dialog with zero JS (CSP-safe) -->
     <form method="dialog">
       <button aria-label="Close">✕</button>
     </form>
-  </header>
-  <main>Modal content here</main>
-  <footer>
+  </div>
+  <div class="modal-body">Modal content here</div>
+  <div class="modal-actions">
     <form method="dialog">
       <button>Cancel</button>
     </form>
     <!-- Confirm submits the real POST form it names, so it works without JS ("Submit Button Behavior") -->
     <button type="submit" form="confirm-form" class="btn btn-primary" autofocus>Confirm</button>
-  </footer>
+  </div>
 </dialog>
 ```
 
@@ -29343,14 +29377,18 @@ document.querySelectorAll('[data-confirm-dialog]').forEach((btn) => {
   <button type="button" data-confirm-dialog="confirm-delete">Delete</button>
 </form>
 
-<dialog id="confirm-delete">
-  <p>Are you sure?</p>
-  <!-- Cancel closes the dialog with zero JS -->
-  <form method="dialog">
-    <button>Cancel</button>
-  </form>
-  <!-- Confirm submits the real delete form -->
-  <button type="submit" form="delete-form" class="btn btn-danger">Delete</button>
+<dialog id="confirm-delete" class="modal">
+  <div class="modal-body">
+    <p>Are you sure?</p>
+  </div>
+  <div class="modal-actions">
+    <!-- Cancel closes the dialog with zero JS -->
+    <form method="dialog">
+      <button>Cancel</button>
+    </form>
+    <!-- Confirm submits the real delete form -->
+    <button type="submit" form="delete-form" class="btn btn-danger">Delete</button>
+  </div>
 </dialog>
 ```
 
@@ -31882,7 +31920,7 @@ These rules tighten "Header Layout" above. A header that breaks one of them is a
 | 11 | **Checkbox and label attributes.** The checkbox carries only `type`, `id`, `class` and `aria-label`: never `aria-controls` that names a missing id, never `aria-expanded` (not valid on a checkbox). The accessible name of the menu is the checkbox's `aria-label`; no `<label>` (hamburger, close or scrim) carries `aria-label`, because it is not permitted on a label without a role and axe reports `aria-prohibited-attr`. The hamburger label holds the `☰` character or an SVG with `aria-hidden="true"` |
 | 12 | **Nothing to collapse, no hamburger.** When the navigation holds a single link (Home), the checkbox, the hamburger label, `.nav-panel` and `.nav-overlay` are not rendered and the one link stays inline at every width on every page except `/`; on `/` that lone Home link is not rendered either (rule 2, \"Home is not a lone link\"), so the nav is empty; the drawer exists only when the nav has two or more links |
 | 13 | **The theme toggle form** posts to exactly `/server/preferences` with exactly the fields `csrf_token` and `theme` (the server-computed next mode); no other route (`/theme`), no extra hidden field and no `redirect` field |
-| 14 | **No element selectors for chrome.** Stylesheets never select the bare elements `header`, `footer`, `nav` or `main`, and never scope a rule as `#some-dialog header` or `#some-dialog main`: the site header and footer are styled by `.site-header` and `.site-footer`, and dialogs, modals and popovers are built from `<div>` parts (`.dialog-header`, `.dialog-body`, `.dialog-actions`), never from `<header>`, `<main>` or `<footer>` elements. The one nested `<header>` allowed is the `.page-header` of the page shell |
+| 14 | **No element selectors for chrome.** Stylesheets never select the bare elements `header`, `footer`, `nav` or `main`, and never scope a rule as `#some-dialog header` or `#some-dialog main`: the site header and footer are styled by `.site-header` and `.site-footer`, and dialogs, modals and popovers are built from `<div>` parts (`.modal-header`, `.modal-body`, `.modal-actions`), never from `<header>`, `<main>` or `<footer>` elements. The one nested `<header>` allowed is the `.page-header` of the page shell |
 | 15 | **One site header, first.** Exactly one `<header class="site-header">`, a direct child of `<body>` and the first `<header>` of the document. A dialog or modal never sits between the skip links and the header; only the announcement banner and `.banner-dock` may, in that order |
 | 16 | **One row at every width.** `.site-header` and `.site-header-actions` are `display: flex` with `flex-wrap: nowrap` and `align-items: center`; every header child sits on one row and the header is never taller than one control row plus its padding. A project link that seems to belong near the top ("Manage my paste", a dashboard link, a second Preferences link) goes in the page or the footer, never in `.site-header-actions`, and the preferences link is the icon-only `.site-header-link` with `aria-label`, never a text link. The conformance test renders every page at 320, 768 and 1280 px, with and without a session and with every cookie the site can set (preferences, consent, owner tokens), and asserts that the vertical extents of all header children overlap and that `.site-header-actions` holds exactly the elements of rule 1 |
 
