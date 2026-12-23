@@ -4231,7 +4231,7 @@
     }
   },
   "homepage": {
-    "title": "{project_name}",
+    "title": "Handbuchseiten durchsuchen",
     "description": "Durchsuchen Sie den Katalog der Unix-Handbuchseiten.",
     "sections": {
       "search": {
@@ -4251,7 +4251,8 @@
     "type_description": "GraphQL-Objekt mit Daten zu {type}.",
     "field_description": "Vom Feld {field} zurückgegebener Wert.",
     "argument_description": "Eingabewert für das Argument {argument}.",
-    "json_description": "JSON-Objekt für flexible API-Antwortdaten."
+    "int64_description": "Vorzeichenbehaftete 64-Bit-Ganzzahl, als Dezimalzeichenfolge serialisiert.",
+    "uint64_description": "Vorzeichenlose 64-Bit-Ganzzahl, als Dezimalzeichenfolge serialisiert."
   },
   "export": {
     "section_title": "Abschnitt {section}",

@@ -1661,10 +1661,14 @@ func TestCORSMiddleware_Preflight(t *testing.T) {
 	called := false
 	h := CORSMiddleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { called = true }))
 	r := httptest.NewRequest("OPTIONS", "/", nil)
+	r.Header.Set("Origin", "https://example.com")
 	w := httptest.NewRecorder()
 	h.ServeHTTP(w, r)
 	if w.Code != http.StatusNoContent {
 		t.Errorf("status = %d, want 204", w.Code)
+	}
+	if got := w.Header().Get("Access-Control-Allow-Methods"); !strings.Contains(got, "HEAD") {
+		t.Errorf("Access-Control-Allow-Methods = %q, want HEAD", got)
 	}
 	if called {
 		t.Error("downstream handler should not run for OPTIONS preflight")

@@ -512,7 +512,7 @@ func TestHomepageNegotiatesToVersionedLocalizedJSON(t *testing.T) {
 	if err := json.Unmarshal(response.Body.Bytes(), &payload); err != nil {
 		t.Fatalf("decode homepage JSON: %v", err)
 	}
-	if !payload.OK || payload.Data.Title != "casman" || payload.Data.Description == "" || payload.Data.Sections == nil {
+	if !payload.OK || payload.Data.Title != i18n.Translate("fr", "homepage.title") || payload.Data.Description == "" || payload.Data.Sections == nil {
 		t.Fatalf("unexpected homepage JSON payload: %#v", payload)
 	}
 }
@@ -643,7 +643,7 @@ func TestGracefulTimeoutReloadKeepsHTTPListenerAvailable(t *testing.T) {
 		t.Skip("root listener startup requires a prepared startup plan")
 	}
 	cfg := &config.Config{}
-	cfg.Server.Limits = config.ServerLimitsConfig{ReadTimeout: "30s", WriteTimeout: "30s", IdleTimeout: "120s"}
+	cfg.Limit = config.RequestLimitConfig{ReadTimeout: "30s", WriteTimeout: "30s", IdleTimeout: "120s"}
 	s := &Server{cfg: cfg, router: chi.NewRouter()}
 	s.router.Get("/", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
@@ -669,8 +669,8 @@ func TestGracefulTimeoutReloadKeepsHTTPListenerAvailable(t *testing.T) {
 	}
 	checkAvailable()
 	updated := *cfg
-	updated.Server.Limits = config.ServerLimitsConfig{ReadTimeout: "41s", WriteTimeout: "42s", IdleTimeout: "43s"}
-	s.applyConfigReload(config.ConfigChange{Config: &updated, GracefulReload: []string{"server.limits.read_timeout"}})
+	updated.Limit = config.RequestLimitConfig{ReadTimeout: "41s", WriteTimeout: "42s", IdleTimeout: "43s"}
+	s.applyConfigReload(config.ConfigChange{Config: &updated, GracefulReload: []string{"limit.read_timeout"}})
 	checkAvailable()
 	s.httpMu.Lock()
 	readTimeout, writeTimeout, idleTimeout := s.httpServer.ReadTimeout, s.httpServer.WriteTimeout, s.httpServer.IdleTimeout
@@ -1044,6 +1044,9 @@ func TestDebugRoutesRequireOperatorTokenAndExposeDiagnostics(t *testing.T) {
 		"/debug/vars", "/debug/config", "/debug/routes", "/debug/cache", "/debug/db",
 		"/debug/scheduler", "/debug/memory", "/debug/goroutines", "/debug/error500", "/debug/components",
 	}
+	if routeRegistered(router, http.MethodGet, "/debug/pprof/") {
+		t.Error("trailing-slash pprof route should be handled by URL normalization")
+	}
 	for _, path := range paths {
 		if !routeRegistered(router, http.MethodGet, path) {
 			t.Errorf("debug route %s is not registered", path)
@@ -1260,12 +1263,57 @@ func TestAPIMethodNotAllowedUsesProtocolErrorShape(t *testing.T) {
 				if !ok || extensions["code"] != "METHOD_NOT_ALLOWED" {
 					t.Errorf("GraphQL method error extensions = %#v", graphqlError["extensions"])
 				}
+				if !ok || extensions["status"] != float64(http.StatusMethodNotAllowed) {
+					t.Errorf("GraphQL method error status extension = %#v", graphqlError["extensions"])
+				}
 				return
 			}
 			if body["ok"] != false || body["error"] != "METHOD_NOT_ALLOWED" || len(body) != 3 {
 				t.Errorf("REST method error is not canonical: %#v", body)
 			}
 		})
+	}
+}
+
+func TestGraphQLPublicRESTFieldOmitsAPIEnvelope(t *testing.T) {
+	server := newRoutableServer(t)
+	request := httptest.NewRequest(http.MethodPost, "/api/v1/server/graphql", strings.NewReader(`{"query":"{ homepage { title } }"}`))
+	request.Header.Set("Content-Type", "application/json")
+	request.Header.Set("Accept", "application/json")
+	response := httptest.NewRecorder()
+	server.setupRouter().ServeHTTP(response, request)
+	var body map[string]any
+	if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil {
+		t.Fatalf("decode GraphQL response: %v: %s", err, response.Body.String())
+	}
+	data, ok := body["data"].(map[string]any)
+	if response.Code != http.StatusOK || !ok || body["errors"] != nil {
+		t.Fatalf("GraphQL homepage response = (%d, %s)", response.Code, response.Body.String())
+	}
+	homepage, ok := data["homepage"].(map[string]any)
+	if !ok || homepage["ok"] != nil || homepage["data"] != nil {
+		t.Fatalf("GraphQL homepage retained REST envelope: %#v", data["homepage"])
+	}
+}
+
+func TestGraphQLPublicRESTFieldForwardsPathArguments(t *testing.T) {
+	server := newRoutableServerWithCatalog(t)
+	request := httptest.NewRequest(http.MethodPost, "/api/v1/server/graphql", strings.NewReader(`{"query":"{ manName(name: \"fixture\") { name } }"}`))
+	request.Header.Set("Content-Type", "application/json")
+	request.Header.Set("Accept", "application/json")
+	response := httptest.NewRecorder()
+	server.setupRouter().ServeHTTP(response, request)
+	var body map[string]any
+	if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil {
+		t.Fatalf("decode GraphQL response: %v: %s", err, response.Body.String())
+	}
+	data, ok := body["data"].(map[string]any)
+	if !ok {
+		t.Fatalf("GraphQL response has no data object: (%d, %s)", response.Code, response.Body.String())
+	}
+	manPage, hasPage := data["manName"].(map[string]any)
+	if response.Code != http.StatusOK || !hasPage || manPage["name"] != "fixture" || body["errors"] != nil {
+		t.Fatalf("GraphQL path argument was not forwarded: (%d, %s)", response.Code, response.Body.String())
 	}
 }
 

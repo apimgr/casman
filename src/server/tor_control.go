@@ -33,6 +33,7 @@ type torControlRequest struct {
 
 func (s *Server) registerTorControlRoutes(r chi.Router) {
 	r.Get("/server/tor/status", s.torControlStatus)
+	r.Head("/server/tor/status", s.torControlStatus)
 	r.Post("/server/tor/validate", s.torControlValidate)
 	r.Post("/server/tor/restart", s.torControlRestart)
 	r.Post("/server/tor/regenerate", s.torControlRegenerate)

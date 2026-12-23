@@ -155,13 +155,13 @@ func TestRender_Home(t *testing.T) {
 	}
 	var buf bytes.Buffer
 	data := HomeData{
-		Title:    "casman",
-		Homepage: model.HomepageData{Title: "casman", Description: "Browse manuals"},
+		Title:    "Search manual pages",
+		Homepage: model.HomepageData{Title: "Search manual pages", Description: "Browse manuals"},
 	}
 	if err := tmpl.Render(&buf, "home.html", data); err != nil {
 		t.Fatalf("Render(home.html): %v", err)
 	}
-	if !strings.Contains(buf.String(), "casman") {
+	if !strings.Contains(buf.String(), "Search manual pages") {
 		t.Errorf("rendered output missing title: %q", buf.String())
 	}
 	if strings.Contains(buf.String(), `name="submit_id"`) {
@@ -214,7 +214,7 @@ func TestRender_HomepageSectionsUseValidatedContentModel(t *testing.T) {
 	}
 	var buf bytes.Buffer
 	data := HomeData{Homepage: model.HomepageData{
-		Title: "casman", Description: "Browse manuals",
+		Title: "Search manual pages", Description: "Browse manuals",
 		Sections: []model.HomepageSection{{
 			ID: "getting-started", Title: "Getting started", Description: "Find a page",
 			Items: []model.HomepageItem{{ID: "search", Label: "Search", URL: "/search", Description: "Search the catalog"}},
@@ -224,7 +224,7 @@ func TestRender_HomepageSectionsUseValidatedContentModel(t *testing.T) {
 		t.Fatalf("Render(home.html): %v", err)
 	}
 	for _, expected := range []string{
-		`<main id="main-content" class="site-main page-home">`, `<h1 class="page-title">casman</h1>`, `id="homepage-section-getting-started"`, `aria-labelledby="homepage-section-title-getting-started"`,
+		`<main id="main-content" class="site-main page-home">`, `<h1 class="page-title">Search manual pages</h1>`, `id="homepage-section-getting-started"`, `aria-labelledby="homepage-section-title-getting-started"`,
 		`id="homepage-item-getting-started-search"`, `<a class="hub-link" id="homepage-item-getting-started-search" href="/search">`, `<span class="hub-title">Search</span>`, "Search the catalog",
 	} {
 		if !strings.Contains(buf.String(), expected) {

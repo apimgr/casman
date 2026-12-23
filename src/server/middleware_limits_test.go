@@ -38,6 +38,44 @@ func TestMaxBodySizeMiddlewareProviderUsesCurrentLimit(t *testing.T) {
 	}
 }
 
+func TestMaxActiveRequestsMiddlewareRejectsWithoutQueueAndUsesReloadedLimit(t *testing.T) {
+	var limit atomic.Int64
+	limit.Store(1)
+	started := make(chan struct{}, 2)
+	release := make(chan struct{})
+	handler := MaxActiveRequestsMiddlewareProvider(func() int { return int(limit.Load()) })(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		started <- struct{}{}
+		<-release
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	first := httptest.NewRecorder()
+	finished := make(chan struct{})
+	go func() {
+		handler.ServeHTTP(first, httptest.NewRequest(http.MethodGet, "/api/v1/search", nil))
+		close(finished)
+	}()
+	<-started
+	second := httptest.NewRecorder()
+	handler.ServeHTTP(second, httptest.NewRequest(http.MethodGet, "/api/v1/search", nil))
+	if second.Code != http.StatusServiceUnavailable || second.Header().Get("Retry-After") != "1" || !strings.Contains(second.Body.String(), `"SERVICE_UNAVAILABLE"`) {
+		t.Fatalf("over-limit response = %d headers=%v body=%q", second.Code, second.Header(), second.Body.String())
+	}
+	limit.Store(2)
+	third := httptest.NewRecorder()
+	thirdFinished := make(chan struct{})
+	go func() {
+		handler.ServeHTTP(third, httptest.NewRequest(http.MethodGet, "/api/v1/search", nil))
+		close(thirdFinished)
+	}()
+	<-started
+	close(release)
+	<-finished
+	<-thirdFinished
+	if third.Code != http.StatusNoContent || first.Code != http.StatusNoContent {
+		t.Fatalf("requests under reloaded limit = first %d, third %d; want 204", first.Code, third.Code)
+	}
+}
+
 func TestRequestFloodClassLimitNormalizesConfiguredWindow(t *testing.T) {
 	cfg := &config.Config{}
 	cfg.Server.RateLimit.Read = config.RateLimitWindow{Requests: 10, Window: 900}

@@ -40,6 +40,7 @@ type Config struct {
 	BackupDirectory   DirectoryConfig        `yaml:"backup" json:"-"`
 	Database          DatabaseConfig         `yaml:"db" json:"-"`
 	Server            ServerConfig           `yaml:"server"`
+	Limit             RequestLimitConfig     `yaml:"limit"`
 	Web               WebConfig              `yaml:"web"`
 	CLI               *CLIConfig             `yaml:"cli"`
 	Paths             PathConfig             `yaml:"-"`
@@ -237,7 +238,6 @@ type ServerConfig struct {
 	CSRF       CSRFConfig           `yaml:"csrf"`
 	Cache      CacheConfig          `yaml:"cache"`
 	RateLimit  RateLimitConfig      `yaml:"rate_limit"`
-	Limits     ServerLimitsConfig   `yaml:"limits"`
 	Debug      DebugConfig          `yaml:"debug"`
 }
 
@@ -544,17 +544,41 @@ func (c DebugConfig) MaxBodyLogSizeBytes() int64 {
 	return 10 * 1024
 }
 
-// ServerLimitsConfig bounds HTTP request and keep-alive lifetimes.
-type ServerLimitsConfig struct {
-	MaxBodySize  string `yaml:"max_body_size"`
-	ReadTimeout  string `yaml:"read_timeout"`
-	WriteTimeout string `yaml:"write_timeout"`
-	IdleTimeout  string `yaml:"idle_timeout"`
+// RequestLimitConfig bounds HTTP requests and keep-alive lifetimes.
+type RequestLimitConfig struct {
+	MaxActiveRequests any    `yaml:"max_active_requests"`
+	MaxBodySize       string `yaml:"max_body_size"`
+	ReadTimeout       string `yaml:"read_timeout"`
+	WriteTimeout      string `yaml:"write_timeout"`
+	IdleTimeout       string `yaml:"idle_timeout"`
+}
+
+// ActiveRequestLimit returns the override or the CPU-scaled default.
+func (c RequestLimitConfig) ActiveRequestLimit() int {
+	if value, ok := configuredActiveRequestLimit(c.MaxActiveRequests); ok {
+		return value
+	}
+	count := runtime.NumCPU() * 64
+	if count < 32 {
+		return 32
+	}
+	if count > 4096 {
+		return 4096
+	}
+	return count
+}
+
+func configuredActiveRequestLimit(raw any) (int, bool) {
+	if raw == nil {
+		return 0, false
+	}
+	value, err := strconv.Atoi(strings.TrimSpace(fmt.Sprint(raw)))
+	return value, err == nil && value >= 1 && value <= 65536
 }
 
 // MaxBodySizeBytes returns the configured limit, falling back to the documented
 // default when a caller uses an unvalidated configuration snapshot.
-func (c ServerLimitsConfig) MaxBodySizeBytes() int64 {
+func (c RequestLimitConfig) MaxBodySizeBytes() int64 {
 	if size, err := parseSizeBytes(c.MaxBodySize); err == nil && size > 0 {
 		return size
 	}
@@ -1445,7 +1469,7 @@ func loadWithSnapshots(overrides PathConfig, previous *FileSnapshots, migrate bo
 	validatePrivacyConsentConfig(&cfg.Server.Privacy.Consent, configSource(sources, "server.privacy.consent", configFile))
 	validateI18NConfig(&cfg.Server.I18N, configSource(sources, "server.i18n", configFile))
 	validateBrandingImages(&cfg.Server.Branding, &cfg.Server.SEO, paths.DataDir, configFile)
-	validateServerLimitsConfig(&cfg.Server.Limits, configSource(sources, "server.limits", configFile), sources)
+	validateRequestLimitConfig(&cfg.Limit, configSource(sources, "limit", configFile), sources)
 	validateDebugConfig(&cfg.Server.Debug, configSource(sources, "server.debug", configFile))
 	validateApplicationMode(&cfg.Server.Mode, configSource(sources, "server.mode", configFile))
 	validateLogsConfig(&cfg.Server.Logs, cfg.Server.Mode, configSource(sources, "server.logs", configFile))
@@ -2776,11 +2800,13 @@ func validateCSRFConfig(cfg *CSRFConfig, configFile string) {
 	cfg.ExemptPaths = paths
 }
 
-func validateServerLimitsConfig(cfg *ServerLimitsConfig, configFile string, sources map[string]string) {
-	defaults := ServerLimitsConfig{MaxBodySize: "10MB", ReadTimeout: "30s", WriteTimeout: "30s", IdleTimeout: "120s"}
+func validateRequestLimitConfig(cfg *RequestLimitConfig, configFile string, sources map[string]string) {
+	defaults := RequestLimitConfig{MaxBodySize: "10MB", ReadTimeout: "30s", WriteTimeout: "30s", IdleTimeout: "120s"}
 	bodySize, bodyErr := parseSizeBytes(cfg.MaxBodySize)
-	if _, configured := sources["server.limits.max_body_size"]; !configured || bodyErr != nil || bodySize <= 0 {
-		log.Printf("WARNING: invalid config value in %s for server.limits.max_body_size; using default %s", configFile, defaults.MaxBodySize)
+	if _, configured := sources["limit.max_body_size"]; !configured || bodyErr != nil || bodySize <= 0 {
+		if configured {
+			log.Printf("WARNING: invalid config value in %s for limit.max_body_size; using default %s", configFile, defaults.MaxBodySize)
+		}
 		cfg.MaxBodySize = defaults.MaxBodySize
 	}
 	for _, item := range []struct {
@@ -2793,10 +2819,20 @@ func validateServerLimitsConfig(cfg *ServerLimitsConfig, configFile string, sour
 		{"idle_timeout", &cfg.IdleTimeout, defaults.IdleTimeout},
 	} {
 		duration, err := time.ParseDuration(strings.TrimSpace(*item.value))
-		if _, configured := sources["server.limits."+item.name]; !configured || err != nil || duration <= 0 {
-			log.Printf("WARNING: invalid config value in %s for server.limits.%s; using default %s", configFile, item.name, item.fallback)
+		if _, configured := sources["limit."+item.name]; !configured || err != nil || duration <= 0 {
+			if configured {
+				log.Printf("WARNING: invalid config value in %s for limit.%s; using default %s", configFile, item.name, item.fallback)
+			}
 			*item.value = item.fallback
 		}
+	}
+	if _, configured := sources["limit.max_active_requests"]; !configured {
+		cfg.MaxActiveRequests = nil
+		return
+	}
+	if _, valid := configuredActiveRequestLimit(cfg.MaxActiveRequests); !valid {
+		log.Printf("WARNING: invalid config value in %s for limit.max_active_requests; using CPU-scaled default", configFile)
+		cfg.MaxActiveRequests = nil
 	}
 }
 
@@ -3505,6 +3541,7 @@ func defaultConfig(paths PathConfig) *Config {
 			Pool:  DatabasePoolConfig{MaxOpen: 25, MaxIdle: 5, MaxLifetime: "5m", MaxIdleTime: "1m"},
 			Cache: DatabaseCacheConfig{Path: "{data_dir}/db/cache.db", SyncInterval: "30s", MaxAge: "1h"},
 		},
+		Limit: RequestLimitConfig{MaxBodySize: "10MB", ReadTimeout: "30s", WriteTimeout: "30s", IdleTimeout: "120s"},
 		CLI: &CLIConfig{},
 		Web: WebConfig{
 			UI:      WebUIConfig{Theme: "dark"},
@@ -3596,7 +3633,6 @@ func defaultConfig(paths PathConfig) *Config {
 				SignatureType:    7,
 				BootstrapTimeout: "300s",
 			},
-			Limits:     ServerLimitsConfig{MaxBodySize: "10MB", ReadTimeout: "30s", WriteTimeout: "30s", IdleTimeout: "120s"},
 			Restore:    RestoreConfig{MaxArchiveSize: "20GB", MaxExpandedSize: "50GB", MaxFiles: 1_000_000, MaxPathLength: 4096},
 			Backup:     &BackupConfig{Retention: BackupRetentionConfig{MaxBackups: 1, MaxTotalSize: "10%"}},
 			APIVersion: "v1",

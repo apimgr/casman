@@ -48,7 +48,7 @@ BIN_DIR=""
 GO_CACHE=${GO_CACHE:-$PROJECT_TMP_DIR/go/mod}
 GO_BUILD=${GO_BUILD:-$PROJECT_TMP_DIR/go/build}
 # Linux bridge names are limited to 15 characters, so keep this unique test name short.
-INCUS_NETWORK="m-$(__random_suffix)"
+INCUS_NETWORK="${PROJECT_NAME:0:6}-$(__random_suffix)"
 NETWORK_CREATED=0
 CONTAINERS=()
 
@@ -94,13 +94,15 @@ NETWORK_CREATED=1
 echo "Building host-platform test binaries in Docker..."
 docker run --rm --no-healthcheck \
   --name "${PROJECT_NAME}-$(__random_suffix)" \
+  --memory=8g --cpus=2 --cpu-shares=256 \
+  --memory=8g --cpus=2 --cpu-shares=256 \
   -v "$PROJECT_DIR:/app" \
   -v "$BIN_DIR:/binaries" \
-  -v "$GO_CACHE:/go/pkg/mod" \
-  -v "$GO_BUILD:/go/cache" \
+  -v "$GO_CACHE:/usr/local/share/go/pkg/mod" \
+  -v "$GO_BUILD:/usr/local/share/go/cache" \
   -w /app \
-  -e GOMODCACHE=/go/pkg/mod \
-  -e GOCACHE=/go/cache \
+  -e GOMODCACHE=/usr/local/share/go/pkg/mod \
+  -e GOCACHE=/usr/local/share/go/cache \
   -e CGO_ENABLED=0 \
   -e GOFLAGS=-buildvcs=false \
   casjaysdev/go:latest sh -ec '

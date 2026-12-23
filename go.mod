@@ -38,11 +38,14 @@ require (
 	github.com/chromedp/chromedp v0.24.0
 	github.com/cretz/bine v0.2.0
 	github.com/go-acme/lego/v4 v4.35.2
+	github.com/go-sql-driver/mysql v1.11.0
 	github.com/gofrs/flock v0.13.0
 	github.com/gogpu/gg v0.52.6
 	github.com/gogpu/gogpu v0.54.1
 	github.com/gogpu/ui v0.1.55
+	github.com/jackc/pgx/v5 v5.13.0
 	github.com/jung-kurt/gofpdf v1.0.3-0.20190309125859-24315acbbda5
+	github.com/microsoft/go-mssqldb v1.12.0
 	github.com/muesli/termenv v0.15.2
 	github.com/pires/go-proxyproto v0.16.0
 	github.com/redis/go-redis/v9 v9.24.0
@@ -60,14 +63,11 @@ require (
 	filippo.io/edwards25519 v1.2.0 // indirect
 	github.com/antlr4-go/antlr/v4 v4.13.0 // indirect
 	github.com/coder/websocket v1.8.12 // indirect
-	github.com/go-sql-driver/mysql v1.11.0 // indirect
 	github.com/golang-sql/civil v0.0.0-20220223132316-b832511892a9 // indirect
 	github.com/golang-sql/sqlexp v0.1.0 // indirect
 	github.com/jackc/pgpassfile v1.0.0 // indirect
 	github.com/jackc/pgservicefile v0.0.0-20240606120523-5a60cdf6a761 // indirect
-	github.com/jackc/pgx/v5 v5.13.0 // indirect
 	github.com/jackc/puddle/v2 v2.2.3 // indirect
-	github.com/microsoft/go-mssqldb v1.12.0 // indirect
 )
 
 require (

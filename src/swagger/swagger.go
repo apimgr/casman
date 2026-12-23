@@ -258,6 +258,7 @@ func NewWithAPIVersion(version, fqdn, apiVersion string) *Handler {
 		if apiVersion != "v1" {
 			route.Path = strings.Replace(route.Path, "/api/v1", "/api/"+apiVersion, 1)
 		}
+		route.GraphQLField = deriveGraphQLField(*route)
 		deriveRouteSchemas(route)
 		if err := h.registry.Add(*route); err != nil {
 			panic("invalid canonical API route: " + err.Error())
@@ -265,6 +266,26 @@ func NewWithAPIVersion(version, fqdn, apiVersion string) *Handler {
 	}
 	h.spec = h.generateSpec()
 	return h
+}
+
+func deriveGraphQLField(route Route) string {
+	if route.Method != http.MethodGet || route.Internal || route.Auth != "none" || route.Binary != "" || route.GraphQLExcludedReason != "" {
+		return ""
+	}
+	if route.Path == "/api/healthz" || strings.HasSuffix(route.Path, "/server/healthz") {
+		return "health"
+	}
+	name := route.OperationID
+	for _, prefix := range []string{"get", "list", "read", "fetch"} {
+		if strings.HasPrefix(name, prefix) && len(name) > len(prefix) {
+			name = name[len(prefix):]
+			break
+		}
+	}
+	if name == "" {
+		return route.OperationID
+	}
+	return strings.ToLower(name[:1]) + name[1:]
 }
 
 // Registry returns the shared contract for mounted API operations.
@@ -1380,7 +1401,7 @@ func canonicalRouteDefinitions() []Route {
 			Message:       "Contact form description retrieved.",
 			RequestModel:  "APIContactFormRequest",
 			ResponseModel: "APIContactFormResponse",
-			GraphQLField:  "contactForm",
+			GraphQLExcludedReason: "Stateful: the form read issues one-use challenge and submission values.",
 		}},
 		{Method: http.MethodPost, Path: "/api/v1/server/contact", Request: model.APIContactRequest{}, Response: model.APIContactSubmissionResponse{}, Operation: Operation{OperationID: "postServerContact", Auth: "none", Visibility: "public", Listed: true, MCPAllowed: false, OperatorOnly: false, Summary: "Submit or confirm a public report", Tags: []string{"Contact"}, Responses: map[string]Response{"200": {Description: "Review token or report tracking identifier"}, "400": {Description: "Invalid report fields or confirmation"}, "429": {Description: "Report submission rate limit reached"}},
 			Description:           "Submit or confirm an abuse, DMCA, privacy, or security report.",
@@ -1445,7 +1466,7 @@ func canonicalRouteDefinitions() []Route {
 			Message:               "Preferences retrieved.",
 			RequestModel:          "APIEmptyRequest",
 			ResponseModel:         "APIPreferencesResponse",
-			GraphQLExcludedReason: "Cookie-bound browser preference routes are not GraphQL data; preference sync import is state-changing.",
+			GraphQLExcludedReason: "Personalized: the effective preferences depend on this browser's cookies.",
 		}},
 		{Method: http.MethodPost, Path: "/api/v1/server/preferences", Request: model.APIPreferenceRequest{}, Response: model.APIPreferencesResponse{}, Operation: Operation{OperationID: "postServerPreferences", Auth: "none", Visibility: "browser-only", Listed: false, MCPAllowed: false, OperatorOnly: false, Summary: "Update guest preferences", Tags: []string{"Preferences"}, Responses: map[string]Response{"200": {Description: "Updated preferences"}, "400": {Description: "No valid preferences supplied"}},
 			Description:           "Validate and apply consent-gated browser preference values.",

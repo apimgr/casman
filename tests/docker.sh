@@ -73,13 +73,13 @@ printf -v BUILD_SUFFIX '%04x%04x' "$RANDOM" "$RANDOM"
 docker run --rm --no-healthcheck --name "$PROJECT_NAME-$BUILD_SUFFIX" \
   -v "$PROJECT_DIR:/app" \
   -v "$BIN_DIR:/binaries" \
-  -v "$TEST_GO_CACHE:/go/pkg/mod" \
-  -v "$TEST_GO_BUILD:/go/cache" \
+  -v "$TEST_GO_CACHE:/usr/local/share/go/pkg/mod" \
+  -v "$TEST_GO_BUILD:/usr/local/share/go/cache" \
   -v "$BUILD_TMP:/tmp" \
   -w /app \
   -e TMPDIR=/tmp \
-  -e GOMODCACHE=/go/pkg/mod \
-  -e GOCACHE=/go/cache \
+  -e GOMODCACHE=/usr/local/share/go/pkg/mod \
+  -e GOCACHE=/usr/local/share/go/cache \
   -e CGO_ENABLED=0 \
   -e GOFLAGS=-buildvcs=false \
   casjaysdev/go:latest sh -ec '
@@ -91,7 +91,7 @@ docker run --rm --no-healthcheck --name "$PROJECT_NAME-$BUILD_SUFFIX" \
 
 printf -v RANDOM_SUFFIX '%04x%04x' "$RANDOM" "$RANDOM"
 TEST_CONTAINER=$PROJECT_NAME-$RANDOM_SUFFIX
-TEST_NETWORK=$PROJECT_NAME-test-$RANDOM_SUFFIX
+TEST_NETWORK=$PROJECT_NAME-$RANDOM_SUFFIX
 if [ -n "$TEST_SUBNET" ]; then
   if ! docker network create --subnet "$TEST_SUBNET" "$TEST_NETWORK" >/dev/null; then
     printf 'ERROR: could not create the configured test network subnet %s\n' "$TEST_SUBNET" >&2
@@ -113,8 +113,9 @@ fi
 BIN_PATH=$BIN_DIR
 
 printf -v SQLD_SUFFIX '%04x%04x' "$RANDOM" "$RANDOM"
-TEST_SQLD_CONTAINER=$PROJECT_NAME-sqld-$SQLD_SUFFIX
+TEST_SQLD_CONTAINER=$PROJECT_NAME-$SQLD_SUFFIX
 docker run --detach --name "$TEST_SQLD_CONTAINER" --network "$TEST_NETWORK" \
+  --memory=1g --cpus=1 --cpu-shares=256 \
   --network-alias "$PROJECT_NAME-sqld" \
   -e SQLD_HTTP_LISTEN_ADDR=0.0.0.0:8080 \
   -e SQLD_DB_PATH=/tmp/casman-integration.sqld \
@@ -122,6 +123,7 @@ docker run --detach --name "$TEST_SQLD_CONTAINER" --network "$TEST_NETWORK" \
 
 echo "Running binary, API, browser and CLI checks in Alpine..."
 docker run --rm --interactive --name "$TEST_CONTAINER" --network "$TEST_NETWORK" \
+  --memory=4g --cpus=2 --cpu-shares=256 \
   -v "$BIN_PATH:/binaries:ro" \
   -v "$TEST_ROOT:/test" \
   -v "$PROJECT_DIR/tests/operator_routes.sh:/test/operator_routes.sh:ro" \
@@ -328,7 +330,7 @@ RATE_LIMITS
             __check_output "API health text response" "checks.database: ok" curl -q -LSsf "$BASE/api/v1/server/healthz"
             __check_health "API health JSON response" curl -q -LSsf -H "Accept: application/json" "$BASE/api/v1/server/healthz"
             __check_output "homepage HTML" "<html" curl -q -LSsf -H "Accept: text/html" "$BASE/"
-            __check_output "homepage text response" "casman" curl -q -LSsf -H "Accept: text/plain" "$BASE/"
+            __check_output "homepage text response" "Search manual pages" curl -q -LSsf -H "Accept: text/plain" "$BASE/"
             __check_output "man page HTML" "<html" curl -q -LSsf -H "Accept: text/html" "$BASE/man/intro"
             __check_output "man page text format" "intro" curl -q -LSsf "$BASE/man/intro.txt"
             __check_output "man page JSON format" "\"name\"" curl -q -LSsf "$BASE/man/intro.json"
@@ -342,7 +344,7 @@ RATE_LIMITS
             __check_output "API text Accept" "OK:" curl -q -LSsf -A "Mozilla/5.0" -H "Accept: text/plain" "$BASE/api/v1/sections"
             __check_output "API explicit JSON" "\"id\"" curl -q -LSsf -H "Accept: application/json" "$BASE/api/v1/sections"
             __check_output "OpenAPI document" "openapi" curl -q -LSsf "$BASE/api/v1/server/swagger"
-            __check_output "GraphQL API" "version" curl -q -LSsf --get --data-urlencode "query={ version }" "$BASE/api/v1/server/graphql"
+            __check_output "GraphQL API" '"title"' curl -q -LSsf -H "Accept: application/json" --get --data-urlencode "query={ homepage { title } }" "$BASE/api/v1/server/graphql"
             TOR_READY=0
             for _ in $(seq 1 240); do
                 TOR_HEALTH=$(curl -q -LSsf --max-time 3 -H "Accept: application/json" "$BASE/api/v1/server/healthz" 2>/dev/null || true)
@@ -427,7 +429,7 @@ RATE_LIMITS
 CONTAINER_SCRIPT
 
 printf -v REMOTE_SUFFIX '%04x%04x' "$RANDOM" "$RANDOM"
-TEST_REMOTE_CONTAINER=$PROJECT_NAME-remote-$REMOTE_SUFFIX
+TEST_REMOTE_CONTAINER=$PROJECT_NAME-$REMOTE_SUFFIX
 mkdir -p "$TEST_ROOT/remote/config/server.d"
 cat >"$TEST_ROOT/remote/config/server.d/50-remote-cache.yml" <<'REMOTE_CONFIG'
 db:
@@ -492,6 +494,7 @@ exec "$server" --config /test/remote/config --data /test/remote/data \
 REMOTE_START
 chmod 0700 "$TEST_ROOT/start_remote.sh"
 docker run --detach --name "$TEST_REMOTE_CONTAINER" --network "$TEST_NETWORK" \
+  --memory=1g --cpus=1 --cpu-shares=256 \
   -v "$BIN_PATH:/binaries:ro" \
   -v "$TEST_ROOT:/test" \
   -e PROJECT_NAME="$PROJECT_NAME" \

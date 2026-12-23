@@ -28,7 +28,8 @@ IMAGE="${1:-}"
 API_VERSION="${CASMAN_API_VERSION:-v1}"
 BOOTSTRAP_TIMEOUT="${CASMAN_TOR_BOOTSTRAP_TIMEOUT:-180}"
 REQUIRE_OVERLAY="${REQUIRE_OVERLAY:-0}"
-CONTAINER_NAME="casman-image-check-${RANDOM}-${RANDOM}"
+PROJECT_NAME=$(awk '$1 == "project_name:" {print $2; exit}' "$(git rev-parse --show-toplevel)/IDEA.md")
+CONTAINER_NAME="${PROJECT_NAME}-$(od -An -N4 -tx1 /dev/urandom | tr -d ' \n')"
 
 __usage() {
   printf 'Usage: %s <image-reference>\n' "${0##*/}" >&2
@@ -72,7 +73,7 @@ esac
 
 trap __cleanup EXIT INT TERM
 
-if ! docker run --rm --entrypoint sh "$IMAGE" -ec '
+if ! docker run --rm --no-healthcheck --name "${PROJECT_NAME}-$(od -An -N4 -tx1 /dev/urandom | tr -d ' \n')" --memory=1g --cpus=1 --cpu-shares=256 --entrypoint sh "$IMAGE" -ec '
   for command_name in bash curl tor i2pd tini; do
     command -v "$command_name" >/dev/null || {
       printf "missing required image command: %s\\n" "$command_name" >&2
@@ -83,7 +84,7 @@ if ! docker run --rm --entrypoint sh "$IMAGE" -ec '
   __fail "image is missing one or more required runtime commands"
 fi
 
-if ! docker run --detach --name "$CONTAINER_NAME" "$IMAGE" >/dev/null; then
+if ! docker run --detach --name "$CONTAINER_NAME" --memory=2g --cpus=2 --cpu-shares=256 "$IMAGE" >/dev/null; then
   __fail "image container failed to start"
 fi
 

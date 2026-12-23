@@ -341,7 +341,7 @@ func (s *Scheduler) runTask(task *Task, manual bool) {
 		ctx = context.WithValue(ctx, manualRunContextKey{}, true)
 	}
 
-	err := task.Func(ctx)
+	err := runTaskSafely(task, ctx)
 
 	s.mu.Lock()
 
@@ -378,6 +378,15 @@ func (s *Scheduler) runTask(task *Task, manual bool) {
 	if observer != nil {
 		observer.TaskFinished(task.Name, time.Since(started), err)
 	}
+}
+
+func runTaskSafely(task *Task, ctx context.Context) (err error) {
+	defer func() {
+		if recovered := recover(); recovered != nil {
+			err = fmt.Errorf("scheduled task panicked: %v", recovered)
+		}
+	}()
+	return task.Func(ctx)
 }
 
 // calculateNextRun calculates when a task should next run.

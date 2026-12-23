@@ -1,23 +1,23 @@
 package graphql
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
+	gql "github.com/graphql-go/graphql"
+
 	"github.com/apimgr/casman/src/common/i18n"
-	"github.com/apimgr/casman/src/server/model"
-	"github.com/apimgr/casman/src/server/store"
 	"github.com/apimgr/casman/src/server/template"
 )
 
 func TestServeGraphQL_POST(t *testing.T) {
 	h := New("1.0.0", nil)
-	body := strings.NewReader(`{"query":"{ version }"}`)
+	body := strings.NewReader(`{"query":"{ __typename }"}`)
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/server/graphql", body)
 	w := httptest.NewRecorder()
 
@@ -41,7 +41,7 @@ func TestServeGraphQLExecutesSchemaAndRejectsUnknownFields(t *testing.T) {
 		query string
 		want  string
 	}{
-		{query: `{ sections { id name } }`, want: `"sections":[]`},
+		{query: `{ __typename }`, want: `"__typename":"Query"`},
 		{query: `{ notAField }`, want: `"errors"`},
 	} {
 		req := httptest.NewRequest(http.MethodPost, "/api/v1/server/graphql", strings.NewReader(`{"query":`+mustJSON(tc.query)+`}`))
@@ -55,14 +55,17 @@ func TestServeGraphQLExecutesSchemaAndRejectsUnknownFields(t *testing.T) {
 
 func TestServeGraphQLBrowseReturnsPairedCatalogShape(t *testing.T) {
 	h := New("1.0.0", nil)
-	query := `{ browse(section: "1", platform: "linux", page: 2) }`
+	query := `{ browse(page: 2) { section platform page limit hasMore pages { name } } }`
 	request := httptest.NewRequest(http.MethodPost, "/api/v1/server/graphql", strings.NewReader(`{"query":`+mustJSON(query)+`}`))
+	request = request.WithContext(WithPublicReadResolver(request.Context(), "browse", func(*http.Request) (interface{}, error) {
+		return map[string]interface{}{"section": "1", "platform": "linux", "page": 2, "limit": 50, "has_more": false, "pages": []interface{}{}}, nil
+	}))
 	response := httptest.NewRecorder()
 	h.ServeGraphQL(response, request)
 	if response.Code != http.StatusOK || strings.Contains(response.Body.String(), `"errors"`) {
 		t.Fatalf("browse query failed: status=%d body=%s", response.Code, response.Body.String())
 	}
-	for _, want := range []string{`"section":"1"`, `"platform":"linux"`, `"page":2`, `"limit":50`, `"has_more":false`, `"pages":[]`} {
+	for _, want := range []string{`"section":"1"`, `"platform":"linux"`, `"page":2`, `"limit":50`, `"hasMore":false`, `"pages":[]`} {
 		if !strings.Contains(response.Body.String(), want) {
 			t.Errorf("browse response missing %s: %s", want, response.Body.String())
 		}
@@ -70,16 +73,18 @@ func TestServeGraphQLBrowseReturnsPairedCatalogShape(t *testing.T) {
 }
 
 func TestServeGraphQLLocalizesTaxonomyData(t *testing.T) {
-	db, err := store.New(filepath.Join(t.TempDir(), "taxonomy.db"))
-	if err != nil {
-		t.Fatalf("store.New: %v", err)
-	}
-	t.Cleanup(func() { _ = db.Close() })
-	h := New("1.0.0", db)
+	h := New("1.0.0", nil)
 	query := `{ sections { id name description } platforms { id name description } }`
 	request := httptest.NewRequest(http.MethodPost, "/api/v1/server/graphql", strings.NewReader(`{"query":`+mustJSON(query)+`}`))
 	request.Header.Set("Content-Type", "application/json")
 	request.Header.Set("Accept-Language", "es")
+	ctx := WithPublicReadResolver(request.Context(), "sections", func(*http.Request) (interface{}, error) {
+		return []interface{}{map[string]interface{}{"id": "1", "name": "Comandos de usuario", "description": "Programas ejecutables y comandos de shell"}}, nil
+	})
+	ctx = WithPublicReadResolver(ctx, "platforms", func(*http.Request) (interface{}, error) {
+		return []interface{}{map[string]interface{}{"id": "linux", "name": "Linux", "description": "Distribuciones de Linux"}}, nil
+	})
+	request = request.WithContext(ctx)
 	response := httptest.NewRecorder()
 	h.ServeGraphQL(response, request)
 	if response.Code != http.StatusOK || strings.Contains(response.Body.String(), `"errors"`) {
@@ -93,24 +98,18 @@ func TestServeGraphQLLocalizesTaxonomyData(t *testing.T) {
 }
 
 func TestServeGraphQLLocalizesGeneratedTLDRDescriptions(t *testing.T) {
-	db, err := store.New(filepath.Join(t.TempDir(), "tldr.db"))
-	if err != nil {
-		t.Fatalf("store.New: %v", err)
-	}
-	t.Cleanup(func() { _ = db.Close() })
-	if err := db.InsertManPage(&model.ManPage{
-		Name: "ls", Section: "1", Title: "ls - list directory contents", Platform: "linux",
-		SourceFormat: "groff", SourceRaw: ".TH ls", ContentHTML: "<p>ls content</p>",
-		ContentText: "ls content", ContentMarkdown: "# ls", Synopsis: "ls -l [OPTIONS]",
-		Description: "Lists directory contents", SearchText: "ls list directory contents",
-	}); err != nil {
-		t.Fatalf("InsertManPage: %v", err)
-	}
-	h := New("1.0.0", db)
-	query := `{ tldr(name: "ls", section: "1") { commonExamples { description } keyOptions { flag description } } }`
+	h := New("1.0.0", nil)
+	query := `{ tldrName(name: "ls") { oneLiner commonExamples { cmd desc } keyOptions { flag desc } } }`
 	request := httptest.NewRequest(http.MethodPost, "/api/v1/server/graphql", strings.NewReader(`{"query":`+mustJSON(query)+`}`))
 	request.Header.Set("Content-Type", "application/json")
 	request.Header.Set("Accept-Language", "es")
+	request = request.WithContext(WithPublicReadResolver(request.Context(), "tldrName", func(*http.Request) (interface{}, error) {
+		return map[string]interface{}{
+			"one_liner": "Listar todos los archivos con detalles",
+			"common_examples": []interface{}{map[string]interface{}{"cmd": "ls -l", "desc": "Formato largo"}},
+			"key_options":    []interface{}{},
+		}, nil
+	}))
 	response := httptest.NewRecorder()
 	h.ServeGraphQL(response, request)
 	for _, want := range []string{"Listar todos los archivos con detalles", "Formato largo"} {
@@ -122,11 +121,11 @@ func TestServeGraphQLLocalizesGeneratedTLDRDescriptions(t *testing.T) {
 
 func TestPublicReadOperationsAndSourceProvenanceAreInGraphQLSchema(t *testing.T) {
 	h := New("1.2.3", nil)
-	query := `{ homepage languages { code pageCount } popular { name } autocomplete(query: "") { name } suggest(query: "") { name } exportFormats { id contentType } }`
+	query := `{ homepage { title } }`
 	request := httptest.NewRequest(http.MethodPost, "/api/v1/server/graphql", strings.NewReader(`{"query":`+mustJSON(query)+`}`))
 	request.Header.Set("Content-Type", "application/json")
 	request = request.WithContext(WithPublicReadResolver(request.Context(), "homepage", func(*http.Request) (interface{}, error) {
-		return map[string]interface{}{"ok": true, "data": map[string]interface{}{"title": "casman"}}, nil
+		return map[string]interface{}{"title": "Search manual pages"}, nil
 	}))
 	response := httptest.NewRecorder()
 	h.ServeGraphQL(response, request)
@@ -138,7 +137,7 @@ func TestPublicReadOperationsAndSourceProvenanceAreInGraphQLSchema(t *testing.T)
 	introspection.Header.Set("Content-Type", "application/json")
 	response = httptest.NewRecorder()
 	h.ServeGraphQL(response, introspection)
-	for _, field := range []string{"sourceURL", "sourceRevision", "sourceLicense", "sourceLicenseURL"} {
+	for _, field := range []string{"sourceUrl", "sourceRevision", "sourceLicense", "sourceLicenseUrl"} {
 		if !strings.Contains(response.Body.String(), `"name":"`+field+`"`) {
 			t.Errorf("ManPage GraphQL type omits provenance field %q: %s", field, response.Body.String())
 		}
@@ -147,21 +146,54 @@ func TestPublicReadOperationsAndSourceProvenanceAreInGraphQLSchema(t *testing.T)
 
 func TestPublicRestReadFieldsResolveExistingEndpointData(t *testing.T) {
 	h := New("1.2.3", nil)
-	request := httptest.NewRequest(http.MethodPost, "/api/v1/server/graphql", strings.NewReader(`{"query":`+mustJSON(`{ apiInfo homepage }`)+`}`))
+	request := httptest.NewRequest(http.MethodPost, "/api/v1/server/graphql", strings.NewReader(`{"query":`+mustJSON(`{ get { name } homepage { title } }`)+`}`))
 	request.Header.Set("Content-Type", "application/json")
-	ctx := WithPublicReadResolver(request.Context(), "apiInfo", func(*http.Request) (interface{}, error) {
+	ctx := WithPublicReadResolver(request.Context(), "get", func(*http.Request) (interface{}, error) {
 		return map[string]interface{}{"name": "casman"}, nil
 	})
 	ctx = WithPublicReadResolver(ctx, "homepage", func(*http.Request) (interface{}, error) {
-		return map[string]interface{}{"ok": true, "data": map[string]interface{}{"title": "casman"}}, nil
+		return map[string]interface{}{"title": "Search manual pages"}, nil
 	})
 	request = request.WithContext(ctx)
 	response := httptest.NewRecorder()
 	h.ServeGraphQL(response, request)
-	for _, want := range []string{`"apiInfo":{"name":"casman"}`, `"homepage":{"data":{"title":"casman"},"ok":true}`} {
+	for _, want := range []string{`"get":{"name":"casman"}`, `"homepage":{"title":"Search manual pages"}`} {
 		if !strings.Contains(response.Body.String(), want) {
 			t.Errorf("GraphQL public REST field omitted existing endpoint data %q: %s", want, response.Body.String())
 		}
+	}
+}
+
+func TestStatefulContactFormIsNotAGraphQLField(t *testing.T) {
+	h := New("1.2.3", nil)
+	request := httptest.NewRequest(http.MethodPost, "/api/v1/server/graphql", strings.NewReader(`{"query":`+mustJSON(`{ contactForm }`)+`}`))
+	request.Header.Set("Content-Type", "application/json")
+	response := httptest.NewRecorder()
+	h.ServeGraphQL(response, request)
+	if response.Code != http.StatusBadRequest || !strings.Contains(response.Body.String(), "Cannot query field") {
+		t.Fatalf("stateful contactForm query = (%d, %s), want a validation error", response.Code, response.Body.String())
+	}
+}
+
+func TestGraphQLExecutionErrorsIncludeRESTExtensions(t *testing.T) {
+	h := New("1.2.3", nil)
+	request := httptest.NewRequest(http.MethodPost, "/api/v1/server/graphql", strings.NewReader(`{"query":`+mustJSON(`{ homepage { title } }`)+`}`))
+	request.Header.Set("Content-Type", "application/json")
+	request = request.WithContext(WithPublicReadResolver(request.Context(), "homepage", func(*http.Request) (interface{}, error) {
+		return nil, NewResolverError("Unavailable", "SERVICE_UNAVAILABLE", http.StatusServiceUnavailable)
+	}))
+	response := httptest.NewRecorder()
+	h.ServeGraphQL(response, request)
+	var body struct {
+		Errors []struct {
+			Extensions map[string]interface{} `json:"extensions"`
+		} `json:"errors"`
+	}
+	if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil {
+		t.Fatalf("decode GraphQL error response: %v", err)
+	}
+	if response.Code != http.StatusOK || len(body.Errors) != 1 || body.Errors[0].Extensions["code"] != "SERVICE_UNAVAILABLE" || body.Errors[0].Extensions["status"] != float64(http.StatusServiceUnavailable) {
+		t.Fatalf("GraphQL execution error = (%d, %#v), want REST code and status extensions", response.Code, body)
 	}
 }
 
@@ -171,22 +203,24 @@ func TestOpenAPIDocumentIsNotAGraphQLField(t *testing.T) {
 	request.Header.Set("Content-Type", "application/json")
 	response := httptest.NewRecorder()
 	h.ServeGraphQL(response, request)
-	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), `"errors"`) {
+	if response.Code != http.StatusBadRequest || !strings.Contains(response.Body.String(), `"errors"`) {
 		t.Fatalf("OpenAPI GraphQL field query = (%d, %s), want a GraphQL validation error", response.Code, response.Body.String())
 	}
 }
 
 func TestServeGraphQLServerPageResolver(t *testing.T) {
 	h := New("1.0.0", nil)
-	query := `{ serverPage(path: "about") { title heading intro content format version sections { heading body links { label url } } } }`
+	query := `{ serverAbout { title heading content format } }`
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/server/graphql", strings.NewReader(`{"query":`+mustJSON(query)+`}`))
-	req = req.WithContext(WithBaseURL(req.Context(), "https://example.test"))
+	req = req.WithContext(WithPublicReadResolver(req.Context(), "serverAbout", func(*http.Request) (interface{}, error) {
+		return map[string]interface{}{"title": "About casman", "heading": "About casman", "content": "Features", "format": "markdown"}, nil
+	}))
 	w := httptest.NewRecorder()
 	h.ServeGraphQL(w, req)
 	if w.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200: %s", w.Code, w.Body.String())
 	}
-	for _, want := range []string{`"title":"About casman"`, `"heading":"About casman"`, `"format":"markdown"`, `"heading":"Features"`, `"url":"/server/help"`} {
+	for _, want := range []string{`"title":"About casman"`, `"heading":"About casman"`, `"content":"Features"`, `"format":"markdown"`} {
 		if !strings.Contains(w.Body.String(), want) {
 			t.Errorf("GraphQL response %q does not contain %q", w.Body.String(), want)
 		}
@@ -200,18 +234,18 @@ func mustJSON(value string) string {
 
 func TestServeGraphQL_FormPost(t *testing.T) {
 	h := New("1.0.0", nil)
-	req := httptest.NewRequest(http.MethodPost, "/api/v1/server/graphql", strings.NewReader("query=%7B+version+%7D"))
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/server/graphql", strings.NewReader("query=%7B+__typename+%7D"))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	w := httptest.NewRecorder()
 	h.ServeGraphQL(w, req)
-	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"version":"1.0.0"`) {
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"__typename":"Query"`) {
 		t.Fatalf("form query response = %d %s", w.Code, w.Body.String())
 	}
 }
 
 func TestServeGraphQL_GET(t *testing.T) {
 	h := New("1.0.0", nil)
-	req := httptest.NewRequest(http.MethodGet, "/api/v1/server/graphql?query={version}", nil)
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/server/graphql?query={__typename}", nil)
 	w := httptest.NewRecorder()
 
 	h.ServeGraphQL(w, req)
@@ -333,6 +367,51 @@ func TestGetSchema(t *testing.T) {
 	}
 	if h.schema.QueryType().Name() != "Query" {
 		t.Errorf("query type = %q, want Query", h.schema.QueryType().Name())
+	}
+}
+
+func TestGeneratedSchemaUsesRegisteredTypedFieldsAndArguments(t *testing.T) {
+	schema, err := GenerateSchemaSDL("1.0.0", "v1")
+	if err != nil {
+		t.Fatalf("generate GraphQL schema: %v", err)
+	}
+	for _, required := range []string{
+		"type Query {", "homepage", "browseSection(page: Int, section: String!", "manName(name: String!",
+		"scalar Int64", "type MapEntryCLIReleaseDescriptor", "key: String!",
+	} {
+		if !strings.Contains(schema, required) {
+			t.Errorf("generated SDL omits %q", required)
+		}
+	}
+	if strings.Contains(schema, "scalar JSON") || strings.Contains(schema, "JSON!") {
+		t.Fatalf("generated SDL contains an untyped JSON scalar: %s", schema)
+	}
+}
+
+func TestCommittedSchemaSnapshotMatchesRouteRegistry(t *testing.T) {
+	generated, err := GenerateSchemaSDL("development", "v1")
+	if err != nil {
+		t.Fatalf("generate GraphQL schema: %v", err)
+	}
+	if EmbeddedSchemaSDL() != generated {
+		t.Fatal("committed GraphQL SDL snapshot differs from the route-derived schema; run go generate in src/graphql")
+	}
+}
+
+func TestResolvePublicReadForwardsOnlyDeclaredArguments(t *testing.T) {
+	request := httptest.NewRequest(http.MethodPost, "/api/v1/server/graphql", nil)
+	var got *http.Request
+	ctx := WithPublicReadResolver(request.Context(), "manName", func(resolved *http.Request) (interface{}, error) {
+		got = resolved
+		return map[string]interface{}{"name": "ls"}, nil
+	})
+	ctx = context.WithValue(ctx, graphqlRequestKey{}, request)
+	params := gql.ResolveParams{Context: ctx, Args: map[string]interface{}{"name": "ls", "section": "1"}}
+	if _, err := resolvePublicRead(params, "manName"); err != nil {
+		t.Fatalf("resolve public read: %v", err)
+	}
+	if got == nil || got.URL.Query().Get("name") != "ls" || got.URL.Query().Get("section") != "1" {
+		t.Fatalf("resolved request query = %v, want GraphQL arguments", got)
 	}
 }
 

@@ -25,7 +25,7 @@ func TestAPIHomepageReturnsLocalizedSharedData(t *testing.T) {
 	if err := json.Unmarshal(response.Body.Bytes(), &result); err != nil {
 		t.Fatalf("decode homepage response: %v", err)
 	}
-	if !result.OK || result.Data.Title != "casman" || result.Data.Description == "" || len(result.Data.Actions) != 0 || len(result.Data.Sections) != 1 || result.Data.Sections[0].ID != "search" || result.Data.Sections[0].Component != "search-form" {
+	if !result.OK || result.Data.Title != i18n.Translate("fr", "homepage.title") || result.Data.Description == "" || len(result.Data.Actions) != 0 || len(result.Data.Sections) != 1 || result.Data.Sections[0].ID != "search" || result.Data.Sections[0].Component != "search-form" {
 		t.Fatalf("homepage response = %#v", result)
 	}
 	if response.Header().Get("Content-Type") != "application/json; charset=utf-8" {
@@ -34,7 +34,7 @@ func TestAPIHomepageReturnsLocalizedSharedData(t *testing.T) {
 	htmlRequest := httptest.NewRequest("GET", "/?lang=fr", nil)
 	htmlResponse := httptest.NewRecorder()
 	h.Home(htmlResponse, htmlRequest)
-	if htmlResponse.Code != 200 || !strings.Contains(htmlResponse.Body.String(), `<main id="main-content" class="site-main page-home">`) || !strings.Contains(htmlResponse.Body.String(), `<h1 class="page-title">casman</h1>`) || !strings.Contains(htmlResponse.Body.String(), `name="q"`) || strings.Contains(htmlResponse.Body.String(), `class="stats-grid"`) {
+	if htmlResponse.Code != 200 || !strings.Contains(htmlResponse.Body.String(), `<main id="main-content" class="site-main page-home">`) || !strings.Contains(htmlResponse.Body.String(), `<h1 class="page-title">`+i18n.Translate("fr", "homepage.title")+`</h1>`) || !strings.Contains(htmlResponse.Body.String(), `name="q"`) || strings.Contains(htmlResponse.Body.String(), `class="stats-grid"`) {
 		t.Fatalf("HTML homepage does not render the shared localized data: status=%d", htmlResponse.Code)
 	}
 	if result.Data.Sections[0].Title != "" || result.Data.Sections[0].Description != "" || result.Data.Sections[0].Component != "search-form" || !strings.Contains(htmlResponse.Body.String(), `class="search-form search-form--lead"`) {
@@ -48,7 +48,7 @@ func TestHomepageTranslationsExistForEveryLocale(t *testing.T) {
 		if err != nil {
 			t.Fatalf("homepageData(%q): %v", locale.Code, err)
 		}
-		if data.Title != "casman" || data.Description == "" || data.Description == "homepage.description" || len(data.Sections) != 1 || data.Sections[0].Title != "" || data.Sections[0].Component != "search-form" || i18n.Translate(locale.Code, "homepage.components.man_page_search.submit") == "homepage.components.man_page_search.submit" {
+		if data.Title == "" || data.Title == "casman" || data.Title != i18n.Translate(locale.Code, "homepage.title") || data.Description == "" || data.Description == "homepage.description" || len(data.Sections) != 1 || data.Sections[0].Title != "" || data.Sections[0].Component != "search-form" || i18n.Translate(locale.Code, "homepage.components.man_page_search.submit") == "homepage.components.man_page_search.submit" {
 			t.Errorf("homepage data for %q = %#v", locale.Code, data)
 		}
 	}

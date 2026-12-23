@@ -113,6 +113,22 @@ func TestLibSQLConnectionLifetimeRecyclesHranaStreams(t *testing.T) {
 	}
 }
 
+func TestLibSQLConnectionPoolSerializesHranaStreams(t *testing.T) {
+	configured := connectionPoolConfig{
+		maxOpen:     25,
+		maxIdle:     10,
+		maxLifetime: time.Minute,
+		maxIdleTime: time.Minute,
+	}
+	got := libSQLConnectionPool(configured)
+	if got.maxOpen != 1 || got.maxIdle != 1 {
+		t.Fatalf("libSQL pool limits = (%d open, %d idle), want (1 open, 1 idle)", got.maxOpen, got.maxIdle)
+	}
+	if got.maxLifetime != 5*time.Second || got.maxIdleTime != 5*time.Second {
+		t.Fatalf("libSQL pool stream limits = (%s lifetime, %s idle), want (5s, 5s)", got.maxLifetime, got.maxIdleTime)
+	}
+}
+
 func TestLibSQLConnectionIdleTimeRecyclesHranaStreams(t *testing.T) {
 	for _, test := range []struct {
 		name       string

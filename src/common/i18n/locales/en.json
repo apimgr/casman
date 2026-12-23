@@ -4231,7 +4231,7 @@
     }
   },
   "homepage": {
-    "title": "{project_name}",
+    "title": "Search manual pages",
     "description": "Browse and search the Unix manual page catalog.",
     "sections": {
       "search": {
@@ -4251,7 +4251,8 @@
     "type_description": "GraphQL object containing {type} data.",
     "field_description": "Value returned by the {field} field.",
     "argument_description": "Input value supplied for the {argument} argument.",
-    "json_description": "JSON object used for flexible API response data."
+    "int64_description": "Signed 64-bit integer serialized as a decimal string.",
+    "uint64_description": "Unsigned 64-bit integer serialized as a decimal string."
   },
   "export": {
     "section_title": "Section {section}",

@@ -4231,7 +4231,7 @@
     }
   },
   "homepage": {
-    "title": "{project_name}",
+    "title": "Rechercher des pages de manuel",
     "description": "Parcourez et recherchez dans le catalogue des pages de manuel Unix.",
     "sections": {
       "search": {
@@ -4251,7 +4251,8 @@
     "type_description": "Objet GraphQL contenant les données de {type}.",
     "field_description": "Valeur renvoyée par le champ {field}.",
     "argument_description": "Valeur d’entrée fournie pour l’argument {argument}.",
-    "json_description": "Objet JSON utilisé pour les données flexibles des réponses API."
+    "int64_description": "Entier signé de 64 bits sérialisé sous forme de chaîne décimale.",
+    "uint64_description": "Entier non signé de 64 bits sérialisé sous forme de chaîne décimale."
   },
   "export": {
     "section_title": "Section {section}",

@@ -24,6 +24,14 @@ import (
 	"github.com/go-chi/chi/v5"
 )
 
+func TestAuthenticationResponseFloor(t *testing.T) {
+	started := time.Now()
+	padAuthenticationResponse(started)
+	if elapsed := time.Since(started); elapsed < authenticationResponseFloor {
+		t.Fatalf("authentication response floor = %s, want at least %s", elapsed, authenticationResponseFloor)
+	}
+}
+
 func TestStatusForTokenErrorDoesNotClassifyStoreFailuresAsValidation(t *testing.T) {
 	storeFailure := errors.New("remote store unavailable")
 	if got := statusForTokenError(storeFailure); got != http.StatusInternalServerError {
@@ -510,7 +518,7 @@ func TestLinkedTokenAPILifecycleAndPrimaryOnlyManagement(t *testing.T) {
 
 	updated := httptest.NewRecorder()
 	h.APIUpdateLinkedToken(updated, withID(http.MethodPatch, "/api/v1/server/preferences/tokens/"+create.Data.ID, `{"name":"renamed","expires":"7d"}`, primaryBody.Data.Value))
-	if updated.Code != http.StatusOK || !strings.Contains(updated.Body.String(), `"name": "renamed"`) {
+	if updated.Code != http.StatusOK || !strings.Contains(updated.Body.String(), `"name": "renamed"`) || !strings.Contains(updated.Body.String(), `"expires_at": "`) {
 		t.Fatalf("linked update = %d: %s", updated.Code, updated.Body.String())
 	}
 	rotated := httptest.NewRecorder()

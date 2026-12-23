@@ -83,11 +83,12 @@ func openLibSQLHandlesWithOffline(rawURL, token string, logger QueryLogger, pool
 		_ = readConn.Close()
 		return nil, nil, err
 	}
+	pool = libSQLConnectionPool(pool)
 	for _, connection := range []*sql.DB{readConn, writeConn} {
 		connection.SetMaxOpenConns(pool.maxOpen)
 		connection.SetMaxIdleConns(pool.maxIdle)
-		connection.SetConnMaxLifetime(libSQLConnMaxLifetime(pool.maxLifetime))
-		connection.SetConnMaxIdleTime(libSQLConnMaxIdleTime(pool.maxIdleTime))
+		connection.SetConnMaxLifetime(pool.maxLifetime)
+		connection.SetConnMaxIdleTime(pool.maxIdleTime)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
@@ -101,6 +102,14 @@ func openLibSQLHandlesWithOffline(rawURL, token string, logger QueryLogger, pool
 		return nil, nil, redactLibSQLError(err, rawURL)
 	}
 	return readConn, writeConn, nil
+}
+
+func libSQLConnectionPool(configured connectionPoolConfig) connectionPoolConfig {
+	configured.maxOpen = 1
+	configured.maxIdle = 1
+	configured.maxLifetime = libSQLConnMaxLifetime(configured.maxLifetime)
+	configured.maxIdleTime = libSQLConnMaxIdleTime(configured.maxIdleTime)
+	return configured
 }
 
 func libSQLConnMaxLifetime(configured time.Duration) time.Duration {

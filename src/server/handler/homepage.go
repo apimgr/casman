@@ -8,14 +8,13 @@ import (
 	"strings"
 
 	"github.com/apimgr/casman/src/common/i18n"
-	"github.com/apimgr/casman/src/config"
 	"github.com/apimgr/casman/src/server/model"
 	"github.com/apimgr/casman/src/server/template"
 )
 
 func homepageData(language string) (model.HomepageData, error) {
 	data := model.HomepageData{
-		Title:       i18n.TranslateFormat(language, "homepage.title", map[string]string{"project_name": config.ProjectName}),
+		Title:       i18n.Translate(language, "homepage.title"),
 		Description: i18n.Translate(language, "homepage.description"),
 		Actions:     []model.HomepageAction{},
 		Sections: []model.HomepageSection{{

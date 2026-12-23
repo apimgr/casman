@@ -2,9 +2,11 @@ package ssl
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"testing"
 	"time"
@@ -154,9 +156,40 @@ func TestDefaultTLSConfig(t *testing.T) {
 	if len(cfg.CipherSuites) == 0 {
 		t.Error("expected non-empty CipherSuites")
 	}
-	if len(cfg.CurvePreferences) == 0 {
-		t.Error("expected non-empty CurvePreferences")
+	if len(cfg.CurvePreferences) != 0 {
+		t.Error("production TLS config must leave curve preferences to crypto/tls defaults")
 	}
+}
+
+func TestDefaultTLSConfigNegotiatesHybridAndClassicalGroups(t *testing.T) {
+	server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	server.TLS = DefaultTLSConfig()
+	server.StartTLS()
+	defer server.Close()
+
+	checkGroup := func(groups []tls.CurveID, want tls.CurveID) {
+		t.Helper()
+		transport := server.Client().Transport.(*http.Transport).Clone()
+		transport.TLSClientConfig = transport.TLSClientConfig.Clone()
+		transport.TLSClientConfig.CurvePreferences = groups
+		client := &http.Client{Transport: transport}
+		defer transport.CloseIdleConnections()
+		response, err := client.Get(server.URL)
+		if err != nil {
+			t.Fatalf("TLS request for curve group %v: %v", groups, err)
+		}
+		defer func() { _ = response.Body.Close() }()
+		if response.TLS == nil {
+			t.Fatal("TLS client state is missing")
+		}
+		if response.TLS.CurveID != want {
+			t.Fatalf("negotiated curve group = %v, want %v", response.TLS.CurveID, want)
+		}
+	}
+	checkGroup([]tls.CurveID{tls.X25519MLKEM768}, tls.X25519MLKEM768)
+	checkGroup([]tls.CurveID{tls.X25519}, tls.X25519)
 }
 
 func TestServeBothTimeoutReloadKeepsListenersAvailable(t *testing.T) {

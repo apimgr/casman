@@ -294,6 +294,8 @@ func (h *Handlers) ConfigureOperatorToken(token string) {
 // RequireOperatorToken protects diagnostics that must never accept owner credentials.
 func (h *Handlers) RequireOperatorToken(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		started := time.Now()
+		defer padAuthenticationResponse(started)
 		token, status := h.tokenFromBearerUnrecorded(r)
 		if status == http.StatusUnauthorized {
 			w.Header().Set("WWW-Authenticate", `Bearer realm="casman"`)
@@ -1237,8 +1239,9 @@ func (h *Handlers) buildHealthResponse(language ...string) model.HealthResponse 
 	}
 	// Get stats from database
 	var stats model.Stats
+	var statsErr error
 	if h.Database() != nil {
-		stats, _ = h.Database().GetStats()
+		stats, statsErr = h.Database().GetStats()
 	}
 
 	// Check components
@@ -1269,7 +1272,6 @@ func (h *Handlers) buildHealthResponse(language ...string) model.HealthResponse 
 			databaseFallback = database.RemoteOffline() && database.HasUsableCache()
 			databaseFeature = &model.DatabaseFeatureInfo{Fallback: databaseFallback}
 		}
-		_, statsErr := h.Database().GetStats()
 		reason := h.Database().MaintenanceReason()
 		if databaseFallback {
 			dbStatus = "degraded"
@@ -2913,7 +2915,7 @@ const sitemapURLLimit = 50000
 
 // SitemapChunk serves one numbered sitemap file for large catalogs.
 func (h *Handlers) SitemapChunk(w http.ResponseWriter, r *http.Request) {
-	chunk, err := strconv.Atoi(chi.URLParam(r, "chunk"))
+	chunk, err := strconv.Atoi(chi.URLParam(r, "n"))
 	pages := h.sitemapPaths(r)
 	chunkCount := (len(pages) + sitemapURLLimit - 1) / sitemapURLLimit
 	if err != nil || chunk < 1 || chunk > chunkCount {

@@ -352,7 +352,11 @@ func (h *Handlers) linkedTokenAction(w http.ResponseWriter, r *http.Request, act
 			h.tokenActionError(w, r, web, statusForTokenError(err), tokenErrorMessage(err))
 			return
 		}
-		updated, _ := h.ownerTokenByID(primary.OwnerID, token.ID)
+		updated := token
+		if name != "" {
+			updated.Name = name
+		}
+		updated.ExpiresAt = expires
 		if web {
 			redirectTokenNotice(w, r, h.ConfigSnapshot(), "token-"+token.ID, "renamed")
 			return

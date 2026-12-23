@@ -1,0 +1,783 @@
+"""GraphQL object containing AppDataInfo data."""
+type AppDataInfo {
+  """Value returned by the manPages field."""
+  manPages: Int!
+  """Value returned by the platforms field."""
+  platforms: Int!
+  """Value returned by the searchHits24h field."""
+  searchHits24h: Int!
+  """Value returned by the sections field."""
+  sections: Int!
+}
+
+"""GraphQL object containing AproposResponse data."""
+type AproposResponse {
+  """Value returned by the query field."""
+  query: String!
+  """Value returned by the results field."""
+  results: [ManPageSummary!]!
+}
+
+"""GraphQL object containing AutodiscoverData data."""
+type AutodiscoverData {
+  """Value returned by the api field."""
+  api: ServiceVersion!
+  """Value returned by the cliMinVersion field."""
+  cliMinVersion: String
+  """Value returned by the cliVersions field."""
+  cliVersions: [MapEntryCLIReleaseDescriptor!]!
+  """Value returned by the i2p field."""
+  i2p: String
+  """Value returned by the name field."""
+  name: String!
+  """Value returned by the onion field."""
+  onion: String
+  """Value returned by the urls field."""
+  urls: [String!]!
+  """Value returned by the version field."""
+  version: String!
+}
+
+"""GraphQL object containing BrowseResponse data."""
+type BrowseResponse {
+  """Value returned by the hasMore field."""
+  hasMore: Boolean!
+  """Value returned by the limit field."""
+  limit: Int!
+  """Value returned by the page field."""
+  page: Int!
+  """Value returned by the pages field."""
+  pages: [ManPageSummary!]!
+  """Value returned by the platform field."""
+  platform: String
+  """Value returned by the platforms field."""
+  platforms: [Platform!]!
+  """Value returned by the section field."""
+  section: String
+  """Value returned by the sections field."""
+  sections: [Section!]!
+  """Value returned by the total field."""
+  total: Int!
+}
+
+"""GraphQL object containing BuildInfo data."""
+type BuildInfo {
+  """Value returned by the commit field."""
+  commit: String!
+  """Value returned by the date field."""
+  date: String!
+}
+
+"""GraphQL object containing CLIReleaseDescriptor data."""
+type CLIReleaseDescriptor {
+  """Value returned by the sha256 field."""
+  sha256: String!
+  """Value returned by the version field."""
+  version: String!
+}
+
+"""GraphQL object containing CacheFeatureInfo data."""
+type CacheFeatureInfo {
+  """Value returned by the fallback field."""
+  fallback: Boolean!
+}
+
+"""GraphQL object containing ClusterInfo data."""
+type ClusterInfo {
+  """Value returned by the enabled field."""
+  enabled: Boolean!
+  """Value returned by the nodeCount field."""
+  nodeCount: Int
+  """Value returned by the nodes field."""
+  nodes: [String!]
+  """Value returned by the primary field."""
+  primary: String
+  """Value returned by the role field."""
+  role: String
+  """Value returned by the status field."""
+  status: String
+}
+
+"""GraphQL object containing ComparePlatform data."""
+type ComparePlatform {
+  """Value returned by the available field."""
+  available: Boolean!
+  """Value returned by the contentHtml field."""
+  contentHtml: String
+  """Value returned by the options field."""
+  options: [String!]
+  """Value returned by the platform field."""
+  platform: String!
+  """Value returned by the synopsis field."""
+  synopsis: String!
+  """Value returned by the title field."""
+  title: String!
+}
+
+"""GraphQL object containing CompareResult data."""
+type CompareResult {
+  """Value returned by the name field."""
+  name: String!
+  """Value returned by the platforms field."""
+  platforms: [ComparePlatform!]!
+  """Value returned by the section field."""
+  section: String!
+}
+
+"""GraphQL object containing DPOContactResponse data."""
+type DPOContactResponse {
+  """Value returned by the email field."""
+  email: String!
+  """Value returned by the name field."""
+  name: String!
+  """Value returned by the privacyUrl field."""
+  privacyUrl: String
+}
+
+"""GraphQL object containing DatabaseFeatureInfo data."""
+type DatabaseFeatureInfo {
+  """Value returned by the fallback field."""
+  fallback: Boolean!
+}
+
+"""GraphQL object containing ExportFormat data."""
+type ExportFormat {
+  """Value returned by the contentType field."""
+  contentType: String!
+  """Value returned by the description field."""
+  description: String!
+  """Value returned by the extension field."""
+  extension: String!
+  """Value returned by the id field."""
+  id: String!
+  """Value returned by the name field."""
+  name: String!
+}
+
+"""GraphQL object containing ExportFormatsResponse data."""
+type ExportFormatsResponse {
+  """Value returned by the formats field."""
+  formats: [ExportFormat!]!
+}
+
+"""GraphQL object containing FeaturesInfo data."""
+type FeaturesInfo {
+  """Value returned by the cache field."""
+  cache: CacheFeatureInfo!
+  """Value returned by the database field."""
+  database: DatabaseFeatureInfo
+  """Value returned by the geoip field."""
+  geoip: String!
+  """Value returned by the i2p field."""
+  i2p: I2PInfo!
+  """Value returned by the tor field."""
+  tor: TorInfo!
+}
+
+"""GraphQL object containing FilterOption data."""
+type FilterOption {
+  """Value returned by the count field."""
+  count: Int!
+  """Value returned by the id field."""
+  id: String!
+}
+
+"""GraphQL object containing HealthCheckEntry data."""
+type HealthCheckEntry {
+  """Value returned by the message field."""
+  message: String!
+  """Value returned by the name field."""
+  name: String!
+  """Value returned by the status field."""
+  status: String!
+}
+
+"""GraphQL object containing HealthResponse data."""
+type HealthResponse {
+  """Value returned by the appData field."""
+  appData: AppDataInfo
+  """Value returned by the build field."""
+  build: BuildInfo!
+  """Value returned by the checks field."""
+  checks: [HealthCheckEntry!]!
+  """Value returned by the cluster field."""
+  cluster: ClusterInfo!
+  """Value returned by the features field."""
+  features: FeaturesInfo!
+  """Value returned by the goVersion field."""
+  goVersion: String!
+  """Value returned by the maintenance field."""
+  maintenance: MaintenanceInfo
+  """Value returned by the mode field."""
+  mode: String!
+  """Value returned by the pendingRestart field."""
+  pendingRestart: Boolean
+  """Value returned by the project field."""
+  project: ProjectInfo!
+  """Value returned by the restartReason field."""
+  restartReason: [String!]
+  """Value returned by the stats field."""
+  stats: [HealthStatEntry!]!
+  """Value returned by the status field."""
+  status: String!
+  """Value returned by the timestamp field."""
+  timestamp: String!
+  """Value returned by the uptime field."""
+  uptime: String!
+  """Value returned by the version field."""
+  version: String!
+}
+
+"""GraphQL object containing HealthStatEntry data."""
+type HealthStatEntry {
+  """Value returned by the name field."""
+  name: String!
+  """Value returned by the value field."""
+  value: Int64
+}
+
+"""GraphQL object containing HomepageAction data."""
+type HomepageAction {
+  """Value returned by the id field."""
+  id: String!
+  """Value returned by the label field."""
+  label: String!
+  """Value returned by the primary field."""
+  primary: Boolean!
+  """Value returned by the url field."""
+  url: String!
+}
+
+"""GraphQL object containing HomepageData data."""
+type HomepageData {
+  """Value returned by the actions field."""
+  actions: [HomepageAction!]!
+  """Value returned by the description field."""
+  description: String!
+  """Value returned by the sections field."""
+  sections: [HomepageSection!]!
+  """Value returned by the title field."""
+  title: String!
+}
+
+"""GraphQL object containing HomepageItem data."""
+type HomepageItem {
+  """Value returned by the description field."""
+  description: String!
+  """Value returned by the id field."""
+  id: String!
+  """Value returned by the label field."""
+  label: String!
+  """Value returned by the url field."""
+  url: String!
+}
+
+"""GraphQL object containing HomepageSection data."""
+type HomepageSection {
+  """Value returned by the component field."""
+  component: String
+  """Value returned by the description field."""
+  description: String!
+  """Value returned by the id field."""
+  id: String!
+  """Value returned by the items field."""
+  items: [HomepageItem!]
+  """Value returned by the title field."""
+  title: String!
+}
+
+"""GraphQL object containing I2PInfo data."""
+type I2PInfo {
+  """Value returned by the enabled field."""
+  enabled: Boolean!
+  """Value returned by the hostname field."""
+  hostname: String!
+  """Value returned by the provider field."""
+  provider: String!
+  """Value returned by the running field."""
+  running: Boolean!
+  """Value returned by the state field."""
+  state: String!
+  """Value returned by the status field."""
+  status: String!
+}
+
+"""Signed 64-bit integer serialized as a decimal string."""
+scalar Int64
+
+"""GraphQL object containing LanguageCoverage data."""
+type LanguageCoverage {
+  """Value returned by the code field."""
+  code: String!
+  """Value returned by the pageCount field."""
+  pageCount: Int!
+}
+
+"""GraphQL object containing MaintenanceInfo data."""
+type MaintenanceInfo {
+  """Value returned by the message field."""
+  message: String!
+  """Value returned by the reason field."""
+  reason: String!
+  """Value returned by the selfHealing field."""
+  selfHealing: SelfHealingInfo!
+  """Value returned by the since field."""
+  since: String!
+}
+
+"""GraphQL object containing ManPage data."""
+type ManPage {
+  """Value returned by the contentHtml field."""
+  contentHtml: String
+  """Value returned by the contentMarkdown field."""
+  contentMarkdown: String
+  """Value returned by the contentRaw field."""
+  contentRaw: String
+  """Value returned by the contentText field."""
+  contentText: String
+  """Value returned by the createdAt field."""
+  createdAt: String!
+  """Value returned by the description field."""
+  description: String
+  """Value returned by the distro field."""
+  distro: String
+  """Value returned by the id field."""
+  id: Int64!
+  """Value returned by the language field."""
+  language: String
+  """Value returned by the name field."""
+  name: String!
+  """Value returned by the platform field."""
+  platform: String!
+  """Value returned by the section field."""
+  section: String!
+  """Value returned by the seeAlso field."""
+  seeAlso: [SeeAlsoEntry!]
+  """Value returned by the sourceFormat field."""
+  sourceFormat: String!
+  """Value returned by the sourceId field."""
+  sourceId: String
+  """Value returned by the sourceLicense field."""
+  sourceLicense: String
+  """Value returned by the sourceLicenseBasis field."""
+  sourceLicenseBasis: String
+  """Value returned by the sourceLicenseUrl field."""
+  sourceLicenseUrl: String
+  """Value returned by the sourceModifications field."""
+  sourceModifications: String
+  """Value returned by the sourceNoticeId field."""
+  sourceNoticeId: String
+  """Value returned by the sourcePublisher field."""
+  sourcePublisher: String
+  """Value returned by the sourceRetrievedAt field."""
+  sourceRetrievedAt: String
+  """Value returned by the sourceRevision field."""
+  sourceRevision: String
+  """Value returned by the sourceUrl field."""
+  sourceUrl: String
+  """Value returned by the sourceVersion field."""
+  sourceVersion: String
+  """Value returned by the synopsis field."""
+  synopsis: String
+  """Value returned by the title field."""
+  title: String!
+  """Value returned by the updatedAt field."""
+  updatedAt: String!
+  """Value returned by the version field."""
+  version: String
+}
+
+"""GraphQL object containing ManPageSummary data."""
+type ManPageSummary {
+  """Value returned by the name field."""
+  name: String!
+  """Value returned by the platform field."""
+  platform: String!
+  """Value returned by the section field."""
+  section: String!
+  """Value returned by the title field."""
+  title: String!
+  """Value returned by the url field."""
+  url: String!
+}
+
+"""GraphQL object containing MapEntryCLIReleaseDescriptor data."""
+type MapEntryCLIReleaseDescriptor {
+  """Value returned by the key field."""
+  key: String!
+  """Value returned by the value field."""
+  value: CLIReleaseDescriptor
+}
+
+"""GraphQL object containing MapEntryint data."""
+type MapEntryint {
+  """Value returned by the key field."""
+  key: String!
+  """Value returned by the value field."""
+  value: Int
+}
+
+"""GraphQL object containing PGPOverview data."""
+type PGPOverview {
+  """Value returned by the available field."""
+  available: Boolean!
+  """Value returned by the fingerprint field."""
+  fingerprint: String
+  """Value returned by the url field."""
+  url: String
+}
+
+"""GraphQL object containing Platform data."""
+type Platform {
+  """Value returned by the count field."""
+  count: Int!
+  """Value returned by the description field."""
+  description: String!
+  """Value returned by the id field."""
+  id: String!
+  """Value returned by the name field."""
+  name: String!
+}
+
+"""GraphQL object containing ProjectInfo data."""
+type ProjectInfo {
+  """Value returned by the description field."""
+  description: String!
+  """Value returned by the name field."""
+  name: String!
+  """Value returned by the tagline field."""
+  tagline: String!
+}
+
+"""GraphQL object containing Query data."""
+type Query {
+  """Value returned by the apropos field."""
+  apropos(q: String!): AproposResponse
+  """Value returned by the autocomplete field."""
+  autocomplete(q: String!): SuggestionsResponse
+  """Value returned by the browse field."""
+  browse(page: Int): BrowseResponse
+  """Value returned by the browseOS field."""
+  browseOS(os: String!, page: Int): BrowseResponse
+  """Value returned by the browseSection field."""
+  browseSection(page: Int, section: String!): BrowseResponse
+  """Value returned by the compareName field."""
+  compareName(name: String!, section: String): CompareResult
+  """Value returned by the compareSectionName field."""
+  compareSectionName(name: String!, section: String!): CompareResult
+  """Value returned by the exportFormats field."""
+  exportFormats: ExportFormatsResponse
+  """Value returned by the get field."""
+  get: AutodiscoverData
+  """Value returned by the health field."""
+  health: HealthResponse
+  """Value returned by the homepage field."""
+  homepage: HomepageData
+  """Value returned by the languages field."""
+  languages: [LanguageCoverage!]
+  """Value returned by the manLangOsSectionName field."""
+  manLangOsSectionName(lang: String!, name: String!, os: String!, section: String!): ManPage
+  """Value returned by the manName field."""
+  manName(name: String!): ManPage
+  """Value returned by the manOsSectionName field."""
+  manOsSectionName(name: String!, os: String!, section: String!): ManPage
+  """Value returned by the manSectionName field."""
+  manSectionName(name: String!, section: String!): ManPage
+  """Value returned by the platforms field."""
+  platforms: [Platform!]
+  """Value returned by the popular field."""
+  popular: [ManPageSummary!]
+  """Value returned by the search field."""
+  search(limit: Int, page: Int, platform: String, q: String!, section: String): SearchResponse
+  """Value returned by the sections field."""
+  sections: [Section!]
+  """Value returned by the serverAbout field."""
+  serverAbout: ServerPageData
+  """Value returned by the serverDpo field."""
+  serverDpo: DPOContactResponse
+  """Value returned by the serverHelp field."""
+  serverHelp: ServerPageData
+  """Value returned by the serverHelpMcp field."""
+  serverHelpMcp: ServerPageData
+  """Value returned by the serverPrivacy field."""
+  serverPrivacy: ServerPageData
+  """Value returned by the serverSecurity field."""
+  serverSecurity: SecurityOverviewData
+  """Value returned by the serverSecurityPolicy field."""
+  serverSecurityPolicy: ServerPageData
+  """Value returned by the serverSecurityThanks field."""
+  serverSecurityThanks: Value
+  """Value returned by the serverTerms field."""
+  serverTerms: ServerPageData
+  """Value returned by the stats field."""
+  stats: Stats
+  """Value returned by the suggest field."""
+  suggest(q: String!): SuggestionsResponse
+  """Value returned by the tldrName field."""
+  tldrName(name: String!, section: String): TLDR
+  """Value returned by the whatisName field."""
+  whatisName(name: String!): [WhatisResult!]
+}
+
+"""GraphQL object containing SearchFilters data."""
+type SearchFilters {
+  """Value returned by the platforms field."""
+  platforms: [FilterOption!]!
+  """Value returned by the sections field."""
+  sections: [FilterOption!]!
+}
+
+"""GraphQL object containing SearchResponse data."""
+type SearchResponse {
+  """Value returned by the filters field."""
+  filters: SearchFilters
+  """Value returned by the limit field."""
+  limit: Int!
+  """Value returned by the page field."""
+  page: Int!
+  """Value returned by the query field."""
+  query: String!
+  """Value returned by the results field."""
+  results: [SearchResult!]!
+  """Value returned by the suggestions field."""
+  suggestions: [String!]
+  """Value returned by the total field."""
+  total: Int!
+}
+
+"""GraphQL object containing SearchResult data."""
+type SearchResult {
+  """Value returned by the distro field."""
+  distro: String
+  """Value returned by the name field."""
+  name: String!
+  """Value returned by the platform field."""
+  platform: String!
+  """Value returned by the score field."""
+  score: Float!
+  """Value returned by the section field."""
+  section: String!
+  """Value returned by the snippet field."""
+  snippet: String
+  """Value returned by the title field."""
+  title: String!
+  """Value returned by the url field."""
+  url: String!
+}
+
+"""GraphQL object containing Section data."""
+type Section {
+  """Value returned by the count field."""
+  count: Int!
+  """Value returned by the description field."""
+  description: String!
+  """Value returned by the id field."""
+  id: String!
+  """Value returned by the name field."""
+  name: String!
+}
+
+"""GraphQL object containing SecurityContact data."""
+type SecurityContact {
+  """Value returned by the type field."""
+  type: String!
+  """Value returned by the value field."""
+  value: String!
+}
+
+"""GraphQL object containing SecurityOverviewData data."""
+type SecurityOverviewData {
+  """Value returned by the contacts field."""
+  contacts: [SecurityContact!]!
+  """Value returned by the expires field."""
+  expires: String!
+  """Value returned by the pgp field."""
+  pgp: PGPOverview!
+  """Value returned by the policyUrl field."""
+  policyUrl: String!
+  """Value returned by the reportUrl field."""
+  reportUrl: String
+  """Value returned by the thanksUrl field."""
+  thanksUrl: String!
+}
+
+"""GraphQL object containing SecurityThanksEntry data."""
+type SecurityThanksEntry {
+  """Value returned by the credit field."""
+  credit: String!
+  """Value returned by the date field."""
+  date: String!
+  """Value returned by the severity field."""
+  severity: String!
+}
+
+"""GraphQL object containing SeeAlsoEntry data."""
+type SeeAlsoEntry {
+  """Value returned by the name field."""
+  name: String!
+  """Value returned by the section field."""
+  section: String!
+  """Value returned by the url field."""
+  url: String!
+}
+
+"""GraphQL object containing SelfHealingInfo data."""
+type SelfHealingInfo {
+  """Value returned by the attempts field."""
+  attempts: Int!
+  """Value returned by the enabled field."""
+  enabled: Boolean!
+  """Value returned by the exhausted field."""
+  exhausted: Boolean!
+  """Value returned by the lastAttempt field."""
+  lastAttempt: String
+  """Value returned by the nextAttempt field."""
+  nextAttempt: String
+}
+
+"""GraphQL object containing ServerHubPage data."""
+type ServerHubPage {
+  """Value returned by the description field."""
+  description: String!
+  """Value returned by the order field."""
+  order: Int!
+  """Value returned by the path field."""
+  path: String!
+  """Value returned by the title field."""
+  title: String!
+}
+
+"""GraphQL object containing ServerPageData data."""
+type ServerPageData {
+  """Value returned by the content field."""
+  content: String!
+  """Value returned by the format field."""
+  format: String!
+  """Value returned by the heading field."""
+  heading: String!
+  """Value returned by the intro field."""
+  intro: String!
+  """Value returned by the pages field."""
+  pages: [ServerHubPage!]
+  """Value returned by the policy field."""
+  policy: String
+  """Value returned by the sections field."""
+  sections: [ServerPageSection!]!
+  """Value returned by the title field."""
+  title: String!
+  """Value returned by the version field."""
+  version: String!
+}
+
+"""GraphQL object containing ServerPageLink data."""
+type ServerPageLink {
+  """Value returned by the label field."""
+  label: String!
+  """Value returned by the url field."""
+  url: String!
+}
+
+"""GraphQL object containing ServerPageSection data."""
+type ServerPageSection {
+  """Value returned by the body field."""
+  body: String!
+  """Value returned by the heading field."""
+  heading: String!
+  """Value returned by the links field."""
+  links: [ServerPageLink!]
+}
+
+"""GraphQL object containing ServiceVersion data."""
+type ServiceVersion {
+  """Value returned by the currentVersion field."""
+  currentVersion: String!
+}
+
+"""GraphQL object containing Stats data."""
+type Stats {
+  """Value returned by the byPlatform field."""
+  byPlatform: [MapEntryint!]!
+  """Value returned by the bySection field."""
+  bySection: [MapEntryint!]!
+  """Value returned by the lastUpdated field."""
+  lastUpdated: String!
+  """Value returned by the totalLanguages field."""
+  totalLanguages: Int!
+  """Value returned by the totalPages field."""
+  totalPages: Int!
+  """Value returned by the totalPlatforms field."""
+  totalPlatforms: Int!
+  """Value returned by the totalSections field."""
+  totalSections: Int!
+}
+
+"""GraphQL object containing SuggestionsResponse data."""
+type SuggestionsResponse {
+  """Value returned by the suggestions field."""
+  suggestions: [ManPageSummary!]!
+}
+
+"""GraphQL object containing TLDR data."""
+type TLDR {
+  """Value returned by the commonExamples field."""
+  commonExamples: [TLDRExample!]!
+  """Value returned by the generatedAt field."""
+  generatedAt: String!
+  """Value returned by the keyOptions field."""
+  keyOptions: [TLDROption!]!
+  """Value returned by the name field."""
+  name: String!
+  """Value returned by the oneLiner field."""
+  oneLiner: String!
+  """Value returned by the section field."""
+  section: String!
+  """Value returned by the source field."""
+  source: String!
+}
+
+"""GraphQL object containing TLDRExample data."""
+type TLDRExample {
+  """Value returned by the cmd field."""
+  cmd: String!
+  """Value returned by the desc field."""
+  desc: String!
+}
+
+"""GraphQL object containing TLDROption data."""
+type TLDROption {
+  """Value returned by the desc field."""
+  desc: String!
+  """Value returned by the flag field."""
+  flag: String!
+}
+
+"""GraphQL object containing TorInfo data."""
+type TorInfo {
+  """Value returned by the enabled field."""
+  enabled: Boolean!
+  """Value returned by the hostname field."""
+  hostname: String!
+  """Value returned by the running field."""
+  running: Boolean!
+  """Value returned by the status field."""
+  status: String!
+}
+
+"""GraphQL object containing Value data."""
+type Value {
+  """Value returned by the entries field."""
+  entries: [SecurityThanksEntry!]!
+}
+
+"""GraphQL object containing WhatisResult data."""
+type WhatisResult {
+  """Value returned by the name field."""
+  name: String!
+  """Value returned by the platform field."""
+  platform: String!
+  """Value returned by the section field."""
+  section: String!
+  """Value returned by the title field."""
+  title: String!
+}
+

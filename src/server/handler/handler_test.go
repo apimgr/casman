@@ -1060,7 +1060,7 @@ func TestHome_NilDB(t *testing.T) {
 	textRequest.Header.Set("Accept-Language", "es")
 	textResponse := httptest.NewRecorder()
 	h.Home(textResponse, textRequest)
-	if textResponse.Code != http.StatusOK || !strings.Contains(textResponse.Body.String(), "casman") || strings.Contains(textResponse.Body.String(), "Páginas:") || strings.Contains(textResponse.Body.String(), "Pages:") {
+	if textResponse.Code != http.StatusOK || !strings.Contains(textResponse.Body.String(), i18n.Translate("es", "homepage.title")) || strings.Contains(textResponse.Body.String(), "Páginas:") || strings.Contains(textResponse.Body.String(), "Pages:") {
 		t.Fatalf("Spanish plain-text homepage = %d %q", textResponse.Code, textResponse.Body.String())
 	}
 }
@@ -1904,7 +1904,7 @@ func TestLargeSitemapIndexChunksAndHeadRequests(t *testing.T) {
 	}
 	withChunk := func(request *http.Request, chunk string) *http.Request {
 		routeContext := chi.NewRouteContext()
-		routeContext.URLParams.Add("chunk", chunk)
+		routeContext.URLParams.Add("n", chunk)
 		return request.WithContext(context.WithValue(request.Context(), chi.RouteCtxKey, routeContext))
 	}
 

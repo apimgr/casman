@@ -22,6 +22,14 @@ import (
 	"github.com/apimgr/casman/src/server/template"
 )
 
+const authenticationResponseFloor = 100 * time.Millisecond
+
+func padAuthenticationResponse(started time.Time) {
+	if remaining := authenticationResponseFloor - time.Since(started); remaining > 0 {
+		time.Sleep(remaining)
+	}
+}
+
 const (
 	OwnerTokenCookieName     = "casman_owner_token_htozfnmg"
 	ownerTokenViewCookieName = "casman_token_view"
@@ -164,6 +172,8 @@ func (h *Handlers) OwnerTokens(w http.ResponseWriter, r *http.Request) {
 
 // RestoreOwnerToken attaches a valid primary token to this browser.
 func (h *Handlers) RestoreOwnerToken(w http.ResponseWriter, r *http.Request) {
+	started := time.Now()
+	defer padAuthenticationResponse(started)
 	w.Header().Set("Cache-Control", "no-store")
 	if err := r.ParseForm(); err != nil {
 		h.redirect(w, r, "/server/preferences/tokens?notice=invalid_restore", http.StatusSeeOther)
@@ -287,6 +297,8 @@ func (h *Handlers) openOwnerToken(token store.APIToken) (string, error) {
 }
 
 func (h *Handlers) primaryFromCookie(w http.ResponseWriter, r *http.Request) (*store.APIToken, bool) {
+	started := time.Now()
+	defer padAuthenticationResponse(started)
 	cookie, err := r.Cookie(h.ownerTokenCookie)
 	if err != nil || h.Database() == nil {
 		return nil, false
@@ -349,6 +361,7 @@ func (h *Handlers) primaryFromBearer(r *http.Request) (*store.APIToken, int) {
 }
 
 func (h *Handlers) tokenFromBearer(r *http.Request) (*store.APIToken, int) {
+	started := time.Now()
 	token, status := h.tokenFromBearerUnrecorded(r)
 	method := "api_token"
 	if strings.HasPrefix(bearerToken(r.Header.Get("Authorization")), "own_") {
@@ -362,6 +375,7 @@ func (h *Handlers) tokenFromBearer(r *http.Request) (*store.APIToken, int) {
 		}
 	}
 	h.recordAuthAttempt(method, outcome)
+	padAuthenticationResponse(started)
 	return token, status
 }
 
@@ -504,6 +518,8 @@ func tokenJSON(token store.APIToken, now time.Time) map[string]interface{} {
 }
 
 func (h *Handlers) issueOwnerToken(w http.ResponseWriter, r *http.Request, api bool) {
+	started := time.Now()
+	defer padAuthenticationResponse(started)
 	w.Header().Set("Cache-Control", "no-store")
 	if h.Database() == nil || h.ownerTokenVault == nil || h.ownerTokenCookieAge <= 0 {
 		h.apiError(w, r, http.StatusServiceUnavailable, "SERVICE_UNAVAILABLE")

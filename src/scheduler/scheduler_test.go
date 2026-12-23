@@ -3,6 +3,7 @@ package scheduler
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 )
@@ -230,6 +231,24 @@ func TestRunTask_SuccessUpdatesState(t *testing.T) {
 	}
 	if task.Running {
 		t.Error("Running should be false after completion")
+	}
+}
+
+func TestRunTask_PanicIsFailedAndDoesNotAffectLaterTasks(t *testing.T) {
+	s := New("UTC")
+	s.ctx, s.cancel = context.WithCancel(context.Background())
+	defer s.cancel()
+	panicking := &Task{ID: "panic", Name: "panic", Schedule: "@hourly", Func: func(context.Context) error {
+		panic("task failure")
+	}}
+	s.runTask(panicking, false)
+	if panicking.LastStatus != StatusFailed || !strings.Contains(panicking.LastError, "scheduled task panicked") || panicking.Running {
+		t.Fatalf("panic task state = status %q, error %q, running %t", panicking.LastStatus, panicking.LastError, panicking.Running)
+	}
+	completed := &Task{ID: "healthy", Name: "healthy", Schedule: "@hourly", Func: func(context.Context) error { return nil }}
+	s.runTask(completed, false)
+	if completed.LastStatus != StatusSuccess || completed.RunCount != 1 {
+		t.Fatalf("later task state = status %q, runs %d; want success and one run", completed.LastStatus, completed.RunCount)
 	}
 }
 

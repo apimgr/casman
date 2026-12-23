@@ -39,7 +39,7 @@ mkdir -p "$RUNS_DIR" "$GO_CACHE" "$GO_BUILD"
 chmod 0700 "$PROJECT_TMP_DIR" "$PROJECT_TMP_DIR/go" "$RUNS_DIR" "$GO_CACHE" "$GO_BUILD"
 TEMP_DIR=$(mktemp -d "$RUNS_DIR/${PROJECT_NAME}-e2e-XXXXXX")
 chmod 0700 "$TEMP_DIR"
-NETWORK=$PROJECT_NAME-e2e-$RANDOM_SUFFIX
+NETWORK=$PROJECT_NAME-$RANDOM_SUFFIX
 NETWORK_SUBNET=${CASMAN_E2E_NETWORK_SUBNET:-10.250.0.0/24}
 APP_CONTAINER=$PROJECT_NAME-$APP_SUFFIX
 BROWSER_CONTAINER=$PROJECT_NAME-$BROWSER_SUFFIX
@@ -87,6 +87,7 @@ docker pull "$CASMAN_CHROME_IMAGE"
 docker network create --subnet "$NETWORK_SUBNET" "$NETWORK" >/dev/null
 docker run --detach --rm \
   --name "$BROWSER_CONTAINER" \
+  --memory=2g --cpus=2 --cpu-shares=256 \
   --network "$NETWORK" \
   --shm-size 2g \
   "$CASMAN_CHROME_IMAGE" \
@@ -100,6 +101,7 @@ BROWSER_IP=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}
 # shellcheck disable=SC2016
 APP_BUILD_COMMAND=(docker run --rm
   --name "$BUILD_CONTAINER"
+  --memory=8g --cpus=2 --cpu-shares=256
   --network "container:$BROWSER_CONTAINER"
   -v "$PROJECT_DIR:/app:ro"
   -v "$TEMP_DIR:$CONTAINER_TEMP_DIR"
@@ -127,6 +129,8 @@ APP_BUILD_COMMAND=(docker run --rm
 
 APP_TEST_COMMAND=(docker run --rm
   --name "$APP_CONTAINER"
+  --memory=4g --cpus=2 --cpu-shares=256
+  --memory=4g --cpus=2 --cpu-shares=256
   --network "container:$BROWSER_CONTAINER"
   -v "$PROJECT_DIR:/app:ro"
   -v "$TEMP_DIR:$CONTAINER_TEMP_DIR"

@@ -4255,7 +4255,7 @@
     }
   },
   "homepage": {
-    "title": "{project_name}",
+    "title": "البحث في صفحات الدليل",
     "description": "تصفّح وابحث في فهرس صفحات دليل يونكس.",
     "sections": {
       "search": {
@@ -4275,7 +4275,8 @@
     "type_description": "كائن GraphQL يحتوي على بيانات {type}.",
     "field_description": "القيمة التي يعيدها الحقل {field}.",
     "argument_description": "قيمة الإدخال المقدمة للوسيطة {argument}.",
-    "json_description": "كائن JSON لبيانات استجابة API المرنة."
+    "int64_description": "عدد صحيح موقّع من 64 بت متسلسل كسلسلة عشرية.",
+    "uint64_description": "عدد صحيح غير موقّع من 64 بت متسلسل كسلسلة عشرية."
   },
   "export": {
     "section_title": "القسم {section}",

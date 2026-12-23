@@ -27,6 +27,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/apimgr/casman/src/common/httputil"
@@ -210,7 +211,7 @@ func BlocklistMiddleware(manager *blocklist.Manager, configProvider func() *conf
 				matched, _ = manager.MatchIP(ip)
 			}
 			if matched == "" {
-				for _, value := range requestDomainTargets(r, cfg.Server.Limits.MaxBodySizeBytes()) {
+				for _, value := range requestDomainTargets(r, cfg.Limit.MaxBodySizeBytes()) {
 					if matched, _ = manager.MatchDomain(value); matched != "" {
 						break
 					}
@@ -437,6 +438,30 @@ func MaxBodySizeMiddlewareProvider(maxBytes func() int64) func(http.Handler) htt
 				return
 			}
 			r.Body = http.MaxBytesReader(w, r.Body, limit)
+			next.ServeHTTP(w, r)
+		})
+	}
+}
+
+// MaxActiveRequestsMiddlewareProvider rejects work immediately at the current
+// configured concurrency ceiling, without adding a waiting queue.
+func MaxActiveRequestsMiddlewareProvider(maxRequests func() int) func(http.Handler) http.Handler {
+	var active atomic.Int64
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			limit := 32
+			if maxRequests != nil {
+				if configured := maxRequests(); configured > 0 {
+					limit = configured
+				}
+			}
+			if active.Add(1) > int64(limit) {
+				active.Add(-1)
+				w.Header().Set("Retry-After", "1")
+				writeRequestError(w, r, http.StatusServiceUnavailable, "SERVICE_UNAVAILABLE", "The server is handling its maximum number of active requests.")
+				return
+			}
+			defer active.Add(-1)
 			next.ServeHTTP(w, r)
 		})
 	}
@@ -1308,7 +1333,7 @@ func CORSMiddlewareWithConfigProvider(next http.Handler, configProvider func() *
 					w.Header().Set("Access-Control-Allow-Credentials", "true")
 				}
 			}
-			w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
+			w.Header().Set("Access-Control-Allow-Methods", "GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS")
 			w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Accept, X-Requested-With, Authorization, X-CSRF-Token, X-XSRF-Token, MCP-Protocol-Version, Mcp-Method, Mcp-Name")
 			w.Header().Set("Access-Control-Max-Age", strconv.Itoa(maxAge))
 		}
@@ -2377,7 +2402,7 @@ func writeRequestError(w http.ResponseWriter, r *http.Request, status int, code,
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		w.WriteHeader(status)
 		_ = json.NewEncoder(w).Encode(map[string]any{
-			"errors": []map[string]any{{"message": message, "extensions": map[string]string{"code": code}}},
+			"errors": []map[string]any{{"message": message, "extensions": map[string]any{"code": code, "status": status}}},
 		})
 		return
 	}

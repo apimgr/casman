@@ -17,6 +17,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"net/url"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -1670,7 +1671,7 @@ func (s *Server) applyACMEConfig(cfg *config.Config) error {
 func hasHTTPTimeoutChange(keys []string) bool {
 	for _, key := range keys {
 		switch key {
-		case "server.limits.read_timeout", "server.limits.write_timeout", "server.limits.idle_timeout":
+		case "limit.max_body_size", "limit.max_active_requests", "limit.read_timeout", "limit.write_timeout", "limit.idle_timeout":
 			return true
 		}
 	}
@@ -1696,7 +1697,7 @@ func httpTimeoutsForConfig(cfg *config.Config) ssl.HTTPTimeouts {
 	if cfg == nil {
 		return timeouts
 	}
-	limits := cfg.Server.Limits
+	limits := cfg.Limit
 	if value, err := time.ParseDuration(limits.ReadTimeout); err == nil && value > 0 {
 		timeouts.Read = value
 	}
@@ -3276,7 +3277,10 @@ func (s *Server) setupRouter() *chi.Mux {
 	r.Use(SecFetchValidationMiddleware(h.ConfigSnapshot, s.logSecurityEvent))
 	r.Use(PathSecurityMiddleware)
 	r.Use(MaxBodySizeMiddlewareProvider(func() int64 {
-		return h.ConfigSnapshot().Server.Limits.MaxBodySizeBytes()
+		return h.ConfigSnapshot().Limit.MaxBodySizeBytes()
+	}))
+	r.Use(MaxActiveRequestsMiddlewareProvider(func() int {
+		return h.ConfigSnapshot().Limit.ActiveRequestLimit()
 	}))
 	r.Use(RobotsDirectiveMiddlewareWithConfigProvider(func() bool { return h.ConfigSnapshot().Server.SEO.NoIndex }, h.ConfigSnapshot))
 	r.Use(ContentNegotiationMiddlewareWithRegistry(s.swagger.Registry()))
@@ -3517,37 +3521,88 @@ func (s *Server) setupRouter() *chi.Mux {
 	r.Head("/apropos", h.Apropos)
 
 	apiPrefix := "/api/" + serverAPIVersion(s.cfg)
+	graphQLArgumentName := func(name string) string {
+		if name == "" {
+			return name
+		}
+		return strings.ToLower(name[:1]) + name[1:]
+	}
 	serveOpenAPISpec := func(w http.ResponseWriter, r *http.Request) {
 		request := r.WithContext(i18n.WithRequestLanguage(r.Context(), h.LanguageForRequest(r)))
 		s.swagger.ServeSpecAt(w, request, h.BaseURL(r))
 	}
 	serveGraphQL := func(w http.ResponseWriter, r *http.Request) {
-		ctx := graphql.WithBaseURL(r.Context(), h.BaseURL(r))
+		ctx := r.Context()
 		language := h.LanguageForRequest(r)
 		ctx = i18n.WithRequestLanguage(ctx, language)
-		ctx = graphql.WithPageConfig(ctx, s.cfg, language)
 		for _, contract := range s.swagger.Registry().Routes() {
 			if contract.GraphQLField == "" || contract.Method != http.MethodGet || !strings.HasPrefix(contract.Path, apiPrefix) {
+				continue
+			}
+			if contract.GraphQLField == "health" && contract.Path != apiPrefix+"/server/healthz" {
 				continue
 			}
 			contract := contract
 			ctx = graphql.WithPublicReadResolver(ctx, contract.GraphQLField, func(request *http.Request) (interface{}, error) {
 				requestCopy := request.Clone(request.Context())
+				requestCopy = requestCopy.WithContext(context.WithValue(requestCopy.Context(), chi.RouteCtxKey, chi.NewRouteContext()))
 				urlCopy := *request.URL
-				urlCopy.Path = contract.Path
-				urlCopy.RawPath = ""
+				graphqlArgs := request.URL.Query()
+				path := contract.Path
+				rawPath := contract.Path
+				for name := range contract.PathParams {
+					value := graphqlArgs.Get(graphQLArgumentName(name))
+					if value == "" {
+						return nil, graphql.NewResolverError("A required path argument is missing.", "BAD_REQUEST", http.StatusBadRequest)
+					}
+					placeholder := "{" + name + "}"
+					path = strings.ReplaceAll(path, placeholder, value)
+					rawPath = strings.ReplaceAll(rawPath, placeholder, url.PathEscape(value))
+				}
+				query := url.Values{}
+				for _, parameter := range contract.Parameters {
+					if parameter.In != "query" {
+						continue
+					}
+					value, exists := graphqlArgs[graphQLArgumentName(parameter.Name)]
+					if exists {
+						query[parameter.Name] = append([]string(nil), value...)
+					}
+				}
+				urlCopy.Path = path
+				urlCopy.RawPath = rawPath
+				urlCopy.RawQuery = query.Encode()
 				requestCopy.URL = &urlCopy
 				requestCopy.Method = http.MethodGet
-				requestCopy.RequestURI = urlCopy.RequestURI()
+				requestCopy.RequestURI = urlCopy.EscapedPath()
+				if urlCopy.RawQuery != "" {
+					requestCopy.RequestURI += "?" + urlCopy.RawQuery
+				}
 				requestCopy.Header.Set("Accept", "application/json")
 				response := httptest.NewRecorder()
 				s.router.ServeHTTP(response, requestCopy)
 				var value interface{}
 				if err := json.Unmarshal(response.Body.Bytes(), &value); err != nil {
-					return nil, fmt.Errorf("decode public API field %s: %w", contract.GraphQLField, err)
+					return nil, graphql.NewResolverError("The public API field could not be loaded.", "INTERNAL_SERVER_ERROR", http.StatusInternalServerError)
 				}
 				if response.Code >= http.StatusBadRequest {
-					return nil, fmt.Errorf("public API field %s returned HTTP %d", contract.GraphQLField, response.Code)
+					apiError, ok := value.(map[string]interface{})
+					code, _ := apiError["error"].(string)
+					message, _ := apiError["message"].(string)
+					if message == "" {
+						message = "The public API field could not be loaded."
+					}
+					if !ok || code == "" {
+						code = "INTERNAL_SERVER_ERROR"
+					}
+					return nil, graphql.NewResolverError(message, code, response.Code)
+				}
+				if envelope, ok := value.(map[string]interface{}); ok {
+					if success, isSuccess := envelope["ok"].(bool); isSuccess && success {
+						if data, exists := envelope["data"]; exists {
+							return data, nil
+						}
+					}
 				}
 				return value, nil
 			})
@@ -3621,7 +3676,9 @@ func (s *Server) setupRouter() *chi.Mux {
 
 	// Bulk export per IDEA.md "Export (PDF/EPUB)"
 	r.Get("/export/section/{section}", h.ExportSection)
+	r.Head("/export/section/{section}", h.ExportSection)
 	r.Get("/export/platform/{platform}", h.ExportPlatform)
+	r.Head("/export/platform/{platform}", h.ExportPlatform)
 
 	// Feeds
 	r.Get("/feed.xml", h.Feed)
@@ -3640,8 +3697,8 @@ func (s *Server) setupRouter() *chi.Mux {
 	// SEO
 	r.Get("/sitemap.xml", h.Sitemap)
 	r.Head("/sitemap.xml", h.Sitemap)
-	r.Get("/sitemap-{chunk}.xml", h.SitemapChunk)
-	r.Head("/sitemap-{chunk}.xml", h.SitemapChunk)
+	r.Get("/sitemap-{n}.xml", h.SitemapChunk)
+	r.Head("/sitemap-{n}.xml", h.SitemapChunk)
 	r.Get("/sitemap-pages.xml", h.SitemapPages)
 	r.Head("/sitemap-pages.xml", h.SitemapPages)
 	r.Get("/sitemap-sections.xml", h.SitemapSections)
@@ -3675,6 +3732,7 @@ func (s *Server) setupRouter() *chi.Mux {
 
 	// Favicon per AI.md PART 16
 	r.Get("/favicon.ico", h.Favicon)
+	r.Head("/favicon.ico", h.Favicon)
 	r.Get("/branding/logo", h.BrandLogo)
 	r.Head("/branding/logo", h.BrandLogo)
 	r.Get("/branding/favicon", h.BrandFavicon)

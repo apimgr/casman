@@ -422,11 +422,8 @@ func configChangeClass(key string) string {
 	if key == "server.port" || key == "server.address" || key == "server.daemonize" || key == "server.pid" || key == "server.healthz.root.enabled" || strings.HasPrefix(key, "db.") || strings.HasPrefix(key, "server.ssl.") && !strings.HasPrefix(key, "server.ssl.letsencrypt.") {
 		return "restart"
 	}
-	if key == "server.limits.read_timeout" || key == "server.limits.write_timeout" || key == "server.limits.idle_timeout" || strings.HasPrefix(key, "server.tor.") || strings.HasPrefix(key, "server.i2p.") {
+	if strings.HasPrefix(key, "limit.") || strings.HasPrefix(key, "server.tor.") || strings.HasPrefix(key, "server.i2p.") {
 		return "graceful"
-	}
-	if key == "server.limits.max_body_size" {
-		return "hot"
 	}
 	if key == "server.baseurl" || key == "server.logs.level" || strings.HasPrefix(key, "server.ssl.letsencrypt.") {
 		return "hot"

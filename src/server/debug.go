@@ -27,7 +27,6 @@ func (s *Server) registerDebugRoutes(r chi.Router) {
 		debug.Use(s.handlers.RequireOperatorToken)
 		if s.cfg.Server.Debug.PProf {
 			debug.HandleFunc("/pprof", httpPprof.Index)
-			debug.HandleFunc("/pprof/", httpPprof.Index)
 			debug.HandleFunc("/pprof/cmdline", debugCmdline)
 			debug.HandleFunc("/pprof/profile", httpPprof.Profile)
 			debug.HandleFunc("/pprof/symbol", httpPprof.Symbol)

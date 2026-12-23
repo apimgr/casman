@@ -744,7 +744,7 @@ func (m *Metrics) RecordHTTPRequest(method, path string, status int, duration ti
 	method = normalizeMethod(method)
 	// Normalize path to reduce cardinality
 	normalizedPath := normalizePath(path)
-	if status >= http.StatusOK && status < http.StatusMultipleChoices && (strings.HasPrefix(path, "/api/v1/man/") || strings.HasPrefix(path, "/api/man/")) {
+	if status >= http.StatusOK && status < http.StatusMultipleChoices && isManPageAPIPath(path) {
 		m.manPageAPIRequestsTotal.Inc()
 	}
 
@@ -752,6 +752,11 @@ func (m *Metrics) RecordHTTPRequest(method, path string, status int, duration ti
 	m.httpRequestDuration.WithLabelValues(method, normalizedPath).Observe(duration.Seconds())
 	m.httpRequestSize.WithLabelValues(method, normalizedPath).Observe(float64(reqSize))
 	m.httpResponseSize.WithLabelValues(method, normalizedPath).Observe(float64(respSize))
+}
+
+func isManPageAPIPath(path string) bool {
+	parts := strings.Split(strings.Trim(path, "/"), "/")
+	return len(parts) >= 4 && parts[0] == "api" && parts[1] != "" && parts[2] == "man"
 }
 
 func normalizeMethod(method string) string {

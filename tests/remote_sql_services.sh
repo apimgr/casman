@@ -31,11 +31,11 @@ case "$ACTION" in
       PROJECT_NAME=${PROJECT_NAME%.git}
     fi
     printf -v suffix '%04x%04x' "$RANDOM" "$RANDOM"
-    SQL_TEST_NETWORK=$PROJECT_NAME-sql-$suffix
-    SQL_TEST_POSTGRES_CONTAINER=$PROJECT_NAME-postgres-$suffix
-    SQL_TEST_MYSQL_CONTAINER=$PROJECT_NAME-mysql-$suffix
-    SQL_TEST_MSSQL_CONTAINER=$PROJECT_NAME-mssql-$suffix
-    SQL_TEST_SQLD_CONTAINER=$PROJECT_NAME-sqld-$suffix
+    SQL_TEST_NETWORK=$PROJECT_NAME-$suffix
+    SQL_TEST_POSTGRES_CONTAINER=$PROJECT_NAME-$(printf '%04x%04x' "$RANDOM" "$RANDOM")
+    SQL_TEST_MYSQL_CONTAINER=$PROJECT_NAME-$(printf '%04x%04x' "$RANDOM" "$RANDOM")
+    SQL_TEST_MSSQL_CONTAINER=$PROJECT_NAME-$(printf '%04x%04x' "$RANDOM" "$RANDOM")
+    SQL_TEST_SQLD_CONTAINER=$PROJECT_NAME-$(printf '%04x%04x' "$RANDOM" "$RANDOM")
     SQL_TEST_NETWORK_CREATED=0
     SQL_TEST_POSTGRES_CREATED=0
     SQL_TEST_MYSQL_CREATED=0
@@ -44,22 +44,22 @@ case "$ACTION" in
     trap __cleanup EXIT INT TERM
     docker network create "$SQL_TEST_NETWORK" >/dev/null
     SQL_TEST_NETWORK_CREATED=1
-    timeout -k 30 180 docker run --detach --name "$SQL_TEST_POSTGRES_CONTAINER" --network "$SQL_TEST_NETWORK" \
+    timeout -k 30 180 docker run --detach --name "$SQL_TEST_POSTGRES_CONTAINER" --memory=2g --cpus=2 --cpu-shares=256 --network "$SQL_TEST_NETWORK" \
       --network-alias casman-postgres \
       -e POSTGRES_DB=casman -e POSTGRES_USER=casman -e POSTGRES_PASSWORD=CasmanTest2026! \
       postgres:16-alpine >/dev/null
     SQL_TEST_POSTGRES_CREATED=1
-    timeout -k 30 180 docker run --detach --name "$SQL_TEST_MYSQL_CONTAINER" --network "$SQL_TEST_NETWORK" \
+    timeout -k 30 180 docker run --detach --name "$SQL_TEST_MYSQL_CONTAINER" --memory=2g --cpus=2 --cpu-shares=256 --network "$SQL_TEST_NETWORK" \
       --network-alias casman-mysql \
       -e MARIADB_DATABASE=casman -e MARIADB_USER=casman -e MARIADB_PASSWORD=CasmanTest2026! \
       -e MARIADB_ROOT_PASSWORD=CasmanRoot2026! mariadb:11.4 >/dev/null
     SQL_TEST_MYSQL_CREATED=1
-    timeout -k 30 180 docker run --detach --platform linux/amd64 --name "$SQL_TEST_MSSQL_CONTAINER" --network "$SQL_TEST_NETWORK" \
+    timeout -k 30 180 docker run --detach --platform linux/amd64 --name "$SQL_TEST_MSSQL_CONTAINER" --memory=4g --cpus=2 --cpu-shares=256 --network "$SQL_TEST_NETWORK" \
       --network-alias casman-mssql \
       -e ACCEPT_EULA=Y -e MSSQL_PID=Developer -e MSSQL_SA_PASSWORD=CasmanTest2026! \
       mcr.microsoft.com/mssql/server:2022-latest >/dev/null
     SQL_TEST_MSSQL_CREATED=1
-    timeout -k 30 180 docker run --detach --name "$SQL_TEST_SQLD_CONTAINER" --network "$SQL_TEST_NETWORK" \
+    timeout -k 30 180 docker run --detach --name "$SQL_TEST_SQLD_CONTAINER" --memory=1g --cpus=1 --cpu-shares=256 --network "$SQL_TEST_NETWORK" \
       --network-alias casman-sqld \
       -e SQLD_HTTP_LISTEN_ADDR=0.0.0.0:8080 \
       -e SQLD_DB_PATH=/tmp/casman-integration.sqld \

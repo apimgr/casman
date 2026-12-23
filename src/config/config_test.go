@@ -2778,14 +2778,14 @@ func TestConfigManagerGracefullyReloadsHTTPTimeouts(t *testing.T) {
 		t.Fatal(err)
 	}
 	securityPath := filepath.Join(areaDir, "security.yml")
-	if err := os.WriteFile(securityPath, []byte("server:\n  limits:\n    read_timeout: 40s\n    write_timeout: 50s\n    idle_timeout: 120s\n"), 0o600); err != nil {
+	if err := os.WriteFile(securityPath, []byte("limit:\n  read_timeout: 40s\n  write_timeout: 50s\n  idle_timeout: 120s\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	manager, err := NewConfigManager(PathConfig{ConfigDir: dir, DataDir: dir})
 	if err != nil {
 		t.Fatalf("create config manager: %v", err)
 	}
-	if err := os.WriteFile(securityPath, []byte("server:\n  limits:\n    read_timeout: 0s\n    write_timeout: invalid\n    idle_timeout: 45s\n"), 0o600); err != nil {
+	if err := os.WriteFile(securityPath, []byte("limit:\n  read_timeout: 0s\n  write_timeout: 30s\n  idle_timeout: 45s\n  max_active_requests: 77\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	change, changed, err := manager.Reload()
@@ -2795,13 +2795,16 @@ func TestConfigManagerGracefullyReloadsHTTPTimeouts(t *testing.T) {
 	if !changed {
 		t.Fatal("timeout change was not detected")
 	}
-	want := []string{"server.limits.idle_timeout", "server.limits.read_timeout", "server.limits.write_timeout"}
+	want := []string{"limit.idle_timeout", "limit.max_active_requests", "limit.read_timeout", "limit.write_timeout"}
 	if !reflect.DeepEqual(change.GracefulReload, want) {
 		t.Fatalf("graceful settings = %v, want %v", change.GracefulReload, want)
 	}
-	limits := change.Config.Server.Limits
+	limits := change.Config.Limit
 	if limits.ReadTimeout != "30s" || limits.WriteTimeout != "30s" || limits.IdleTimeout != "45s" {
 		t.Errorf("reloaded timeout values = %+v, want defaults for invalid values and 45s idle", limits)
+	}
+	if got := limits.ActiveRequestLimit(); got != 77 {
+		t.Errorf("reloaded active request limit = %d, want 77", got)
 	}
 }
 

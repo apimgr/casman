@@ -34,18 +34,44 @@ func TestParseSizeBytes(t *testing.T) {
 }
 
 func TestValidateServerLimitsUsesDefaultForInvalidBodySize(t *testing.T) {
-	limits := ServerLimitsConfig{MaxBodySize: "invalid"}
-	validateServerLimitsConfig(&limits, "security.yml", map[string]string{"server.limits.max_body_size": "security.yml"})
+	limits := RequestLimitConfig{MaxBodySize: "invalid"}
+	validateRequestLimitConfig(&limits, "security.yml", map[string]string{"limit.max_body_size": "security.yml"})
 	if limits.MaxBodySize != "10MB" || limits.MaxBodySizeBytes() != 10*1024*1024 {
 		t.Fatalf("invalid body size was not reset: %+v", limits)
 	}
 }
 
-func TestConfigChangeClassifiesBodyLimitAsHotAndTimeoutsAsGraceful(t *testing.T) {
-	if got := configChangeClass("server.limits.max_body_size"); got != "hot" {
-		t.Fatalf("body-size change class = %q, want hot", got)
+func TestValidateRequestLimitUsesCPUDefaultAndRejectsInvalidOverride(t *testing.T) {
+	limits := RequestLimitConfig{}
+	validateRequestLimitConfig(&limits, "server.yml", nil)
+	defaultLimit := limits.ActiveRequestLimit()
+	if defaultLimit < 32 || defaultLimit > 4096 || defaultLimit%64 != 0 && defaultLimit != 32 && defaultLimit != 4096 {
+		t.Fatalf("CPU-scaled active request limit = %d, outside the documented formula", defaultLimit)
 	}
-	if got := configChangeClass("server.limits.read_timeout"); got != "graceful" {
+	limits.MaxActiveRequests = 65537
+	validateRequestLimitConfig(&limits, "server.yml", map[string]string{"limit.max_active_requests": "server.yml"})
+	if limits.MaxActiveRequests != nil || limits.ActiveRequestLimit() != defaultLimit {
+		t.Fatalf("invalid override was not reset to CPU default: %+v", limits)
+	}
+	limits.MaxActiveRequests = "invalid"
+	validateRequestLimitConfig(&limits, "server.yml", map[string]string{"limit.max_active_requests": "server.yml"})
+	if limits.MaxActiveRequests != nil || limits.ActiveRequestLimit() != defaultLimit {
+		t.Fatalf("malformed override was not reset to CPU default: %+v", limits)
+	}
+	limits.MaxActiveRequests = 12
+	if got := limits.ActiveRequestLimit(); got != 12 {
+		t.Fatalf("configured active request limit = %d, want 12", got)
+	}
+}
+
+func TestConfigChangeClassifiesBodyLimitAsHotAndTimeoutsAsGraceful(t *testing.T) {
+	if got := configChangeClass("limit.max_body_size"); got != "graceful" {
+		t.Fatalf("body-size change class = %q, want graceful", got)
+	}
+	if got := configChangeClass("limit.max_active_requests"); got != "graceful" {
+		t.Fatalf("active request change class = %q, want graceful", got)
+	}
+	if got := configChangeClass("limit.read_timeout"); got != "graceful" {
 		t.Fatalf("timeout change class = %q, want graceful", got)
 	}
 }
