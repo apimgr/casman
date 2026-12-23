@@ -1305,7 +1305,7 @@ Quick reference: Accept `yes/no`, `true/false`, `1/0`, `on/off`, `enable/disable
 | **Directories** | lowercase, singular (fixed exceptions: `src/paths/`, because `path` collides with the standard library `path` package, and `src/server/metrics/`, the established name of the Prometheus subject) | `handler/`, `model/` | `Handlers/`, `Models/` |
 | **Go files** | lowercase, snake_case | `user_service.go` | `UserService.go` |
 | **Config files** | lowercase, dot-extension | `server.yml`, `mkdocs.yml` | `SERVER.yml` |
-| **Documentation** | UPPERCASE.md | `README.md`, `LICENSE.md` | `readme.md` |
+| **Documentation** | `UPPERCASE.md` for project-level files (the root and `.github/`); lowercase snake_case `.md` for the pages under `docs/` (PART 30) and for the files of `.claude/` | `README.md`, `LICENSE.md`; `docs/index.md`, `docs/configuration.md` | `readme.md` in the root, `docs/Index.md` |
 | **Scripts** | lowercase, snake_case | `run_tests.sh` | `RunTests.sh` |
 | **Binaries** | `{project_name}-{os}-{arch}` | `echoip-linux-amd64` | `echoip_linux_amd64` |
 
@@ -56317,7 +56317,7 @@ When integrating this specification into an existing project:
 After each significant change:
 
 1. **Test thoroughly** - verify nothing broke
-2. **Update TODO.AI.md** - mark items complete (also mark matching items done in TODO.md if present)
+2. **Update TODO.AI.md** - remove each completed item in the same change that completes it ("TODO Hygiene"), never marking it; mark the matching item in the human-owned TODO.md done in place, never deleting it
 3. **Update IDEA.md** - reflect current project state
 4. **Document breaking changes** - if any
 5. **Get human approval before proceeding to the next phase only if** the next phase introduces breaking behavior, destructive migration steps, production-impacting risk, or unresolved scope decisions

@@ -1,4 +1,4 @@
-# AI Rules (PART 0, 1)
+# AI Rules (PART 0, 1, 33)
 
 ⚠️ **These rules are NON-NEGOTIABLE. Violations are bugs.** ⚠️
 
@@ -12,6 +12,7 @@
 - Before editing a topic, inventory its names, synonyms, paths, limits, and rule wording across code, tests, docs, config, templates, examples, CI, Makefiles, checklists, IDEA.md, TODO.AI.md, and `.claude/rules/*.md`; read and classify every hit, update every place that states the rule, then search again and account for remaining hits.
 - Recheck current spec fingerprints at every required checkpoint; after compaction, re-read only changed sections.
 - Keep IDEA.md, code, tests, docs, and generated references aligned; update IDEA.md when product behavior changes.
+- Treat PART 33 as reference examples only; it does not override AI.md requirements or project business logic.
 - Finish each resolved unit of work, verify it, and record project work using TODO.AI.md rules.
 
 ## KEY DECISIONS (pre-answered)
@@ -35,4 +36,4 @@
 - The current architecture is single-server: there is no cluster mode, node election, or cluster-join flow; clients target `server.primary`.
 
 ---
-For complete details, see AI.md PART 0, 1.
+For complete details, see AI.md PART 0, 1, 33.
