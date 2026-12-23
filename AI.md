@@ -22752,7 +22752,7 @@ Need additional compatible endpoints?"
 
 **Homepage Data Contract**
 
-`GET /api/{api_version}/homepage` always returns the standard success envelope `{"ok":true,"data":{...}}` with exactly these homepage fields: `title` (string), `description` (string), `badge` (object or `null`), `lead_component` (string or `null`), `actions` (array, may be empty), `stats` (array, may be empty) and `sections` (array). IDEA.md declares the homepage content and stable section/item IDs; its source strings are English defaults, not pre-rendered user-facing text. Resolve every human-readable field through the active locale using stable keys `homepage.title`, `homepage.description`, `homepage.sections.{section_id}.title`, `homepage.sections.{section_id}.description`, `homepage.sections.{section_id}.items.{item_id}.{label|description}` and `homepage.actions.{action_id}.label`. Every shipped locale contains these keys; normal locale selection and fallback rules apply. When IDEA.md omits a field, use `homepage.title` with `{project_name}` interpolation, `homepage.description` as a localized welcome/lead, and an empty `sections` array. An action is `{ "id": "<stable-slug>", "label": "<text>", "url": "<local-path-or-https-url>", "primary": true|false }` (at most two, only the first may be primary). A badge is `{ "label": "<text>", "status": "ok|info|warning|neutral" }` (translation key `homepage.badge.label`) and shows a real state. `lead_component` names the main functional block from IDEA.md `### UI components` (a search box) that the page renders in the lead. A stat is `{ "id": "<stable-slug>", "label": "<text>", "value": "<text>" }` (keys `homepage.stats.{stat_id}.{label|value}`) and shows a real value. A section is `{ "id": "<stable-slug>", "title": "<text>", "description": "<text>", "items": [{ "id": "<stable-slug>", "label": "<text>", "url": "<local-path-or-https-url>" or null, "description": "<text>" }] }` (an item without `url` is a feature card that links nowhere), or a Quick Start `{ "id", "title", "description", "commands": [{ "id": "<stable-slug>", "lang": "bash", "command": "<text>" }] }` (the command text is never translated), or, for a functional block, `{ "id", "title", "description", "component": "<name from IDEA.md ### UI components>" }` with no `items` (`title` and `description` are empty strings for a component drawn directly on the page, "Tool homepage"): the HTML page renders that component in the section, and the component's own visible strings use its own translation keys, not `homepage.*`; descriptions and item arrays may be empty. Section IDs are unique within the response, and item IDs are unique within their section. The handler validates IDs as lowercase slugs and URLs as same-origin absolute paths or HTTPS URLs. The `/` HTML page renders this same localized, validated data model with exactly the markup of "Homepage Rendering"; the JSON API and HTML page use the same resolved locale for a request.
+`GET /api/{api_version}/homepage` always returns the standard success envelope `{"ok":true,"data":{...}}` with exactly these homepage fields: `title` (string), `description` (string), `badge` (object or `null`), `lead_component` (string or `null`), `actions` (array, may be empty), `stats` (array, may be empty) and `sections` (array). IDEA.md declares the homepage content and stable section/item IDs; its source strings are English defaults, not pre-rendered user-facing text. Resolve every human-readable field through the active locale using stable keys `homepage.title`, `homepage.description`, `homepage.sections.{section_id}.title`, `homepage.sections.{section_id}.description`, `homepage.sections.{section_id}.items.{item_id}.{label|description}` and `homepage.actions.{action_id}.label`. Every shipped locale contains these keys; normal locale selection and fallback rules apply. When IDEA.md omits a field, use `homepage.title` (its source string is the branding `tagline`, or "Home" when there is none, translated like every other string; it never holds or interpolates `{project_name}` or the app name, which is the brand), `homepage.description` as a localized welcome/lead, and an empty `sections` array. An action is `{ "id": "<stable-slug>", "label": "<text>", "url": "<local-path-or-https-url>", "primary": true|false }` (at most two, only the first may be primary). A badge is `{ "label": "<text>", "status": "ok|info|warning|neutral" }` (translation key `homepage.badge.label`) and shows a real state. `lead_component` names the main functional block from IDEA.md `### UI components` (a search box) that the page renders in the lead. A stat is `{ "id": "<stable-slug>", "label": "<text>", "value": "<text>" }` (keys `homepage.stats.{stat_id}.{label|value}`) and shows a real value. A section is `{ "id": "<stable-slug>", "title": "<text>", "description": "<text>", "items": [{ "id": "<stable-slug>", "label": "<text>", "url": "<local-path-or-https-url>" or null, "description": "<text>" }] }` (an item without `url` is a feature card that links nowhere), or a Quick Start `{ "id", "title", "description", "commands": [{ "id": "<stable-slug>", "lang": "bash", "command": "<text>" }] }` (the command text is never translated), or, for a functional block, `{ "id", "title", "description", "component": "<name from IDEA.md ### UI components>" }` with no `items` (`title` and `description` are empty strings for a component drawn directly on the page, "Tool homepage"): the HTML page renders that component in the section, and the component's own visible strings use its own translation keys, not `homepage.*`; descriptions and item arrays may be empty. Section IDs are unique within the response, and item IDs are unique within their section. The handler validates IDs as lowercase slugs and URLs as same-origin absolute paths or HTTPS URLs. The `/` HTML page renders this same localized, validated data model with exactly the markup of "Homepage Rendering"; the JSON API and HTML page use the same resolved locale for a request.
 
 **NOTE:** OpenAPI is JSON only — no `.yaml` endpoint, no `.json` suffix on the path. The `/api/{api_version}/server/swagger` and `/api/swagger` paths return `Content-Type: application/json`.
 
@@ -38584,7 +38584,7 @@ release:
 
 	# Source archive (exclude VCS and build artifacts)
 	@tar --exclude='.git' --exclude='.github' --exclude='.gitea' --exclude='.forgejo' \
-		--exclude='binaries' --exclude='releases' --exclude='*.tar.gz' \
+		--exclude='.claude/settings.local.json' --exclude='.claude/*.lock' --exclude='.claude/backups' --exclude='.claude/cache' --exclude='.claude/history.jsonl' --exclude='.cursor/settings.json' --exclude='.windsurf/settings.json' --exclude='CLAUDE.local.md' --exclude='./volumes' --exclude='binaries' --exclude='releases' --exclude='*.tar.gz' \
 		-czf $(RELDIR)/$(PROJECT_NAME)-$(VERSION)-source.tar.gz .
 
 	# Checksums
@@ -38762,7 +38762,7 @@ All Docker builds use persistent Go module caching to avoid re-downloading depen
 2. Builds the PRODUCTION binaries for every platform into `$PROJECT_TMP_DIR/go/release/{project_name}-{os}-{arch}` (8 platforms; the CLI and agent binaries too when they exist)
 3. Production build: `-s -w` (symbols stripped), `-trimpath`, optimized, `CGO_ENABLED=0` static binaries, Version, CommitID, BuildEpoch and OfficialSite embedded via `-ldflags`
 4. Writes `$PROJECT_TMP_DIR/go/release/version.txt` with the current version (unprefixed)
-5. Creates the source archive (excludes `.git`, `.github`, `.gitea`, `.forgejo`, `binaries/`, `releases/`) and generates `sha256.txt` / `sha512.txt` for every other staged release asset; neither manifest includes itself or the other manifest
+5. Creates the source archive (excludes `.git`, `.github`, `.gitea`, `.forgejo`, `binaries/`, `releases/`, `volumes/` and the personal and runtime AI files) and generates `sha256.txt` / `sha512.txt` for every other staged release asset; neither manifest includes itself or the other manifest
 6. **Builds only: it never tags, pushes or creates a release.** CI/CD tags, builds and publishes (a stable release from the pushed `MAJOR.MINOR.PATCH` tag, with or without a leading `v` or `V`), so `$PROJECT_TMP_DIR/go/release/` is for checking the production artifacts locally
 7. All builds via Docker (`casjaysdev/go:latest`), in ONE container
 
@@ -38942,7 +38942,7 @@ The **only** times binaries are copied are the CI/CD release process, the `make 
 | File | Description | Example Content |
 |------|-------------|-----------------|
 | `version.txt` | Version string only | `1.2.3`, `20251218060432-beta`, `a1b2c3d` |
-| `{project_name}-{version}-source.tar.gz` | Source code archive | Excludes `.git`, `.github`, `binaries/`, `releases/` |
+| `{project_name}-{version}-source.tar.gz` | Source code archive | Excludes VCS and build output (`binaries/`, `releases/`), `volumes/`, and the personal and runtime AI files (`.claude/settings.local.json`, `.claude/*.lock`, `.claude/backups/`, `.claude/cache/`, `.claude/history.jsonl`, `.cursor/settings.json`, `.windsurf/settings.json`, `CLAUDE.local.md`), so a local `make release` never ships them |
 | `sha256.txt` | SHA-256 checksums for every uploaded release asset except the two checksum manifests | `sha256sum` output, `{hash}  {filename}` per line |
 | `sha512.txt` | SHA-512 checksums for every uploaded release asset except the two checksum manifests | `sha512sum` output, `{hash}  {filename}` per line |
 
@@ -40452,7 +40452,7 @@ jobs:
       - name: Create source archive
         run: |
           tar --exclude='.git' --exclude='.github' --exclude='.gitea' --exclude='.forgejo' \
-            --exclude='binaries' --exclude='releases' --exclude='*.tar.gz' \
+            --exclude='.claude/settings.local.json' --exclude='.claude/*.lock' --exclude='.claude/backups' --exclude='.claude/cache' --exclude='.claude/history.jsonl' --exclude='.cursor/settings.json' --exclude='.windsurf/settings.json' --exclude='CLAUDE.local.md' --exclude='./volumes' --exclude='binaries' --exclude='releases' --exclude='*.tar.gz' \
             -czf binaries/${{ env.PROJECT_NAME }}-${{ env.VERSION }}-source.tar.gz .
 
       # SBOM tooling lives in the job container image (the release job's `container:`) — never install it on the runner
@@ -40664,7 +40664,7 @@ jobs:
       - name: Create source archive
         run: |
           tar --exclude='.git' --exclude='.github' --exclude='.gitea' --exclude='.forgejo' \
-            --exclude='binaries' --exclude='releases' --exclude='*.tar.gz' \
+            --exclude='.claude/settings.local.json' --exclude='.claude/*.lock' --exclude='.claude/backups' --exclude='.claude/cache' --exclude='.claude/history.jsonl' --exclude='.cursor/settings.json' --exclude='.windsurf/settings.json' --exclude='CLAUDE.local.md' --exclude='./volumes' --exclude='binaries' --exclude='releases' --exclude='*.tar.gz' \
             -czf binaries/${{ env.PROJECT_NAME }}-${{ env.VERSION }}-source.tar.gz .
 
       # SBOM tooling lives in the job container image (the release job's `container:`) — never install it on the runner
@@ -40882,7 +40882,7 @@ jobs:
       - name: Create source archive
         run: |
           tar --exclude='.git' --exclude='.github' --exclude='.gitea' --exclude='.forgejo' \
-            --exclude='binaries' --exclude='releases' --exclude='*.tar.gz' \
+            --exclude='.claude/settings.local.json' --exclude='.claude/*.lock' --exclude='.claude/backups' --exclude='.claude/cache' --exclude='.claude/history.jsonl' --exclude='.cursor/settings.json' --exclude='.windsurf/settings.json' --exclude='CLAUDE.local.md' --exclude='./volumes' --exclude='binaries' --exclude='releases' --exclude='*.tar.gz' \
             -czf binaries/${{ env.PROJECT_NAME }}-${{ env.VERSION }}-source.tar.gz .
 
       # SBOM tooling lives in the job container image (the release job's `container:`) — never install it on the runner
@@ -41568,7 +41568,7 @@ jobs:
       - name: Create source archive
         run: |
           tar --exclude='.git' --exclude='.github' --exclude='.gitea' --exclude='.forgejo' \
-            --exclude='binaries' --exclude='releases' --exclude='*.tar.gz' \
+            --exclude='.claude/settings.local.json' --exclude='.claude/*.lock' --exclude='.claude/backups' --exclude='.claude/cache' --exclude='.claude/history.jsonl' --exclude='.cursor/settings.json' --exclude='.windsurf/settings.json' --exclude='CLAUDE.local.md' --exclude='./volumes' --exclude='binaries' --exclude='releases' --exclude='*.tar.gz' \
             -czf binaries/${{ env.PROJECT_NAME }}-${{ env.VERSION }}-source.tar.gz .
 
       # SBOM tooling lives in the job container image (the release job's `container:`) — never install it on the runner
@@ -41774,7 +41774,7 @@ jobs:
       - name: Create source archive
         run: |
           tar --exclude='.git' --exclude='.github' --exclude='.gitea' --exclude='.forgejo' \
-            --exclude='binaries' --exclude='releases' --exclude='*.tar.gz' \
+            --exclude='.claude/settings.local.json' --exclude='.claude/*.lock' --exclude='.claude/backups' --exclude='.claude/cache' --exclude='.claude/history.jsonl' --exclude='.cursor/settings.json' --exclude='.windsurf/settings.json' --exclude='CLAUDE.local.md' --exclude='./volumes' --exclude='binaries' --exclude='releases' --exclude='*.tar.gz' \
             -czf binaries/${{ env.PROJECT_NAME }}-${{ env.VERSION }}-source.tar.gz .
 
       # SBOM tooling lives in the job container image (the release job's `container:`) — never install it on the runner
@@ -41987,7 +41987,7 @@ jobs:
       - name: Create source archive
         run: |
           tar --exclude='.git' --exclude='.github' --exclude='.gitea' --exclude='.forgejo' \
-            --exclude='binaries' --exclude='releases' --exclude='*.tar.gz' \
+            --exclude='.claude/settings.local.json' --exclude='.claude/*.lock' --exclude='.claude/backups' --exclude='.claude/cache' --exclude='.claude/history.jsonl' --exclude='.cursor/settings.json' --exclude='.windsurf/settings.json' --exclude='CLAUDE.local.md' --exclude='./volumes' --exclude='binaries' --exclude='releases' --exclude='*.tar.gz' \
             -czf binaries/${{ env.PROJECT_NAME }}-${{ env.VERSION }}-source.tar.gz .
 
       # SBOM tooling lives in the job container image (the release job's `container:`) — never install it on the runner
@@ -42709,7 +42709,7 @@ release:
     # directory), so already-staged release assets (binaries, sbom, checksums)
     # are excluded to avoid archiving our own output
     - >
-      tar --exclude='.git' --exclude='binaries'
+      tar --exclude='.git' --exclude='.claude/settings.local.json' --exclude='.claude/*.lock' --exclude='.claude/backups' --exclude='.claude/cache' --exclude='.claude/history.jsonl' --exclude='.cursor/settings.json' --exclude='.windsurf/settings.json' --exclude='CLAUDE.local.md' --exclude='./volumes' --exclude='binaries'
       -czf binaries/${PROJECT_NAME}-${RELEASE_VERSION}-source.tar.gz .
     # Consolidated sha256.txt/sha512.txt over every release asset (version.txt +
     # binaries + the SBOM pulled in via `needs: sbom:release` + the source
@@ -42963,7 +42963,7 @@ release:beta:
     # Source archive - already-staged release assets (binaries, sbom,
     # checksums) are excluded to avoid archiving our own output
     - >
-      tar --exclude='.git' --exclude='binaries'
+      tar --exclude='.git' --exclude='.claude/settings.local.json' --exclude='.claude/*.lock' --exclude='.claude/backups' --exclude='.claude/cache' --exclude='.claude/history.jsonl' --exclude='.cursor/settings.json' --exclude='.windsurf/settings.json' --exclude='CLAUDE.local.md' --exclude='./volumes' --exclude='binaries'
       -czf binaries/${PROJECT_NAME}-${RELEASE_VERSION}-source.tar.gz .
     - cd binaries
     - FILES="version.txt ${PROJECT_NAME}-*"
@@ -43031,7 +43031,7 @@ release:devel:
     # Source archive - already-staged release assets (binaries, sbom,
     # checksums) are excluded to avoid archiving our own output
     - >
-      tar --exclude='.git' --exclude='binaries'
+      tar --exclude='.git' --exclude='.claude/settings.local.json' --exclude='.claude/*.lock' --exclude='.claude/backups' --exclude='.claude/cache' --exclude='.claude/history.jsonl' --exclude='.cursor/settings.json' --exclude='.windsurf/settings.json' --exclude='CLAUDE.local.md' --exclude='./volumes' --exclude='binaries'
       -czf binaries/${PROJECT_NAME}-${CI_COMMIT_SHA:0:7}-source.tar.gz .
     - cd binaries
     - FILES="version.txt ${PROJECT_NAME}-*"
@@ -43903,7 +43903,7 @@ pipeline {
                     done
 
                     tar --exclude='.git' --exclude='.github' --exclude='.gitea' --exclude='.forgejo' \
-                        --exclude='.forgejo' --exclude='binaries' --exclude='releases' \
+                        --exclude='.forgejo' --exclude='.claude/settings.local.json' --exclude='.claude/*.lock' --exclude='.claude/backups' --exclude='.claude/cache' --exclude='.claude/history.jsonl' --exclude='.cursor/settings.json' --exclude='.windsurf/settings.json' --exclude='CLAUDE.local.md' --exclude='./volumes' --exclude='binaries' --exclude='releases' \
                         --exclude='*.tar.gz' \
                         -czf ${RELDIR}/${PROJECT_NAME}-${VERSION}-source.tar.gz .
                 '''
@@ -43951,7 +43951,7 @@ pipeline {
                     done
 
                     tar --exclude='.git' --exclude='.github' --exclude='.gitea' --exclude='.forgejo' \
-                        --exclude='.forgejo' --exclude='binaries' --exclude='releases' \
+                        --exclude='.forgejo' --exclude='.claude/settings.local.json' --exclude='.claude/*.lock' --exclude='.claude/backups' --exclude='.claude/cache' --exclude='.claude/history.jsonl' --exclude='.cursor/settings.json' --exclude='.windsurf/settings.json' --exclude='CLAUDE.local.md' --exclude='./volumes' --exclude='binaries' --exclude='releases' \
                         --exclude='*.tar.gz' \
                         -czf ${RELDIR}/${PROJECT_NAME}-${VERSION}-source.tar.gz .
                 '''
@@ -43998,7 +43998,7 @@ pipeline {
                     done
 
                     tar --exclude='.git' --exclude='.github' --exclude='.gitea' --exclude='.forgejo' \
-                        --exclude='.forgejo' --exclude='binaries' --exclude='releases' \
+                        --exclude='.forgejo' --exclude='.claude/settings.local.json' --exclude='.claude/*.lock' --exclude='.claude/backups' --exclude='.claude/cache' --exclude='.claude/history.jsonl' --exclude='.cursor/settings.json' --exclude='.windsurf/settings.json' --exclude='CLAUDE.local.md' --exclude='./volumes' --exclude='binaries' --exclude='releases' \
                         --exclude='*.tar.gz' \
                         -czf ${RELDIR}/${PROJECT_NAME}-${VERSION}-source.tar.gz .
                 '''
@@ -45247,7 +45247,7 @@ fi
 
 **docker.sh and incus.sh MUST:**
 1. Host cache dirs (`GO_CACHE`/`GO_BUILD`) provide persistent Go cache across builds
-2. Build the local-platform test binaries directly with the toolchain container (casjaysdev/go:latest, the same debug flags as `make build`) into that run's `$PROJECT_TMP_DIR/runs/{run-id}/bin/`; never write test builds to the shared `$PROJECT_TMP_DIR/go/bin/` Makefile output. No test script calls `make build` (it builds every platform) or adds a Makefile target. The script creates a unique run directory and removes only that directory in its cleanup trap:
+2. Build the local-platform test binaries directly with the toolchain container (casjaysdev/go:latest, the same debug flags as `make build`) into `$PROJECT_TMP_DIR/go/bin/`, the same output directory as `make build`; no test script calls `make build` or adds a Makefile target Makefile output. No test script calls `make build` (it builds every platform) or adds a Makefile target. The script creates a unique run directory and removes only that directory in its cleanup trap:
    - Server (`./src`)
    - Client (`./src/client`) if exists
 3. Install test tools in container (Docker: `apk add --no-cache curl bash file jq tor i2pd tzdata ca-certificates`)
@@ -45284,11 +45284,8 @@ PROJECT_NAME=$(basename "$PWD")
 PROJECT_ORG=$(basename "$(dirname "$PWD")")
 INTERNAL_NAME="${INTERNAL_NAME:-$PROJECT_NAME}"
 PROJECT_TMP_DIR="${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}"
-# Test binaries are isolated from the Makefile output and other runs.
-RUN_ID="${PROJECT_NAME}-test-$(date -u +%Y%m%dT%H%M%SZ)-$$"
-RUN_DIR="$PROJECT_TMP_DIR/runs/$RUN_ID"
-BIN_DIR="$RUN_DIR/bin"
-trap 'rm -rf -- "$RUN_DIR"' EXIT INT TERM
+# The build output directory is the Makefile BINDIR (default $PROJECT_TMP_DIR/go/bin)
+BIN_DIR="${BINDIR:-$PROJECT_TMP_DIR/go/bin}"
 
 # Build the local-platform debug binaries directly with the toolchain container; never `make build` (it builds every platform)
 GO_CACHE="${GO_CACHE:-$PROJECT_TMP_DIR/go/mod}"
@@ -45298,10 +45295,10 @@ docker run --rm --no-healthcheck \
   --name "${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)" \
   --memory=4g --cpus=2 --cpu-shares=256 \
   -v "$PWD:/app" \
-  -v "$PROJECT_TMP_DIR:/project-tmp" \
+  -v "$BIN_DIR:/project-tmp/go/bin" \
   -v "$GO_CACHE:/usr/local/share/go/pkg/mod" \
   -v "$GO_BUILD:/usr/local/share/go/cache" \
-  -w /app -e CGO_ENABLED=0 -e GOFLAGS=-buildvcs=false -e BIN_OUT="/project-tmp/runs/${RUN_ID}/bin/${PROJECT_NAME}" \
+  -w /app -e CGO_ENABLED=0 -e GOFLAGS=-buildvcs=false -e BIN_OUT="/project-tmp/go/bin/${PROJECT_NAME}" \
   casjaysdev/go:latest sh -c 'go build -buildvcs=false -gcflags "all=-N -l" -o "${BIN_OUT}" ./src \
     && if [ -d src/client ]; then go build -buildvcs=false -gcflags "all=-N -l" -o "${BIN_OUT}-cli" ./src/client; fi'
 
@@ -45484,15 +45481,12 @@ INCUS_RUN_TIMEOUT="${INCUS_RUN_TIMEOUT:-3600}"
 cleanup() {
     local c
     for c in "${CONTAINERS[@]}"; do incus delete "$c" --force 2>/dev/null || true; done
-    rm -rf -- "$RUN_DIR"
 }
 trap cleanup EXIT INT TERM
 
 # Build the local-platform debug binaries directly with the toolchain container; never `make build` (it builds every platform)
 PROJECT_TMP_DIR="${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}"
-RUN_ID="${PROJECT_NAME}-test-$(date -u +%Y%m%dT%H%M%SZ)-$$"
-RUN_DIR="$PROJECT_TMP_DIR/runs/$RUN_ID"
-BIN_DIR="$RUN_DIR/bin"
+BIN_DIR="${BINDIR:-$PROJECT_TMP_DIR/go/bin}"
 GO_CACHE="${GO_CACHE:-$PROJECT_TMP_DIR/go/mod}"
 GO_BUILD="${GO_BUILD:-$PROJECT_TMP_DIR/go/build}"
 mkdir -p "$GO_CACHE" "$GO_BUILD" "$BIN_DIR"
@@ -45500,10 +45494,10 @@ docker run --rm --no-healthcheck \
   --name "${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)" \
   --memory=4g --cpus=2 --cpu-shares=256 \
   -v "$PWD:/app" \
-  -v "$PROJECT_TMP_DIR:/project-tmp" \
+  -v "$BIN_DIR:/project-tmp/go/bin" \
   -v "$GO_CACHE:/usr/local/share/go/pkg/mod" \
   -v "$GO_BUILD:/usr/local/share/go/cache" \
-  -w /app -e CGO_ENABLED=0 -e GOFLAGS=-buildvcs=false -e BIN_OUT="/project-tmp/runs/${RUN_ID}/bin/${PROJECT_NAME}" \
+  -w /app -e CGO_ENABLED=0 -e GOFLAGS=-buildvcs=false -e BIN_OUT="/project-tmp/go/bin/${PROJECT_NAME}" \
   casjaysdev/go:latest sh -c 'go build -buildvcs=false -gcflags "all=-N -l" -o "${BIN_OUT}" ./src \
     && if [ -d src/client ]; then go build -buildvcs=false -gcflags "all=-N -l" -o "${BIN_OUT}-cli" ./src/client; fi'
 
@@ -46107,7 +46101,7 @@ fi
 | **Permissions** | Executable (`chmod +x tests/*.sh`) |
 | **Build method** | ALWAYS use Docker (casjaysdev/go:latest) with host cache dirs (`GO_CACHE`/`GO_BUILD`) |
 | **Go cache** | Host cache dirs bind-mounted: `GO_CACHE` → mod cache, `GO_BUILD` → build cache |
-| **Build location** | Unique `$(PROJECT_TMP_DIR)/runs/{run-id}/bin/` per test run; never the shared `go/bin/` Makefile output |
+| **Build location** | `$(PROJECT_TMP_DIR)/go/bin/` (same output as `make build`; outside the checkout) |
 | **Build all components** | Build server, client (if `src/client/` exists) |
 | **Test container tools** | Docker alpine MUST install: `apk add --no-cache curl bash file jq tor i2pd tzdata ca-certificates` |
 | **Test all binaries** | Test `--version` and `--help` for server and client if built |
