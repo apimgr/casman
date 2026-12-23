@@ -62,40 +62,40 @@ Cookie consent keeps essential cookies enabled and lets visitors opt in to prefe
 
 All catalog reads are public and return JSON on `/api/` routes. The browser preference API is limited to visitor preference data; it does not manage server configuration. GraphQL is read-only. The route inventory below records project-defined API routes and compatibility aliases.
 
-| Method | Path | Auth | Purpose and request/response summary |
-|--------|------|------|-------------------------------------|
-| GET | `/api/v1/stats` | Public | Catalog and usage statistics. |
-| GET | `/api/v1/sections` | Public | Section list and counts. |
-| GET | `/api/v1/platforms` | Public | Platform list and counts. |
-| GET | `/api/v1/browse` | Public | First page of the catalog with available section and platform filters. |
-| GET | `/api/v1/browse/{section}` | Public | Paginated catalog entries for one manual section. |
-| GET | `/api/v1/browse/os/{os}` | Public | Paginated catalog entries for one operating-system platform. |
-| GET | `/api/v1/languages` | Public | Stored language codes and page counts. |
-| GET | `/api/v1/popular` | Public | Popular catalog pages. |
-| GET | `/api/v1/man/{name}` | Public | Best matching page by name. |
-| GET | `/api/v1/man/{section}/{name}` | Public | Page by section and name. |
-| GET | `/api/v1/man/{os}/{section}/{name}` | Public | Page by platform, section, and name. |
-| GET | `/api/v1/man/{lang}/{os}/{section}/{name}` | Public | Exact stored translation; unavailable rows return not found. |
-| GET | `/api/v1/search?q={term}` | Public | Search with query and optional section, platform, page, and limit filters. |
-| GET | `/api/v1/autocomplete?q={term}` | Public | Name suggestions. |
-| GET | `/api/v1/suggest?q={term}` | Public | Related page suggestions. |
-| GET | `/api/v1/compare/{name}` | Public | Compare a page across platforms. |
-| GET | `/api/v1/compare/{section}/{name}` | Public | Compare a page within a section. |
-| GET | `/api/v1/whatis/{name}` | Public | One-line page descriptions. |
-| GET | `/api/v1/apropos?q={term}` | Public | Search page descriptions. |
-| GET | `/api/v1/tldr/{name}` | Public | Short page summary and examples. |
-| GET | `/api/v1/export/formats` | Public | Supported page export formats. |
-| GET | `/api/v1/server/preferences/bookmarks` | Public | Describe browser-local bookmark storage and its native import/export controls; normal-use saved records remain in the browser. |
-| GET | `/api/v1/server/preferences/tokens` | Primary owner token | List masked primary and linked-token metadata. |
-| POST | `/api/v1/server/preferences/tokens/primary` | Public; rejects a valid existing token | Issue a new anonymous owner and primary token on request. |
-| POST | `/api/v1/server/preferences/tokens/primary/reveal` | Primary owner token | Reveal the primary token for recovery. |
-| POST | `/api/v1/server/preferences/tokens/primary/rotate` | Primary owner token | Rotate the primary token. |
-| DELETE | `/api/v1/server/preferences/tokens/primary` | Primary owner token | Revoke the owner and its tokens and resources. |
-| POST | `/api/v1/server/preferences/tokens` | Primary owner token | Create a linked token for the same owner's resources. |
-| POST | `/api/v1/server/preferences/tokens/{token_id}/reveal` | Primary owner token | Reveal a linked token. |
-| POST | `/api/v1/server/preferences/tokens/{token_id}/rotate` | Primary owner token | Rotate a linked token. |
-| PATCH | `/api/v1/server/preferences/tokens/{token_id}` | Primary owner token | Rename a linked token or change its expiration. |
-| DELETE | `/api/v1/server/preferences/tokens/{token_id}` | Primary owner token | Revoke a linked token. |
+| Method | Path | Auth | Purpose and request/response summary | GraphQL field / exclusion reason |
+|--------|------|------|-------------------------------------|----------------------------------|
+| GET | `/api/v1/stats` | Public | Catalog and usage statistics. | `stats` |
+| GET | `/api/v1/sections` | Public | Section list and counts. | `sections` |
+| GET | `/api/v1/platforms` | Public | Platform list and counts. | `platforms` |
+| GET | `/api/v1/browse` | Public | First page of the catalog with available section and platform filters. | `browse` |
+| GET | `/api/v1/browse/{section}` | Public | Paginated catalog entries for one manual section. | `browseSection` |
+| GET | `/api/v1/browse/os/{os}` | Public | Paginated catalog entries for one operating-system platform. | `browseOS` |
+| GET | `/api/v1/languages` | Public | Stored language codes and page counts. | `languages` |
+| GET | `/api/v1/popular` | Public | Popular catalog pages. | `popular` |
+| GET | `/api/v1/man/{name}` | Public | Best matching page by name. | `manName` |
+| GET | `/api/v1/man/{section}/{name}` | Public | Page by section and name. | `manSectionName` |
+| GET | `/api/v1/man/{os}/{section}/{name}` | Public | Page by platform, section, and name. | `manOsSectionName` |
+| GET | `/api/v1/man/{lang}/{os}/{section}/{name}` | Public | Exact stored translation; unavailable rows return not found. | `manLangOsSectionName` |
+| GET | `/api/v1/search?q={term}` | Public | Search with query and optional section, platform, page, and limit filters. | `search` |
+| GET | `/api/v1/autocomplete?q={term}` | Public | Name suggestions. | `autocomplete` |
+| GET | `/api/v1/suggest?q={term}` | Public | Related page suggestions. | `suggest` |
+| GET | `/api/v1/compare/{name}` | Public | Compare a page across platforms. | `compareName` |
+| GET | `/api/v1/compare/{section}/{name}` | Public | Compare a page within a section. | `compareSectionName` |
+| GET | `/api/v1/whatis/{name}` | Public | One-line page descriptions. | `whatisName` |
+| GET | `/api/v1/apropos?q={term}` | Public | Search page descriptions. | `apropos` |
+| GET | `/api/v1/tldr/{name}` | Public | Short page summary and examples. | `tldrName` |
+| GET | `/api/v1/export/formats` | Public | Supported page export formats. | `exportFormats` |
+| GET | `/api/v1/server/preferences/bookmarks` | Public | Describe browser-local bookmark storage and its native import/export controls; normal-use saved records remain in the browser. | `serverPreferencesBookmarks` |
+| GET | `/api/v1/server/preferences/tokens` | Primary owner token | List masked primary and linked-token metadata. | `- Authenticated` |
+| POST | `/api/v1/server/preferences/tokens/primary` | Public; rejects a valid existing token | Issue a new anonymous owner and primary token on request. | — |
+| POST | `/api/v1/server/preferences/tokens/primary/reveal` | Primary owner token | Reveal the primary token for recovery. | — |
+| POST | `/api/v1/server/preferences/tokens/primary/rotate` | Primary owner token | Rotate the primary token. | — |
+| DELETE | `/api/v1/server/preferences/tokens/primary` | Primary owner token | Revoke the owner and its tokens and resources. | — |
+| POST | `/api/v1/server/preferences/tokens` | Primary owner token | Create a linked token for the same owner's resources. | — |
+| POST | `/api/v1/server/preferences/tokens/{token_id}/reveal` | Primary owner token | Reveal a linked token. | — |
+| POST | `/api/v1/server/preferences/tokens/{token_id}/rotate` | Primary owner token | Rotate a linked token. | — |
+| PATCH | `/api/v1/server/preferences/tokens/{token_id}` | Primary owner token | Rename a linked token or change its expiration. | — |
+| DELETE | `/api/v1/server/preferences/tokens/{token_id}` | Primary owner token | Revoke a linked token. | — |
 
 ### Page routes
 

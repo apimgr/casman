@@ -179,6 +179,11 @@ coverage before synchronizing the sitemap and user documentation.
   wrapped Incus systemd/OpenRC lifecycle suite passed again, including reboot
   persistence, disable/reinstall, declined and confirmed uninstall, and live
   and missing-provider Tor/I2P checks.
+  The canonical top-level `limit.*` settings now include the CPU-scaled active
+  request ceiling; overflow returns 503 with `Retry-After: 1`, and all five
+  settings apply through graceful HTTP reload. Regression coverage verifies
+  the default/invalid override behavior, immediate rejection, reload behavior,
+  and graceful listener replacement.
   Required by AI.md PART 8, PART 12,
   PART 14, PART 23, and PART 25.
 

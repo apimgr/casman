@@ -16255,7 +16255,7 @@ The root secret all other derived material hangs off. Without it, in-flight HMAC
 |-----|--------|------|
 | Password hash | Argon2id, 32-byte output | Stays |
 | Encryption at rest | AES-256-GCM | Stays; no AES-128 and no 128-bit key for anything that must last |
-| Hashes and checksums | SHA-256 and longer | Stays; no SHA-1 and no MD5 (three inherited exceptions: two are fixed by the OpenPGP protocols, the SHA-1 fingerprint of an OpenPGP v4 key and the Web Key Directory file name of the well-known table, each an identifier or a file name and never an integrity or authentication check; the third is the legacy TSIG algorithms `hmac-sha1.` and `hmac-md5.sig-alg.reg.int.` of the DNS update provider, which only the operator selects for a peer that supports nothing newer, never the default and never available in the Rust build) |
+| Hashes and checksums | SHA-256 and longer | Stays; no MD5 and no SHA-1 beyond three inherited uses (two are fixed by the OpenPGP protocols, the SHA-1 fingerprint of an OpenPGP v4 key and the Web Key Directory file name of the well-known table, each an identifier or a file name and never an integrity or authentication check; the third is the legacy TSIG algorithm `hmac-sha1.` of the DNS update provider, which only the operator selects for a peer that supports nothing newer, never the default and never available in the Rust build) |
 | HMAC, tokens, secrets | HMAC-SHA-256, 32 random bytes | Stays; no truncation below 256 bits |
 
 **Public-key uses.** Every use of RSA, elliptic curves or Diffie-Hellman in this specification, its quantum risk and what the template requires now:
@@ -22935,7 +22935,7 @@ Before proceeding, confirm you understand:
 | `DNSUPDATE_NAMESERVER` | Always | `host` or `host:port` of the server that accepts the update; the port defaults to `53`; IPv6 as `[::1]:53` |
 | `DNSUPDATE_TSIG_KEY` | With TSIG | Key name as written in the DNS server config |
 | `DNSUPDATE_TSIG_SECRET` | With TSIG | The base64 key |
-| `DNSUPDATE_TSIG_ALGORITHM` | No | `hmac-sha256.` (the default), `hmac-sha384.`, `hmac-sha512.`; `hmac-sha224.` only for a peer that does not support SHA-256; `hmac-sha1.` and `hmac-md5.sig-alg.reg.int.` only for legacy peers (the Go build only: the Rust build supports the SHA-2 family). Prefer `hmac-sha256.` or stronger. |
+| `DNSUPDATE_TSIG_ALGORITHM` | No | `hmac-sha256.` (the default), `hmac-sha384.`, `hmac-sha512.`; `hmac-sha224.` only for a peer that does not support SHA-256; `hmac-sha1.` only for a legacy peer (both only in the Go build: the Rust build supports `hmac-sha256.`, `hmac-sha384.` and `hmac-sha512.`). `hmac-md5.sig-alg.reg.int.` is in neither build: lego rejects it as an unsupported algorithm and miekg/dns no longer supports it. Prefer `hmac-sha256.` or stronger. |
 | `DNSUPDATE_TSIG_FILE` | No | A key file made by `tsig-keygen`, as a name inside `{config_dir}/ssl/`; it replaces KEY, SECRET and ALGORITHM |
 | `DNSUPDATE_ZONES` | No | Comma-separated candidate zones; by default the zone is found by an SOA lookup that walks up from the domain |
 | `DNSUPDATE_TTL` | No | TTL of the TXT record, in seconds (default `120`) |
