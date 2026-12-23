@@ -44558,7 +44558,7 @@ Use mode `0700` for the project root and run directories when they may hold cred
 | **Browser sidecar** | The E2E `chromedp/headless-shell` sidecar is named `{project_name}-browser-XXXXXXXX`, runs on the script's own test network with the memory and CPU caps, and lives only while `tests/e2e.sh` runs: the script's trap removes it even when the run fails or is interrupted |
 | **One shared buildx builder** | `multiarch-builder` serves every project; never a builder per project (each is a long-lived buildkit container) |
 | **Caches are mounts, not containers** | Compile and download caches are host directories mounted into each run; a long-lived container is never kept just to hold a warm cache |
-| **End-of-task check** | Before reporting done, `docker ps -a --filter "name=^{project_name}-"`, `docker network ls --filter "name=^{project_name}-"` and `docker volume ls --filter "name=^{project_name}-"` list nothing; anything listed is removed by exact name (Docker Container Rules) |
+| **End-of-task check** | Before reporting done, `docker ps -a --filter "name=^{project_name}-"`, `docker network ls --filter "name=^{project_name}-"` and `docker volume ls --filter "name=^{project_name}-"` list nothing, and the image listing of "Docker Cleanup Flow" shows no image this task built (unless the user asked to keep it); anything listed is removed by exact name (Docker Container Rules) |
 
 ### Name suffix
 
@@ -46560,8 +46560,9 @@ rm -rf $TEST_DIR
 |------|-------------|
 | **ONLY this project** | Only stop/remove containers whose name starts with `{project_name}-` (the `--name` convention), one exact name at a time |
 | **NEVER other containers** | Even if they look related or unused |
-| **NEVER images not ours** | Only remove `{project_org}/{internal_name}:*` images |
-| **NEVER base images** | Never remove `golang`, `alpine`, `ubuntu`, etc. |
+| **Project-built images** | An image this project built is removed when the task no longer needs it, `:latest` from `make docker` included, unless the user asked to keep it. Ours means the last part of the repository name is `{internal_name}` or starts with `{internal_name}-`, under any registry or none (`ghcr.io/{project_org}/{internal_name}:latest`, `local/{internal_name}-build-helper:1`, `{internal_name}:test`), so every local image a script or recipe tags is named that way |
+| **NEVER images not ours** | A pulled image is never removed, and neither is another project's image |
+| **NEVER base images** | Never remove `casjaysdev/*`, `golang`, `rust`, `alpine`, `ubuntu`, a database or browser image, or any other image the project pulls rather than builds |
 | **NEVER other volumes** | Named volumes and anything this project's containers did not create. A container's own ANONYMOUS volumes (an image with a `VOLUME` line, such as the toolchain images, creates one per `docker run`, often gigabytes) belong to that container and go with it: `--rm` and `docker rm -v` remove them, a plain `docker rm` leaves them behind and fills the disk |
 | **Networks and named volumes** | Only those named `{project_name}-` that this project's scripts created: list with `docker network ls --filter "name=^{project_name}-"` and `docker volume ls --filter "name=^{project_name}-"`, verify the prefix, remove ONE exact name with `docker network rm {network_name}` (after its containers) or `docker volume rm {volume_name}`. Never another project's, and never a prune |
 
@@ -46573,9 +46574,9 @@ rm -rf $TEST_DIR
 4. docker rm -v {container_name}                # Remove that exact container AND its anonymous volumes (an EXITED container is a leak: it skipped --rm; plain `docker rm` would leak its volumes)
 
 # For images:
-1. docker images {project_org}/{internal_name}     # List ONLY this project's images
+1. docker images --format '{{.Repository}}:{{.Tag}}' | grep -E '(^|/){internal_name}(-[^/:]*)?:'   # List ONLY this project's images, every registry
 2. Verify output shows ONLY our images          # CHECK before removing
-3. docker rmi {project_org}/{internal_name}:tag    # Remove SPECIFIC tag
+3. docker rmi {repository}:{tag}                 # Remove ONE listed image by its exact name
 ```
 
 ### Incus Instance Rules
@@ -46611,7 +46612,7 @@ rm -rf $TEST_DIR
 | `incus list "^{project_name}-"` | List this project's Incus instances (read-only) |
 | `incus network delete {network_name}` | Delete one Incus network this test created, by the exact name it recorded, after its instances |
 | `incus delete --force {instance_name}` | Delete one Incus instance by its exact name (from the listing) |
-| `docker rmi {project_org}/{internal_name}:tag` | Remove specific image:tag |
+| `docker rmi {repository}:{tag}` | Remove one image this project built, by the exact name from the listing |
 | `rm -rf $BUILD_DIR` | Remove temp build dir (from mktemp) |
 | `rm -rf $TEST_DIR` | Remove temp test dir (from mktemp) |
 
