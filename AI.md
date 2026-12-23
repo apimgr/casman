@@ -42485,10 +42485,11 @@ image-build:
     - docker:dind
   script:
     - docker build -t local/scan-target:ci -f docker/Dockerfile .
-    - docker save local/scan-target:ci -o image.tar
+    - mkdir -p binaries
+    - docker save local/scan-target:ci -o binaries/image.tar
   artifacts:
     paths:
-      - image.tar
+      - binaries/image.tar
     expire_in: 1 hour
   rules:
     - exists:
@@ -42501,7 +42502,7 @@ image-scan:
     entrypoint: [""]
   needs: [image-build]
   script:
-    - trivy image --exit-code 1 --severity CRITICAL,HIGH --input image.tar
+    - trivy image --exit-code 1 --severity CRITICAL,HIGH --input binaries/image.tar
   rules:
     - exists:
         - docker/Dockerfile
@@ -44509,7 +44510,7 @@ Do not put caches or generated outputs in the source checkout, a container works
 
 ### Output and cleanup rules
 
-Persistent local build outputs go in the language-specific `bin`, `release`, or `target` paths listed above. Run-specific test data, coverage files, logs, E2E data, compose files, and runtime volumes go under `$PROJECT_TMP_DIR/runs/{run-id}/`. The repository contains source and intentional project files only. Local runs never create `binaries/`, `releases/`, `target/`, `.gradle/`, `.cache/`, `coverage.out`, or test logs in the checkout. CI may stage final upload-only release assets in its disposable job workspace under `binaries/`; it removes them after upload and never commits them. A provider that uploads artifacts only after the job's last step (GitLab) leaves the removal to the runner's cleanup of the disposable workspace; its jobs write every asset into `binaries/` and never at the checkout root.
+Persistent local build outputs go in the language-specific `bin`, `release`, or `target` paths listed above. Run-specific test data, coverage files, logs, E2E data, compose files, and runtime volumes go under `$PROJECT_TMP_DIR/runs/{run-id}/`. The repository contains source and intentional project files only. Local runs never create `binaries/`, `releases/`, `target/`, `.gradle/`, `.cache/`, `coverage.out`, or test logs in the checkout. CI may stage final upload-only release assets in its disposable job workspace under `binaries/`; it removes them after upload and never commits them. A provider that uploads artifacts only after the job's last step (GitLab) leaves the removal to the runner's cleanup of the disposable workspace; its jobs write every asset, and the image-scan tarball that one job hands to the next, into `binaries/` and never at the checkout root.
 
 Clean the current run directory with its saved exact path when the run ends. At least weekly, inspect `$PROJECT_TMP_DIR/runs/` and remove only run directories older than 7 days after confirming no process or container is using them. At least monthly, inspect the sizes of the project's language caches and outputs. Keep one cache per language; never create `fresh`, test-specific, or build-specific cache copies. Go's build cache is managed by the Go tool; `go clean -cache` clears it, while `go clean -modcache` removes the entire module cache and should be used only when reclaiming space justifies downloading dependencies again. `cargo clean` removes the project's Cargo build artifacts; Cargo manages its global registry cache automatically on supported versions. Gradle manages unused cache entries automatically, and `./gradlew clean` removes project build outputs. Stop active builds before cleanup and follow each tool version's documented cache behavior. Never delete the project root or caches as part of ordinary run cleanup.
 
