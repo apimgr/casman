@@ -5089,7 +5089,7 @@ Detect platform by checking for workflow files in this order:
 
 **Problem:** Generic docs badges show "unknown" when documentation isn't configured.
 
-**Solution:** Only add docs badge when documentation is actually deployed:
+**Solution:** link the docs host when one answers, else the repository's `docs/`; omit the badge only for a private repository with no docs host:
 
 | Docs Platform | Badge | Condition |
 |---------------|-------|-----------|
@@ -5313,7 +5313,7 @@ if cfg.Server.Healthz.Root.Enabled {
 {PLATFORM_BUILD_BADGE}
 {PLATFORM_RELEASE_BADGE}
 [![License](https://img.shields.io/github/license/{project_org}/{project_name})](LICENSE.md)
-{PLATFORM_DOCS_BADGE}  <!-- Only include if docs are deployed -->
+{PLATFORM_DOCS_BADGE}  <!-- Docs host, else the repository docs/; omit only for a private repository with no host -->
 
 ## About
 
@@ -55710,7 +55710,7 @@ make docker
   - [ ] docs/development.md
   - [ ] docs/translating.md
 - [ ] The documentation builds: `mkdocs build` passes locally, Read the Docs builds when its project exists, and `docs.yml` builds on GitHub; with no docs host configured `docs host not configured` is reported as an owner follow-up
-- [ ] Documentation badge in README.md (only when a documentation deployment exists and answers; otherwise omitted, PART 29)
+- [ ] Documentation badge in README.md links to the docs host that answers, else to the repository's `docs/`; omitted only for a private repository with no docs host (PART 29, "Docs Badge - Avoid unknown")
 
 **PART 30: I18N & A11Y**
 - [ ] Internationalization framework (if applicable)
