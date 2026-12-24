@@ -318,7 +318,7 @@ permission rules, business invariants. The HOW lives in AI.md PARTS 0-32; PART 3
 
 **Projects built on this spec are spec-driven and test-driven: the spec says how the project works, the tests prove it works that way, and the code is written to pass them.**
 
-- Order of work for every change: read the spec section, write or update the test that asserts what the spec says, see it fail, write the code, see it pass
+- Order of work: read the spec sections, make ALL the related changes together with the tests that assert what the spec says, then run the gate ONCE over the whole change set; never a test, build or lint run after each file or edit. A test asserts the new behavior, so it would fail on the old code
 - A test asserts the behavior the spec defines, never whatever the code currently does; a test copied from the code's current output freezes its bugs in place
 - When code and a test disagree, the spec decides: fix the code to match the spec; change a test only when the spec changed
 - Every ordered sequence, checklist item and MUST/NEVER rule in this spec with observable behavior has a test that fails when it is violated. Example: the startup sequence sets directory ownership and permissions before it drops privileges; a start that drops privileges first cannot write its own directories, and the test fails
@@ -464,7 +464,7 @@ permission rules, business invariants. The HOW lives in AI.md PARTS 0-32; PART 3
 |---------|---------|-----------------|-------------|
 | `make build` | **Debug binaries** | `$PROJECT_TMP_DIR/go/bin/` (all 8 platforms) | Active coding, debugging, verification |
 | `make release` | **Production binaries** | `$PROJECT_TMP_DIR/go/release/` (all platforms) | Check the production artifacts locally |
-| `make test` | **Phase 1 + Phase 2 basic tier** | Coverage report | Before commits; after code changes |
+| `make test` | **Phase 1 + Phase 2 basic tier** | Coverage report | Once, after all related changes are made, before the commit |
 
 | NEVER (locally) | ALWAYS (Makefile targets) |
 |-----------------|---------------------------|
@@ -2599,7 +2599,7 @@ grep -n "^|" AI.md | head -50
 | **Read before edit** | MUST read file before modifying - no exceptions |
 | **Search before create** | Check if it exists before adding |
 | **Verify before claim** | NEVER say "done" without verification |
-| **Test before commit** | Run tests, check output |
+| **Test before commit** | Run the tests once, after all related changes are made, and check the output |
 | **One thing at a time** | Complete current task before starting next |
 | **No silent fixes** | Surface the issue in your response, then fix it unless the user asked for report-only analysis |
 | **No partial work** | Finish what you start or explicitly say it's incomplete |
@@ -3199,7 +3199,8 @@ Getting code correct on the first try is much harder than iterating with feedbac
 | Type / lint / build correctness | `make build` plus the project's typecheck/lint targets — green across all |
 
 **Iteration rules:**
-- A failed check is data, not failure — adjust and re-run until green
+- Checks run once, after all related changes are made, never after each file or edit
+- A failed check is data, not failure — fix everything it reported, then run it again until green
 - Never report "done" while any verification is still red
 - If verification reveals the change is wrong in a way that can't be patched, revert and re-plan; do not paper over a failing check
 
@@ -38812,7 +38813,7 @@ All Docker builds use persistent Go module caching to avoid re-downloading depen
 | Command | Purpose | Output | When to Use |
 |---------|---------|--------|-------------|
 | `make build` | **Debug binaries** | `$PROJECT_TMP_DIR/go/bin/` (all 8 platforms) | Active coding, debugging, cross-platform verification |
-| `make test` | **Phase 1 + Phase 2 basic tier** | Coverage report | Before commits; after code changes |
+| `make test` | **Phase 1 + Phase 2 basic tier** | Coverage report | Once, after all related changes are made, before the commit |
 | `make release` | **Production binaries** | `$PROJECT_TMP_DIR/go/release/` (all 8 platforms, source archive, checksums) | Checking the production artifacts locally |
 | `make docker` | **Container image** | Local image store | Container deployment |
 | `make clean` | **Housekeeping** | removes `$PROJECT_TMP_DIR/go/bin/` and `$PROJECT_TMP_DIR/go/release/` | Fresh start |
@@ -56504,7 +56505,7 @@ After each significant change:
 1. Create new `src/` directory structure per spec
 2. Move files incrementally (one package at a time)
 3. Update imports after each move
-4. Test after each move
+4. Run `make test` once, after all the moves and import updates are done
 5. Delete old structure only when new structure is fully working
 
 ### Pattern 2: Configuration Migration
@@ -56820,7 +56821,7 @@ Implement remaining required parts:
 16. **PART 30:** I18N & A11Y
 17. **PART 31:** Overlay Networks (Tor & I2P)
 
-**Test after each part:** Verify the feature works before moving to next
+**Test once per step:** after all the parts of a step are implemented, run `make test` once and verify the features before the next step
 
 #### Step 8: Client + Project-Specific Features (PART 32)
 
@@ -56933,7 +56934,7 @@ Implement the required client, then any project-specific optional features:
 | Starting with project-specific features | Wastes time if foundation is wrong | Build foundation first (config, server, API) |
 | Adding a settings API | Configuration is file-only; runtime mutation is forbidden | Build config loading, validation and hot-reload instead |
 | Implementing all APIs at once | Easy to get out of sync | Start with REST, then add Swagger, then GraphQL |
-| Not testing incrementally | Find bugs too late | Test after each major component |
+| Committing untested work | Find bugs too late | Run `make test` once per finished change set, before its commit |
 | Hardcoding values | Makes project inflexible | Use configuration from day 1 |
 | Skipping documentation | Users can't use the project | Write docs as you build |
 | Building for one platform only | Fails CI/CD | Test multi-platform early |
