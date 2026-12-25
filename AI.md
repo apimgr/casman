@@ -5837,6 +5837,7 @@ Full license texts available at: https://spdx.org/licenses/
 | ISC | NO | Just preserve copyright notice |
 | BSD-2-Clause | NO | Just preserve copyright notice |
 | BSD-3-Clause | YES (brief) | Non-endorsement clause must be visible |
+| LGPL, GPL | YES | The license text and a link to the library source |
 | Apache 2.0 | Only NOTICE file | Must include NOTICE if library has one |
 | MPL 2.0 | Reference only | Can link to mozilla.org/MPL/2.0/ |
 
@@ -6105,8 +6106,8 @@ This is guidance, not a blanket license determination. Evaluate the exact work a
 | **Official Site** | `{official_site}` when defined; omitted otherwise |
 | **Repository** | {PLATFORM_REPO_URL} |
 | **README** | README.md |
-| **License** | MIT > LICENSE.md |
-| **Embedded Licenses** | Added to bottom of LICENSE.md |
+| **License** | `LICENSE.md`: source MIT, binaries GPL-3.0-or-later |
+| **Embedded Licenses** | The `# 3. Attributions` part of LICENSE.md |
 
 ## Project Description
 
@@ -6342,7 +6343,7 @@ PROJECT_ORG=$(git remote get-url origin 2>/dev/null | sed -E 's|.*/([^/]+)/[^/]+
 │   └── db/                 # Database volumes per type
 # Local binaries and releases: $PROJECT_TMP_DIR/go/{bin,release}/ (outside checkout)
 ├── README.md               # Production first, dev last
-├── LICENSE.md              # MIT + embedded licenses
+├── LICENSE.md              # Source and binary licenses + attributions
 ├── AI.md                   # Project specification
 ├── TODO.AI.md              # Task tracking for 3+ tasks (AI-owned)
 ├── TODO.md                 # Task tracking (human-owned, optional - AI marks items done only)
@@ -39347,7 +39348,7 @@ ARG VERSION=devel
 ARG BUILD_DATE
 ARG BUILD_EPOCH
 ARG COMMIT_ID
-ARG LICENSE=MIT
+ARG LICENSE=GPL-3.0-or-later
 
 # No LABEL blocks — all image metadata is applied as OCI annotations at build time.
 # Pass --annotation flags to docker buildx build (or use docker/metadata-action
