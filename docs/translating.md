@@ -30,7 +30,7 @@ operator's timezone. Numbers, percentages, and currencies use the shared
 CLDR-aware formatter. Do not bake localized digits or punctuation into message
 strings.
 
-The web interface lists languages enabled by `server.i18n.available_languages`.
+The web interface lists languages enabled by `i18n.available_languages`.
 The CLI selects its output language with `--lang`, then `defaults.lang` in
 `cli.yml`; when the configured value is `auto` or unset, it checks `LC_ALL`
 before `LANG`. See the
@@ -46,7 +46,7 @@ before `LANG`. See the
    in `meta.translators` are optional.
 3. Register the language in `src/common/i18n/i18n.go` with its native name,
    text direction, and required CLDR plural categories.
-4. Include it in the default `server.i18n.available_languages` list and verify
+4. Include it in the default `i18n.available_languages` list and verify
    that Preferences exposes it.
 5. Run the project test gate, including locale key, placeholder, and plural
    validation, then rebuild both binaries so their embedded catalogues match.

@@ -38,8 +38,7 @@ when related unit tests or builds pass.
   ownership/permissions have focused coverage. Remaining work includes
   connection/write/filesystem maintenance policy, IDEA-driven policy, and
   integration coverage for every specified event family. The current AI.md
-  no longer has the previously noted startup-order contradiction, and
-  TODO.API.md has no unresolved entry for it.
+  no longer has the previously noted startup-order contradiction.
 - **API contract and serialization:** Dynamic preference cookies now
   validate, import additively, and round-trip through API reads and sync.
   OpenAPI request/response schemas and conditional contact fields now share the
@@ -59,8 +58,7 @@ when related unit tests or builds pass.
   service worker acknowledges the browser network state. The full
   preferences/consent/token contract and no-JavaScript export/print matrix
   remain open. The earlier
-  `.copied` versus `.is-copied` AI.md wording is resolved in the current spec;
-  TODO.API.md has no unresolved entry for it.
+  `.copied` versus `.is-copied` AI.md wording is resolved in the current spec.
 - **Discovery and SEO:** Discovery uses explicit OpenAPI metadata and sitemap
   URLs use trustworthy catalog timestamps. Authoritative dates for static
   pages and complete live-route acceptance for sitemap, robots, feeds, SEO
@@ -92,3 +90,6 @@ when related unit tests or builds pass.
 - [x] **Obsolete EPUB temp cleanup:** The disk-pressure loop and configuration
   guide still described cleaning disk-backed EPUB exports; the server call was
   removed and the guide now describes in-memory EPUB generation.
+- [x] **OCI documentation URLs:** Docker image labels and manifest annotations
+  on GitHub, GitLab, Gitea, Forgejo, and Jenkins now resolve to the canonical
+  documentation URL or the provider's repository `docs/` path.

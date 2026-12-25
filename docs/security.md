@@ -1,5 +1,17 @@
 # Security
 
+## Vulnerability database updates
+
+NVD data is loaded from the public JSON 2.0 data feeds, not the rate-limited
+NVD API. The loader verifies each feed's uncompressed SHA-256 and advertised
+sizes before caching it. The merged CVE database is replaced atomically, so a
+failed download keeps the last valid copy available.
+
+The optional Trivy database uses the OCI registry protocol and the Trivy DB
+layer media type. Enable it with `data.trivy.enabled`; the loader validates
+`trivy.db` and `metadata.json` before swapping the database directory. Registry
+bearer tokens are held only in memory for the request and are never logged.
+
 ## Service model
 
 casman serves a read-only public man page collection. It does not provide user
@@ -70,8 +82,8 @@ See [API Reference](api.md) for token routes and the MCP transport.
   enabled.
 - Browser forms use double-submit CSRF tokens by default. Bearer-authenticated
   requests, API and compatibility routes, WebSocket upgrades, and configured
-  frontend `server.csrf.exempt_paths` bypass token validation. The CSRF cookie
-  uses `SameSite=Strict`; `server.csrf.secure: auto` enables Secure on HTTPS.
+  frontend `web.csrf.exempt_paths` bypass token validation. The CSRF cookie
+  uses `SameSite=Strict`; `web.csrf.secure: auto` enables Secure on HTTPS.
 - Frontend POST, PUT, PATCH, and DELETE requests with
   `Sec-Fetch-Site: cross-site` are rejected before CSRF token validation when
   no Bearer token is supplied. Missing Fetch Metadata headers pass through for
@@ -85,9 +97,10 @@ See [API Reference](api.md) for token routes and the MCP transport.
   bounded asynchronous queues and redact configured secrets before delivery;
   Loki credentials belong only in `secrets.yml`.
 - CORS uses one policy across routes. Wildcard origins never allow credentials;
-  configure exact origins when browser credentials are required.
+  matching list origins, including resolved `fqdn`, `remote`, DOMAIN, and
+  trusted proxy origins, receive credentials.
 - Forwarded host, scheme, port, path, and client-IP headers are honored only
-  from the original TCP peer when it belongs to `server.trusted_proxies`.
+  from the original TCP peer when it belongs to `proxy`.
   Client-IP chains are normalized and walked from right to left; untrusted
   peers fall back to their socket address. See [Configuration](configuration.md)
   for the default trusted ranges and the `additional` IP, CIDR, and DNS list.
@@ -95,7 +108,7 @@ See [API Reference](api.md) for token routes and the MCP transport.
 ### IP and domain blocklists
 
 The server maintains the built-in FireHOL Level 1 IP list and any enabled
-sources in `server.security.blocklists` from `server.d/security.yml`. Sources
+sources in `security.blocklists` from `server.d/security.yml`. Sources
 must use HTTPS. IP entries that overlap private, loopback, link-local, shared
 carrier-grade NAT, or trusted proxy ranges are skipped. Domain entries support
 exact hosts and `*.example.com` subdomain rules; public-suffix wildcards are
@@ -189,7 +202,7 @@ casman --maintenance secret rotate installation_secret
 casman --maintenance secret rotate encryption_key
 ```
 
-Configure `server.contact.security.email` before generating or rotating a key.
+Configure `contact.security.email` before generating or rotating a key.
 Generation creates an OpenPGP keypair; the encrypted private key and public
 key are kept under `{config_dir}/security/`. The public key is served at
 `/.well-known/pgp-key.asc` and is advertised by `security.txt` when available.

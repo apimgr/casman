@@ -3,10 +3,11 @@
 [![Build](https://github.com/apimgr/casman/actions/workflows/ci.yml/badge.svg)](https://github.com/apimgr/casman/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/apimgr/casman)](https://github.com/apimgr/casman/releases)
 [![License](https://img.shields.io/github/license/apimgr/casman)](LICENSE.md)
+[![Docs](https://img.shields.io/badge/docs-repository-blue)](https://github.com/apimgr/casman/tree/main/docs)
 
 ## About
 
-casman is a self-contained man page application with an embedded collection of 6,955 license-reviewed manual pages: 1,495 from Linux man-pages 6.20, 108 from GNU coreutils 9.12, 73 from systemd 262.2, 3,138 from FreeBSD 15.1, 661 from OpenBSD 8.0, 1,478 from NetBSD 11.1, and two from DragonFly BSD 6.4.2. It provides a responsive browser interface, read-only REST and GraphQL endpoints, and a terminal client.
+casman is a self-contained man page application with an embedded collection of 6,955 license-reviewed manual pages: 1,495 from Linux man-pages 6.20, 108 from GNU coreutils 9.13, 73 from systemd 262.2, 3,138 from FreeBSD 15.1, 661 from OpenBSD 8.0, 1,478 from NetBSD 11.1, and two from DragonFly BSD 6.4.2. It provides a responsive browser interface, read-only REST and GraphQL endpoints, and a terminal client.
 
 ## Features
 
@@ -52,7 +53,7 @@ The source versions, immutable references, archive checksums, license
 references, and unresolved coverage are recorded in
 [`scripts/catalog-sources.tsv`](scripts/catalog-sources.tsv). The downloader
 scripts consume this inventory; it pins Linux man-pages 6.20, FreeBSD 15.1,
-OpenBSD 8.0, NetBSD 11.1, GNU coreutils 9.12, util-linux 2.42.4, systemd 262.2,
+OpenBSD 8.0, NetBSD 11.1, GNU coreutils 9.13, util-linux 2.42.4, systemd 262.2,
 and DragonFly BSD 6.4.2, and uses immutable Apple OSS commits. The project
 source importer handles native roff pages for Linux man-pages, FreeBSD,
 OpenBSD, NetBSD, GNU coreutils, util-linux, and DragonFly, and generates systemd's XML manuals with

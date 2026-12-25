@@ -6,6 +6,9 @@ The file is named `server.yml` in the selected configuration directory. The
 default directory is `/etc/apimgr/casman` for root, `/config` in a container,
 and the platform's user configuration directory for an unprivileged process.
 The `--config` and `--data` flags override the corresponding directories.
+The `server` section contains only process identity and listener settings;
+other settings use their own top-level sections, such as `db`, `ssl`, `web`,
+`page`, `tor`, and `limit`.
 Configuration merges built-in defaults, `server.yml`, byte-wise sorted
 `server.d/*.yml` and `server.d/*.yaml` drop-ins, then `secrets.yml`. `server.yml`
 is the base and every drop-in may override any non-credential setting. Maps merge
@@ -18,6 +21,27 @@ lists loaded drop-ins, and debug logging identifies overridden keys without
 logging secret values. Config files use mode `0600` and `server.d/` uses mode
 `0700`.
 
+### Vulnerability data sources
+
+`data.cve.source` is the base URL for NVD JSON 2.0 data feeds and defaults to
+`https://nvd.nist.gov/feeds/json/cve/2.0`. The server downloads annual feed
+metadata and compressed files plus the rolling `modified` feed. It does not
+use the NVD API and has no NVD API key setting. Verified uncompressed feeds are
+cached below `{data_dir}/security/cve/feeds/`; the merged database is
+`nvd.json`.
+
+Trivy updates are disabled by default. Set `data.trivy.enabled: true` to turn
+them on. `data.trivy.source` defaults to
+`ghcr.io/aquasecurity/trivy-db:2`. The source is an OCI image reference whose
+Trivy database layer is extracted into `{data_dir}/security/trivy/`. Its
+`metadata.json` `NextUpdate` value controls when the next pull is needed.
+
+The first configuration load saves separate randomized schedules for
+`geoip_update`, `blocklist_update`, `cve_update`, and `update_check` in
+`server.yml`, between 03:00 and 05:59. GeoIP runs on Sunday; the other three
+run daily. Existing operator schedules are retained. The former built-in fixed
+times are replaced during one-time migration.
+
 ### File ownership and migration
 
 Any non-credential setting may be kept in `server.yml` or in a drop-in. Drop-ins
@@ -26,17 +50,18 @@ operator-managed configuration:
 
 | File | Settings |
 |------|----------|
-| `branding.yml` | `server.branding`, `server.seo`, `web.ui` |
-| `web.yml` | `web.*` except `web.ui`; CORS, CSRF, URL detection, compression, health checks, and i18n |
-| `pages.yml` | `server.pages` |
-| `contact.yml` | `server.contact` |
-| `privacy.yml` | `server.privacy`, `server.compliance`, `server.tracking` |
-| `security.yml` | `server.security`, rate limits, GeoIP, limits, tokens, and `data.*` |
-| `logs.yml` | `server.logs` |
-| `metrics.yml` | `server.metrics` |
-| `notifications.yml` | `server.notifications` |
-| `tor.yml` | `server.tor` |
-| `i2p.yml` | `server.i2p` |
+| `branding.yml` | `branding`, `seo`, `web.ui` |
+| `web.yml` | `web.*` except `web.ui`; CORS, CSRF, URL detection, compression, and health checks |
+| `pages.yml` | `page` |
+| `i18n.yml` | `i18n` |
+| `contact.yml` | `contact` |
+| `privacy.yml` | `privacy`, `compliance`, `tracking` |
+| `security.yml` | `security`, `limit`, `geoip`, `token`, and `data.*` |
+| `logs.yml` | `log` |
+| `metrics.yml` | `metrics` |
+| `notifications.yml` | `notify` |
+| `tor.yml` | `tor` |
+| `i2p.yml` | `i2p` |
 | `maintenance.yml` | Maintenance, scheduler, update, backup, restore, import, and top-level `cli` settings |
 | `app.yml` | Other project-defined settings |
 | `secrets.yml` | Credentials only; managed by the server |
@@ -66,11 +91,10 @@ System-mode deployments can grant one existing group read-only access to the
 compliance audit log through `server.d/logs.yml`:
 
 ```yaml
-server:
-  logs:
-    audit:
-      filename: audit.log
-      group: auditors
+log:
+  audit:
+    filename: audit.log
+    group: auditors
 ```
 
 The filename must be a single file name inside the log directory; path
@@ -142,16 +166,15 @@ independently; unspecified categories remain enabled. Token-use events are
 disabled by default because they can create a high-volume trail:
 
 ```yaml
-server:
-  logs:
-    audit:
-      enabled: true
-      events:
-        configuration: true
-        security: true
-        backup: true
-        server: true
-      token_usage: false
+log:
+  audit:
+    enabled: true
+    events:
+      configuration: true
+      security: true
+      backup: true
+      server: true
+    token_usage: false
 ```
 
 These settings apply to both the authoritative JSONL file and the queryable
@@ -161,14 +184,14 @@ logging creates the authoritative JSONL writer when it was not active.
 
 ## Compliance standards and audit retention
 
-All standards are disabled by default in `server.compliance` under
+All standards are disabled by default in `compliance` under
 `server.d/privacy.yml`. Enabling GDPR, CCPA, HIPAA, SOC 2, PCI-DSS, or ISO 27001
 enforces its minimum audit retention even when the configured audit retention
 is shorter or count-based. The strictest enabled minimum applies: one year for
 GDPR, CCPA, SOC 2, and PCI-DSS; three years for ISO 27001; and six years for
 HIPAA. A longer age-based retention or `forever` remains in effect. Compliance
 mode also requires encrypted backups, so configure
-`server.backup.encryption.password` in `secrets.yml` before enabling a standard.
+`backup.encryption.password` in `secrets.yml` before enabling a standard.
 
 Operators can run `casman --maintenance compliance report` to inspect enabled
 standards, effective audit retention, aggregate data counts, recent compliance
@@ -180,13 +203,12 @@ deletion use `casman --maintenance data export` and
 
 The interface catalogue is embedded in both the server and CLI. Configure the
 automatic server-language fallback and the languages shown in Preferences with
-`server.i18n`:
+`i18n`:
 
 ```yaml
-server:
-  i18n:
-    default_language: en
-    available_languages: [en, es, fr, de, it, ar]
+i18n:
+  default_language: en
+  available_languages: [en, es, fr, de, it, ar]
 ```
 
 The available language codes must name embedded catalogues. English remains
@@ -206,18 +228,17 @@ embedded language catalogue and CLDR formatting data.
 
 The MCP help page includes built-in project guidance for casman's search, page
 retrieval, and comparison tools. An operator may extend it with
-`server.pages.help.mcp` in `server.yml` or any drop-in. The server does not
+`page.help.mcp` in `server.yml` or any drop-in. The server does not
 create a drop-in for this default; an empty value uses the built-in guidance.
 
 ```yaml
 # Optional operator-authored drop-in, for example server.d/help.yml
-server:
-  pages:
-    help:
-      mcp: |
-        ### casman catalog
+page:
+  help:
+    mcp: |
+      ### casman catalog
 
-        Use the registered `getSearch` tool to find manual pages and `getCompareName` to compare stored platform versions.
+      Use the registered `getSearch` tool to find manual pages and `getCompareName` to compare stored platform versions.
 ```
 
 Operator-authored help content may be one Markdown string for every language
@@ -227,16 +248,15 @@ remains available. The same selected content is returned by the help API.
 
 ```yaml
 # Optional operator-authored drop-in, for example server.d/help.yml
-server:
-  pages:
-    help:
-      content:
-        en: "Search with `GET /api/v1/search?q=ls`."
-        es: "Busca con `GET /api/v1/search?q=ls`."
-        default: "Browse and search the public manual-page catalog."
+page:
+  help:
+    content:
+      en: "Search with `GET /api/v1/search?q=ls`."
+      es: "Busca con `GET /api/v1/search?q=ls`."
+      default: "Browse and search the public manual-page catalog."
 ```
 
-`server.csrf` controls browser-form double-submit validation. It is enabled by
+`web.csrf` controls browser-form double-submit validation. It is enabled by
 default; `secure: auto` marks the CSRF cookie Secure only for effective HTTPS
 requests. `exempt_paths` accepts frontend path globs for operator-declared
 callbacks. API and compatibility routes stay outside this middleware.
@@ -247,21 +267,19 @@ in `secrets.yml`:
 
 ```yaml
 # Optional operator-authored drop-in, for example server.d/contact.yml
-server:
-  pages:
-    contact:
-      enabled: true
-      # Accepted values: simple, recaptcha, or hcaptcha.
-      captcha: hcaptcha
-      captcha_site_key: "provider-site-key"
+page:
+  contact:
+    enabled: true
+    # Accepted values: simple, recaptcha, or hcaptcha.
+    captcha: hcaptcha
+    captcha_site_key: "provider-site-key"
 ```
 
 ```yaml
 # secrets.yml
-server:
-  pages:
-    contact:
-      captcha_secret_key: "provider-secret-key"
+page:
+  contact:
+    captcha_secret_key: "provider-secret-key"
 ```
 
 Selecting `recaptcha` or `hcaptcha` requires both keys. If either is missing,
@@ -278,12 +296,11 @@ Browser reporting and response security headers are configured under `web` in
 all report types and are shared through the configured rate-limit backend:
 
 ```yaml
-server:
+web:
   csrf:
     enabled: true
     secure: auto
     exempt_paths: []
-web:
   ui:
     theme: dark
     accent: ""
@@ -356,11 +373,11 @@ choices to the same route. When JavaScript is unavailable, its link opens
 `/server/privacy#cookie-preferences`, where the same CSRF-protected save form
 is available. The preferences page also keeps those controls available after
 the banner is dismissed.
-Configure the banner under `server.privacy.consent` with `message`,
+Configure the banner under `privacy.consent` with `message`,
 `message_if_sold`, `policy.text`, `policy.url`, `policy.version`, button labels,
 and preference-link settings. `show_until_acknowledged: false` is invalid and
-resets to `true`. `server.privacy.cookies.preferences_enabled` and
-`server.privacy.cookies.analytics_enabled` control whether those categories are
+resets to `true`. `privacy.cookies.preferences_enabled` and
+`privacy.cookies.analytics_enabled` control whether those categories are
 offered. Their descriptions come from the request-language catalogue.
 `web.headers.honor_sec_gpc` defaults to honoring `Sec-GPC: 1`; the opt-out is
 audited and optional preference cookies are suppressed. `honor_dnt` defaults
@@ -373,18 +390,18 @@ server:
   fqdn: ""
   mode: production
   api_version: v1
-  debug:
-    pprof: true
-    log_queries: true
-    log_cache: true
-    log_bodies: false
-    max_body_log_size: 10KB
-    block_profile_rate: 1
-    mutex_profile_fraction: 1
-    runtime_endpoints: true
+debug:
+  pprof: true
+  log_queries: true
+  log_cache: true
+  log_bodies: false
+  max_body_log_size: 10KB
+  block_profile_rate: 1
+  mutex_profile_fraction: 1
+  runtime_endpoints: true
 db:
   driver: sqlite
-  url: "{data_dir}/db/server.db"
+  url: "{data_dir}/db/db"
   pool:
     max_open: 25
     max_idle: 5
@@ -422,11 +439,13 @@ db:
 
 ```
 
-`server.yml` holds this node's listen address, identity, database, cache, SSL,
-and debug settings. Debug endpoints remain off unless the run explicitly
+All non-credential settings may be written in `server.yml` or a drop-in. The
+`server` section contains only node identity and listener settings; database,
+cache, SSL, and debug use their own top-level sections. Debug endpoints remain
+off unless the run explicitly
 enables them with `--debug`, `DEBUG=true`, or `MODE=debug` (unless `DEBUG` is
 explicitly set to false). Every enabled `/debug/*` route requires the operator
-token as a Bearer credential. `server.debug.pprof` gates pprof routes and
+token as a Bearer credential. `debug.pprof` gates pprof routes and
 `runtime_endpoints` gates runtime diagnostics; query, cache, body logging, and
 profiling settings apply only while debug is enabled. Unavailable debug JSON
 responses use the resolved request language. Branding and SEO belong
@@ -442,15 +461,14 @@ configuration.
 ## Public WebUI toasts
 
 Visitor-facing toast placement and dismissal timing belong in
-`server.notifications.webui` in `server.d/notifications.yml`:
+`notify.webui` in `server.d/notifications.yml`:
 
 ```yaml
-server:
-  notifications:
-    webui:
-      position: top-right
-      duration: 3
-      warning_duration: 5
+notify:
+  webui:
+    position: top-right
+    duration: 3
+    warning_duration: 5
 ```
 
 `position` accepts `top-right`, `top-left`, `bottom-right`, or `bottom-left`.
@@ -461,43 +479,42 @@ runtime stylesheet and asset stamp without storing visitor notification state.
 
 ## Email notifications
 
-Configure the SMTP relay and sender under `server.notifications.email` in
+Configure the SMTP relay and sender under `notify.email` in
 `server.d/notifications.yml`. `SMTP_*` environment variables override matching
 file settings. The SMTP password is stored in `secrets.yml`; do not put it in
 the notification area file.
 
 ```yaml
-server:
-  notifications:
-    email:
-      smtp:
-        host: ""
-        port: 587
-        username: ""
-        tls: auto
-      from:
-        name: ""
-        email: ""
-      reply_to: ""
-      events:
-        startup: false
-        shutdown: false
-        backup_complete: false
-        backup_failed: true
-        ssl_expiring: true
-        ssl_renewed: false
-        ssl_renewal_failed: true
-        security_alert: true
-        ip_blocked: false
-        scheduler_error: true
-        update_available: false
-        update_installed: true
-        update_failed: true
-        update_staged: true
+notify:
+  email:
+    smtp:
+      host: ""
+      port: 587
+      username: ""
+      tls: auto
+    from:
+      name: ""
+      email: ""
+    reply_to: ""
+    events:
+      startup: false
+      shutdown: false
+      backup_complete: false
+      backup_failed: true
+      ssl_expiring: true
+      ssl_renewed: false
+      ssl_renewal_failed: true
+      security_alert: true
+      ip_blocked: false
+      scheduler_error: true
+      update_available: false
+      update_installed: true
+      update_failed: true
+      update_staged: true
 ```
 
 Each `events` value controls delivery of that event's email. Operator
-notifications use `server.contact.admin.email`; an empty address or unavailable
+notifications use `contact.admin.email`; an empty address or unavailable
 SMTP relay means no notification email is sent.
 
 ## Role webhooks
@@ -514,11 +531,10 @@ ignored with one warning naming the key.
 For example, configure a security webhook in `secrets.yml`:
 
 ```yaml
-server:
-  contact:
-    security:
-      webhooks_generic: https://hooks.example.invalid/security
-      webhooks_generic_secret: ""
+contact:
+  security:
+    webhooks_generic: https://hooks.example.invalid/security
+    webhooks_generic_secret: ""
 ```
 
 The empty secret is generated before the server serves requests. Copy its
@@ -548,20 +564,19 @@ falls five percentage points below the configured threshold. These checks can
 be adjusted in the same area file:
 
 ```yaml
-server:
-  notifications:
-    database_error:
-      enabled: true
-      failures: 3
-      repeat: 24h
-    disk_low:
-      enabled: true
-      threshold_percent: 85
-      repeat: 24h
+notify:
+  database_error:
+    enabled: true
+    failures: 3
+    repeat: 24h
+  disk_low:
+    enabled: true
+    threshold_percent: 85
+    repeat: 24h
 ```
 
-Their cadence is configured under `server.scheduler.tasks.database_check` and
-`server.scheduler.tasks.disk_check` in `server.d/maintenance.yml`; defaults are
+Their cadence is configured under `scheduler.database_check` and
+`scheduler.disk_check` in `server.d/maintenance.yml`; defaults are
 `@every 1m` and `@every 5m`, respectively.
 
 Email templates are embedded and can be overridden with files in
@@ -577,7 +592,7 @@ Built-in template names are `security_alert`, `security_report_ack`,
 `disk_low`, `database_error`, `update_available`, `update_installed`,
 `update_failed`, `update_staged`, `maintenance_recovered`, and `test`.
 
-Embedded defaults are translated into `server.i18n.default_language` before
+Embedded defaults are translated into `i18n.default_language` before
 rendering, with English used when a translation is unavailable. A valid
 operator-authored override is sent verbatim and is not translated.
 Server notification defaults include the application name, resolved FQDN, and
@@ -595,22 +610,21 @@ policy, CLI release publication, and the minimum client version accepted by
 the server:
 
 ```yaml
-server:
-  maintenance:
-    self_healing:
-      retry_interval: 30s
-      max_attempts: 0
-    cleanup:
-      disk_threshold: 90
-      log_retention_days: 7
-    notify:
-      on_enter: true
-      on_exit: true
-  update:
-    branch: stable
-    auto_install: false
-    defer_days: 0
-    cli_min_version: ""
+maintenance:
+  self_healing:
+    retry_interval: 30s
+    max_attempts: 0
+  cleanup:
+    disk_threshold: 90
+    log_retention_days: 7
+  notify:
+    on_enter: true
+    on_exit: true
+update:
+  branch: stable
+  auto_install: false
+  defer_days: 0
+  cli_min_version: ""
 cli:
   binary_download:
     dir: "{data_dir}/cli"
@@ -648,7 +662,7 @@ ignore the defer window. A normal user account receives an update notice
 without automatic replacement.
 
 With debug enabled, request logs include sanitized request metadata. Request
-and response bodies are omitted unless `server.debug.log_bodies` is true; then
+and response bodies are omitted unless `debug.log_bodies` is true; then
 only bounded JSON or form bodies are logged, with sensitive fields and token
 values redacted. Unsupported and invalid body formats are omitted. SQL logs
 never include bound parameter values and redact quoted literals. Cache keys are
@@ -663,7 +677,7 @@ area settings from a large `server.yml` on startup. It keeps a private
 generated links to `/api/v2`. Keep the CLI's `server.api_version` setting in
 `cli.yml` in sync with the server.
 
-`server.cache.type` defaults to `memory`; choose `none`, `valkey`, or `redis`
+`cache.type` defaults to `memory`; choose `none`, `valkey`, or `redis`
 to change it. For an external cache, configure either `url` or the host,
 port, credentials, and database fields. `rediss://` and `valkeys://` URLs
 enable TLS; `tls_ca`, `tls_cert`, and `tls_key` name files in
@@ -671,7 +685,7 @@ enable TLS; `tls_ca`, `tls_cert`, and `tls_key` name files in
 fields. Rate-limit counters remain in SQLite unless an external cache is
 selected.
 
-`server.rate_limit` in `server.d/security.yml` configures per-IP or per-Bearer-token
+`limit` in `server.d/security.yml` configures per-IP or per-Bearer-token
 read and write windows, a health endpoint window, a stricter owner-token action
 window, and an absolute burst ceiling per IP or valid Bearer token. Repeated invalid Bearer credentials are
 counted per IP and lock that IP out for the `auth_failures.window` duration
@@ -719,6 +733,9 @@ web:
 
 Types are `info`, `warning`, `error`, and `success`; omitted types default to
 `info`. Invalid entries and duplicate IDs are ignored with a warning.
+Each message ID is required, unique within the list, and 1–64 characters from
+`a-z`, `0-9`, and `-`. Missing, malformed, and duplicate IDs are skipped with
+one warning that identifies the message position.
 Dismissal uses a server-rendered form, so it works without JavaScript. The
 form is omitted on `/server/preferences` to preserve that page's form contract.
 
@@ -732,63 +749,61 @@ Branding and SEO settings may be placed in `server.yml` or any drop-in. For
 example, an operator may use `server.d/branding.yml`:
 
 ```yaml
-server:
-  branding:
-    title: casman
-    tagline:
-      en: Universal Man Pages
-      es: Páginas de manual universales
-    description:
-      en: Browse the verified Linux and DragonFly BSD manual page catalog.
-      es: Explora el catálogo verificado de páginas de manual de Linux y DragonFly BSD.
-    logo: ""
-    favicon: ""
-  seo:
-    keywords: [manuals, man pages]
-    author: apimgr
-    og_image: ""
-    twitter_handle: ""
-    title_separator: " - "
-    meta_tags: {}
-    canonical: ""
-    noindex: false
-    opengraph: {enabled: true, type: website, site_name: ""}
-    twitter: {enabled: true, card: summary_large_image, creator: ""}
-    verification: {google: "", bing: "", yandex: "", baidu: "", pinterest: "", facebook: "", custom: []}
+branding:
+  title: casman
+  tagline:
+    en: Universal Man Pages
+    es: Páginas de manual universales
+  description:
+    en: Browse the verified Linux and DragonFly BSD manual page catalog.
+    es: Explora el catálogo verificado de páginas de manual de Linux y DragonFly BSD.
+  logo: ""
+  favicon: ""
+seo:
+  keywords: [manuals, man pages]
+  author: apimgr
+  og_image: ""
+  twitter_handle: ""
+  title_separator: " - "
+  meta_tags: {}
+  canonical: ""
+  noindex: false
+  opengraph: {enabled: true, type: website, site_name: ""}
+  twitter: {enabled: true, card: summary_large_image, creator: ""}
+  verification: {google: "", bing: "", yandex: "", baidu: "", pinterest: "", facebook: "", custom: []}
 ```
 
-`server.branding.title` controls the visible application name. `tagline` and
+`branding.title` controls the visible application name. `tagline` and
 `description` accept one string for every language or a map keyed by configured
 language codes. A map resolves the request language, configured default,
 English, then its first configured entry; unsupported keys are ignored with a
 warning. The tagline may appear as visible branding. The description is used
 for page metadata, the manifest, `llms.txt`, and health data, not as About page
 content.
-`server.seo` controls keywords, author, the canonical URL prefix, OpenGraph
+`seo` controls keywords, author, the canonical URL prefix, OpenGraph
 and Twitter cards, custom meta tags, noindex mode, and search-provider
 verification tags. Unknown or unsafe meta names and invalid verification
 values are ignored; verification content is HTML-escaped. Unlisted and
 private pages default to `noindex,nofollow`, while the public home, browse,
 search, page, and informational routes are explicitly indexable. Setting
-`server.seo.noindex: true` marks every HTML page noindex and emits the matching
+`seo.noindex: true` marks every HTML page noindex and emits the matching
 `X-Robots-Tag` header.
 
-`server.branding.content.header` optionally adds a sanitized HTML fragment as
-the final child of the shared header. `server.branding.content.footer` adds a
+`branding.content.header` optionally adds a sanitized HTML fragment as
+the final child of the shared header. `branding.content.footer` adds a
 sanitized fragment immediately before the standard application footer. Both
 fragments are HTML-only, appear across the shared page shell, and can be
 localized with language keys and a `default` value:
 
 ```yaml
-server:
-  branding:
-    content:
-      header:
-        format: html
-        body: '<p class="brand-note">Example service</p>'
-      footer:
-        format: html
-        body: '<p>Powered by <strong>Example</strong></p>'
+branding:
+  content:
+    header:
+      format: html
+      body: '<p class="brand-note">Example service</p>'
+    footer:
+      format: html
+      body: '<p>Powered by <strong>Example</strong></p>'
 ```
 
 Header fragments allow only the documented formatting, link, and image
@@ -797,7 +812,7 @@ elements. Scripts, forms, event handlers, inline styles, unsafe URLs, and the
 variables, including the project name and version. An empty or absent fragment
 uses the built-in page chrome without additional branding.
 
-`server.branding.content.about`, `privacy`, and `terms` customize the public
+`branding.content.about`, `privacy`, and `terms` customize the public
 information pages. About and Privacy content extends
 the built-in page; Privacy content appears after the rights and consent
 controls and before Contact. Terms content replaces the built-in terms. Each
@@ -812,28 +827,27 @@ Use one body string for every language or a language map. A map selects the
 resolved request language, then `default`, then the built-in content:
 
 ```yaml
-server:
-  branding:
-    content:
-      about:
-        format: md
-        body:
-          default: "Operated by the Example team."
-          fr: "Géré par l'équipe Example."
-      privacy:
-        format: md
-        body: "Deployment contact: privacy@example.test"
-      terms:
-        format: md
-        body: "These terms apply to this deployment."
+branding:
+  content:
+    about:
+      format: md
+      body:
+        default: "Operated by the Example team."
+        fr: "Géré par l'équipe Example."
+    privacy:
+      format: md
+      body: "Deployment contact: privacy@example.test"
+    terms:
+      format: md
+      body: "These terms apply to this deployment."
 ```
 
 The About and Terms APIs return the selected source content and its format.
 The Privacy API returns structured deployment privacy facts; the HTML Privacy
 page includes the configured extension.
 
-`server.branding.logo`, `server.branding.favicon`, and
-`server.seo.og_image` accept a filename in `{data_dir}/assets/`, an HTTPS
+`branding.logo`, `branding.favicon`, and
+`seo.og_image` accept a filename in `{data_dir}/assets/`, an HTTPS
 URL, or a bounded image data URI. Local files are limited to 2 MiB and must
 use an allowed image extension. Remote images are fetched server-side with
 public-address and redirect validation, a 10 MiB limit, and a 30-second
@@ -850,8 +864,8 @@ and 512 px square variants, and OpenGraph images generate a centered 1200 by
 
 ## Privacy settings
 
-`server.privacy` in `server.d/privacy.yml` describes the deployment's data
-handling. `server.privacy.data.sold` defaults to `false`; when it is `true`,
+`privacy` in `server.d/privacy.yml` describes the deployment's data
+handling. `privacy.data.sold` defaults to `false`; when it is `true`,
 the privacy page and preferences page show a CCPA opt-out control. Both forms
 update the same browser-local `ccpa_opt_out` cookie through a CSRF-protected
 POST. The value is not part of preference export or the preference API.
@@ -859,9 +873,9 @@ POST. The value is not part of preference export or the preference API.
 The privacy page also reports the configured cookie categories, data-sharing
 conditions, retention statement, and third-party services. These values are
 available from `/api/v1/server/privacy` as structured JSON. Set
-`server.contact.dpo.name` and `server.contact.dpo.email` to publish a Data
+`contact.dpo.name` and `contact.dpo.email` to publish a Data
 Protection Officer contact. The public email falls back to
-`server.contact.general.email`; it never falls back to the administrator email.
+`contact.general.email`; it never falls back to the administrator email.
 The `/server/dpo` page and the privacy page use this same public contact. If no
 public email is configured, those pages link to `/server/security`. See
 [`docs/security.md`](security.md) for the consent, cookie, and privacy-signal
@@ -872,20 +886,19 @@ behavior.
 Configure blocklists in `server.d/security.yml`:
 
 ```yaml
-server:
-  security:
-    blocklists:
-      enabled: true
-      auto_update: true
-      action: reject
-      reject_message: ""
-      log_blocked: true
-      extra_sources:
-        - id: example_domains
-          type: domain
-          url: https://example.org/domains.txt
-          format: auto
-          enabled: true
+security:
+  blocklists:
+    enabled: true
+    auto_update: true
+    action: reject
+    reject_message: ""
+    log_blocked: true
+    extra_sources:
+      - id: example_domains
+        type: domain
+        url: https://example.org/domains.txt
+        format: auto
+        enabled: true
 ```
 
 The built-in `firehol_level1` source is always included when enforcement is
@@ -902,15 +915,14 @@ and domain-matching behavior.
 
 ## Trusted proxies
 
-`server.trusted_proxies` is a node setting in `server.yml`:
+`proxy` is a node setting in `server.yml`:
 
 ```yaml
-server:
-  trusted_proxies:
-    additional:
-      - 198.51.100.0/24
-      - edge.internal.example
-    client_ip_header: auto
+proxy:
+  additional:
+    - 198.51.100.0/24
+    - edge.internal.example
+  client_ip_header: auto
 ```
 
 Loopback, private, unique-local, and link-local proxy networks are trusted by
@@ -932,7 +944,7 @@ back to `0.0.0.0`; an explicit IPv4 address remains IPv4-only. See
 
 On first startup, the server creates `{config_dir}/secrets.yml` with an
 operator token (`server.token`, `adm_` prefix) and an AES-256 encryption key
-(`server.security.encryption_key`). The file is written atomically with mode
+(`security.encryption_key`). The file is written atomically with mode
 `0600`; keep it in the deployment's private configuration storage. The
 operator token is printed once to the first-start console output. Later starts
 show only its masked suffix. `GET /api/v1/server/auth/check` validates a
@@ -955,20 +967,22 @@ is read at startup and requires a restart to change.
 Per AI.md PART 15, casman ships built-in Let's Encrypt support and an
 encrypted DNS provider credential vault. The wiring is:
 
-- Set `server.ssl.enabled: true` with a single `server.port` value to serve
+- Set `ssl.enabled: true` with a single `server.port` value to serve
   HTTPS on that port. A comma-separated pair uses the first port for HTTP and
   the second for HTTPS; HTTP redirects to HTTPS. Port `443` selects
   HTTPS-only mode and enables TLS-ALPN-01 by default. The HTTPS listener uses
   a tightened TLS profile (TLS 1.2+, ECDHE+AES/ChaCha20, X25519/P256).
-- For an operator-supplied cert, set `server.ssl.cert` and `server.ssl.key`. The cert is
+- For an operator-supplied cert, set `ssl.cert` and `ssl.key`. The cert is
   loaded into the in-memory cache at startup and served via SNI.
-- For automated issuance, set `server.ssl.letsencrypt.enabled: true`,
-  `server.ssl.letsencrypt.email` and `server.ssl.letsencrypt.challenge` to one of `http-01`,
+- For automated issuance, set `ssl.letsencrypt.enabled: true`,
+  `ssl.letsencrypt.email` and `ssl.letsencrypt.challenge` to one of `http-01`,
   `tls-alpn-01`, or `dns-01`. Use `staging: true` while testing to avoid
   Let's Encrypt rate limits.
-- DNS-01 accepts the provider name in `server.ssl.letsencrypt.dns_provider`
+- ACME host names must be bare public host names. Schemes, ports, paths, queries,
+  user information and surrounding whitespace are rejected.
+- DNS-01 accepts the provider name in `ssl.letsencrypt.dns_provider`
   and the provider's flat credential map in
-  `server.ssl.letsencrypt.dns_credentials` in `secrets.yml`. Credential values
+  `ssl.letsencrypt.dns_credentials` in `secrets.yml`. Credential values
   are encrypted at rest and are never logged.
 - A daily scheduler task (03:00) parses each cached cert's `NotAfter` and
   re-provisions any cert with less than 30 days of life remaining. Static
@@ -999,14 +1013,14 @@ startup; their flags take precedence when supplied:
 | `MODE` | `--mode` | Application mode (`production`, `development`, or `debug`) |
 | `DEBUG` | `--debug` | Enable debug behavior independently of application mode |
 | `PID_FILE` | `--pid` | PID file path |
-| `I2P_ENABLED` | `--i2p` | Seed the I2P eepsite setting on first run; the flag applies at every start |
+| `I2P_ENABLED` | — | Seed `i2p.enabled` on first run only |
 
 The connection and branding variables below are init-only: they seed the
 configuration on first run, then the saved file value wins. Edit the files to
 change a saved connection. `PORT` and `LISTEN` are read at every startup and
 take precedence over saved port and address values unless their CLI flags are
-set. `I2P_ENABLED` seeds `server.i2p.enabled` on first run; `--i2p` remains an
-every-start flag.
+set. `I2P_ENABLED` seeds `i2p.enabled` on first run only; change the saved
+setting in `server.d/i2p.yml` afterward.
 
 | Variable | Purpose |
 |----------|---------|
@@ -1112,7 +1126,7 @@ settings. GeoIP is always active and starts with country blocking disabled.
 Its ASN, country, and IPv4/IPv6 city databases are downloaded from ip-location-db
 into `{data_dir}/security/geoip` and refreshed by the weekly scheduler. Missing,
 stale, or invalid data degrades GeoIP only; it does not prevent startup or block
-requests. `server.geoip.unknown_behavior` and `server.geoip.tor_behavior` each
+requests. `geoip.unknown_behavior` and `geoip.tor_behavior` each
 default to `allow` and can be set to `deny`; these policies are independent of
 the known-country allow/deny lists. Empty `presets` and
 `content_restrictions` maps are operator-authored, with no bundled country
@@ -1124,11 +1138,12 @@ restricted rows. They cannot grant access. GeoIP country rules can reject
 requests but never replace authentication or authorization. The
 server also attempts Tor startup when the
 `tor` executable is available on `PATH`. I2P is enabled by default in an
-application container and disabled on the local platform or a VM; set `server.i2p.enabled`,
-`I2P_ENABLED`, or `--i2p` to change it. When enabled, casman manages an
+application container and disabled on the local platform or a VM; set `i2p.enabled`,
+`I2P_ENABLED` on first run, or edit `i2p.enabled` in `server.d/i2p.yml` later.
+There is no I2P command-line flag. When enabled, casman manages an
 available `i2pd` process or uses a reachable SAM bridge, and stores the
 destination key under `{data_dir}/i2p/site/`. Both overlay addresses remain
-private by default. Set `server.tor.expose: true` or `server.i2p.expose: true`
+private by default. Set `tor.expose: true` or `i2p.expose: true`
 to publish the corresponding address through discovery, health, and the Help
 page. See the comments and defaults in `src/config/config.go`. There is no
 admin web UI.
@@ -1136,30 +1151,28 @@ admin web UI.
 Tor address publication is opt-in:
 
 ```yaml
-server:
-  tor:
-    expose: false
+tor:
+  expose: false
 ```
 
-The I2P settings are under `server.i2p`. The built-in `enabled` default is
+The I2P settings are under `i2p`. The built-in `enabled` default is
 computed from container detection; writing `enabled: false` explicitly turns
 the eepsite off even in an application container. `expose` defaults to false,
 so the address is not included in autodiscovery unless requested.
 
 ```yaml
-server:
-  i2p:
-    enabled: false
-    expose: false
-    binary: ""
-    sam_address: ""
-    virtual_port: 80
-    inbound_length: 3
-    outbound_length: 3
-    inbound_quantity: 5
-    outbound_quantity: 5
-    signature_type: 7
-    bootstrap_timeout: 300s
+i2p:
+  enabled: false
+  expose: false
+  binary: ""
+  sam_address: ""
+  virtual_port: 80
+  inbound_length: 3
+  outbound_length: 3
+  inbound_quantity: 5
+  outbound_quantity: 5
+  signature_type: 7
+  bootstrap_timeout: 300s
 ```
 
 `binary` is auto-detected when empty. If `i2pd` is unavailable, the service
@@ -1173,22 +1186,21 @@ HTTP at its `.b32.i2p` address and does not use TLS or HSTS.
 
 Metrics are served internally at `/server/metrics` and `/server/metrics/{service}`.
 The root `/metrics` aliases are enabled by default and can be disabled with
-`server.metrics.root.enabled: false`. Prometheus, Grafana, and Loki each use a
+`metrics.root.enabled: false`. Prometheus, Grafana, and Loki each use a
 separate Bearer token, generated into `{config_dir}/secrets.yml` on startup.
 Keep those credentials private and restrict metrics paths to trusted monitoring
 clients at the firewall or reverse proxy. `auth.allow_unauthenticated` is only
 for firewalled deployments.
 
 ```yaml
-server:
-  metrics:
+metrics:
+  enabled: true
+  root:
     enabled: true
-    root:
-      enabled: true
-    auth:
-      allow_unauthenticated: false
-    include_system: true
-    include_runtime: true
+  auth:
+    allow_unauthenticated: false
+  include_system: true
+  include_runtime: true
 ```
 
 `/server/metrics/loki` is a read-only delivery-status endpoint for the outbound
@@ -1206,16 +1218,32 @@ included in the generated Grafana dashboard.
 
 ### CORS
 
-`server.cors.allowed_origins` defaults to `[*]`. A wildcard never allows
-credentials. For browser requests that need credentials, list the exact
-origins and set `allow_credentials: true`. Use `allowed_origins: [""]` to
-disable cross-origin headers. `max_age` defaults to 86400 seconds.
+`web.cors` defaults to `"*"`, which allows every origin without credentials.
+Use a comma-separated origin list, `fqdn`, or `remote` to enable an allow-list.
+List policies also include normalized `DOMAIN` hosts and hosts learned from
+trusted reverse proxies. Credentials are enabled when the request origin
+matches a list policy. Set `web.cors: ""` to disable CORS headers. The
+preflight max age is fixed at 86400 seconds.
 
 ```yaml
-server:
-  cors:
-    allowed_origins:
-      - https://app.example.com
-    allow_credentials: true
-    max_age: 86400
+web:
+  cors: "https://app.example.com,https://admin.example.com"
+```
+
+### Trusted proxy URL learning
+
+`url_detection.learning` enables request-time domain learning from trusted
+reverse proxies. A host is learned after `url_detection.min_samples` requests
+within `url_detection.sample_window`; the defaults are `3` and `5m`. Counts
+are per host and reset on restart. `url_detection.log_changes` controls
+application log entries, and `url_detection.live_reload` controls whether the
+learned request-time origin set updates without a restart.
+
+```yaml
+url_detection:
+  learning: true
+  min_samples: 3
+  sample_window: 5m
+  log_changes: true
+  live_reload: true
 ```

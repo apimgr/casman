@@ -668,9 +668,9 @@ coverage before synchronizing the sitemap and user documentation.
   curation; rows carrying `NOASSERTION` must not enter the new database. A
   `scripts/loader --verify-only` now rejects rows without complete provenance,
   preserved source, or bundled license text; passing that check is not evidence
-  of full source-family coverage or freshness. On 2026-12-02, the committed
-  6,955-row database passed `catalog-loader --verify-only` using a writable
-  project-scoped temporary copy.
+of full source-family coverage or freshness. On 2026-12-24, the committed
+  6,955-row database passed `catalog-loader --verify-only` after the GNU
+  coreutils 9.13 import.
   Legacy BSD download entry points now route to the pinned, page-level
   provenance importer; the old FreeBSD binary-archive manifest row is removed.
   Legacy Debian, Ubuntu, Alpine, and macOS download paths fail closed until
@@ -685,15 +685,17 @@ coverage before synchronizing the sitemap and user documentation.
   parameter ceiling; SQLite retains its existing batch size.
 
   Current source decisions and blockers:
-  * GNU coreutils 9.12 is pinned to the latest signed stable release; the
+  * GNU coreutils 9.13 is pinned to the latest signed stable release; the
     official `.tar.xz` archive checksum matches its detached GPG signature.
     Each of the 108 help2man pages carries an explicit GPLv3-or-later statement.
     The importer records that page-level license basis, preserves upstream
-    sources and attribution metadata, and includes all 108 verified rows in the
-    embedded database. The previous 9.11 pages without exact license evidence
-    remain under `_sources/gnu_coreutils/unverified/` and excluded.
+    sources and attribution metadata, and includes all 108 verified 9.13 rows
+    in the embedded database. The previous verified 9.12 pages and metadata are
+    archived under `_sources/gnu_coreutils/superseded/9.12/`; the 9.11 pages
+    without exact license evidence remain under `_sources/gnu_coreutils/unverified/`
+    and excluded.
     References:
-    [coreutils 9.12 release](https://github.com/coreutils/coreutils/releases/tag/v9.12),
+    [coreutils 9.13 release](https://lists.gnu.org/archive/html/info-gnu/2026-12/msg00009.html),
     [Coreutils manual](https://www.gnu.org/software/coreutils/manual/coreutils.html)
     and [GNU man-page licensing guidance](https://www.gnu.org/prep/standards/standards.html).
   * util-linux 2.42.4 is pinned and its `README.licensing` default covers code,

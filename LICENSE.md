@@ -358,7 +358,7 @@ imports are:
 | Linux man-pages project | 6.20 | Linux-man-pages-copyleft-2-para | 1 |
 | Linux man-pages project | 6.20 | Linux-man-pages-copyleft-var | 3 |
 | Linux man-pages project | 6.20 | MIT | 2 |
-| GNU coreutils project | 9.12 | GPL-3.0-or-later | 108 |
+| GNU coreutils project | 9.13 | GPL-3.0-or-later | 108 |
 | systemd project | 262.2 | LGPL-2.1-or-later | 73 |
 | FreeBSD project | 15.1-RELEASE source snapshot | 0BSD | 4 |
 | FreeBSD project | 15.1-RELEASE source snapshot | BSD-2-Clause | 2,255 |

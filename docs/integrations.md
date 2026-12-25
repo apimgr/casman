@@ -26,7 +26,7 @@ request contract and token-management exclusions. The public
 `/server/help/mcp` page shows the resolved endpoint, client
 configuration examples, and live tool list. Built-in guidance describes
 casman's catalog operations. Operators may extend it through
-`server.pages.help.mcp` in `server.yml` or any `server.d/` drop-in; the server
+`page.help.mcp` in `server.yml` or any `server.d/` drop-in; the server
 does not generate a drop-in for the default content.
 
 ## Browser and discovery
@@ -60,17 +60,17 @@ does not generate a drop-in for the default content.
 
 ## Optional network features
 
-Tor hidden-service startup is attempted automatically when a `tor` executable
-is available on `PATH`; its data directory, virtual port, and bootstrap timeout
-are configured in `server.d/tor.yml`. I2P serves an eepsite at an `http://`
-`.b32.i2p` address. Configure its settings in `server.d/i2p.yml`;
-`server.i2p.enabled` (or `I2P_ENABLED` / `--i2p`) opts in on the local platform
-or a VM. It
+Tor hidden-service startup is enabled by `tor.enabled` and attempted when a
+`tor` executable is available on `PATH`; its data directory, virtual port, and
+bootstrap timeout are configured in `server.d/tor.yml`. I2P serves an eepsite
+at an `http://` `.b32.i2p` address. Configure its settings in
+`server.d/i2p.yml`; `i2p.enabled` opts in on the local platform or a VM.
+`I2P_ENABLED` seeds this key only on first run; there is no `--i2p` flag. It
 defaults on in an application container and off elsewhere. When enabled,
 casman manages a dedicated `i2pd` process if available, otherwise it can use a
 reachable SAM bridge. The destination key persists under `{data_dir}/i2p/site/`.
 The `.b32.i2p` address is shown in health and help when the service is running;
-autodiscovery advertises it only when `server.i2p.expose` is enabled. I2P
+autodiscovery advertises it only when `i2p.expose` is enabled. I2P
 addresses do not use HTTPS or HSTS. GeoIP is always active and downloads the
 ASN, country, and IPv4/IPv6 city databases from ip-location-db.
 Missing or stale data degrades GeoIP lookups without blocking normal requests.

@@ -839,6 +839,9 @@ Third-party registry publishing uses repository secrets, not GitHub token permis
 
 Every external action (`uses: owner/action@...`) MUST be pinned to a full commit SHA — never a mutable tag or branch:
 
+Repository-local actions and reusable workflows (`uses: ./path`) are not external: they are versioned with the commit that uses them and need no SHA, and the workflow policy check skips them. The same holds for an image the pipeline builds itself (the `local/` namespace, such as `local/scan-target:ci`): the third-party digest rule covers pulled images only.
+
+
 ```yaml
 # Wrong — tag can silently change or be deleted
 - uses: actions/checkout@v4
@@ -909,6 +912,8 @@ Go projects never have `build-toolchain.yml` — `casjaysdev/go:latest` is maint
 
 **Toolchain image — `casjaysdev/go:latest`.** All Go CI jobs and containerized builds use this maintained image by default; a build image declared in IDEA.md overrides it, and a `docker/Dockerfile.build` is created only for a genuine custom need the image cannot satisfy — then it MUST be `FROM casjaysdev/go:latest` (extend, never replace). This picks the toolchain image only; the runtime image (final stage of `docker/Dockerfile`) is a separate decision. Image defaults: `CGO_ENABLED=0`, `GOFLAGS=-buildvcs=false`, `GOTOOLCHAIN=auto`, `GOTELEMETRY=off`. Pre-installed tools:
 
+**Never pin the Go toolchain in a build step.** No workflow, Makefile, Dockerfile or script sets `GOTOOLCHAIN` to a version (such as `go1.26.4`), for the build or for one tool: the image default `auto` and `go.mod` decide which Go runs. A pinned step downloads a second toolchain, checks the code with a different Go than the one that builds it, and fails once `go.mod` passes the pin. A tool that fails on the current Go is fixed by updating the tool (the image), and the failure is recorded in `TODO.AI.md` until then.
+
 - Latest stable Go toolchain (`go`, `gofmt`, `go vet`)
 - `golangci-lint`, `staticcheck`, `gofumpt`, `goimports` — linting and formatting
 - `govulncheck` — vulnerability scanner
@@ -946,10 +951,11 @@ CI workflows reference the image directly: `container: image: casjaysdev/go:late
 
 **GitHub Actions job ordering (`needs:`):**
 - `ci.yml`: `lint`, `test`, `secret-scan`, `workflow-policy`, `vuln-scan` in parallel → `build` (needs lint + test); coverage collection and the 60% enforcement are steps of the `test` job, never a separate job; `image-scan` has no `needs` (it builds its own image, so the weekly schedule still runs it); every job except `secret-scan` and `image-scan` runs inside `container: image: casjaysdev/go:latest` (those two are host-runner jobs: they need the host Docker daemon); security jobs also run on weekly schedule via `if:` conditions
+- `licenses.yml`: the one `check-licenses` job, independent of `ci.yml` (on GitLab and Jenkins a project that automates the check runs the same `scripts/verify-licenses.sh` in the `security` stage and the `Security` stage); it is the GitHub, Gitea and Forgejo form of the check
 - `release.yml`: `build` → `release` (needs: build); all build jobs run inside `container: image: casjaysdev/go:latest`
 - Cross-workflow ordering via branch protection; never `workflow_run`
 
-**GitLab CI**: security jobs run in the `security` stage. `image-build` and `image-scan` are the intentional dependency: `image-build` saves the Dockerfile-built image as a short-lived artifact, and `image-scan` uses `needs: [image-build]` to download and scan that exact artifact. Other security jobs run in parallel. Release stage has `rules: - if: $CI_COMMIT_TAG`.
+**GitLab CI**: security jobs run in the `security` stage. `image-build` and `image-scan` are the intentional dependency: `image-build` saves the Dockerfile-built image as a short-lived artifact, and `image-scan` uses `needs: [image-build]` to download and scan that exact artifact. Other security jobs run in parallel. Release stage has `rules: - if: $CI_COMMIT_TAG =~ /^[vV]?\d+\.\d+\.\d+$/` (a beta job matches the `-beta` forms instead); a tag of neither form runs no release job.
 
 **Jenkins**: `Security` stage uses `parallel {}` block. `Release` stage uses `when { tag pattern: '^[vV]?[0-9]+\\.[0-9]+\\.[0-9]+$', comparator: 'REGEXP' }`.
 
@@ -6691,7 +6697,7 @@ cd /path/to/project && docker build -f docker/Dockerfile .
 | **Build Only** | Go is only for building, not runtime (single static binary) |
 | **go.mod** | Set to current latest stable version |
 | **Docker** | Use `casjaysdev/go:latest` for builds (always use this exact unpinned image) |
-| **CI/CD** | Build/test inside `casjaysdev/go:latest` jobs or `docker run ... casjaysdev/go:latest` (never `setup-go`, never pinned tags) |
+| **CI/CD** | Build/test inside the `casjaysdev/go:latest` job container (Jenkins alone runs it with `docker run` on its labeled agents; never `setup-go`, never pinned tags) |
 | **No Pinning** | Don't hardcode specific Go versions in docs, examples, Docker, or CI workflows |
 
 **go.mod Example:**
@@ -8329,8 +8335,7 @@ metrics:
 | Key | Default | Description |
 |-----|---------|-------------|
 | `data.dir` | `{data_dir}` | Data directory (`--data`, then `DATA_DIR`, then this key) |
-| `data.cve.source` | `"https://services.nvd.nist.gov/rest/json/cves/2.0"` | NVD (NIST National Vulnerability Database) |
-| `data.cve.api_key` | `""` | Optional NVD API key (secret) |
+| `data.cve.source` | `"https://nvd.nist.gov/feeds/json/cve/2.0"` | Base URL of the NVD (NIST National Vulnerability Database) JSON 2.0 data feeds |
 | `data.trivy.enabled` | `false` | Aqua Trivy vulnerability database (optional, for container scanning) |
 | `data.trivy.source` | `"ghcr.io/aquasecurity/trivy-db:2"` | Trivy database source (OCI layer, schema version 2) |
 
@@ -8670,15 +8675,15 @@ metrics:
 | Key | Default | Description |
 |-----|---------|-------------|
 | `scheduler.geoip_update.enabled` | `true` | Run the geoip update task |
-| `scheduler.geoip_update.schedule` | `"0 3 * * 0"` | Cron expression or `@every {duration}` |
+| `scheduler.geoip_update.schedule` | random minute on Sunday from 03:00 to 05:59, saved at first run ("Randomized start time") | Cron expression or `@every {duration}` |
 | `scheduler.geoip_update.retry_on_fail` | `true` | Retry the geoip update task after a failure |
 | `scheduler.geoip_update.retry_delay` | `1h` | Wait before the retry |
 | `scheduler.blocklist_update.enabled` | `true` | Run the blocklist update task |
-| `scheduler.blocklist_update.schedule` | `"0 4 * * *"` | Cron expression or `@every {duration}` |
+| `scheduler.blocklist_update.schedule` | random minute from 03:00 to 05:59, saved at first run ("Randomized start time") | Cron expression or `@every {duration}` |
 | `scheduler.blocklist_update.retry_on_fail` | `true` | Retry the blocklist update task after a failure |
 | `scheduler.blocklist_update.retry_delay` | `1h` | Wait before the retry |
 | `scheduler.cve_update.enabled` | `true` | Run the cve update task |
-| `scheduler.cve_update.schedule` | `"0 5 * * *"` | Cron expression or `@every {duration}` |
+| `scheduler.cve_update.schedule` | random minute from 03:00 to 05:59, saved at first run ("Randomized start time") | Cron expression or `@every {duration}` |
 | `scheduler.cve_update.retry_on_fail` | `true` | Retry the cve update task after a failure |
 | `scheduler.cve_update.retry_delay` | `5m` | Wait before the retry |
 | `scheduler.log_rotation.enabled` | `true` | Run the log rotation task |
@@ -8696,7 +8701,7 @@ metrics:
 | `scheduler.timezone` | `America/New_York` | Timezone of scheduled tasks |
 | `scheduler.catch_up_window` | `1h` | Catch-up window |
 | `scheduler.cookie_key_rotation.schedule` | `"20 3 * * *"` | Cron expression or `@every {duration}` |
-| `scheduler.update_check.schedule` | `"0 6 * * *"` | Cron expression or `@every {duration}` |
+| `scheduler.update_check.schedule` | random minute from 03:00 to 05:59, saved at first run ("Randomized start time") | Cron expression or `@every {duration}` |
 | `scheduler.update_check.enabled` | `true` | Run the update check task |
 | `scheduler.public_ip_refresh.schedule` | `"@every 12h"` | Cron expression or `@every {duration}` |
 | `scheduler.public_ip_refresh.enabled` | `true` | Run the public ip refresh task |
@@ -8989,7 +8994,7 @@ These values are constants in code, never settings. A key of this name in a conf
 
 | Area | Fixed values |
 |------|--------------|
-| Tor | 32 circuits pending, startup timeout 60 s, circuit build timeout 60 s, bootstrap timeout 180 s, safe logging on, 100 streams per circuit with the circuit closed at the limit, bandwidth 1 MB/s with a 2 MB/s burst, monthly cap 100 GB (Tor's own accounting for its process only, never a project bandwidth cap: an aggregate cap shared by several services is a project-specific key that IDEA.md `## Business logic` defines with its own key name, unit and default, never a `tor.*` key), 3 introduction points, virtual port 80 |
+| Tor | 32 circuits pending, startup timeout 60 s, circuit build timeout 60 s, bootstrap timeout 180 s, safe logging on, 100 streams per circuit with the circuit closed at the limit, bandwidth 1 MB/s with a 2 MB/s burst, monthly cap 100 GB (Tor's own accounting for its process only, never a project bandwidth cap: an aggregate cap shared by several services is a project-specific key that IDEA.md `## Business logic` defines with its own key name, unit, default, reset schedule fields and their bounds, never a `tor.*` key; an IDEA.md that names such a cap without those definitions is incomplete: the gap is reported, and the implementation neither invents the values nor ships a cap), 3 introduction points, virtual port 80 |
 | I2P | virtual port 80, tunnel length 3 inbound and outbound, 5 tunnels inbound and outbound, signature type 7 (EdDSA-SHA512-Ed25519), bootstrap timeout 300 s |
 | Audit log | every event category is recorded (authentication, configuration, security, tokens, users, backup, server); the per-token usage events are off |
 | Loki | batch 1000 lines, flush every 1 s, queue 10,000, the `service` label is `{project_name}`; authentication follows what is set (`metrics.loki.token.push` is a bearer token, `metrics.loki.username` with `metrics.loki.password` is Basic) |
@@ -9044,7 +9049,7 @@ These values are constants in code, never settings. A key of this name in a conf
 | `server.security.installation_secret`, `.installation_secret_previous`, `.installation_secret_previous_expires`, `.encryption_key_previous`, `.encryption_key_previous_expires` | imported into the database `app_secrets` row of the same name when that row is missing (the legacy `..._previous_expires` keys become the canonical `{name}_previous_until` rows), then removed from the file (PART 11 → "Rotation contract") |
 | Settings that no longer exist | removed: `log.include_debug` (debug lines reach a remote sink only through that sink's `forward_debug`), `web.llms.enabled`, `privacy.content.*`, `mcp`, `limit.enabled` and the old flat `limit.requests` and `limit.window` (directly under `rate_limit`; the per-class `limit.{class}.requests` and `.window` are current keys and stay), the old `rate_limit.auth.*` and `limits.auth.*` keys (there is no `limit.auth.*`: the login, password-reset and registration limits are `limit.auth_failures` and the endpoint classes; the value stays in that file's `.bak`), `scheduler.enabled`, `server.maintenance_mode`, `i18n.auto_detect`, `.rtl_languages`, `.show_selector`, `.translations_dir`, `geoip.enabled`, `geoip.dir`, `.databases`, `.country_mode`, `db.sqlite`, `db.cache.enabled`, `db.cache.offline_mode` (the mirror is always on with a remote primary), `metrics.endpoint`, `notify.email_enabled`, `.webhook_enabled`, `server.secret_key`, `web.permissions_policy`, `web.honor_dnt`, `web.robots.ai_bots` |
 
-**Scheduler tasks.** A task `scheduler.{id}` has exactly the keys `enabled`, `schedule`, `retry_on_fail`, `retry_delay` and `timeout` (default `1h`, the run limit that the lock lease is derived from) (backup retention is NOT a task key: it lives only in `backup.retention`, PART 21). Any other per-task key is removed by the migration, and a built-in task that still has its default values is not written at all.
+**Scheduler tasks.** A task `scheduler.{id}` has exactly the keys `enabled`, `schedule`, `retry_on_fail`, `retry_delay` and `timeout` (default: the smaller of `1h` and half the gap between runs, "Task deadline"; the run limit that the lock lease is derived from; fields and protocol under "Lock protocol" of the scheduler section) (backup retention is NOT a task key: it lives only in `backup.retention`, PART 21). Any other per-task key is removed by the migration, and a built-in task that still has its default values is not written at all.
 
 **Layout.** A file the server creates lists sections and keys in the order this specification lists them; a file it edits keeps its own order, so a change never reshuffles a file and diffs stay small.
 
@@ -9054,9 +9059,9 @@ These values are constants in code, never settings. A key of this name in a conf
 
 | Rule | Behavior |
 |------|----------|
-| **Keys** | Only these, for every one the project has: `server.token`; `security.encryption_key` and `security.encryption_key_version`; `notify.email.smtp_password`; `cache.password`; `db.password` and `db.token`; `db.url` and `cache.url` (each only while the URL carries a credential); `page.contact.captcha_secret_key`; `ssl.letsencrypt.dns_credentials` (every entry except `DNSUPDATE_TSIG_FILE`, a file path that is no credential and stays in `server.yml` or a drop-in; found in `secrets.yml` it is a non-credential key, ignored with the one warning at the end of this row); `data.cve.api_key`; `backup.encryption.password`; `metrics.{prometheus,grafana}.token` and `metrics.loki.token.pull`; `metrics.loki.token.push`, `metrics.loki.username` and `metrics.loki.password`; every webhook URL `contact.{role}.webhooks_{transport}` and its `contact.{role}.webhooks_{transport}_secret`; `webhooks.{provider}.secret` for each provider of a one-per-provider inbound receiver that IDEA.md names ("Inbound webhooks"); and every PROJECT-SPECIFIC server-level credential (a billing provider key, a notification channel token, an OAuth client secret, a third-party API key) under its own dotted key, which the project lists as a secret key in IDEA.md `## Business logic`, so it gets every rule of this table. `secrets.yml` holds SERVER settings only: credentials that belong to a user or an organization (their tokens, their own webhooks and channel settings) are never in it; they live in the database, encrypted at rest (PART 11). `token.*` is token policy, not a secret. Every other key may live in `server.yml` or any drop-in ("Configuration Files"); a non-credential key found in `secrets.yml` is ignored with ONE warning naming it (it never overrides a drop-in or `server.yml`) and is left in the file for the operator to move |
+| **Keys** | Only these, for every one the project has: `server.token`; `security.encryption_key` and `security.encryption_key_version`; `notify.email.smtp_password`; `cache.password`; `db.password` and `db.token`; `db.url` and `cache.url` (each only while the URL carries a credential); `page.contact.captcha_secret_key`; `ssl.letsencrypt.dns_credentials` (every entry except `DNSUPDATE_TSIG_FILE`, a file path that is no credential and stays in `server.yml` or a drop-in; found in `secrets.yml` it is a non-credential key, ignored with the one warning at the end of this row); `backup.encryption.password`; `metrics.{prometheus,grafana}.token` and `metrics.loki.token.pull`; `metrics.loki.token.push`, `metrics.loki.username` and `metrics.loki.password`; every webhook URL `contact.{role}.webhooks_{transport}` and its `contact.{role}.webhooks_{transport}_secret`; `webhooks.{provider}.secret` for each provider of a one-per-provider inbound receiver that IDEA.md names ("Inbound webhooks"); and every PROJECT-SPECIFIC server-level credential (a billing provider key, a notification channel token, an OAuth client secret, a third-party API key) under its own dotted key, which the project lists as a secret key in IDEA.md `## Business logic`, so it gets every rule of this table. `secrets.yml` holds SERVER settings only: credentials that belong to a user or an organization (their tokens, their own webhooks and channel settings) are never in it; they live in the database, encrypted at rest (PART 11). `token.*` is token policy, not a secret. Every other key may live in `server.yml` or any drop-in ("Configuration Files"); a non-credential key found in `secrets.yml` is ignored with ONE warning naming it (it never overrides a drop-in or `server.yml`) and is left in the file for the operator to move |
 | **Generated** | When one of these keys is empty or missing at start, the server generates it BEFORE it serves anything, writes it to `secrets.yml` (atomic, `0600`) and records `config.secret_generated` (the key name only) in `audit.log`: `server.token`; `security.encryption_key` (with `encryption_key_version: 1`); `metrics.prometheus.token`, `metrics.grafana.token` and `metrics.loki.token.pull`; a `contact.{role}.webhooks_{transport}_secret` whenever its webhook URL `contact.{role}.webhooks_{transport}` is set; and a `webhooks.{provider}.secret` (32 random bytes written as 64 lowercase hex characters, plain text in the `0600` file) for each provider IDEA.md names for a one-per-provider inbound receiver ("Inbound webhooks"). A nonempty `server.token` that fails the exact required `adm_` plus 32 random base62 characters format is preserved, never replaced automatically, and the server still starts: operator authentication fails closed and health is `degraded` with `server_token_invalid` in `degraded_reasons`; the log names the key, never the value. To repair, the operator removes only that key from `secrets.yml` and restarts, which generates and discloses a replacement once. `server.token` is an `adm_` token and each metrics service token an `mtr_` token, each plus 32 random base62 characters ("Token Catalogue") and the encryption key is 32 random bytes. Only `server.token` is printed, once, to the console at first creation ("First-start disclosure") and never logged; every other value is read from `secrets.yml` |
-| **Never generated** | Credentials that someone else issues stay empty until the operator sets them: `notify.email.smtp_password`, `cache.password`, `db.token`, `db.url` and `cache.url` with a credential in them, `page.contact.captcha_secret_key`, `ssl.letsencrypt.dns_credentials`, `data.cve.api_key`, `backup.encryption.password`, the webhook URLs and every project-specific credential that someone else issues (the secret of an inbound one-per-provider webhook, `webhooks.{provider}.secret`, is not one: the server issues it and generates it, see "Generated"); remote Loki credentials (`metrics.loki.token.push`, `metrics.loki.username` and `metrics.loki.password`) |
+| **Never generated** | Credentials that someone else issues stay empty until the operator sets them: `notify.email.smtp_password`, `cache.password`, `db.token`, `db.url` and `cache.url` with a credential in them, `page.contact.captcha_secret_key`, `ssl.letsencrypt.dns_credentials`, `backup.encryption.password`, the webhook URLs and every project-specific credential that someone else issues (the secret of an inbound one-per-provider webhook, `webhooks.{provider}.secret`, is not one: the server issues it and generates it, see "Generated"); remote Loki credentials (`metrics.loki.token.push`, `metrics.loki.username` and `metrics.loki.password`) |
 | **Rotation** | Blank a generated key in `secrets.yml` and restart: a new value is generated. `--maintenance secret rotate {name}` rotates `installation_secret` or the encryption key with their grace periods (PART 11); those are the only two with a manual rotation, while `cookie_signing_key` and `csrf_token_secret` rotate automatically and any other name is rejected with a usage error |
 | **Written by** | The server writes the FILE-based secrets (every key of this list; PART 11 keeps three others in `app_secrets`) to `secrets.yml` and ONLY there, never to `server.yml` and never to a drop-in (this limits what the server writes; an operator may still hand-write a value elsewhere, see "Operator-set values"): the first-run `server.token`, `security.encryption_key` with its version, and its rotation (`--maintenance secret rotate encryption_key`). The `app_secrets` rows (`installation_secret`, `cookie_signing_key`, `csrf_token_secret`) are written to the database only (never to a file): `server.db` when the primary is SQLite, or the remote primary database when there is one, where the encrypted local mirror then holds a read-only copy refreshed by the sync ("Local SQLite Mirror" → "Secrets while degraded"; the remote copy always wins, and a backup takes the primary's rows, never the mirror's); a rotation of `installation_secret` (`--maintenance secret rotate installation_secret`) updates its row there |
 | **Operator-set values** | An operator MAY write a secret key in `server.yml` or a drop-in (for example from configuration management). At the next start the server moves it to `secrets.yml` (the ONE move between files the server ever makes, "Configuration Files"), where it wins over any other file; the source file is rewritten in place without that key, after a `.bak` copy. A value may also be an environment reference such as `${DB_TOKEN}`, which is moved like any other value. A plaintext DNS credential is encrypted as `enc:v1:` in `secrets.yml` by that same write, so it is never left as plaintext in `server.yml` or a drop-in. The key file path `DNSUPDATE_TSIG_FILE` is the one `dns_credentials` entry that is no credential: it is neither moved nor encrypted and stays where the operator put it. So `secrets.yml` is where a secret lives at rest, and a secret in `server.yml` or a drop-in is a hand-off that ends at the next start |
@@ -10730,10 +10735,8 @@ data:
 
   cve:
     # NVD (NIST National Vulnerability Database)
-    source: "https://services.nvd.nist.gov/rest/json/cves/2.0"
+    source: "https://nvd.nist.gov/feeds/json/cve/2.0"
     # The full NVD feed is always downloaded: there is no dependency-to-CPE filter
-    # Optional NVD API key: raises the request rate limit; a secret like every other key
-    api_key: ""
 
   trivy:
     # Aqua Trivy vulnerability database (optional, for container scanning)
@@ -10793,11 +10796,15 @@ security:
 | Domain match targets | A `domain` source is matched against exactly these values, never the request `Host` (that is this server's own name) and never a reverse DNS lookup of the client: (1) the host of the `Origin` header, else of the `Referer` header; (2) the domain of an email address the request submits (the contact and security forms); (3) the host of every URL the request asks the server to fetch or store (webhook targets, link destinations, any `url` field). A match on any target rejects the request with `403 FORBIDDEN` before the handler runs and counts against `blocklist_{id}` |
 | Domain normalization | Before matching and when loading: trim, lowercase, convert to ASCII (IDNA A-labels), drop a trailing dot, a port and userinfo, and ignore a request value that is an IP literal (the IP lists cover those). An entry `example.com` matches that name only; `*.example.com` matches every subdomain at a label boundary but not `example.com` itself, so list both to cover both. A wildcard over a public suffix (`*.com`, `*.co.uk`) is skipped and counted at load |
 
-**NVD (`cve_update`):** the API is paged. Request `resultsPerPage=2000` and advance `startIndex` until `totalResults` is reached. The first run downloads everything; later runs ask only for changes (`lastModStartDate` and `lastModEndDate`, a window of at most 120 days; a longer gap is walked in 120-day windows). Stay at or below 5 requests per 30 seconds without a key and 50 with `data.cve.api_key` set. Each NVD page request, including its response-body read, has a 5-minute timeout; only the configured scheduler task deadline bounds the full update. Records are stored as the API's `cve` objects in `nvd.json` (a JSON array); an incremental update replaces records with the same CVE `id`. Network timeouts, response-body read failures, `5xx`, `403`, and `429` are retryable task failures. When `cve_update.retry_on_fail` is true, the scheduler applies its standard policy of up to 3 retries with 5/10/20-minute backoff (PART 18 → "Retry Policy"); after exhaustion, the next daily scheduled run starts a fresh retry budget. Download pages into temporary state and validate the complete response, pagination, and merged JSON before atomically replacing `nvd.json`; any timeout, short body, parse error, or incomplete pagination keeps the previous file untouched. A first download that never succeeds leaves no partial file. Startup never fails; health is `degraded` while serving a last-known-good file and `error` only when no valid file has ever loaded (never `critical` or maintenance mode). **Timestamps:** NVD returns `published` and `lastModified` in UTC with no zone suffix (`1988-10-01T04:00:00.000`), which is not RFC 3339. Parse a value without a suffix as UTC and also accept one that carries `Z` or an offset. A record that cannot be parsed is skipped and counted, with ONE WARN per run giving the count and the first CVE `id`; it never fails the run. The run fails only when a non-empty page yields no valid record.
+**NVD (`cve_update`):** the data comes from the NVD JSON 2.0 DATA FEEDS, never from the NVD API: several applications on one server share one address, and the API is rate limited per address. Each feed is `{data.cve.source}/nvdcve-2.0-{name}.json.gz` with a `{data.cve.source}/nvdcve-2.0-{name}.meta` beside it (`lastModifiedDate`, sizes and `sha256`, the SHA-256 of the UNCOMPRESSED JSON); `{name}` is a year from `2002` (which also holds every older CVE) to the current year, or `modified` (every CVE changed in the last eight days). No API key exists or is needed. **First load:** for each year, read the `.meta`, download the `.json.gz`, verify the `sha256` of the uncompressed bytes against the `.meta` and keep the verified file in `{data_dir}/security/cve/feeds/`; then apply `modified` the same way. A file that was verified is never downloaded again while its `.meta` `sha256` is unchanged, so a failed run resumes with the files still missing, never from the beginning. `nvd.json` is built only when every year file and `modified` are present. **Daily update:** read `modified.meta`; when its `sha256` is the one already applied, the run succeeds with no download; otherwise download, verify and merge the feed, a record replacing the one with the same CVE `id`. When the last successful update is more than seven days old, the eight-day window no longer covers the gap: read every year `.meta`, download only the years whose `sha256` changed, then apply `modified`. Downloads run one at a time, each with a 5-minute timeout including the body; only the configured scheduler task deadline bounds the whole run. Each download is staged beside its final path and moves into `feeds/` only when its checksum verifies, and the merged JSON is validated before it atomically replaces `nvd.json` ("Atomic update" below). Records are stored as the feed's `cve` objects in `nvd.json` (a JSON array). A first load that never completes leaves no `nvd.json`.
+
+**NVD failures.** A feed request fails in one of the three ways of every source ("Source URLs are verified"): GONE (`404`, `410`), a CONFIGURATION failure (`401`, `403`, `405`), or TRANSIENT (everything else: a network error, a timeout, a short body, a checksum mismatch, a parse error, any `5xx` including `524`, and `429`). Gone and configuration failures are not retried. Inside one attempt, a request that failed with a status or error of the one retry set ("Retry scope", PART 9) is repeated up to 3 times, waiting for `Retry-After` when the answer carries it (at most 5 minutes); these repeats are not scheduler retries. A transient failure that ends the attempt is retried by the scheduler: when `scheduler.cve_update.retry_on_fail` is true, at most three times in that task run, after 5, 10 and 20 minutes, and then by the next daily run; when it is false, only by the next daily run. No failure commits anything: the previous `nvd.json` and `.last_updated` stay, and startup never fails. The failure email follows "Repeat limit for scheduled task failures"; the health state follows "Health and freshness" below, and nothing else sets it.
+
+**NVD timestamps.** NVD returns `published` and `lastModified` in UTC with no zone suffix (`1988-10-01T04:00:00.000`), which is not RFC 3339. Parse a value without a suffix as UTC and also accept one that carries `Z` or an offset. A record that cannot be parsed is skipped and counted, with ONE WARN per run giving the count and the first CVE `id`; it never fails the run. The run fails only when a non-empty feed file yields no valid record.
 
 **Trivy DB (`cve_update`, when `data.trivy.enabled`):** pull `data.trivy.source` with an OCI registry client, read the `application/vnd.aquasec.trivy.db.layer.v1.tar+gzip` layer and extract its `trivy.db` and `metadata.json` into `trivy/`. The pull is skipped while `NextUpdate` in the stored `metadata.json` is still in the future.
 
-**Health and freshness.** `cve_update` registers the check `cve_nvd` and, only when `data.trivy.enabled` is true, the check `trivy_db` (a disabled Trivy database is omitted from `checks`). A failed update immediately marks its check `degraded` while the last good copy remains in use; data older than the fixed `max_age` of 72 hours (three missed daily runs) remains `degraded`. If no valid copy has ever loaded, the check is `error`; this noncritical dataset error leaves the service overall `degraded` and never causes startup failure or maintenance mode. Neither check is registered `critical`, and neither can cause server startup failure or maintenance mode.
+**Health and freshness.** `cve_update` registers the check `cve_nvd` and, only when `data.trivy.enabled` is true, the check `trivy_db` (a disabled Trivy database is omitted from `checks`). Each check takes the FIRST state that applies: (1) `error`: no valid copy has ever loaded, or the latest run ended with a gone or configuration failure of its source; (2) `degraded`: the latest run ended with a transient failure, or the copy is older than the fixed `max_age` of 72 hours (three missed daily runs); (3) `ok`. A successful run clears a failure. In every state the last good copy stays in use. Neither check is registered `critical`: an `error` here leaves the service overall `degraded` and never causes startup failure or maintenance mode.
 
 **Atomic update (every data set in this section):** download or extract into a staging file or directory beside the final path (a leading-dot name ending in `.tmp` or `.new`, as the cluster configuration write and the update staging show; the one exception to the temporary-directory rule above, so the rename stays on one filesystem), validate it (non-empty, parses, at least one valid entry or record), then rename it over the old one; a directory is swapped by renaming the old one aside and deleting it afterwards. Write the UTC RFC 3339 freshness marker only after the successful atomic replacement. A data set updated as one unit uses its own `.last_updated` marker. GeoIP databases update independently: after validating and atomically replacing one database file, write only its `{database}.last_updated` marker (the City IDs are `city_ipv4` and `city_ipv6`, matching health keys `geoip_city_ipv4` and `geoip_city_ipv6`); a failed source leaves its previous database and marker untouched and affects only that database’s freshness and health. Blocklists also update independently, with one `{id}.last_updated` marker per source, so a restart never lets one source’s success stand for another’s. On any failure, the previous data stays untouched and in use, a warning is logged, and only the affected data set’s health check reports it as stale (PART 13).
 
@@ -10821,7 +10828,7 @@ security:
 | **Linux/BSD** | `WAYLAND_DISPLAY` or `DISPLAY` | Wayland preferred over X11 |
 | **macOS** | Always, unless SSH or a process outside the user's GUI session (a LaunchDaemon) | Native Cocoa display |
 | **Windows** | Always (unless service) | Native Win32 display |
-| **SSH/Mosh** | `SSH_CLIENT`, `SSH_TTY`, `MOSH` | No GUI, TUI or CLI only |
+| **SSH/Mosh** | `SSH_CLIENT`, `SSH_TTY`, `SSH_CONNECTION`, `MOSH` | No GUI, TUI or CLI only |
 
 ### Display Environment Detection
 
@@ -10885,7 +10892,7 @@ func DetectDisplayEnv() DisplayEnv {
     env.TerminalType = os.Getenv("TERM")
 
     // Remote session detection
-    env.IsSSH = os.Getenv("SSH_CLIENT") != "" || os.Getenv("SSH_TTY") != ""
+    env.IsSSH = os.Getenv("SSH_CLIENT") != "" || os.Getenv("SSH_TTY") != "" || os.Getenv("SSH_CONNECTION") != ""
     env.IsMosh = os.Getenv("MOSH") != "" || strings.Contains(os.Getenv("TERM"), "mosh")
     env.IsScreen = os.Getenv("STY") != "" || os.Getenv("TMUX") != ""
 
@@ -11438,7 +11445,7 @@ Every outbound HTTP request a binary makes (remote URL fetches, webhooks, databa
 
 **ALL binaries can be renamed by users. Must show ACTUAL binary name in:**
 - PID identity checks ("Process identity"): the process behind a PID file is compared with the running executable's own name, so a renamed server is still recognized as itself
-- `--help` and `--version` output
+- `--help` and `--version` output: the leading name (the `--version` first line, the `--help` header and usage lines) is the running executable's name, `{binary_name}`; the examples in this document that write `{project_name}`, `{project_name}-cli` or `{project_name}-agent` in those positions show the unrenamed binary
 - Error messages showing "run X --help"
 - Any user-facing documentation/instructions
 
@@ -12188,9 +12195,9 @@ PHASE 5: Server startup (actual server start)
       The service identity is fixed to `{internal_name}:{internal_name}` (when `{internal_name}` holds uppercase, the ACCOUNT and GROUP names are its lowercase form, for example `wordList` gives `wordlist`, because standard account tools reject mixed case; every path keeps the original spelling, and wherever this spec writes `{internal_name}:{internal_name}` as an account, read the lowercase form): no config key selects another service user or primary group. The separate audit-log reader group is handled by steps 8d2–8d3.
       The account's home directory is `{data_dir}`, and the account is created WITHOUT creating that directory (`useradd --no-create-home`, `pw useradd` without `-m`): step 8b creates every directory and step 8c chowns it, so the order account, directories, ownership never depends on a home directory that exists already.
    b. Create ALL directories, files and service definitions that are missing (while still root, every start):
-      ├─ {config_dir}/ and subdirs (ssl/, tor/)
-      ├─ {data_dir}/ and subdirs (db/, security/, tor/, tor/site/)
-      ├─ {cache_dir}/
+      ├─ {config_dir}/ and subdirs (ssl/, ssl/letsencrypt/, tor/)
+      ├─ {data_dir}/ and subdirs (db/, security/, security/geoip/, security/blocklists/, security/cve/, security/trivy/, update/, tor/, tor/site/)
+      ├─ {cache_dir}/ and {cache_dir}/tmp/ (the temporary directory of the backup and of every scheduled task)
       ├─ {log_dir}/
       ├─ {backup_dir}/
       ├─ {db_dir}/ (when it is not already under {data_dir})
@@ -12225,8 +12232,8 @@ PHASE 5: Server startup (actual server start)
 
 9. IF RUNNING AS USER (non-root) - setup user directories:
    ├─ Create {config_dir} (~/.config/{internal_org}/{internal_name}/)
-   ├─ Create {data_dir} (~/.local/share/{internal_org}/{internal_name}/)
-   ├─ Create {cache_dir} (~/.cache/{internal_org}/{internal_name}/)
+   ├─ Create {data_dir} (~/.local/share/{internal_org}/{internal_name}/) with the subdirectories of step 8b
+   ├─ Create {cache_dir} (~/.cache/{internal_org}/{internal_name}/) and {cache_dir}/tmp/
    ├─ Create {log_dir} (~/.local/log/{internal_org}/{internal_name}/)
    ├─ Create {backup_dir} (system backup dir if writable, else ~/.local/share/Backups/{internal_org}/{internal_name}/ — PART 8 GetBackupDir)
    ├─ Set permissions on EVERY start, recursively except {backup_dir} (only the directory itself): 0700 dirs and 0600 files (user-only access); nothing is group- or world-writable
@@ -13222,7 +13229,7 @@ CREATE TABLE IF NOT EXISTS app_secrets (
 );
 ```
 
-`name` is the secret name used in PART 11 (`installation_secret`, `cookie_signing_key`, `csrf_token_secret`, and the `{name}_previous` and `{name}_previous_until` rotation rows); `value` is base64 text (or a UTC ISO 8601 timestamp for `*_until` and `*_at` rows); `updated_at` is UTC ISO 8601. **Startup initialization:** after the schema step, in ONE transaction, every generated secret whose row is missing is created from `crypto/rand` and inserted with `INSERT ... ON CONFLICT DO NOTHING`, so an existing row is never replaced and two processes starting together end with the same values. The values are never logged, never returned by an API, and are restored with the database from a backup.
+`name` is the secret name used in PART 11 (`installation_secret`, `cookie_signing_key`, `csrf_token_secret`, and the `{name}_previous` and `{name}_previous_until` rotation rows); `value` is base64 text (or a UTC ISO 8601 timestamp for `*_until` and `*_at` rows); In the primary database `value` is stored as written here, not encrypted, except where a row's own rule wraps it (`encryption_key_previous`, `pgp_priv_enc`); only the local mirror wraps every value. A read base64-decodes it, unwrapping first where its rule says so. `updated_at` is UTC ISO 8601. Every timestamp of this table is written by the application as RFC 3339 UTC with a `Z` suffix and read by the one shared timestamp parser of "Scheduled rotation of `cookie_signing_key`", never by a SQL default or a driver-specific time type. **Startup initialization:** after the schema step, in ONE transaction, every generated secret whose row is missing is created from `crypto/rand` and inserted with `INSERT ... ON CONFLICT DO NOTHING`, so an existing row is never replaced and two processes starting together end with the same values. The values are never logged, never returned by an API, and are restored with the database from a backup.
 
 **A missing `server.db` is recreated EMPTY at startup (schema, defaults and newly generated secrets only).** Nothing beyond the schema is reconstructible from the configuration files: owner tokens, audit, security and resource state, and the generated secrets live only in the database and come back only by restoring a backup. Configuration never lives in the database, so the files stay the sole source of truth.
 
@@ -13428,7 +13435,7 @@ CREATE TABLE IF NOT EXISTS scheduler_history (
     task_id     TEXT NOT NULL,
     started_at  INTEGER NOT NULL,
     finished_at INTEGER,
-    -- running, success, failed
+    -- running, success, failed, skipped, interrupted (a skipped occurrence has finished_at = started_at and duration_ms 0)
     status      TEXT NOT NULL,
     error       TEXT,
     duration_ms INTEGER
@@ -14702,7 +14709,11 @@ var devOnlyTLDs = map[string]bool{
 }
 
 func IsValidHost(host string, devMode bool, projectName string) bool {
-    lower := strings.ToLower(strings.TrimSpace(host))
+    // A bare host name only: whitespace, scheme, port, path, query and userinfo are rejected, never removed
+    if strings.ContainsAny(host, " \t\r\n:/\\?#@") {
+        return false
+    }
+    lower := strings.ToLower(host)
 
     // Reject empty
     if lower == "" {
@@ -14785,7 +14796,7 @@ func IsValidHost(host string, devMode bool, projectName string) bool {
 | `{project_name}` | ✗ | ✓ | Exact project name is permitted only as a development `DOMAIN` value |
 | other single-label | ✗ | ✗ | No dot and not the exact project name |
 
-**Note:** DOMAIN and HOSTNAME environment variables MUST pass host validation for the current mode, and an environment value never carries an overlay TLD (`.onion`, `.i2p`, `.exit`): `IsValidHost` accepts those for internal validation only, so the environment loader rejects them before calling it. The loader cleans every `DOMAIN` entry first ("Normalize on load"); `IsValidHost` itself receives only bare host names. Invalid values are skipped with ONE warning at startup (`DOMAIN` entries and `HOSTNAME` alike) and detection continues to the next source. A development `DOMAIN` entry of `localhost` is a valid entry (it counts for the own-origin set) but is never `{fqdn}`: resolution skips it, without a warning, and continues with the next entry, then the next source. `IsValidHost` validates host NAMES and rejects IP literals always; it is not applied to the runtime public-IP fallback of `{fqdn}` (priorities 5 and 6), which is an address the server discovered itself, never input.
+**Note:** DOMAIN and HOSTNAME environment variables MUST pass host validation for the current mode, and an environment value never carries an overlay TLD (`.onion`, `.i2p`, `.exit`): `IsValidHost` accepts those for internal validation only, so the environment loader rejects them before calling it. The loader cleans every `DOMAIN` entry first ("Normalize on load"); `HOSTNAME` and the `os.Hostname()` value are cleaned by the same normalizer before they are validated, and `IsValidHost` itself receives only bare host names: it rejects anything else and never normalizes. Invalid values are skipped with ONE warning at startup (`DOMAIN` entries and `HOSTNAME` alike) and detection continues to the next source. A development `DOMAIN` entry of `localhost` is a valid entry (it counts for the own-origin set) but is never `{fqdn}`: resolution skips it, without a warning, and continues with the next entry, then the next source. `IsValidHost` validates host NAMES and rejects IP literals always; it is not applied to the runtime public-IP fallback of `{fqdn}` (priorities 5 and 6), which is an address the server discovered itself, never input.
 
 ### SSL/Let's Encrypt FQDN Requirements
 
@@ -14812,6 +14823,7 @@ func IsValidSSLHost(host string) bool {
 - Overlay hosts (`.onion`, `.i2p`, `.exit`): no certificate is ever issued or self-signed; the overlay layer already encrypts
 - If Let's Encrypt requested with invalid host: Log warning, skip cert request, continue without SSL
 - Self-signed certs: any valid host for the current mode, never an overlay host
+- Input: `IsValidSSLHost` takes a BARE host name, exactly like `IsValidHost`, and never normalizes: a value with a scheme, port, path, query, userinfo or surrounding whitespace is not a host name and returns `false`. A caller holding raw input (a settings form, an API body) cleans it first with the one normalizer of "Normalize on load", validates the cleaned value, and passes that same cleaned value to the ACME client, so what is validated is what is requested
 
 ### Reverse Proxy Header Support (All Headers Supported)
 
@@ -15176,7 +15188,7 @@ func logError(ctx context.Context, err *AppError) {
 | 5 | 8s | 15s |
 | Max | 30s | - |
 
-**Retry scope.** Only idempotent operations are retried automatically (`GET`, `HEAD`, `PUT`, `DELETE`, and any call that carries an idempotency key the receiver honors, such as a webhook delivery id). A non-idempotent `POST` (an email send, a notification delivery without a delivery id) is retried only when the request provably never reached the peer (DNS failure, connection refused, TLS failure before the request is written); a timeout or reset after the request was sent is never retried blindly, because the effect may already have happened. **One retry set everywhere.** A failure is retried only when it is a network error (DNS failure, connection refused or reset before a response, TLS failure, timeout) or the HTTP status `408`, `429`, `502`, `503` or `504`; every other status is final (no other 4xx, no `500`, no `501`). `server.retry` is the number of retries after the first attempt (`3` means at most 4 attempts, which uses rows 1 to 4 of the table above). The wait before retry n is `server.retry_delay` times 2^(n-1), capped at 30 seconds, with jitter (a random wait between half and the full computed value). A `Retry-After` header (seconds or an HTTP date) replaces the computed wait; a wait that would pass the context deadline ends the call at once with the last error. The retry helper never parses error text: the caller returns an error type that carries the status and the parsed `Retry-After` (`HTTPStatusError{Status, RetryAfter}` found with `errors.As` in Go; the `is_retryable` and `retry_after` methods of the `IsRetryable` trait in Rust). The webhook failure rules below keep their own longer schedule over this set plus every `5xx`.
+**Retry scope.** Only idempotent operations are retried automatically (`GET`, `HEAD`, `PUT`, `DELETE`, and any call that carries an idempotency key the receiver honors, such as a webhook delivery id). A non-idempotent `POST` (an email send, a notification delivery without a delivery id) is retried only when the request provably never reached the peer (DNS failure, connection refused, TLS failure before the request is written); a timeout or reset after the request was sent is never retried blindly, because the effect may already have happened. **One retry set everywhere.** A failure is retried only when it is a network error (DNS failure, connection refused or reset before a response, TLS failure, timeout) or the HTTP status `408`, `429`, `502`, `503` or `504`; every other status is final (no other 4xx, no `500`, no `501`). `server.retry` is the number of retries after the first attempt (`3` means at most 4 attempts, which uses rows 1 to 4 of the table above). `server.retry` and `server.retry_delay` are client keys (`cli.yml`, never `server.yml`): the server's own outbound calls use the same values, 3 retries from a 1 second base, as fixed constants. The wait before retry n is `server.retry_delay` times 2^(n-1), capped at 30 seconds, with jitter (a random wait between half and the full computed value). A `Retry-After` header (seconds or an HTTP date) replaces the computed wait; a wait that would pass the context deadline ends the call at once with the last error. The retry helper never parses error text: the caller returns an error type that carries the status and the parsed `Retry-After` (`HTTPStatusError{Status, RetryAfter}` found with `errors.As` in Go; the `is_retryable` and `retry_after` methods of the `IsRetryable` trait in Rust). The webhook failure rules below keep their own longer schedule over this set plus every `5xx`.
 
 ```go
 // HTTPStatusError is returned by an HTTP caller so the helper sees the status and Retry-After
@@ -15201,7 +15213,7 @@ func isRetryable(err error) (bool, time.Duration) {
     return errors.As(err, &ne) || errors.Is(err, syscall.ECONNREFUSED) || errors.Is(err, syscall.ECONNRESET), 0
 }
 
-// withRetry makes one attempt plus up to retries more (server.retry); delay is server.retry_delay
+// withRetry makes one attempt plus up to retries more; a client passes server.retry and server.retry_delay, the server passes 3 and 1s
 func withRetry(ctx context.Context, retries int, delay time.Duration, fn func() error) error {
     const maxBackoff = 30 * time.Second
     var err error
@@ -16282,7 +16294,7 @@ The root secret all other derived material hangs off. Without it, in-flight HMAC
 | Degraded | Refused while the remote database is unreachable (PART 8 → "Local SQLite Mirror"): `--maintenance secret rotate` answers an error naming the cause and automatic rotation waits for its next run, so every server keeps the same secret versions |
 | Retirement | The daily cleanup task deletes `{name}_previous` and `{name}_previous_until` once `_until` has passed. A row that still needs the retired value fails closed and logs `security.decrypt_failed` with the table and row id, never any content |
 
-**Scheduled rotation of `cookie_signing_key`.** The built-in task `cookie_key_rotation` runs daily and rotates the key through the same rotation service as a manual rotation (same order, grace period, audit intent and recovery) when the age of the key, `now` minus `updated_at` of the `app_secrets` row `cookie_signing_key`, is 90 days or more. The row's own `updated_at` is the only schedule state: a rotation rewrites it, so the next one is due 90 days later, and a server that was off for weeks rotates at its next run. The task does nothing while a previous value still exists, and while the rotation is refused as `Degraded`; it writes no state in either case and tries again at its next daily run. A failed rotation logs one WARN with the cause and changes nothing the visitor sees (the old key keeps signing and verifying), and the next daily run retries it from the start; the recovery rules above finish a half-done rotation at the next start. The actor is `scheduler` and the reason is `scheduled 90-day rotation`; the audit event is `security.cookie_signing_key_rotated`. During the 7-day overlap the previous key still verifies, as the key row above says.
+**Scheduled rotation of `cookie_signing_key`.** The built-in task `cookie_key_rotation` runs daily and rotates the key through the same rotation service as a manual rotation (same order, grace period, audit intent and recovery) when the age of the key, `now` minus `updated_at` of the `app_secrets` row `cookie_signing_key`, is 90 days or more. `updated_at` is written by the application as RFC 3339 UTC with a `Z` suffix (`2026-12-24T03:20:00Z`, never by a SQL default) and is read by the one shared timestamp parser, which accepts that form with or without fractional seconds, the `YYYY-MM-DD HH:MM:SS` form that SQLite `CURRENT_TIMESTAMP` writes (UTC), and the value a driver returns as a native time; a value that none of these parses is treated as an age that cannot be proven: the key is due, the task rotates it (the rotation rewrites `updated_at` in the canonical form) and logs ONE WARN that names the row and the value, so an unparseable timestamp can never make the task fail every day. The row's own `updated_at` is the only schedule state: a rotation rewrites it, so the next one is due 90 days later, and a server that was off for weeks rotates at its next run. The task does nothing while a previous value still exists, and while the rotation is refused as `Degraded`; it writes no state in either case and tries again at its next daily run. A failed rotation logs one WARN with the cause and changes nothing the visitor sees (the old key keeps signing and verifying), and the next daily run retries it from the start; the recovery rules above finish a half-done rotation at the next start. The actor is `scheduler` and the reason is `scheduled 90-day rotation`; the audit event is `security.cookie_signing_key_rotated`. During the 7-day overlap the previous key still verifies, as the key row above says.
 
 **Encryption key rotation order and recovery.** The new key is generated in memory first and written to the staged file `secrets.yml.new` (`0600`, fsynced); the previous key is then wrapped under the new key into the `encryption_key_previous` rows in ONE `Write` transaction; last, `secrets.yml.new` is atomically renamed over `secrets.yml`. A crash is recovered at the next start: a leftover `secrets.yml.new` with missing or unwrapped previous rows resumes the sequence from the first incomplete step using the staged key, and previous rows without any staged or persisted new key are discarded (the operator repeats the rotation).
 
@@ -16568,7 +16580,7 @@ Server-Timing: db;dur=12.4, render;dur=3.1, total;dur=18.7
 | **Disclosed** | Every enabled service is listed in `privacy.third_party.services` automatically (name, purpose, `data_sent`, `policy_url`) and therefore on `/server/privacy`; the admin list cannot remove an entry for a service that is enabled. A service the visitor's browser contacts (the analytics script, the CAPTCHA widget, an embed) necessarily receives the visitor's IP address and says so in `data_sent`; analytics is never proxied or anonymized by the server to hide it, which is why it needs consent and never loads over Tor or I2P |
 | **Narrow CSP** | An enabled service that the browser contacts adds its host, by name, to the one directive it needs (`img-src` for tiles, `frame-src` for an embed) and only on the pages that use it (the default `img-src` already allows `https:`; an operator who tightens it keeps the named hosts): never `script-src` or `connect-src`, except the three defined exceptions above |
 | **Failure is quiet** | When a service is down, slow or refused, the feature degrades to a text fallback (coordinates and a link, the address as text) and the page still renders; a service never blocks the page and never fails a request that did not need it |
-| **Source URLs are verified** | Every remote URL the project puts in its code or defaults (a data set, a block or threat list, a feed, an API endpoint) is checked before it ships: a test in `make test` requests each one (`HEAD`, falling back to a ranged `GET` of the first bytes) and fails on `404` or `410`, naming the source and URL; with no network the test is skipped and says so, it never passes silently. At runtime a `404` or `410` is permanent, not transient: the source's health check reports `error` with the source id (a blocklist source keeps its fail-open `degraded` state), the last good copy stays in use, and ONE `WARN` is logged per source per day through the logger (`Data source {id} is gone: HTTP {status} for {url}`), never once per attempt and never as an ad-hoc `{app}: {package}: warning:` line. Any other failure (timeout, `5xx`, `429`) is transient and retried on the normal schedule |
+| **Source URLs are verified** | Every remote URL the project puts in its code or defaults (a data set, a block or threat list, a feed, an API endpoint) is checked before it ships: a test in `make test` requests each one (`HEAD`, falling back to a ranged `GET` of the first bytes) and fails on `404` or `410`, naming the source and URL; a source whose endpoint is authenticated or answers only a method other than `GET` (a `POST` query API) declares that in its source entry and is not probed anonymously: its probe uses the credential and method of the real call, and when the credential is not available the test skips that source and says so; a probe answer of `401`, `403`, `405` or `501` means a missing credential or an unsupported method, never a retired source, and only `404` or `410` from the method and credential the real call uses counts as gone; a probe never changes state, so an endpoint whose real call creates, submits, sends or deletes something (the keyserver uploads `/vks/v1/upload` and `/pks/add`, a webhook, an e-mail or SMS send API) is never called by the test, with a real or a sample payload: the test skips that source and says so, and the answer of its real calls at runtime is its only verification; with no network the test is skipped and says so, it never passes silently. At runtime a `404` or `410` of the real call is permanent, not transient, while `401`, `403` and `405` are configuration failures and never a gone source. In both cases the reason goes to the log and to the component's detail endpoint, never into a health response ("Health Output Invariants"): the source's health check carries only its source id as the check key and the status word `error` (a blocklist source keeps its fail-open `degraded` state), the last good copy stays in use, and ONE `WARN` is logged per source per day through the logger (`Data source {id} is gone: HTTP {status} for {url}`), never once per attempt and never as an ad-hoc `{app}: {package}: warning:` line. Any other failure (timeout, `5xx`, `429`) is transient and retried on the normal schedule |
 | **Tor and I2P** | A request that arrives over Tor or I2P never makes the browser contact a clearnet host ("Third-party clearnet embeds"): a map is shown only through the tile proxy below, otherwise the map is replaced by its text fallback |
 | **Terms of use** | The provider's usage policy is part of the contract: the attribution the license requires is always visible, bulk download and prefetching are never done, an identifying `User-Agent` and a `Referer` are sent where the policy asks for them, and a provider that forbids the use is not used. The public OpenStreetMap servers are for modest use; an application with real map traffic points `tile_url` at its own or a commercial tile server |
 
@@ -20206,7 +20218,7 @@ type StatsInfo struct {
 | **GeoIP** | `geoip_{database}` (e.g. `geoip_country`, `geoip_city_ipv4`, `geoip_city_ipv6`, `geoip_asn`); City IPv4 and IPv6 are separate checks | One check per GeoIP database file the app loads |
 | **Blocklists** | `blocklist_{id}` | One check per blocklist (IP, domain, user-agent, ...) the app loads or fetches |
 | **Data files** | `data_{id}` | One check per JSON (or other structured) data file — both embedded files (`src/data`, loaded via `embed`) and external files (downloaded, updated, or operator-supplied) |
-| **Other dependencies** | `{kind}_{id}` | Anything else the app loads and cannot run correctly without (certificates, lookup tables, rule sets, templates fetched at runtime) |
+| **Other dependencies** | `{kind}_{id}` | Anything else the app loads and cannot run correctly without (certificates, lookup tables, rule sets, templates fetched at runtime). The vulnerability databases are this kind: `cve_nvd` and `trivy_db`, never `data_{id}` |
 
 | Rule | Detail |
 |------|--------|
@@ -20872,7 +20884,7 @@ Go: {go_version}
 OS/Arch: {GOOS}/{GOARCH}
 ```
 
-Plain text, no color. The first line is always `{project_name} {project_version} ({short_commit})` so scripts can parse it; the build metadata lines follow it.
+Plain text, no color. The first line is always `{binary_name} {project_version} ({short_commit})` (`{binary_name}` is `{project_name}` unless the user renamed the binary) so scripts can parse it; the build metadata lines follow it.
 
 ---
 
@@ -20926,7 +20938,7 @@ Plain text, no color. The first line is always `{project_name} {project_version}
 
 ### Mandatory Route Rules
 
-**GET and HEAD (RFC 9110):** Every route that accepts `GET` also accepts `HEAD` implicitly; route tables need not duplicate the `GET` row. `HEAD` uses the same route resolution, authentication, redirect, status and representation headers as `GET`, but sends no response body. It must not create or mutate product state, issue/rotate/reveal tokens, set or refresh cookies, or trigger build-stamp/cache-purge behavior. Request logging and security rate accounting may still apply. Add `HEAD` to `Allow` and CORS method lists wherever `GET` is allowed. Only a route that does not accept `GET` may reject `HEAD` with `405`, and the one other exception is a WebSocket route (a `GET` whose contract is the upgrade handshake, named "WebSocket upgrade" in its row): a handshake cannot be answered without upgrading, so `HEAD` on it answers `405` with `Allow: GET`, and its row stays a plain `GET` row. Route tests expand each `GET` row to `HEAD` (skipping WebSocket rows) and verify matching status/metadata, an empty body, and no state change. A compatibility route whose target documents a state-changing `GET` ("What a Compatibility Layer Is") is the one route where `GET` changes product state; its `HEAD` still changes nothing: it authenticates and answers the status and headers the `GET` would, without performing the action.
+**GET and HEAD (RFC 9110):** Every route that accepts `GET` also accepts `HEAD` implicitly; route tables need not duplicate the `GET` row. `HEAD` uses the same route resolution, authentication, redirect, status and representation headers as `GET`, but sends no response body. It must not create or mutate product state, issue/rotate/reveal tokens, set or refresh cookies, or trigger build-stamp/cache-purge behavior. Request logging and security rate accounting may still apply. Add `HEAD` to `Allow` and CORS method lists wherever `GET` is allowed. Only a route that does not accept `GET` may reject `HEAD` with `405`, and the one other exception is a WebSocket route (a `GET` whose contract is the upgrade handshake, named "WebSocket upgrade" in its row): a handshake cannot be answered without upgrading, so `HEAD` on it answers `405` with `Allow: GET`, and its row stays a plain `GET` row. Route tests expand each `GET` row to `HEAD` (skipping WebSocket rows) and verify matching status/metadata, an empty body, and no state change. `GET` changes state in exactly three cases and nowhere else: (1) a compatibility route whose target documents a state-changing `GET` ("What a Compatibility Layer Is"), which changes product state; (2) the preference import `GET /server/preferences/sync/import` and its API mirror, which apply the imported preferences and write the preference cookies; (3) a `?lang=` link, which writes the language cookie when the Preferences consent category is accepted. Cases 2 and 3 change the visitor's own preference cookies and never product state. `HEAD` on any of them still changes nothing: it authenticates and answers the status and headers the `GET` would, without performing the action.
 
 | Rule | Requirement | Wrong | Correct |
 |------|-------------|-------|---------|
@@ -21988,7 +22000,7 @@ func renderNoJSHTML(w http.ResponseWriter, data interface{}) {
 | **Optional routes** | The embedded build-time spec is the full SUPERSET of routes, and every route that depends on a flag or a setting (the root aliases, optional well-known files, optional features) carries `x-mounted-when` naming its condition (for example the setting that enables the feature); a PAGE-class root alias (`/healthz`) is in no OpenAPI document, so it declares its condition through the route inventory instead, exactly as "Template route inventory" defines: it takes the `x-mounted-when` of the versioned API route it aliases, or the condition its own inventory row names; INTERNAL routes (metrics, `/debug/*`, the local-CLI control routes) are never in the OpenAPI document, embedded or served. At startup the server derives the SERVED spec from the embedded one by removing every operation whose condition is false for this run and every operation marked `x-listed: false` (an operator-only or `service` API route: the embedded superset keeps it so the drift test compares every API route, and no public document or Swagger UI lists it), so the spec a client reads always matches the routes that are actually mounted. The drift test compares the superset with the route table |
 | **JSON only** | OpenAPI spec uses JSON format only (NO YAML) |
 | **Source of truth** | AI.md defines the TEMPLATE routes and the `### API routes` inventory in IDEA.md defines EVERY project-defined route, including any native or compatibility API of the project; together they are the API CONTRACT: routes, methods, auth and shapes. AI.md never enumerates project routes. The code and its annotations implement that contract, and the specs are GENERATED from the code, so they are artifacts, never edited by hand. Drift is detected by a test with three legs: the generated OpenAPI route and method list, the router's registered routes, and the union of the AI.md template routes and the IDEA.md `### API routes` inventory. A route present in one leg and missing from another fails the build, naming the route and the missing place; a project whose IDEA.md has no `### API routes` subsection fails with that message instead of passing vacuously. A deliberate change is made in AI.md or IDEA.md first, then the code, then the specs are regenerated **Pages and form actions** are inventoried the same way: the project's own server-rendered pages and actions (unversioned paths such as `/devices` or `/shares/{code}`) are listed in the IDEA.md `### Page routes` subsection, a Markdown table whose header has the `Path` and `Method` columns (the two the drift test reads) plus `Page or action`, `Auth`, `Purpose`, `Form fields` and `Paired API route` columns (`N/A` on a page row), and that follows the parse rules of the template route inventory (an explicit method on every row; a page row is `GET`, each form action is its own `POST` row with its paired API route). The PAGE leg of the drift test compares the router's registered page and action routes with the union of the AI.md template page and action tables and that subsection, and a project that has pages but no `### Page routes` subsection fails with that message. **User and project credential pages** (an API feature that manages credentials) follow the `/users/tokens` pattern: a list showing metadata only (`id`, `name`, `prefix`, `scopes`, `created_at`, `last_used_at`, `expires_at`), a create form that shows the secret ONCE, and a revoke form per row; the secret is never shown again and never listed. Every template and project inventory row carries an explicit method, and a route that a feature section describes is inventoried by that section's own table, which the drift test reads like any other. |
-| **Template route inventory** | The template leg of the drift test is read from the project's own `AI.md` at test time, deterministically: a template route is a row of a Markdown table whose header row has a path column (`Endpoint`, `Path`, `Route` or `API Route`) and a method column (`Method` or `Methods`), in any order and with any other columns (rows are read by those headers, never by column position): the path cell is exactly one backticked path starting with `/` (or with the leading `{base}` token of the Scoped Agents API table, which is expanded first) and the method cell lists one or more of the registrable HTTP methods (`GET`, `POST`, `PUT`, `PATCH`, `DELETE`: the `Route` method set; `HEAD` is implied by every `GET` and `OPTIONS` is answered by the CORS middleware, so neither is ever a row and a row naming one is malformed) separated by `/` or `,` and nothing else (each method of the path is its own route; a restriction such as "GET for queries only" belongs in the description cell, never in the method cell), and the method is always explicit. A row of such a table (in AI.md or in an IDEA.md inventory) whose path cell is not exactly one backticked path, or whose method cell is empty or holds anything but that method list, is MALFORMED: the drift test fails on it, naming the file, the line and the cell, and never skips it silently. A table with a path column but no method column, such as the Unversioned API Exceptions table or a monitoring-endpoint summary, is descriptive and declares no route, even when a cell names several paths; every route such a table mentions has its own one-path, methoded row in a route table (the aliases, `/mcp`, every metrics path and the preferences and sync routes with their API mirrors do), and that row is what the drift test reads. The same holds for prose, response-shape tables, web-to-API pairing tables and page lists: they are descriptive, and the page-registry leg reads the methoded `GET` rows of PAGE-class routes, never a page list. A methodless row (an access table, an overview) never implies `GET` or any other method, and it may name a non-page endpoint: the methods are those of the route's methoded row. A row whose method cell is `ALL` and whose path ends in `/*` declares a PREFIX, not routes (the admin panel and admin API rows): the drift test does not expand it, the concrete routes under the prefix are the rows of the tables that define them (each with explicit methods), and the test requires at least one registered route under the prefix and every registered route under it to be such a row; `ALL` is valid only on a prefix row. Route classes: a row whose path starts with `/api/`, or is a root alias of an API route (`/mcp`), is an API route and is compared with all three legs (an INTERNAL path, below, is compared with the router and the inventory only, never with the OpenAPI leg); a non-`/api` path that the project lists under `### API routes` (a native or compatibility endpoint such as a short-link redirect `GET /{slug}`) is an API-class route by that listing, compared with the router and the inventory, and with the OpenAPI leg only when it has an OpenAPI operation, while a project path listed under `### Page routes` is PAGE-class and a project path listed in neither fails the drift test; every other row (`/`, `/server/healthz` and its root alias `/healthz` (the alias of the frontend handler, never of the API one), the Swagger and GraphiQL pages, the admin pages, the preferences forms) is a PAGE-class route, compared with the router's registered routes and, when it renders a page, with the page registry (an action route that only changes state, such as `GET /server/preferences/sync/import`, is a route but not a page and is never in the page registry), and expected in NONE of the OpenAPI document. INTERNAL is a class of path, not a marker on each row: every path of the INTERNAL services (metrics with its `/metrics`, `/api/metrics` and versioned aliases, the `/debug/*` routes and the local-CLI control routes; the admin Tor and I2P routes (`…/network/tor`, `…/network/i2p`) are NOT internal, they are ordinary `api` routes with operator authentication; the INTERNAL rows of the PART 1 endpoint-pattern table) counts as a template route when it has a row, and the drift test expects it in the route table and in NONE of the OpenAPI document, llms.txt, GraphQL and MCP; an alias is its own row (a path cell never holds two paths); optional-segment brackets such as `/metrics[/{service}]` expand to two routes, the path without and the path with the bracketed segment. A row in a fenced code block or in a table introduced as an illustrative example (for example the generic REST row `/api/{api_version}/{resource}`) is not a template route. `{api_version}` is the API version in use, `{admin_path}` the configured admin path, a representation suffix (`.txt`) of an inventoried route is the same handler and is not inventoried by itself, with ONE exception: `/api/{api_version}/server/healthz.txt` has its own methoded `GET` row (probes, the Makefile and the E2E suite call that exact path), so it is an API route like any other row, a leading `{base}` (the Scoped Agents API table only) is replaced by the Base Route of each enabled scope (admin always, user with the optional Multi-User feature, org with the optional Organizations feature), any other `{name}` segment matches a path parameter. A row under a section marked OPTIONAL counts only when the project enables that feature (its `x-mounted-when` condition); root aliases such as `/healthz` and `/metrics` are PAGE-class and are not in the OpenAPI document: their mount condition is the `x-mounted-when` of the versioned API route they alias; a row whose description names its own condition (an alias that exists `when healthz.root.enabled is true`) is optional in the same way and carries that condition as its `x-mounted-when`. A row whose condition is IDEA.md (`only when IDEA.md defines organization billing`) is decided by the project's IDEA.md `### API routes` inventory: the route counts and must be mounted when that inventory lists it, and must not be mounted when it does not. A table without a method column (the frontend page lists, static files, the well-known support matrix) is not a route inventory either: those are `GET`/`HEAD` pages covered by the page registry and conformance tests, not by the drift parser, and any route that accepts a `POST` form is listed in an inventory table with an explicit `POST` row. A table that writes the method inside the route cell (`GET /path`) instead of a method column illustrates the page/API pairing and is not an inventory: its routes are inventoried by the section tables that define them. A route table in any other form is not a route inventory: a new template route is added to AI.md in this form, and nothing is copied into a project |
+| **Template route inventory** | The template leg of the drift test is read from the project's own `AI.md` at test time, deterministically: a template route is a row of a Markdown table whose header row has a path column (`Endpoint`, `Path`, `Route` or `API Route`) and a method column (`Method` or `Methods`), in any order and with any other columns (rows are read by those headers, never by column position): the path cell is exactly one backticked path starting with `/` (or with the leading `{base}` token of the Scoped Agents API table, which is expanded first) and the method cell lists one or more of the registrable HTTP methods (`GET`, `POST`, `PUT`, `PATCH`, `DELETE`: the `Route` method set; `HEAD` is implied by every `GET` and `OPTIONS` is answered by the CORS middleware, so neither is ever a row of a template table, and a template row naming one is malformed; an IDEA.md `### API routes` row for a standards PROTOCOL route (WebDAV, CalDAV and the like) may also name `HEAD`, `OPTIONS` and the protocol's own methods (`PROPFIND`, `PROPPATCH`, `MKCOL`, `COPY`, `MOVE`, `LOCK`, `UNLOCK`, `REPORT`, `SEARCH`, or any other token of capital ASCII letters the protocol defines), and the router leg then counts every such method the router registers EXPLICITLY on that path, while an implicit `HEAD` of a `GET` row and the CORS `OPTIONS` answer stay unlisted and uncounted) separated by `/` or `,` and nothing else (each method of the path is its own route; a restriction such as "GET for queries only" belongs in the description cell, never in the method cell), and the method is always explicit. A row of such a table (in AI.md or in an IDEA.md inventory) whose path cell is not exactly one backticked path, or whose method cell is empty or holds anything but that method list, is MALFORMED: the drift test fails on it, naming the file, the line and the cell, and never skips it silently. A table with a path column but no method column, such as the Unversioned API Exceptions table or a monitoring-endpoint summary, is descriptive and declares no route, even when a cell names several paths; every route such a table mentions has its own one-path, methoded row in a route table (the aliases, `/mcp`, every metrics path and the preferences and sync routes with their API mirrors do), and that row is what the drift test reads. The same holds for prose, response-shape tables, web-to-API pairing tables and page lists: they are descriptive, and the page-registry leg reads the methoded `GET` rows of PAGE-class routes, never a page list. A methodless row (an access table, an overview) never implies `GET` or any other method, and it may name a non-page endpoint: the methods are those of the route's methoded row. A row whose method cell is `ALL` and whose path ends in `/*` declares a PREFIX, not routes (the admin panel and admin API rows): the drift test does not expand it, the concrete routes under the prefix are the rows of the tables that define them (each with explicit methods), and the test requires at least one registered route under the prefix and every registered route under it to be such a row; `ALL` is valid only on a prefix row. Route classes: a row whose path starts with `/api/`, or is a root alias of an API route (`/mcp`), is an API route and is compared with all three legs (an INTERNAL path, below, is compared with the router and the inventory only, never with the OpenAPI leg); a non-`/api` path that the project lists under `### API routes` (a native or compatibility endpoint such as a short-link redirect `GET /{slug}`) is an API-class route by that listing, compared with the router and the inventory, and with the OpenAPI leg only when it has an OpenAPI operation, while a project path listed under `### Page routes` is PAGE-class and a project path listed in neither fails the drift test; every other row (`/`, `/server/healthz` and its root alias `/healthz` (the alias of the frontend handler, never of the API one), the Swagger and GraphiQL pages, the admin pages, the preferences forms) is a PAGE-class route, compared with the router's registered routes and, when it renders a page, with the page registry (an action route that only changes state, such as `GET /server/preferences/sync/import`, is a route but not a page and is never in the page registry), and expected in NONE of the OpenAPI document. INTERNAL is a class of path, not a marker on each row: every path of the INTERNAL services (metrics with its `/metrics`, `/api/metrics` and versioned aliases, the `/debug/*` routes and the local-CLI control routes; the admin Tor and I2P routes (`…/network/tor`, `…/network/i2p`) are NOT internal, they are ordinary `api` routes with operator authentication; the INTERNAL rows of the PART 1 endpoint-pattern table) counts as a template route when it has a row, and the drift test expects it in the route table and in NONE of the OpenAPI document, llms.txt, GraphQL and MCP; an alias is its own row (a path cell never holds two paths); optional-segment brackets such as `/metrics[/{service}]` expand to two routes, the path without and the path with the bracketed segment. A row in a fenced code block or in a table introduced as an illustrative example (for example the generic REST row `/api/{api_version}/{resource}`) is not a template route. `{api_version}` is the API version in use, `{admin_path}` the configured admin path, a representation suffix (`.txt`) of an inventoried route is the same handler and is not inventoried by itself, with ONE exception: `/api/{api_version}/server/healthz.txt` has its own methoded `GET` row (probes, the Makefile and the E2E suite call that exact path), so it is an API route like any other row, a leading `{base}` (the Scoped Agents API table only) is replaced by the Base Route of each enabled scope (admin always, user with the optional Multi-User feature, org with the optional Organizations feature), any other `{name}` segment matches a path parameter. A row under a section marked OPTIONAL counts only when the project enables that feature (its `x-mounted-when` condition); root aliases such as `/healthz` and `/metrics` are PAGE-class and are not in the OpenAPI document: their mount condition is the `x-mounted-when` of the versioned API route they alias; a row whose description names its own condition (an alias that exists `when healthz.root.enabled is true`) is optional in the same way and carries that condition as its `x-mounted-when`. A row whose condition is IDEA.md (`only when IDEA.md defines organization billing`) is decided by the project's IDEA.md `### API routes` inventory: the route counts and must be mounted when that inventory lists it, and must not be mounted when it does not. A table without a method column (the frontend page lists, static files, the well-known support matrix) is not a route inventory either: those are `GET`/`HEAD` pages covered by the page registry and conformance tests, not by the drift parser, and any route that accepts a `POST` form is listed in an inventory table with an explicit `POST` row. A table that writes the method inside the route cell (`GET /path`) instead of a method column illustrates the page/API pairing and is not an inventory: its routes are inventoried by the section tables that define them. A route table in any other form is not a route inventory: a new template route is added to AI.md in this form, and nothing is copied into a project |
 | **Match site theme** | Both UIs styled to match site theme (light/dark/auto) |
 | **Standardized locations** | ALWAYS `src/swagger/` and `src/graphql/` (NEVER in root `.`) |
 
@@ -23944,7 +23956,7 @@ Startup (for configured FQDN)
 | **Accessibility** | WCAG 2.1 AA compliant, screen reader friendly |
 | **UX** | Readable, navigable, intuitive, user-friendly, self-explanatory |
 | **PWA Support** | Progressive Web App - installable, offline-capable |
-| **CORS** | PART 16 → CORS: `*` by default, WITHOUT credentials; credentials only for explicitly listed origins, never together with `*` |
+| **CORS** | PART 16 → CORS: `*` by default, WITHOUT credentials; credentials only for an origin of the allow-list (`web.cors` set to a list), never together with `*` |
 
 ## Frontend Consumes Backend
 
@@ -25773,7 +25785,14 @@ No other stylesheet is written by hand: a project never adds a file per page. Th
 .filter-bar { display: flex; flex-wrap: wrap; align-items: end; gap: var(--space-3); }
 .filter-bar-field { display: grid; gap: var(--space-1); }
 .result-list { display: grid; gap: var(--space-3); margin: 0; padding: 0; list-style: none; }
-.result-list--grid { grid-template-columns: repeat(auto-fit, minmax(min(var(--grid-min, 16rem), 100%), 1fr)); }
+/* The column counts of the "List or results" row of "Page kinds and what each does at each size" are authoritative: one column at base and sm, then 2, 3 and 4; auto-fit would give two columns at sm */
+.result-list--grid { grid-template-columns: minmax(0, 1fr); }
+/* md */
+@media (min-width: 768px) { .result-list--grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+/* lg */
+@media (min-width: 1024px) { .result-list--grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+/* xl */
+@media (min-width: 1280px) { .result-list--grid { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
 .result-item { display: grid; gap: var(--space-1); min-width: 0; padding: var(--space-4); background: var(--color-bg-card); border: 1px solid var(--color-border); border-radius: var(--radius-md); }
 .result-item:hover { border-color: var(--color-border-hover); }
 .result-title { font-weight: var(--font-weight-semibold); overflow-wrap: anywhere; }
@@ -30975,6 +30994,7 @@ messages:
 | Element | Config Key | Description |
 |---------|------------|-------------|
 | Enable announcements | `web.announcements.enabled` | Turn announcements on/off |
+| ID | `web.announcements.messages[].id` | Required and unique in the list: 1 to 64 characters of `a-z`, `0-9` and `-` (the dismissal cookie is a comma-separated list of ids). A message whose id is missing, malformed or already used by an earlier message is not shown, with ONE warning naming its position |
 | Type | `web.announcements.messages[].type` | warning, info, error, success |
 | Title | `web.announcements.messages[].title` | Short title |
 | Message | `web.announcements.messages[].message` | Full message content |
@@ -31366,7 +31386,7 @@ When `branding.content.footer` is set, the server logs at startup and on every r
 
 ## Cookie Consent Banner
 
-**Fixed bottom banner for GDPR/privacy compliance. ALWAYS enabled - we use cookies.**
+**Cookie consent banner for GDPR/privacy compliance. ALWAYS enabled - we use cookies.** It is shown at the bottom of the viewport inside the fixed `.banner-dock`; the banner itself is an in-flow child of the dock and is never fixed.
 
 **Configuration:** `privacy.consent` (see PART 12: Privacy & Consent)
 
@@ -31401,7 +31421,7 @@ When `branding.content.footer` is set, the server logs at startup and on every r
 
 | Rule | Requirement |
 |------|-------------|
-| **Position** | Fixed bottom of viewport, full width |
+| **Position** | Bottom of the viewport, full width: in flow inside the fixed `.banner-dock`, never `position: fixed` itself |
 | **Background** | `var(--color-bg-card)` with a top border `var(--color-border)`: theme tokens only, never a literal color (the CSS lint rules), so light and dark themes both meet the contrast rule |
 | **Text color** | `var(--color-text)` |
 | **Height** | Single row on desktop (~50px), expands on mobile |
@@ -33386,7 +33406,7 @@ For every email template, `{fqdn}` means the public application/server FQDN. SSL
 
 **Suppression:** `scheduler_error` fires only for tasks that have no dedicated failure event of their own. It is suppressed when a subsystem emits a more specific failure notification for the same execution: `backup_failed` suppresses it for backup tasks; `ssl_renewal_failed` suppresses it for SSL renewal tasks. Tasks with no dedicated failure event (`token_cleanup`, `log_rotation`, `update_check`) still fire `scheduler_error` normally.
 
-**Repeat limit for scheduled task failures.** A task that keeps failing sends one email when it starts failing, then at most one every 24 hours while it keeps failing (a fixed interval, not a config key). This covers `scheduler_error` and the `backup_failed` and `ssl_renewal_failed` messages of scheduled runs, each counted per task. A successful run resets it, so the next failure emails at once. Retries never send their own email. Every run is still recorded in `scheduler_history`, the audit log and the server log. The state is held in memory, so a restart, or a cluster task moving to another node, may send one more.
+**Repeat limit for scheduled task failures.** A task that keeps failing sends one email when a run ENDS failed, then at most one every 24 hours while it keeps failing (a fixed interval, not a config key). A run ends failed after its last retry, or at once when `retry_on_fail` is false: a retry, a transient answer of an external source inside the run and a page-level wait never send an email, so one failing day is one email, never one per attempt. This covers `scheduler_error` and the `backup_failed` and `ssl_renewal_failed` messages of scheduled runs, each counted per task NAME. A successful run resets it, so the next failure emails at once. The dataset tasks (`geoip_update`, `blocklist_update`, `cve_update`) fail on an outage of a third-party source that the node cannot fix and that keeps the last good copy in use, so their first two consecutive failed scheduled runs only log WARN, and the email starts with the third consecutive failed run (the health state is not set by this rule: each data set's own health rule sets it). The state is held in memory, so a restart may send one more. Every run is still recorded in `scheduler_history`, the audit log and the server log.
 
 ### Email Language Selection
 
@@ -33783,13 +33803,13 @@ Every project MUST include these scheduled tasks:
 | Task | Default Schedule | Purpose | Skippable |
 |------|-----------------|---------|-----------|
 | `ssl_renewal` | Daily at 03:00 | Renew `{config_dir}/ssl/letsencrypt/{fqdn}/` certs when 30 days or fewer remain (the 30-day window is fixed; the run time is `scheduler.ssl_renewal.schedule`) | No |
-| `geoip_update` | Weekly (Sunday 03:00) | Refresh ip-location-db databases; disabling this scheduler task does not disable GeoIP lookups or country/content policy | Yes (refresh only) |
-| `blocklist_update` | Daily at 04:00 | Download/update IP/domain blocklists | Yes |
+| `geoip_update` | Weekly (Sunday, random 03:00-05:59) | Refresh ip-location-db databases; disabling this scheduler task does not disable GeoIP lookups or country/content policy | Yes (refresh only) |
+| `blocklist_update` | Daily, random 03:00-05:59 | Download/update IP/domain blocklists | Yes |
 | `security_cleanup` | Daily at 03:30 | Delete closed security reports `security.reports.retention_days` (default `365`) after `closed_at`; delete `audit_log` mirror rows older than the mirror-retention horizon ("Audit Logging" → Mirror retention); delete the retired PGP private key (`pgp.priv.old.asc.enc`) 30 days after a rotation | No |
 | `keyserver_retry` | Every 15 minutes | Submit due keyserver attempts from `keyservers.state`; quietly skip when no public key exists or no publish attempt is pending (PART 11) | No |
-| `cve_update` | Daily at 05:00 | Download/update CVE (NVD) and Trivy vulnerability databases; NVD failures are non-fatal and preserve the last valid data | Yes |
+| `cve_update` | Daily, random 03:00-05:59 | Download/update CVE (NVD) and Trivy vulnerability databases; NVD failures are non-fatal and preserve the last valid data | Yes |
 | `cookie_key_rotation` | Daily at 03:20 (`scheduler.cookie_key_rotation.schedule`) | Rotate `cookie_signing_key` once it is 90 days old ("Scheduled rotation of `cookie_signing_key`") | No |
-| `update_check` | Daily at 06:00 | Check release channel for a newer version — notify-only unless `update.auto_install: true` (default false); honors `update.defer_days` | Yes |
+| `update_check` | Daily, random 03:00-05:59 | Check release channel for a newer version — notify-only unless `update.auto_install: true` (default false); honors `update.defer_days` | Yes |
 | `token_cleanup` | Every 15 minutes | Delete used or expired simple-captcha challenges and apply the owner idle purge (`token.idle_purge_days`, PART 8). Expired linked tokens are NOT deleted: they stay listed as expired until the owner revokes them or changes their expiry | No |
 | `public_ip_refresh` | On startup and every 12 hours (`@every 12h`) | Refresh the server's public addresses used for URL display when no higher-priority host source resolves: one address per family by external lookup over that family (containers and NAT hide the real address): `ifcfg.us` is the default, then `ifconfig.co`, `ifconfig.me`, `api.ipify.org`, `icanhazip.com` and `checkip.amazonaws.com`, the first that answers with a 200 and a bare address wins (a service that refuses automated clients, as `ifconfig.co` does from some hosts with a 403, is skipped); the interfaces' global unicast IPv6 address is used only when no lookup answers over IPv6 | Yes |
 | `ip_block_cleanup` | Every minute | Lift IP blocks whose duration has expired ("IP Block Management") | No |
@@ -33813,6 +33833,10 @@ Every project MUST include these scheduled tasks:
 | **Run logging** | A successful run is logged at DEBUG; a failed run at WARN (ERROR when its retries are exhausted). A task that runs more often than every 5 minutes (`notification_queue`, project pollers) never logs success above DEBUG. Startup logs ONE INFO line listing the registered tasks |
 | **Timezone** | `scheduler.timezone` is an IANA name for cron tasks, except `log_rotation`, whose schedule is always evaluated in UTC to match PART 11's log-rotation trigger and archive-date rules. The binary embeds the zone database (Go: `import _ "time/tzdata"` or the `timetzdata` build tag; Rust: `chrono-tz`), so a scratch or minimal image works without tzdata files. An unknown configured name logs ONE warning that names the key and the default, and the default is used; if the default itself cannot load, the scheduler uses `UTC` and the warning says so. A message such as `invalid scheduler.timezone "X", using default "X"` is a bug |
 | **DST** | Cron expressions are evaluated in that timezone. A local time that does not exist (the spring-forward gap) runs once at the first valid instant after the gap; a local time that occurs twice (the autumn overlap) runs once, at its first occurrence. `@every` and UTC schedules are unaffected |
+| **Task deadline** | Every run has a deadline, `scheduler.{id}.timeout`, and the default is the SMALLER of `1h` and half the gap between the task's runs (never below 10 seconds): `tor_health` and `i2p_health` (every 10 minutes) get 5 minutes, `health_probe` (every 30 seconds) 15 seconds, `token_cleanup` (every 15 minutes) 7 minutes 30 seconds; a daily or weekly task such as a backup or a dataset refresh keeps `1h`, and a project task that needs longer sets the key. When the deadline passes, the run's context is cancelled, the run is recorded `failed` with the error `task exceeded its {timeout} deadline` (the configured value), and the lock is released at once (the lease only covers a node that died). A task never waits longer than its own interval, so a task that hangs cannot hide for an hour |
+| **Calls inside a task** | Every network, process and database call a task makes takes the run's context AND has its own timeout shorter than the deadline (a dial, a probe and a health request at most 30 seconds each; a restart waits for its readiness check for at most the bootstrap time of its service; `tor_health` and `i2p_health` ask the service manager for the restart and return, and never wait for the manager's own restart backoff). A task that ends only because its deadline passed has a missing call timeout: that is a defect of the task, not of the deadline |
+| **Directories** | A task uses only directories that startup created (step 8b, or step 9 in user mode: the config, data, cache, `{cache_dir}/tmp/`, log and backup directories and the dataset directories under `{data_dir}/security/`), so a task never needs `$HOME`, `$TMPDIR` or the working directory. A task creates only the per-item children of such a directory (a certificate directory per host, a dated archive) and removes only what it created; when a directory startup created is missing, the run fails naming the path and the next start recreates it, and the run never falls back to another location |
+| **Overlap** | A task that is still running when its next run is due is not started again: that occurrence is recorded `skipped` (DEBUG, no email) and the next occurrence after the running one finishes fires on its normal time. |
 
 **Self health check (`healthcheck_self`):** one `GET` of `{baseurl}/api/{api_version}/server/healthz` over loopback to the port the server has actually bound (the HTTPS listener when there is one, without certificate verification; `127.0.0.1` or `::1` for a wildcard bind, matching its address family), with no proxy and a fixed 10-second timeout. `200` succeeds, as does the `503` of maintenance mode (maintenance sends its own notification). Anything else fails the run. The handler reads only cached results ("Health Checks"), including before the first `health_probe` run, so this request never waits on a probe.
 
@@ -33835,28 +33859,28 @@ scheduler:
     schedule: "0 3 * * *"
     enabled: true
 
-  # Weekly Sunday at 03:00; disabling this task stops refreshes, not GeoIP lookups or policy
+  # Weekly on Sunday at a random minute from 03:00 to 05:59 (example); disabling this task stops refreshes, not GeoIP lookups or policy
   geoip_update:
-    schedule: "0 3 * * 0"
+    schedule: "17 4 * * 0"
     enabled: true
 
-  # Daily at 04:00
+  # Daily at a random minute from 03:00 to 05:59 (example)
   blocklist_update:
-    schedule: "0 4 * * *"
+    schedule: "42 3 * * *"
     enabled: true
     retry_on_fail: true
     retry_delay: 1h
 
-  # Daily at 05:00
+  # Daily at a random minute from 03:00 to 05:59 (example)
   cve_update:
-    schedule: "0 5 * * *"
+    schedule: "8 5 * * *"
     enabled: true
     retry_on_fail: true
     retry_delay: 5m
 
-  # Daily at 06:00 (after cve_update at 05:00) - check-only unless update.auto_install is true
+  # Daily at a random minute from 03:00 to 05:59 (example) - check-only unless update.auto_install is true
   update_check:
-    schedule: "0 6 * * *"
+    schedule: "31 3 * * *"
     enabled: true
 
   # Every 15 minutes
@@ -33909,6 +33933,8 @@ scheduler:
         # The task restarts Tor itself when it is unhealthy (not configurable)
 ```
 
+**Randomized start time.** The built-in tasks that download from a third party (`geoip_update`, `blocklist_update`, `cve_update`, `update_check`) have no fixed default time: on many applications of one server, one address, a fixed time sends every request at once. At first run (and whenever its `schedule` key is missing) the server picks for EACH of them its own random minute from 03:00 to 05:59 with a cryptographic random source and saves it as that task's `schedule` in `server.yml`, as the random port is saved (`geoip_update` stays weekly on Sunday, the others daily), so it survives restarts and the admin can see and change it. The one-time configuration migration replaces a former fixed default (`0 3 * * 0`, `0 4 * * *`, `0 5 * * *`, `0 6 * * *` on its own task) with a random one; any other value is the operator's and stays.
+
 ### Schedule Format
 
 | Format | Example | Description |
@@ -33941,7 +33967,7 @@ Task state is stored in `server.db`, in the `scheduler_tasks` table (PART 10); t
 | `locked_by` | Text | Lock holder: the node id, or `cli:{pid}` for a CLI run; NULL when free |
 | `locked_at` | Integer | Unix seconds when the lock was taken |
 
-**Lock protocol.** Acquire is ONE atomic statement, `UPDATE scheduler_tasks SET locked_by = ?, locked_at = ? WHERE id = ? AND (locked_by IS NULL OR locked_at < ? - lease)`, and the run proceeds only when exactly one row changed. Release clears both columns in the same transaction that writes `last_status`. A lock older than the lease (twice the task's timeout, at least 10 minutes; the timeout is `scheduler.{id}.timeout`, default `1h`) is stale and is taken over, and the stale run's row is set `interrupted`. `run <id>` from the CLI takes the same lock, so it never overlaps a live run.
+**Lock protocol.** Acquire is ONE atomic statement, `UPDATE scheduler_tasks SET locked_by = ?, locked_at = ? WHERE id = ? AND (locked_by IS NULL OR locked_at < ? - lease)`, and the run proceeds only when exactly one row changed. Release clears both columns in the same transaction that writes `last_status`. A lock older than the lease (twice the task's timeout, at least 10 minutes; the timeout is `scheduler.{id}.timeout`, default the smaller of `1h` and half the gap between runs) is stale and is taken over, and the stale run's row is set `interrupted`. `run <id>` from the CLI takes the same lock, so it never overlaps a live run.
 
 **`interrupted` is a persisted `last_status` value.** It is written when the server stops (timeout) or crashes while a task was `running`; at the next start every row still `running` whose lock is this node's own, free or stale (a `cli:{pid}` holder whose process no longer exists on this host, or a lease past its limit) is set to `interrupted` first, and a row locked by another live node is left alone with its lease, and an interrupted task runs again at the start. An interruption is not a failure: it does not change `fail_count` or `last_error`.
 
@@ -35738,7 +35764,7 @@ groups:
       # Scheduler task failing
       - alert: SchedulerTaskFailing
         expr: |
-          increase({project_name}_scheduler_tasks_total{status="error"}[1h]) > 3
+          increase({project_name}_scheduler_tasks_total{status="failed"}[1h]) > 3
         for: 0m
         labels:
           severity: warning
@@ -35905,6 +35931,10 @@ groups:
 | Connection TLS files | ✓ Always, when referenced | The files named by `tls_ca`, `tls_cert`, `tls_key` (cache) and `log.syslog.tls_ca_file`, `.client_cert_file`, `.client_key_file`, even without `--include-ssl`; only referenced files, not the whole `ssl/` directory. Restore the syslog files to their configured paths and restore the client key with mode `0600` |
 | External TLS files | ✓ Always, when referenced | The files named by `ssl.cert` and `ssl.key` that lie OUTSIDE `{config_dir}/ssl/` (a manually supplied certificate), even without `--include-ssl`: only those two files, stored under `ssl-external/` in the archive. On restore they are written into `{config_dir}/ssl/` (the key with mode `0600`) and `ssl.cert` and `ssl.key` are rewritten to those paths, so the restored config never points at a file the archive lacks |
 | `{data_dir}/` | Optional | Data files (flag: `--include-data`) |
+
+**Only the selected items.** A backup reads the items of this table and nothing else. `{config_dir}` is never walked: only its listed items are opened, by name, so a file the table does not name there (a provisioning or entrypoint marker such as a `.service-account-created` file, an editor swap file, anything a script left behind) can neither fail a backup nor enter an archive. `{data_dir}` is walked only for `--include-data`, which adds every regular file below it except the database files (they are taken once, by the snapshot of their own rows) and without following symlinks; without the flag only the listed items under `{data_dir}` are opened. Every file the server or its entrypoint creates in `{config_dir}` or `{data_dir}` is owned by the service user (a step that runs as root creates it with `chown` to that user, or does not create it there). A SELECTED file that cannot be read fails the run, which sends `backup_failed`, and the error names the path, its owner and mode and the uid the server runs as (`open {path}: permission denied (owner {uid}, mode {mode}, running as {uid})`), never only the bare system error.
+
+**Where a backup stages its files.** The snapshot and the archive are staged in `{cache_dir}/tmp/` (the application's temporary directory, "Auto-cleaned"), with the archive finished beside its final path in `{backup_dir}` so the rename stays on one filesystem. A backup never uses the project temp root of the build and test rules (`${TMPDIR:-$HOME/.local/tmp}/...`): that tree is for development and tests, and a service user's `$HOME` may not exist or be writable (`mkdir /root/.local: permission denied`). `{cache_dir}/tmp/` is created at startup with the other app directories (step 8b, or step 9 in user mode), so the run only uses it; when it is missing the run fails naming the path ("Directories" of the scheduler rules), and `{backup_dir}` is the directory step 8b creates and step 8j probes.
 
 **Remote restore and mismatched key material.** A restore into a remote database compares the archive's `installation_secret` and PGP fingerprint with the live remote rows. When they differ, the archive's secrets and `pgp.*` files are NOT installed (the live remote key material stays authoritative, because other nodes use it), the restore logs one `restore.key_material_kept` WARN naming the mismatch, and reports encrypted under the archived key stay unreadable unless the operator imports that key explicitly (`--maintenance pgp import`).
 
@@ -36571,7 +36601,7 @@ update:
 
 ### Scheduled Check (update_check Task)
 
-**The `update_check` scheduler task (built-in task list, daily at 06:00, skippable) runs the equivalent of `--update check` against the configured channel, filtered by `defer_days`.**
+**The `update_check` scheduler task (built-in task list, daily at its randomized time, skippable) runs the equivalent of `--update check` against the configured channel, filtered by `defer_days`.**
 
 | Setting | Behavior |
 |---------|----------|
@@ -40063,7 +40093,7 @@ rm -rf "$TEMP_DIR"
 | **Go installation** | Docker `casjaysdev/go:latest` | Docker `casjaysdev/go:latest` |
 | **Caching** | Canonical host cache dirs (`GO_CACHE`/`GO_BUILD`) bind-mounted into local toolchain containers | Use the canonical cache paths inside each isolated job container. Provider-managed persistence is optional; GitLab runs without a cache, because its cache paths must lie inside the checkout, which never holds caches |
 | **Build command** | `make build`, `make release` | Direct `go build` with explicit flags |
-| **Testing** | Docker/Incus containers | `casjaysdev/go:latest` job container or explicit `docker run` |
+| **Testing** | Docker/Incus containers | `casjaysdev/go:latest` job container (Jenkins: `docker run` on its agent) |
 | **Makefile** | ALWAYS use Makefile targets | NEVER use Makefile (explicit commands) |
 
 **CI/CD workflows MUST:**
@@ -40108,9 +40138,9 @@ rm -rf "$TEMP_DIR"
 | `docs.yml` | Push to `main` that changes `docs/**`, `mkdocs.yml` or the workflow itself, and `workflow_dispatch` (GitHub only) | MkDocs build; GitHub Pages deploy while the repository variable `DOCS_PAGES` is `true` (PART 30) |
 > **Note:** `ci.yml` and `release.yml` are required on every project. Go projects never have `build-toolchain.yml` — `casjaysdev/go:latest` is maintained externally. `beta.yml`, `devel.yml` and `docker.yml` are required on every project as well (all five providers ship the same set, PART 27): the table above is the one place that states each trigger: `beta.yml` runs only on the push of a `*-beta` tag, `devel.yml` only on the daily schedule and non-documentation pushes to `main` for rolling platform-binary release artifacts (not the `:devel` container image), and every workflow may also carry `workflow_dispatch` for a manual run, which changes none of its other triggers.
 
-**Branch push auto-cancel policy:** Any workflow triggered by pushes to `main` MUST use workflow concurrency to cancel older in-progress runs for the same ref. This applies to branch-based CI (for example `devel.yml`, `docker.yml`, and any project-specific branch-push workflow; `release.yml` and `beta.yml` run on tags and need none).
+**Branch push auto-cancel policy:** Any workflow triggered by pushes to `main` MUST use workflow concurrency to cancel older in-progress runs for the same ref. This applies to branch-based CI (for example `devel.yml`, `docker.yml`, and any project-specific branch-push workflow; `release.yml` and `beta.yml` run on tags and follow the tag policy below, not this one).
 
-**Tag release auto-cancel policy:** Tag-only release workflows like `release.yml` MUST also use workflow concurrency, but only per exact tag ref. A newer run for `refs/tags/v1.2.3` should cancel the older `refs/tags/v1.2.3` run. A run for `v1.2.4` must NOT cancel `v1.2.3`.
+**Tag release auto-cancel policy:** Tag-only release workflows like `release.yml` and `beta.yml` MUST also use workflow concurrency, but only per exact tag ref. A newer run for `refs/tags/v1.2.3` should cancel the older `refs/tags/v1.2.3` run. A run for `v1.2.4` must NOT cancel `v1.2.3`.
 
 **Pull requests and merges:** a pull request (from a fork or a bot branch, the only kind there is) with code or non-documentation changes runs `ci.yml` only (build, test, lint, coverage, secret scan, workflow policy); markdown-only/documentation-only PRs are filtered and start no workflow — it never publishes an image or a release, and a fork PR receives no secrets. Merging into `main` is simply a push to that branch, so the merge triggers `ci.yml`, `devel.yml` (the rolling platform-binary release) and `docker.yml` (the `{commit_id}` image and the `:devel` container image; `docker.yml` is the only workflow that builds or publishes that image). A beta is a pushed `-beta` tag (`YYYYMMDDHHMMSS-beta` or `MAJOR.MINOR.PATCH-beta`, created by the maintainer), a stable release is a pushed `MAJOR.MINOR.PATCH` tag with or without a leading `v` or `V`, and neither is ever a merge. A PR and its target branch have different refs, so their concurrency groups never cancel each other.
 
@@ -40183,6 +40213,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - run: go vet ./...
       - run: staticcheck ./...
+      - run: if ls tests/*.sh >/dev/null 2>&1; then shellcheck tests/*.sh && shfmt -d -i 2 -ci tests/*.sh; fi
 
   secret-scan:
     runs-on: ubuntu-26.04
@@ -40218,7 +40249,7 @@ jobs:
       - name: Enforce SHA-pinned third-party actions
         run: |
           # Every third-party action must be pinned to a full 40-char commit SHA
-          bad=$(grep -RnE '^[[:space:]]*uses:' .github/ .gitea/ .forgejo/ 2>/dev/null | grep -vE '@[0-9a-f]{40}([[:space:]]|$)' || true)
+          bad=$(grep -RnE '^[[:space:]]*(-[[:space:]]+)?uses:' .github/ .gitea/ .forgejo/ 2>/dev/null | grep -vE '@[0-9a-f]{40}([[:space:]]|$)|uses:[[:space:]]*[.]/' || true)
           if [ -n "$bad" ]; then
             echo "::error::unpinned actions found:"
             echo "$bad"
@@ -41362,6 +41393,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - run: go vet ./...
       - run: staticcheck ./...
+      - run: if ls tests/*.sh >/dev/null 2>&1; then shellcheck tests/*.sh && shfmt -d -i 2 -ci tests/*.sh; fi
 
   secret-scan:
     runs-on: ubuntu-26.04
@@ -41397,7 +41429,7 @@ jobs:
       - name: Enforce SHA-pinned third-party actions
         run: |
           # Every third-party action must be pinned to a full 40-char commit SHA
-          bad=$(grep -RnE '^[[:space:]]*uses:' .github/ .gitea/ .forgejo/ 2>/dev/null | grep -vE '@[0-9a-f]{40}([[:space:]]|$)' || true)
+          bad=$(grep -RnE '^[[:space:]]*(-[[:space:]]+)?uses:' .github/ .gitea/ .forgejo/ 2>/dev/null | grep -vE '@[0-9a-f]{40}([[:space:]]|$)|uses:[[:space:]]*[.]/' || true)
           if [ -n "$bad" ]; then
             echo "::error::unpinned actions found:"
             echo "$bad"
@@ -42070,10 +42102,10 @@ jobs:
         run: |
           # Use Gitea API to delete previous devel release
           curl -X DELETE \
-            -H "Authorization: token ${{ secrets.GITEA_TOKEN }}" \
+            -H "Authorization: token ${{ secrets.GITHUB_TOKEN }}" \
             "${{ github.server_url }}/api/v1/repos/${{ github.repository }}/releases/tags/devel" || true
           curl -X DELETE \
-            -H "Authorization: token ${{ secrets.GITEA_TOKEN }}" \
+            -H "Authorization: token ${{ secrets.GITHUB_TOKEN }}" \
             "${{ github.server_url }}/api/v1/repos/${{ github.repository }}/tags/devel" || true
 
       - name: Create Release
@@ -42394,20 +42426,20 @@ jobs:
 
 ## Variable Mapping (GitHub → Gitea → Forgejo)
 
-| Use in every workflow | Gitea alias | Forgejo alias | Description |
+| Use in every workflow | Gitea alias (never used) | Forgejo alias (never used) | Description |
 |--------|-------|---------|-------------|
 | `${{ github.* }}` | `${{ gitea.* }}` | `${{ forgejo.* }}`, `${{ forge.* }}` | Context variables |
 | `GITHUB_ENV` | `GITEA_ENV` | `FORGEJO_ENV` | Environment file |
 | `GITHUB_OUTPUT` | `GITEA_OUTPUT` | `FORGEJO_OUTPUT` | Output file |
 | `GITHUB_REF_NAME` | `GITEA_REF_NAME` | `FORGEJO_REF_NAME` | Reference name |
-| `secrets.GITHUB_TOKEN` | `secrets.GITEA_TOKEN` | `secrets.FORGEJO_TOKEN` | Job token |
+| `secrets.GITHUB_TOKEN` | same name (`GITEA_TOKEN` is not set by the runner) | same name (`FORGEJO_TOKEN` is not set by the runner) | Job token |
 
-**Note:** the alias columns are for reading an existing workflow. A template never uses them: an alias exists on its own provider only, and `act` rejects it.
+**Note:** every template workflow, the Gitea and Forgejo ones included, uses the first column only: `${{ github.* }}` for every repository, server and actor URL (the `DOCS_URL` fallback and the registry host included) and `GITHUB_*` for the environment. The alias columns exist only to read a workflow written for another provider: an alias exists on its own provider only, and `act` rejects it.
 
 **Notes:**
 - Most GitHub Actions work on Gitea/Forgejo with minimal changes
-- Use `secrets.GITEA_TOKEN` or `secrets.FORGEJO_TOKEN` for API calls (releases, commit status)
-- The container registry rejects the job token: `docker login` uses `secrets.PKG_REGISTRY_TOKEN`, a package-scoped token stored as a repository or organization secret, with user `vars.PKG_REGISTRY_USER` falling back to `github.actor`; secret and variable names must not start with `GITEA_` or `GITHUB_`
+- Use `secrets.GITHUB_TOKEN` for API calls (releases, commit status): the Gitea and Forgejo runners set it, and no template uses a `GITEA_TOKEN` or `FORGEJO_TOKEN` alias
+- The container registry rejects the job token: `docker login` uses `secrets.PKG_REGISTRY_TOKEN`, a package-scoped token stored as a repository or organization secret, with user `vars.PKG_REGISTRY_USER` falling back to `github.actor`; secret and variable names the project defines must not start with `GITEA_` or `GITHUB_` (the runner-provided `GITHUB_TOKEN`, `GITHUB_ENV` and the like are not project-defined and are used as they are)
 - Every publishing workflow also pushes the same tags to a third-party registry when `DOCKER_USERNAME` is set: host `DOCKER_REGISTRY` (default `docker.io`), namespace `DOCKER_ORG` falling back to `DOCKER_USERNAME`, and the secret `DOCKER_TOKEN`. On GitHub, Gitea and Forgejo the names are repository or organization variables plus the secret; on GitLab they are CI/CD variables; on Jenkins `DOCKER_USERNAME`, `DOCKER_REGISTRY` and `DOCKER_ORG` are environment values and the token is a Secret text credential whose ID in the credentials store is `DOCKER_TOKEN`, bound with `withCredentials` to the `DOCKER_TOKEN` variable. Without `DOCKER_USERNAME` these steps are skipped.
 - Works with gitea.com, self-hosted Gitea, and self-hosted Forgejo
 - Container registry auto-detected from server URL (e.g., `git.example.com/owner/repo`)
@@ -42510,6 +42542,7 @@ lint:
   script:
     - go vet ./...
     - staticcheck ./...
+    - if ls tests/*.sh >/dev/null 2>&1; then shellcheck tests/*.sh && shfmt -d -i 2 -ci tests/*.sh; fi
   rules:
     - if: $CI_PIPELINE_SOURCE != "schedule"
 
@@ -42536,7 +42569,7 @@ workflow-policy:
   image: $BUILD_IMAGE
   script:
     - |
-      bad=$(grep -RnE '^[[:space:]]*uses:' .github/ .gitea/ .forgejo/ 2>/dev/null | grep -vE '@[0-9a-f]{40}([[:space:]]|$)' || true)
+      bad=$(grep -RnE '^[[:space:]]*(-[[:space:]]+)?uses:' .github/ .gitea/ .forgejo/ 2>/dev/null | grep -vE '@[0-9a-f]{40}([[:space:]]|$)|uses:[[:space:]]*[.]/' || true)
       if [ -n "$bad" ]; then echo "unpinned actions found:"; echo "$bad"; exit 1; fi
       files=$(ls .gitlab-ci.yml .gitlab/*.yml 2>/dev/null || true)
       bad=$(awk '
@@ -43511,8 +43544,11 @@ pipeline {
                         // Beta build (a -beta tag: YYYYMMDDHHMMSS-beta or MAJOR.MINOR.PATCH-beta) - matches beta.yml
                         env.BUILD_TYPE = 'beta'
                         env.VERSION = env.TAG_NAME.replaceFirst('^[vV]', '')
+                    } else if (env.TAG_NAME && !(env.TAG_NAME ==~ /^[vV]?\d+\.\d+\.\d+$/)) {
+                        // Neither a stable tag nor a -beta tag: nothing is built or published
+                        error("Tag '${env.TAG_NAME}' is not a release tag (MAJOR.MINOR.PATCH, optional leading v or V, or a -beta tag)")
                     } else if (env.TAG_NAME) {
-                        // Release build (tag push) - matches release.yml
+                        // Release build (stable tag push) - matches release.yml
                         env.BUILD_TYPE = 'release'
                         env.VERSION = env.TAG_NAME.replaceFirst('^[vV]', '')
                     } else if (env.BRANCH_NAME == 'main') {
@@ -43892,7 +43928,7 @@ pipeline {
                         -v ${GO_BUILD}:/usr/local/share/go/cache \
                         -w /app \
                         casjaysdev/go:latest \
-                        sh -c 'go vet ./... && staticcheck ./...'
+                        sh -c 'go vet ./... && staticcheck ./... && if ls tests/*.sh >/dev/null 2>&1; then shellcheck tests/*.sh && shfmt -d -i 2 -ci tests/*.sh; fi'
                 '''
             }
         }
@@ -43949,7 +43985,7 @@ pipeline {
                     agent { label 'amd64' }
                     steps {
                         sh '''
-                            bad=$(grep -RnE '^[[:space:]]*uses:' .github/ .gitea/ .forgejo/ 2>/dev/null | grep -vE '@[0-9a-f]{40}([[:space:]]|$)' || true)
+                            bad=$(grep -RnE '^[[:space:]]*(-[[:space:]]+)?uses:' .github/ .gitea/ .forgejo/ 2>/dev/null | grep -vE '@[0-9a-f]{40}([[:space:]]|$)|uses:[[:space:]]*[.]/' || true)
                             if [ -n "$bad" ]; then echo "unpinned actions found:"; echo "$bad"; exit 1; fi
                             bad=$(awk '
                               BEGIN { bs = sprintf("%c", 92) }
@@ -43958,7 +43994,7 @@ pipeline {
                                 n = split(line, t, /[[:space:]]+/)
                                 for (i = 1; i <= n; i++) {
                                   r = t[i]; gsub("[^-A-Za-z0-9._/:@$]", "", r)
-                                  if (r ~ "^[a-z0-9][a-z0-9._-]*([/][a-z0-9][a-z0-9._-]*)*(:[A-Za-z0-9._-]+)?(@sha256:[0-9a-f]+)?$" && r ~ "[/:]" && r !~ "@sha256:" && r != "casjaysdev/go:latest") print FILENAME ":" FNR ": " r
+                                  if (r ~ "^[a-z0-9][a-z0-9._-]*([/][a-z0-9][a-z0-9._-]*)*(:[A-Za-z0-9._-]+)?(@sha256:[0-9a-f]+)?$" && r ~ "[/:]" && r !~ "@sha256:" && r != "casjaysdev/go:latest" && r !~ "^local/") print FILENAME ":" FNR ": " r
                                 }
                               }
                             ' Jenkinsfile)
@@ -46211,7 +46247,7 @@ echo "VM tests completed successfully ($MODES on $BACKEND)"
 
 #### tests/run_tests.sh
 
-**Purpose:** Runs the basic tier: `tests/docker.sh`. `tests/incus.sh` (the whole app), `tests/virt.sh` (a clean OS) and `tests/e2e.sh` (the browser) are never started automatically; a developer runs them explicitly. Docker is required, because every test script builds with `casjaysdev/{lang}:latest` in Docker: without it the script exits `69` with the reason on stderr (there is no Incus fallback, `tests/incus.sh` builds with Docker too)
+**Purpose:** Runs the basic tier: `tests/docker.sh`. `make test` starts it as the last step of the commit gate, and a developer can also run it directly. `tests/incus.sh` (the whole app), `tests/virt.sh` (a clean OS) and `tests/e2e.sh` (the browser) are never started automatically; a developer runs them explicitly. Docker is required, because every test script builds with `casjaysdev/{lang}:latest` in Docker: without it the script exits `69` with the reason on stderr (there is no Incus fallback, `tests/incus.sh` builds with Docker too)
 
 ```bash
 #!/usr/bin/env bash
@@ -49139,7 +49175,7 @@ func TestAccessibility(t *testing.T) {
 
 # PART 31: OVERLAY NETWORKS (TOR & I2P)
 
-> **This PART covers two overlay-network integrations:** **PART 31.1 (Tor Hidden Service)** — REQUIRED, enabled by `tor.enabled` (default `true`) and started when the `tor` binary is found — and **PART 31.2 (I2P Eepsite)** — OPTIONAL: off by default on bare metal and in a VM, on by default in an application container. Both serve the app over an anonymity network at an `http://` address that is itself the cryptographic identity; neither ever uses HTTPS, HSTS, or an upgrade redirect (see PART 12 → overlay HTTP semantics). The dedicated backend port for each is allocated smartly — only after a provider is confirmed available, so "no provider → no port, no generated config."
+> **This PART covers two overlay-network integrations:** **PART 31.1 (Tor Hidden Service)** — REQUIRED, enabled by `tor.enabled` (default `true`) and started when the `tor` binary is found — and **PART 31.2 (I2P Eepsite)** — REQUIRED in the build (code, image and tests), activated by `i2p.enabled` (off by default on bare metal and in a VM, on by default in an application container) and started when an I2P provider is found. Both serve the app over an anonymity network at an `http://` address that is itself the cryptographic identity; neither ever uses HTTPS, HSTS, or an upgrade redirect (see PART 12 → overlay HTTP semantics). The dedicated backend port for each is allocated smartly — only after a provider is confirmed available, so "no provider → no port, no generated config."
 
 ## PART 31.1: Tor Hidden Service
 
@@ -50543,7 +50579,7 @@ func enforcePrivate(path string, mode os.FileMode) error {
 | Log file | `{log_dir}/tor.log` | `0600` | app user | |
 
 
-**Tor is configured via `server.yml` and CLI only. No REST API for Tor configuration.**
+**Tor is configured by `server.yml` keys only: no CLI command and no REST API changes a Tor setting.** The `--maintenance tor` operations below act on the running Tor service (status, validation, restart and onion keys); they are the only Tor commands.
 
 | Operation | CLI Command |
 |-----------|-------------|
@@ -51656,7 +51692,7 @@ func ensureI2PDirs() error {
 }
 ```
 
-**I2P is switched by the `i2p.enabled` key only (there is no `--i2p` flag) and is configured via `server.yml` and CLI only. No REST API for I2P configuration** (mirrors Tor — this is the operator variant, no admin-panel WebUI).
+**I2P is switched by the `i2p.enabled` key only (there is no `--i2p` flag) and is configured by `server.yml` keys only: no I2P CLI command and no REST API for I2P configuration** (mirrors Tor — this is the operator variant, no admin-panel WebUI).
 
 ### Behavior
 
@@ -51828,7 +51864,7 @@ cli:
 | `cli.update_checksum_invalid` | CLI | The SHA-256 did not match the published checksum (versions, OS-arch) |
 | `cli.update_forced` | CLI | The CLI is below `cli_min_version` and refuses further requests (current version, minimum) |
 
-**Where they are recorded:** server events go to the server audit log (PART 11). CLI events are written to the CLI's own `cli.log` as audit-format lines (timestamp, event, the fields above) and printed to stderr. The CLI sends no telemetry and no endpoint exists to report them, so the server audit log never contains them.
+**Where they are recorded:** server events go to the server audit log (PART 11). CLI events are written to the CLI's own log file (`log.file`; empty is `{log_dir}/cli.log`) as audit-format lines (timestamp, event, the fields above) and printed to stderr. The CLI sends no telemetry and no endpoint exists to report them, so the server audit log never contains them.
 
 
 ### Flag-to-Config Save Rules
@@ -52479,8 +52515,8 @@ func buildMainWindow(config *Config, m3 *material3.Theme) *primitives.BoxWidget 
     // Content area — implement based on CLI functionality. Use
     // gogpu/ui's Material 3 / Fluent / Cupertino theme packages for OS
     // light/dark detection; never invent a literal hex palette (see
-    // Color Palette rule) — the 0x6750A4 seed above is a placeholder,
-    // resolve it from the detected OS theme instead.
+    // Color Palette rule). The toolkit requires a seed: 0x6750A4 above is its standard
+    // Material 3 baseline and stays; only light/dark follows the OS, and no seed is derived from it.
     return primitives.Box().Padding(24).Gap(12)
 }
 ```
@@ -52492,7 +52528,7 @@ func buildMainWindow(config *Config, m3 *material3.Theme) *primitives.BoxWidget 
 ```go
 func IsRemoteSession() bool {
     // SSH detection
-    if os.Getenv("SSH_CLIENT") != "" || os.Getenv("SSH_TTY") != "" {
+    if os.Getenv("SSH_CLIENT") != "" || os.Getenv("SSH_TTY") != "" || os.Getenv("SSH_CONNECTION") != "" {
         return true
     }
 
@@ -53334,10 +53370,10 @@ func resolveYamlExtension(path string) string {
 
 | Key | Default | Flag | Environment | Description |
 |-----|---------|------|-------------|-------------|
-| `server.primary` | `""` | `--server` | `{PROJECT_NAME}_SERVER_PRIMARY`, `DOMAIN` + `PORT` | The server URL ("Server Address Resolution"); the flag saves it only while the key is empty |
+| `server.primary` | `""` | `--server` | `{PROJECT_NAME}_SERVER_PRIMARY`, `DOMAIN` + `PORT` | The server URL ("Server Address Resolution"); the flag saves it only while the key is empty or invalid ("Server Address Resolution") |
 | `server.api_version` | `v1` | - | - | API version prefix; must match the server |
 | `server.timeout` | `30s` | - | `{PROJECT_NAME}_SERVER_TIMEOUT` | Request timeout |
-| `server.retry` | `3` | - | - | Retries after the first attempt (`3` means at most 4 attempts) of an idempotent request that failed with a network error or `408`, `429`, `502`, `503`, `504` ("Retry scope", PART 9); never a non-idempotent `POST` |
+| `server.retry` | `3` | - | - | Retries after the first attempt (`3` means at most 4 attempts) of an idempotent request that failed with a network error or `408`, `429`, `502`, `503`, `504` ("Retry scope", PART 9); a non-idempotent `POST` only when it provably never reached the peer (DNS failure, connection refused, TLS failure before the request is written) |
 | `server.retry_delay` | `1s` | - | - | Base of the exponential backoff: the wait before retry n is the delay times 2^(n-1), capped at 30 seconds, with jitter; a `Retry-After` header wins ("Retry scope", PART 9) |
 | `auth.token` | `""` | `--token` | `{PROJECT_NAME}_TOKEN`, `TOKEN` | API token; the flag saves it only under "Token validity and replacement" ("Authentication"), and an environment token is never saved |
 | `auth.token_file` | `""` | `--token-file` | - | File holding the token; a relative path resolves under `{config_dir}` |
@@ -53686,7 +53722,7 @@ update:
 | `--version` | `-v` | - | Stdout, exit `0`; never opens the TUI |
 | `--shell completions [SHELL]` | - | - | Prints the completion script |
 | `--shell init [SHELL]` | - | - | Prints the eval-ready wrapper |
-| `--server URL` | - | `server.primary` | One run; saved only while the key is empty |
+| `--server URL` | - | `server.primary` | One run; saved only while the key is empty or invalid |
 | `--token TOKEN` | - | `auth.token` | One run; saved only under "Token validity and replacement" ("Authentication") |
 | `--token-file FILE` | - | `auth.token_file` | One run; never saved |
 | `--config NAME` | - | - | A config PROFILE (a name or a path, "--config Flag (Config File Selection)"); the server and agent `--config DIR` is a directory, a different meaning on purpose |
@@ -54436,7 +54472,7 @@ make release
 ### CI/CD (Direct go build - NOT Makefile)
 
 ```bash
-# CI/CD runs inside `casjaysdev/go:latest` (or uses `docker run ... casjaysdev/go:latest`), NOT `actions/setup-go`
+# CI/CD runs inside the `casjaysdev/go:latest` job container (Jenkins: `docker run` on its agent), NOT `actions/setup-go`
 # See PART 27: CI/CD WORKFLOWS for complete examples
 go build -buildvcs=false -trimpath -ldflags "${LDFLAGS}" -o ${PROJECT_NAME}-cli ./src/client
 ```
@@ -55297,7 +55333,7 @@ maintainer_email: jane@example.com
 **Go Cache (one shared cache per project):**
 ```makefile
 TMP_ROOT ?= $(if $(TMPDIR),$(TMPDIR),$(HOME)/.local/tmp)
-PROJECT_TMP_DIR := $(TMP_ROOT)/$(PROJECTORG)/$(INTERNAL_NAME)
+PROJECT_TMP_DIR := $(TMP_ROOT)/$(PROJECT_ORG)/$(INTERNAL_NAME)
 GO_CACHE ?= $(PROJECT_TMP_DIR)/go/mod
 GO_BUILD ?= $(PROJECT_TMP_DIR)/go/build
 ```
@@ -55726,7 +55762,7 @@ make docker
 
 ### Phase 11: Conditional & Project-Specific Features (PARTS 31-32)
 
-**Interpretation:** PART 31.1 (Tor) is `tor.enabled` (default true) and conditional on the Tor binary, PART 31.2 (I2P) is optional (`i2p.enabled`, off by default outside an application container), PART 32 is required for all projects.
+**Interpretation:** PART 31.1 (Tor) is `tor.enabled` (default true) and conditional on the Tor binary, PART 31.2 (I2P) is always built in (code, image and tests) with only its runtime activation controlled by `i2p.enabled`, PART 32 is required for all projects.
 
 **PART 31.1: Tor Hidden Service**
 - [ ] `tor.enabled` (truthy/falsy, default true): started when the tor binary is found
@@ -56297,7 +56333,7 @@ make docker
 - [ ] Log output: ALWAYS plain text (no icons, no colors, no box drawing)
 - [ ] `--status` output: Pretty to console, exit code for scripts (0=healthy, 1=degraded or unhealthy)
 - [ ] `--help` output: Plain text, no colors (works in all terminals)
-- [ ] `--version` output: Plain text, no color; the first line is `{project_name} {project_version} ({short_commit})`, followed by the build metadata lines (see PART 13 → "--version Output")
+- [ ] `--version` output: Plain text, no color; the first line is `{binary_name} {project_version} ({short_commit})`, followed by the build metadata lines (see PART 13 → "--version Output")
 
 ---
 

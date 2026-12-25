@@ -29,7 +29,7 @@ normalizes timestamps and removes unused database pages. Two consecutive
 builds of the current tracked snapshot produced byte-identical databases. The
 command does not download or refresh upstream content. The active database
 contains 6,955 provenance- and license-verified rows: 1,495 from Linux
-man-pages 6.20, 108 from GNU coreutils 9.12, 73 from systemd 262.2, 3,138
+man-pages 6.20, 108 from GNU coreutils 9.13, 73 from systemd 262.2, 3,138
 from FreeBSD 15.1, 661 from OpenBSD 8.0, 1,478 from NetBSD 11.1, and two from
 DragonFly BSD 6.4.2. It
 is a partial catalog;
@@ -45,7 +45,7 @@ and provenance record. Source refreshes select the latest stable upstream
 release available when reviewed, then pin its immutable archive or revision;
 rolling sources use a dated immutable snapshot. It pins Linux man-pages 6.20,
 FreeBSD 15.1, OpenBSD 8.0,
-NetBSD 11.1, GNU coreutils 9.12, util-linux 2.42.4, systemd 262.2, and
+NetBSD 11.1, GNU coreutils 9.13, util-linux 2.42.4, systemd 262.2, and
 DragonFly BSD 6.4.2, and identifies Apple OSS inputs by immutable commit. The
 project-source importer handles native roff manuals from Linux man-pages,
 FreeBSD, OpenBSD, NetBSD, GNU coreutils, util-linux, and DragonFly, and generates systemd's XML
@@ -87,7 +87,7 @@ every `.so` component to resolve inside the pinned source and carry the same
 established license; unresolved or mixed-license components are skipped. GPL,
 LGPL, and GFDL
 pages may remain independent works under their own terms when redistribution
-is permitted and all conditions and notices are retained. GNU coreutils 9.12's
+is permitted and all conditions and notices are retained. GNU coreutils 9.13's
 108 imported help pages each carry the page-level GPL-3.0-or-later statement;
 the earlier 9.11 pages remain preserved as excluded, unverified source data.
 The importer records

@@ -173,14 +173,14 @@ is true. Overlay requests receive an empty `urls` list.
 
 CLI release binaries are served from `{data_dir}/cli` by default. The server
 publishes only files whose SHA-256 matches `sha256.txt`; configure
-`cli.binary_download.require_auth: true` in `server.d/maintenance.yml` to require
+`cli.binary_download.require_auth: true` in `server.d/cli.yml` to require
 a valid Bearer token for downloads.
 
 `GET /api/v1/server/privacy` returns the deployment's cookie categories, data
 sharing and storage facts, retention statement, third-party services, tracking
 status, CCPA applicability and opt-out state, plus the policy's consent and
 data-usage messages. The `ccpa_opt_out` value is read from the browser cookie;
-the API never writes or exports it. When `server.privacy.data.sold` is true,
+the API never writes or exports it. When `privacy.data.sold` is true,
 the HTML privacy and preferences pages expose the CSRF-protected opt-out form.
 
 Security-report status pages have no API mirror. The reporter receives a
@@ -219,7 +219,7 @@ to a standard token, and the project guidance Markdown shown on
 `/server/help/mcp`.
 
 The public help endpoint returns the resolved language's configured Markdown
-from `server.pages.help.content`, falling back to its `default` entry and then
+from `page.help.content`, falling back to its `default` entry and then
 the built-in help text. Operators may set it in `server.yml` or any
 `server.d/` drop-in. See [configuration](configuration.md#interface-languages)
 for the YAML format.

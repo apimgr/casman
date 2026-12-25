@@ -93,7 +93,7 @@ When a database connection or write fails, or a required filesystem read or
 write fails, the server keeps health checks available and retries recovery.
 Write requests receive `503 Service Unavailable`; the health response reports
 the cause, retry state, and component check. Retries use
-`server.maintenance.self_healing.retry_interval` (default `30s`) and stop at
+`maintenance.self_healing.retry_interval` (default `30s`) and stop at
 `max_attempts` when it is positive (`0` means unlimited). When the cap is
 reached, health reports exhausted retries and the audit log records
 `server.self_healing_exhausted`; resolve the cause and restart the server.
@@ -114,8 +114,8 @@ casman --update branch beta
 casman --update rollback
 ```
 
-The channel is stored in `server.d/maintenance.yml`. Scheduled checks run daily
-at 06:00 and honor `server.update.defer_days`; manual checks and installs
+The channel is stored in `server.d/update.yml`. Scheduled checks run at a
+random saved time between 03:00 and 05:59 and honor `update.defer_days`; manual checks and installs
 always use the newest eligible channel release. Automatic installation is
 disabled by default. On Unix, only a server that started as root can stage an
 automatic install; its supervisor restarts the process to apply it. Windows
@@ -162,7 +162,7 @@ the live remote key material, restore keeps the live keys, logs
 `restore.key_material_kept`, and skips the archive's `pgp.*` files.
 
 Restored external listener certificates are placed in the config SSL
-directory, and their `server.ssl` paths are updated. Restored private keys use
+directory, and their `ssl` paths are updated. Restored private keys use
 mode `0600`.
 
 Restore requires the server service to be stopped and never starts it. After a
@@ -203,7 +203,7 @@ stored with the report and the `security_report_status` template.
 
 Manage the project OpenPGP key with `casman --maintenance pgp generate`,
 `publish`, `rotate`, `export public`, `export private PATH`, `import FILE`, or
-`delete`. Configure `server.contact.security.email` before generation or
+`delete`. Configure `contact.security.email` before generation or
 rotation. Import, delete, rotation, and private-key export require typed
 confirmation; private-key exports also require a reason and are rate-limited.
 The private key is encrypted in `{config_dir}/security/`. Keep that directory
