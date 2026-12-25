@@ -951,7 +951,7 @@ CI workflows reference the image directly: `container: image: casjaysdev/go:late
 
 **GitHub Actions job ordering (`needs:`):**
 - `ci.yml`: `lint`, `test`, `secret-scan`, `workflow-policy`, `vuln-scan` in parallel → `build` (needs lint + test); coverage collection and the 60% enforcement are steps of the `test` job, never a separate job; `image-scan` has no `needs` (it builds its own image, so the weekly schedule still runs it); every job except `secret-scan` and `image-scan` runs inside `container: image: casjaysdev/go:latest` (those two are host-runner jobs: they need the host Docker daemon); security jobs also run on weekly schedule via `if:` conditions
-- `licenses.yml`: the one `check-licenses` job, independent of `ci.yml` (on GitLab and Jenkins a project that automates the check runs the same `scripts/verify-licenses.sh` in the `security` stage and the `Security` stage); it is the GitHub, Gitea and Forgejo form of the check
+- `licenses.yml` (recommended, not required): the one `check-licenses` job, independent of `ci.yml` (on GitLab and Jenkins a project that automates the check runs the same `scripts/verify-licenses.sh` in the `security` stage and the `Security` stage); it is the GitHub, Gitea and Forgejo form of the check
 - `release.yml`: `build` → `release` (needs: build); all build jobs run inside `container: image: casjaysdev/go:latest`
 - Cross-workflow ordering via branch protection; never `workflow_run`
 
@@ -5906,7 +5906,7 @@ Full license: https://spdx.org/licenses/BSD-3-Clause.html
 
 ### Automated License Checking
 
-**Projects SHOULD automate license verification:**
+**Projects SHOULD automate license verification (recommended, not required: a project without `licenses.yml` is compliant, and the license rules apply either way):**
 
 ```yaml
 # .github/workflows/licenses.yml
@@ -6241,6 +6241,7 @@ PROJECT_ORG=$(git remote get-url origin 2>/dev/null | sed -E 's|.*/([^/]+)/[^/]+
 ├── .github/                # GitHub Actions (if using GitHub)
 │   └── workflows/
 │       ├── release.yml     # Stable releases
+│       ├── licenses.yml    # License check (recommended)
 │       ├── beta.yml        # Beta releases
 │       ├── devel.yml       # Rolling devel platform-binary release artifacts only; never the :devel container image
 │       ├── docker.yml      # Docker images
@@ -6248,6 +6249,7 @@ PROJECT_ORG=$(git remote get-url origin 2>/dev/null | sed -E 's|.*/([^/]+)/[^/]+
 ├── .gitea/                 # Gitea Actions (if using Gitea)
 │   └── workflows/
 │       ├── release.yml     # Stable releases
+│       ├── licenses.yml    # License check (recommended)
 │       ├── beta.yml        # Beta releases
 │       ├── devel.yml       # Rolling devel platform-binary release artifacts only; never the :devel container image
 │       └── docker.yml      # Docker images
@@ -40136,6 +40138,7 @@ rm -rf "$TEMP_DIR"
 | `devel.yml` | Daily at 3am UTC + non-documentation push to main | Rolling devel platform-binary release artifacts only; never a container image |
 | `docker.yml` | Non-documentation push to `main`, version tags, `*-beta` tags and the daily schedule | Docker images; the `:devel` image is built only by its `build-devel` job |
 | `docs.yml` | Push to `main` that changes `docs/**`, `mkdocs.yml` or the workflow itself, and `workflow_dispatch` (GitHub only) | MkDocs build; GitHub Pages deploy while the repository variable `DOCS_PAGES` is `true` (PART 30) |
+| `licenses.yml` | Code-changing push and pull request (documentation-only filtered), `workflow_dispatch` | Dependency license check (recommended, not required) |
 > **Note:** `ci.yml` and `release.yml` are required on every project. Go projects never have `build-toolchain.yml` — `casjaysdev/go:latest` is maintained externally. `beta.yml`, `devel.yml` and `docker.yml` are required on every project as well (all five providers ship the same set, PART 27): the table above is the one place that states each trigger: `beta.yml` runs only on the push of a `*-beta` tag, `devel.yml` only on the daily schedule and non-documentation pushes to `main` for rolling platform-binary release artifacts (not the `:devel` container image), and every workflow may also carry `workflow_dispatch` for a manual run, which changes none of its other triggers.
 
 **Branch push auto-cancel policy:** Any workflow triggered by pushes to `main` MUST use workflow concurrency to cancel older in-progress runs for the same ref. This applies to branch-based CI (for example `devel.yml`, `docker.yml`, and any project-specific branch-push workflow; `release.yml` and `beta.yml` run on tags and follow the tag policy below, not this one).
@@ -41347,6 +41350,7 @@ For self-hosted runners, change `runs-on: ubuntu-26.04` to your runner label.
 | `beta.yml` | Push of a `*-beta` tag | Beta releases |
 | `devel.yml` | Daily at 3am UTC + non-documentation push to main | Rolling devel platform-binary release artifacts only; never a container image |
 | `docker.yml` | Non-documentation push to `main`, version tags, `*-beta` tags and the daily schedule | Docker images; the `:devel` image is built only by its `build-devel` job |
+| `licenses.yml` | Code-changing push and pull request (documentation-only filtered), `workflow_dispatch` | Dependency license check (recommended, not required) |
 
 ## CI Workflow (Gitea/Forgejo Actions)
 
@@ -55713,6 +55717,7 @@ make docker
 - [ ] GitLab schedules carry `SCHEDULE_TARGET` (`binary` for the devel binary run, `image` for the devel image run) and each job's schedule rule checks it
 - [ ] release.yml - Stable releases
 - [ ] beta.yml - Beta releases
+- [ ] licenses.yml - License check (recommended, not required)
 - [ ] devel.yml - Nightly rolling platform-binary release (not the :devel container image)
 - [ ] docker.yml - Docker image builds
 - [ ] All 8 platform builds
