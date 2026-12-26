@@ -3123,7 +3123,7 @@ Purpose: {inferred from code/config}
 
 - **Change:** every reference the naming rules of this file say a rename changes, the remote repository's name or owner, the `origin` URL, and the repository description, website and topics
 - **Record:** add an item to `TODO.AI.md` with the old and new organization and name, the current directory, the directory expected by the path pattern, and the `mv` command for the user
-- **While the directory is still old:** the new names are current. Never derive a name, organization or path from the old directory, and never change a new name back to match it
+- **While the directory is still old:** the new names are current. Take them from `IDEA.md` and the `origin` URL, never from the directory name, and never change a new name back to match the directory
 - **After the user moves it:** when the directory matches the recorded path, remove the item; the old names are history
 
 ## Repository Metadata
@@ -36244,8 +36244,8 @@ import:
 Not being able to read and write an app directory is a major bug. `{backup_dir}` is the one that can also be unavailable for reasons outside the app, so it has a fallback instead of failing.
 
 - **Fallback:** `{data_dir}/backup/`, created on demand. When `{backup_dir}` is that directory, the rest of this block does not apply
-- **Primary stays primary:** `{backup_dir}` is resolved once at start and is never replaced by the fallback. A default (no flag, environment variable or `backup.dir`) is recorded in `{data_dir}/backup.state` at its first successful backup, and later starts use the recorded path instead of choosing again
-- **Available** means the directory exists or can be created, a write probe succeeds within 30 seconds, and, once a backup was written there, its marker file `.{internal_name}-backup` is present. The marker tells a mounted share from the empty mount point left behind when it is not mounted; after deliberately emptying or replacing the disk, the operator creates the file
+- **Primary stays primary:** `{backup_dir}` is resolved once at start and is never replaced by the fallback. A default (no flag, environment variable or `backup.dir`) other than the fallback is recorded in `{data_dir}/backup.state` at its first successful backup, even one the fallback took, and later starts use the recorded path instead of choosing again
+- **Available** means the directory exists or can be created, a write probe succeeds within 30 seconds, and, once a backup was written there (`backup.state` lists those directories), its marker file `.{internal_name}-backup` is present. The marker tells a mounted share from the empty mount point left behind when it is not mounted; after deliberately emptying or replacing the disk, the operator creates the file
 - **While unavailable:** backups are written to the fallback with the same verification, retention and encryption, a run there building only on what the fallback holds. Each run logs one WARN naming both paths and does not fail. `backup.failed` means neither directory could take the backup
 - **Sync back:** at startup, before every backup run, and on each `disk_check` run while the fallback holds backups, an available `{backup_dir}` receives them, full backups before incrementals. Each is copied under a temporary name, its SHA-256 compared with the local file, then renamed into place; only then is the local file deleted. A file of the same name is replaced only by a newer one. A failed copy keeps the local file for the next attempt
 - After a sync, retention runs on `{backup_dir}`. Restore, `backup test` and backup listings look in both directories
@@ -53509,7 +53509,7 @@ func resolveYamlExtension(path string) string {
 - Every flag with a stored default has a key here ("Flag Defaults from Config"); the exceptions are the flags that name a file, a profile or a one-run action (`--config`, `--shell`, `--help`, `--version`).
 - The client never writes `auth.token`, `server.primary` or any other key silently, except the documented cases: the flag rule in the rows above and the owner token ("Authentication").
 
-**Pager (`output.pager`):** a pager is never used when stdout is not a terminal, nor for `json` output under `auto`.
+**Pager (`output.pager`):** a pager is never used when stdout is not a terminal, for `json` output under `auto`, or for streaming output, prompts and the TUI.
 
 - `auto`: page `table` and `plain` output taller than the terminal, only when stdin and stdout are terminals and `TERM` is not `dumb`
 - `always`: page all command output that goes to a terminal; `never`: print directly
