@@ -17,20 +17,20 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: docker-${{ gitea.ref }}
-  cancel-in-progress: ${{ gitea.ref == 'refs/heads/main' }}
+  group: docker-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref == 'refs/heads/main' }}
 
 env:
   PROJECT_NAME: casman
-  CASMAN_WORKFLOW_REF: ${{ gitea.ref }}
+  CASMAN_WORKFLOW_REF: ${{ github.ref }}
   # Registry auto-detected from Gitea instance (works with self-hosted)
   # Format: {gitea-server}/owner/repo -> extracts server for registry
-  IMAGE_NAME: ${{ gitea.repository }}
+  IMAGE_NAME: ${{ github.repository }}
 
 jobs:
   build-standard:
     runs-on: ubuntu-26.04
-    if: gitea.event_name != 'schedule' && (gitea.event_name != 'workflow_dispatch' || gitea.ref == 'refs/heads/main' || startsWith(gitea.ref, 'refs/tags/'))
+    if: github.event_name != 'schedule' && (github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/'))
     permissions:
       contents: read
       packages: write
@@ -39,13 +39,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
 
       - name: Validate Docker release tag
-        if: startsWith(gitea.ref, 'refs/tags/')
+        if: startsWith(github.ref, 'refs/tags/')
         run: |
-          if [[ ! "$GITEA_REF_NAME" =~ ^([vV]?[0-9]+\.[0-9]+\.[0-9]+(-beta)?|[0-9]{14}-beta)$ ]]; then
+          if [[ ! "$GITHUB_REF_NAME" =~ ^([vV]?[0-9]+\.[0-9]+\.[0-9]+(-beta)?|[0-9]{14}-beta)$ ]]; then
             echo "::error::Docker tag builds require SemVer stable or beta, or YYYYMMDDHHMMSS-beta"
             exit 1
           fi
-          if ! git show-ref --verify --quiet "refs/tags/$GITEA_REF_NAME"; then
+          if ! git show-ref --verify --quiet "refs/tags/$GITHUB_REF_NAME"; then
             echo "::error::The selected Docker release tag does not exist in this checkout"
             exit 1
           fi
@@ -60,40 +60,40 @@ jobs:
         run: |
           # Extract registry from Gitea server URL (works with self-hosted)
           # Example: https://git.example.com -> git.example.com
-          SERVER_URL="${{ gitea.server_url }}"
+          SERVER_URL="${{ github.server_url }}"
           REGISTRY="${SERVER_URL#https://}"
           REGISTRY="${REGISTRY#http://}"
-          echo "REGISTRY=${REGISTRY}" >> $GITEA_ENV
+          echo "REGISTRY=${REGISTRY}" >> $GITHUB_ENV
 
       - name: Log in to Container Registry
         uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f  # v4.6.0
         with:
           registry: ${{ env.REGISTRY }}
-          username: ${{ gitea.actor }}
-          password: ${{ secrets.GITEA_TOKEN }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Set build info
         run: |
-          echo "COMMIT_ID=$(git rev-parse --short=7 HEAD)" >> $GITEA_ENV
+          echo "COMMIT_ID=$(git rev-parse --short=7 HEAD)" >> $GITHUB_ENV
           # OFFICIAL_SITE (optional): site.txt wins; otherwise use repository secrets or leave empty
           if [ -f site.txt ]; then
-            echo "OFFICIAL_SITE=$(cat site.txt)" >> $GITEA_ENV
+            echo "OFFICIAL_SITE=$(cat site.txt)" >> $GITHUB_ENV
           else
-            echo "OFFICIAL_SITE=${{ secrets.OFFICIAL_SITE }}" >> $GITEA_ENV
+            echo "OFFICIAL_SITE=${{ secrets.OFFICIAL_SITE }}" >> $GITHUB_ENV
           fi
-          echo "YYMM=$(date +"%y%m")" >> $GITEA_ENV
+          echo "YYMM=$(date +"%y%m")" >> $GITHUB_ENV
           if [[ "$CASMAN_WORKFLOW_REF" == refs/tags/* && "$CASMAN_WORKFLOW_REF" != refs/tags/*-beta ]]; then
-            VERSION="${GITEA_REF_NAME}"
+            VERSION="${GITHUB_REF_NAME}"
             # Strip 'v' prefix
-            echo "VERSION=${VERSION#[vV]}" >> $GITEA_ENV
-            echo "IS_TAG=true" >> $GITEA_ENV
+            echo "VERSION=${VERSION#[vV]}" >> $GITHUB_ENV
+            echo "IS_TAG=true" >> $GITHUB_ENV
           else
-            echo "VERSION=$(git rev-parse --short=7 HEAD)" >> $GITEA_ENV
-            echo "IS_TAG=false" >> $GITEA_ENV
+            echo "VERSION=$(git rev-parse --short=7 HEAD)" >> $GITHUB_ENV
+            echo "IS_TAG=false" >> $GITHUB_ENV
           fi
           BUILD_EPOCH=$(date -u +%s)
-          echo "BUILD_EPOCH=${BUILD_EPOCH}" >> $GITEA_ENV
-          echo "BUILD_DATE=$(date -u -d @${BUILD_EPOCH} +"%Y-%m-%dT%H:%M:%SZ")" >> $GITEA_ENV
+          echo "BUILD_EPOCH=${BUILD_EPOCH}" >> $GITHUB_ENV
+          echo "BUILD_DATE=$(date -u -d @${BUILD_EPOCH} +"%Y-%m-%dT%H:%M:%SZ")" >> $GITHUB_ENV
 
       - name: Determine tags (standard)
         id: tags
@@ -113,7 +113,7 @@ jobs:
             fi
           fi
 
-          echo "tags=$TAGS" >> $GITEA_OUTPUT
+          echo "tags=$TAGS" >> $GITHUB_OUTPUT
 
       - name: Build standard image for contract check
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc  # v7.4.0
@@ -158,9 +158,9 @@ jobs:
             org.opencontainers.image.version=${{ env.VERSION }}
             org.opencontainers.image.created=${{ env.BUILD_DATE }}
             org.opencontainers.image.revision=${{ env.COMMIT_ID }}
-            org.opencontainers.image.url=${{ gitea.server_url }}/${{ gitea.repository }}
-            org.opencontainers.image.source=${{ gitea.server_url }}/${{ gitea.repository }}
-            org.opencontainers.image.documentation=${{ gitea.server_url }}/${{ gitea.repository }}
+            org.opencontainers.image.url=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.documentation=${{ vars.DOCS_URL || format('{0}/{1}/src/branch/main/docs', github.server_url, github.repository) }}
             org.opencontainers.image.licenses=MIT
           annotations: |
             manifest:org.opencontainers.image.vendor=apimgr
@@ -171,14 +171,14 @@ jobs:
             manifest:org.opencontainers.image.version=${{ env.VERSION }}
             manifest:org.opencontainers.image.created=${{ env.BUILD_DATE }}
             manifest:org.opencontainers.image.revision=${{ env.COMMIT_ID }}
-            manifest:org.opencontainers.image.url=${{ gitea.server_url }}/${{ gitea.repository }}
-            manifest:org.opencontainers.image.source=${{ gitea.server_url }}/${{ gitea.repository }}
-            manifest:org.opencontainers.image.documentation=${{ gitea.server_url }}/${{ gitea.repository }}
+            manifest:org.opencontainers.image.url=${{ github.server_url }}/${{ github.repository }}
+            manifest:org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            manifest:org.opencontainers.image.documentation=${{ vars.DOCS_URL || format('{0}/{1}/src/branch/main/docs', github.server_url, github.repository) }}
             manifest:org.opencontainers.image.licenses=MIT
 
   build-devel:
     runs-on: ubuntu-26.04
-    if: (gitea.event_name == 'schedule' || gitea.event_name == 'workflow_dispatch' || gitea.event_name == 'push') && (gitea.ref == 'refs/heads/main')
+    if: (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || github.event_name == 'push') && (github.ref == 'refs/heads/main')
     permissions:
       contents: read
       packages: write
@@ -194,30 +194,30 @@ jobs:
 
       - name: Set registry from server URL
         run: |
-          SERVER_URL="${{ gitea.server_url }}"
+          SERVER_URL="${{ github.server_url }}"
           REGISTRY="${SERVER_URL#https://}"
           REGISTRY="${REGISTRY#http://}"
-          echo "REGISTRY=${REGISTRY}" >> $GITEA_ENV
+          echo "REGISTRY=${REGISTRY}" >> $GITHUB_ENV
 
       - name: Log in to Container Registry
         uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f  # v4.6.0
         with:
           registry: ${{ env.REGISTRY }}
-          username: ${{ gitea.actor }}
-          password: ${{ secrets.GITEA_TOKEN }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Set build info
         run: |
-          echo "COMMIT_ID=$(git rev-parse --short=7 HEAD)" >> $GITEA_ENV
+          echo "COMMIT_ID=$(git rev-parse --short=7 HEAD)" >> $GITHUB_ENV
           # OFFICIAL_SITE (optional): site.txt wins; otherwise use repository secrets or leave empty
           if [ -f site.txt ]; then
-            echo "OFFICIAL_SITE=$(cat site.txt)" >> $GITEA_ENV
+            echo "OFFICIAL_SITE=$(cat site.txt)" >> $GITHUB_ENV
           else
-            echo "OFFICIAL_SITE=${{ secrets.OFFICIAL_SITE }}" >> $GITEA_ENV
+            echo "OFFICIAL_SITE=${{ secrets.OFFICIAL_SITE }}" >> $GITHUB_ENV
           fi
           BUILD_EPOCH=$(date -u +%s)
-          echo "BUILD_EPOCH=${BUILD_EPOCH}" >> $GITEA_ENV
-          echo "BUILD_DATE=$(date -u -d @${BUILD_EPOCH} +"%Y-%m-%dT%H:%M:%SZ")" >> $GITEA_ENV
+          echo "BUILD_EPOCH=${BUILD_EPOCH}" >> $GITHUB_ENV
+          echo "BUILD_DATE=$(date -u -d @${BUILD_EPOCH} +"%Y-%m-%dT%H:%M:%SZ")" >> $GITHUB_ENV
 
       - name: Build devel image for contract check
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc  # v7.4.0
@@ -259,9 +259,9 @@ jobs:
             org.opencontainers.image.description=${{ env.PROJECT_NAME }} - development image (alpine, debug mode)
             org.opencontainers.image.created=${{ env.BUILD_DATE }}
             org.opencontainers.image.revision=${{ env.COMMIT_ID }}
-            org.opencontainers.image.url=${{ gitea.server_url }}/${{ gitea.repository }}
-            org.opencontainers.image.source=${{ gitea.server_url }}/${{ gitea.repository }}
-            org.opencontainers.image.documentation=${{ gitea.server_url }}/${{ gitea.repository }}
+            org.opencontainers.image.url=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.documentation=${{ vars.DOCS_URL || format('{0}/{1}/src/branch/main/docs', github.server_url, github.repository) }}
             org.opencontainers.image.licenses=MIT
           annotations: |
             manifest:org.opencontainers.image.vendor=apimgr
@@ -271,7 +271,7 @@ jobs:
             manifest:org.opencontainers.image.description=${{ env.PROJECT_NAME }} - development image (alpine, debug mode)
             manifest:org.opencontainers.image.created=${{ env.BUILD_DATE }}
             manifest:org.opencontainers.image.revision=${{ env.COMMIT_ID }}
-            manifest:org.opencontainers.image.url=${{ gitea.server_url }}/${{ gitea.repository }}
-            manifest:org.opencontainers.image.source=${{ gitea.server_url }}/${{ gitea.repository }}
-            manifest:org.opencontainers.image.documentation=${{ gitea.server_url }}/${{ gitea.repository }}
+            manifest:org.opencontainers.image.url=${{ github.server_url }}/${{ github.repository }}
+            manifest:org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            manifest:org.opencontainers.image.documentation=${{ vars.DOCS_URL || format('{0}/{1}/src/branch/main/docs', github.server_url, github.repository) }}
             manifest:org.opencontainers.image.licenses=MIT

@@ -9,7 +9,7 @@ on:
   workflow_dispatch: {}
 
 concurrency:
-  group: release-${{ forgejo.ref }}
+  group: release-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -25,15 +25,15 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - name: Validate existing stable release tag
         run: |
-          if [ "$FORGEJO_REF_TYPE" != "tag" ]; then
+          if [ "$GITHUB_REF_TYPE" != "tag" ]; then
             echo "::error::Select an existing stable release tag when manually rerunning release.yml"
             exit 1
           fi
-          if [[ ! "$FORGEJO_REF_NAME" =~ ^[vV]?[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+          if [[ ! "$GITHUB_REF_NAME" =~ ^[vV]?[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
             echo "::error::Stable release tags must be MAJOR.MINOR.PATCH with an optional v or V prefix"
             exit 1
           fi
-          if ! git show-ref --verify --quiet "refs/tags/$FORGEJO_REF_NAME"; then
+          if ! git show-ref --verify --quiet "refs/tags/$GITHUB_REF_NAME"; then
             echo "::error::The selected stable release tag does not exist in this checkout"
             exit 1
           fi
@@ -71,17 +71,17 @@ jobs:
 
       - name: Set build info
         run: |
-          echo "VERSION=${FORGEJO_REF_NAME#[vV]}" >> $FORGEJO_ENV
-          echo "COMMIT_ID=$(git rev-parse --short=7 HEAD)" >> $FORGEJO_ENV
+          echo "VERSION=${GITHUB_REF_NAME#[vV]}" >> $GITHUB_ENV
+          echo "COMMIT_ID=$(git rev-parse --short=7 HEAD)" >> $GITHUB_ENV
           BUILD_EPOCH=$(date -u +%s)
-          echo "BUILD_EPOCH=${BUILD_EPOCH}" >> $FORGEJO_ENV
-          echo "BUILD_DATE=$(date -u -d @${BUILD_EPOCH} +"%Y-%m-%dT%H:%M:%SZ")" >> $FORGEJO_ENV
+          echo "BUILD_EPOCH=${BUILD_EPOCH}" >> $GITHUB_ENV
+          echo "BUILD_DATE=$(date -u -d @${BUILD_EPOCH} +"%Y-%m-%dT%H:%M:%SZ")" >> $GITHUB_ENV
           # OFFICIAL_SITE (optional): site.txt wins; otherwise use repository secrets or leave empty
           # Never guess or assume - must be explicitly defined by user
           if [ -f site.txt ]; then
-            echo "OFFICIAL_SITE=$(cat site.txt)" >> $FORGEJO_ENV
+            echo "OFFICIAL_SITE=$(cat site.txt)" >> $GITHUB_ENV
           else
-            echo "OFFICIAL_SITE=${{ secrets.OFFICIAL_SITE }}" >> $FORGEJO_ENV
+            echo "OFFICIAL_SITE=${{ secrets.OFFICIAL_SITE }}" >> $GITHUB_ENV
           fi
 
       - name: Build server
@@ -155,21 +155,21 @@ jobs:
 
       - name: Set version
         run: |
-          TAG="${FORGEJO_REF_NAME}"
+          TAG="${GITHUB_REF_NAME}"
           # VERSION for version.txt has any leading v or V prefix stripped
-          echo "VERSION=${TAG#[vV]}" >> $FORGEJO_ENV
+          echo "VERSION=${TAG#[vV]}" >> $GITHUB_ENV
           # Add a v prefix only for a bare SemVer tag when creating the release
           if [[ "$TAG" == [vV]* ]]; then
-            echo "RELEASE_TAG=$TAG" >> $FORGEJO_ENV
+            echo "RELEASE_TAG=$TAG" >> $GITHUB_ENV
           elif [[ "$TAG" =~ ^[0-9]+\.[0-9]+\.[0-9]+ ]]; then
-            echo "RELEASE_TAG=v$TAG" >> $FORGEJO_ENV
+            echo "RELEASE_TAG=v$TAG" >> $GITHUB_ENV
           else
-            echo "RELEASE_TAG=$TAG" >> $FORGEJO_ENV
+            echo "RELEASE_TAG=$TAG" >> $GITHUB_ENV
           fi
 
       - name: Generate release notes
         env:
-          RELEASE_TAG: ${{ forgejo.ref_name }}
+          RELEASE_TAG: ${{ github.ref_name }}
         run: |
           git fetch --quiet --tags --unshallow 2>/dev/null || git fetch --quiet --tags
           PREV="$(git describe --tags --abbrev=0 --match '[0-9]*' --match 'v[0-9]*' --match 'V[0-9]*' --exclude '*-beta' "${RELEASE_TAG}^" 2>/dev/null || true)"
@@ -200,7 +200,7 @@ jobs:
 
       - name: Generate checksums
         run: |
-          cd "$FORGEJO_WORKSPACE/binaries"
+          cd "$GITHUB_WORKSPACE/binaries"
           FILES="$(ls)"
           sha256sum $FILES > sha256.txt
           sha512sum $FILES > sha512.txt

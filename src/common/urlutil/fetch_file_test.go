@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"errors"
 	"io"
 	"net/http"
 	"strings"
@@ -34,6 +35,18 @@ func TestFetchRemoteFileReadsGzipWithinTransferAndExpansionLimits(t *testing.T) 
 	}
 	if !bytes.Equal(got, content) {
 		t.Fatalf("fetched bytes = %d bytes, want %d", len(got), len(content))
+	}
+}
+
+func TestFetchRemoteFilePreservesHTTPStatus(t *testing.T) {
+	server, roots := newImageTestServer(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		http.Error(w, "gone", http.StatusGone)
+	}))
+	resolver, dial, tlsConfig := testFetcher(server, roots)
+	_, err := fetchRemoteFile(context.Background(), "https://images.example/missing", 1024, 1024, time.Second, nil, resolver, dial, tlsConfig)
+	var statusErr *HTTPStatusError
+	if !errors.As(err, &statusErr) || statusErr.StatusCode != http.StatusGone || statusErr.URL != "https://images.example/missing" {
+		t.Fatalf("HTTP status error = %#v, %v; want 410 and the requested URL", statusErr, err)
 	}
 }
 

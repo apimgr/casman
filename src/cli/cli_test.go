@@ -658,12 +658,12 @@ func TestServiceRuntimeMessagesUseResolvedLocale(t *testing.T) {
 	}
 }
 
-func TestParseLongFlagEqualsSyntaxAndI2POverride(t *testing.T) {
-	cfg, action := ParseFlags("casman", []string{"--port=8091", "--mode=development", "--lang=fr", "--daemon=false", "--i2p=false"})
+func TestParseLongFlagEqualsSyntax(t *testing.T) {
+	cfg, action := ParseFlags("casman", []string{"--port=8091", "--mode=development", "--lang=fr", "--daemon=false"})
 	if action != ActionRun {
 		t.Fatalf("action = %v, want run", action)
 	}
-	if cfg.Port != "8091" || cfg.Mode != "development" || cfg.Language != "fr" || cfg.Daemon || !cfg.DaemonSet || cfg.I2P == nil || *cfg.I2P {
+	if cfg.Port != "8091" || cfg.Mode != "development" || cfg.Language != "fr" || cfg.Daemon || !cfg.DaemonSet {
 		t.Fatalf("parsed equals flags = %+v", cfg)
 	}
 	if _, action := ParseFlags("casman", []string{"--lang"}); action != actionInvalid {
@@ -675,9 +675,8 @@ func TestParseLongFlagEqualsSyntaxAndI2POverride(t *testing.T) {
 	if _, action := ParseFlags("casman", []string{"--baseurl", "https://example.test"}); action != actionInvalid {
 		t.Fatal("absolute URL accepted as --baseurl")
 	}
-	cfg, action = ParseFlags("casman", []string{"--i2p", "false"})
-	if action != ActionRun || cfg.I2P == nil || *cfg.I2P {
-		t.Fatalf("separate I2P false flag = (%+v, %v)", cfg, action)
+	if _, action := ParseFlags("casman", []string{"--i2p", "false"}); action != actionInvalid {
+		t.Fatalf("unsupported --i2p flag action = %v, want invalid", action)
 	}
 }
 
@@ -875,26 +874,6 @@ func TestBuildConfigUsesRuntimeEnvironmentFallbacks(t *testing.T) {
 	}
 }
 
-func TestBuildConfigI2PFlagOverridesEnvironment(t *testing.T) {
-	root := t.TempDir()
-	t.Setenv("I2P_ENABLED", "true")
-	disabled := false
-	cfg, err := BuildConfig(&CLIConfig{
-		ConfigDir: filepath.Join(root, "config"),
-		DataDir:   filepath.Join(root, "data"),
-		I2P:       &disabled,
-	}, BuildMetadata{})
-	if err != nil {
-		t.Fatalf("BuildConfig: %v", err)
-	}
-	if cfg.Server.I2P == nil || cfg.Server.I2P.Enabled {
-		t.Fatalf("I2P flag did not override I2P_ENABLED: %#v", cfg.Server.I2P)
-	}
-	if cfg.RuntimeOverrides["server.i2p.enabled"] != false {
-		t.Fatalf("I2P runtime override = %#v, want false", cfg.RuntimeOverrides["server.i2p.enabled"])
-	}
-}
-
 func TestCLIHelpAndShellOutput(t *testing.T) {
 	oldArgs := os.Args
 	os.Args = []string{"casman"}
@@ -935,6 +914,9 @@ func TestCLIHelpAndShellOutput(t *testing.T) {
 	output := <-outputReady
 	if !strings.Contains(string(output), "Universal Man Page Application") || !strings.Contains(string(output), "Shells without programmable completions: sh, dash, ksh") {
 		t.Fatalf("help output did not contain expected command and shell documentation")
+	}
+	if strings.Contains(string(output), "--i2p") {
+		t.Fatal("I2P flag appears in command help or shell completions")
 	}
 }
 

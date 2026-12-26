@@ -110,8 +110,7 @@ func TestProtectDNSCredentialsEncryptsAndReadsStoredValues(t *testing.T) {
 	if err := yaml.Unmarshal(data, &decoded); err != nil {
 		t.Fatal(err)
 	}
-	server := decoded["server"].(map[string]interface{})
-	sslValues := server["ssl"].(map[string]interface{})
+	sslValues := decoded["ssl"].(map[string]interface{})
 	letsencrypt := sslValues["letsencrypt"].(map[string]interface{})
 	credentials := letsencrypt["dns_credentials"].(map[string]interface{})
 	stored := credentials["CF_DNS_API_TOKEN"].(string)
@@ -174,8 +173,7 @@ func TestStageEncryptionKeyReencryptsDNSCredentialsAtomically(t *testing.T) {
 	if err := yaml.Unmarshal(data, &values); err != nil {
 		t.Fatal(err)
 	}
-	server := values["server"].(map[string]any)
-	sslValues := server["ssl"].(map[string]any)
+	sslValues := values["ssl"].(map[string]any)
 	letsencrypt := sslValues["letsencrypt"].(map[string]any)
 	credentials := letsencrypt["dns_credentials"].(map[string]any)
 	stored := credentials["CF_DNS_API_TOKEN"].(string)

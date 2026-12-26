@@ -77,6 +77,11 @@ func Acquire(path string) (func(), error) {
 	return nil, fmt.Errorf("could not acquire PID file %q after concurrent changes", path)
 }
 
+// ProcessAlive reports whether pid identifies a live casman process.
+func ProcessAlive(pid int) bool {
+	return pid > 0 && processExists(pid)
+}
+
 func removeStale(path string) error {
 	info, err := os.Lstat(path)
 	if errors.Is(err, os.ErrNotExist) {

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 
 __run_operator_route_tests() {
-  local base="$1" secrets_file="$2" failures=0 route expected status owner_token linked_token response
+  local base="$1" secrets_file="$2" failures=0 route expected status owner_token linked_token response route_index=0 wrong_token
   local credential separator expected_status
   OPERATOR_ROUTES_SERVER_TOKEN=$(awk '
         $1 == "server:" { in_server = 1; next }
@@ -43,12 +43,14 @@ __run_operator_route_tests() {
     /debug/error500 /debug/components
   )
   for route in "${routes[@]}"; do
+    wrong_token=$(printf 'wrong-%06d' "$route_index")
+    route_index=$((route_index + 1))
     expected=200
     [ "$route" = /debug/error500 ] && expected=500
     for credential in missing wrong owner linked operator query; do
       case "$credential" in
         missing) status=$(curl -q -sS -o /dev/null -w '%{http_code}' --max-time 15 "$base$route") ;;
-        wrong) status=$(curl -q -sS -o /dev/null -w '%{http_code}' --max-time 15 -H 'Authorization: Bearer wrong-token' "$base$route") ;;
+        wrong) status=$(curl -q -sS -o /dev/null -w '%{http_code}' --max-time 15 -H "Authorization: Bearer $wrong_token" "$base$route") ;;
         owner) status=$(curl -q -sS -o /dev/null -w '%{http_code}' --max-time 15 -H "Authorization: Bearer $owner_token" "$base$route") ;;
         linked) status=$(curl -q -sS -o /dev/null -w '%{http_code}' --max-time 15 -H "Authorization: Bearer $linked_token" "$base$route") ;;
         operator)

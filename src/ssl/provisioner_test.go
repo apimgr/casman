@@ -175,6 +175,14 @@ func TestTLSALPNChallengeUsesTheApplicationListener(t *testing.T) {
 	}
 }
 
+func TestGetCertificateRejectsWhitespaceInServerName(t *testing.T) {
+	p := &Provisioner{}
+	_, err := p.GetCertificate(&tls.ClientHelloInfo{ServerName: " api.example.com "})
+	if err == nil || !strings.Contains(err.Error(), "invalid public certificate host") {
+		t.Fatalf("GetCertificate with whitespace ServerName error = %v, want invalid host", err)
+	}
+}
+
 func TestSetEnv_RestoresPrev(t *testing.T) {
 	const k = "CASMAN_TEST_SSL_ENV"
 	t.Setenv(k, "before")

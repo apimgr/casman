@@ -25,14 +25,9 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
-
-	"github.com/go-acme/lego/v4/lego"
-	"github.com/go-chi/chi/v5"
-	"github.com/go-chi/chi/v5/middleware"
-	"github.com/shirou/gopsutil/v4/disk"
-	"gopkg.in/yaml.v3"
 
 	"github.com/apimgr/casman/src/backup"
 	"github.com/apimgr/casman/src/cache"
@@ -43,6 +38,7 @@ import (
 	"github.com/apimgr/casman/src/i2p"
 	"github.com/apimgr/casman/src/metrics"
 	"github.com/apimgr/casman/src/notify"
+	"github.com/apimgr/casman/src/pidfile"
 	"github.com/apimgr/casman/src/scheduler"
 	"github.com/apimgr/casman/src/secret"
 	serverbanner "github.com/apimgr/casman/src/server/banner"
@@ -53,10 +49,15 @@ import (
 	"github.com/apimgr/casman/src/server/requestinfo"
 	"github.com/apimgr/casman/src/server/securityreport"
 	"github.com/apimgr/casman/src/server/store"
+	"github.com/apimgr/casman/src/server/vulnerabilitydata"
 	"github.com/apimgr/casman/src/smtp"
 	"github.com/apimgr/casman/src/ssl"
 	"github.com/apimgr/casman/src/swagger"
 	"github.com/apimgr/casman/src/tor"
+	"github.com/go-acme/lego/v4/lego"
+	"github.com/go-chi/chi/v5"
+	"github.com/go-chi/chi/v5/middleware"
+	"github.com/shirou/gopsutil/v4/disk"
 
 	_ "modernc.org/sqlite"
 )
@@ -82,7 +83,9 @@ type Server struct {
 	backup                        *backup.Manager
 	ipBlocks                      *IPBlockManager
 	blocklists                    *blocklist.Manager
+	vulnerabilityHealth           *datasetHealth
 	trustedProxies                *TrustedProxyManager
+	originLearner                 *proxyOriginLearner
 	usersDB                       *store.DB
 	securityDB                    *securityreport.Store
 	csrfSecret                    []byte
@@ -99,6 +102,7 @@ type Server struct {
 	tor                           *tor.Service
 	torHTTPServer                 *http.Server
 	torMu                         sync.Mutex
+	torEnabled                    atomic.Bool
 	logsMu                        sync.RWMutex
 	httpMu                        sync.Mutex
 	httpServer                    *http.Server
@@ -124,6 +128,9 @@ type Server struct {
 	previousMaintenanceTransition *store.MaintenanceTransition
 	filesystemMaintenance         *filesystemMaintenance
 	sslExpiredDomains             sync.Map
+	schedulerNotificationMu       sync.Mutex
+	schedulerFailureNotified      map[string]time.Time
+	schedulerConsecutiveFailures  map[string]int64
 }
 
 type listenerBroker struct {
@@ -132,6 +139,79 @@ type listenerBroker struct {
 	active   *brokerListener
 	closed   chan struct{}
 	once     sync.Once
+}
+
+type serverSchedulerObserver struct {
+	metrics  *metrics.Metrics
+	onFinish func(string, error)
+}
+
+func isDedicatedSchedulerFailure(taskName string) bool {
+	return taskName == "ssl_renewal" || strings.HasPrefix(taskName, "backup_")
+}
+
+func isDatasetSchedulerTask(taskName string) bool {
+	switch taskName {
+	case "geoip_update", "blocklist_update", "cve_update":
+		return true
+	default:
+		return false
+	}
+}
+
+func (s *Server) allowSchedulerFailureEmail(taskName string, now time.Time) bool {
+	s.schedulerNotificationMu.Lock()
+	defer s.schedulerNotificationMu.Unlock()
+	if s.schedulerFailureNotified == nil {
+		s.schedulerFailureNotified = make(map[string]time.Time)
+	}
+	if lastSent, ok := s.schedulerFailureNotified[taskName]; ok && now.Sub(lastSent) < 24*time.Hour {
+		return false
+	}
+	s.schedulerFailureNotified[taskName] = now
+	return true
+}
+
+func (s *Server) schedulerFailureNotificationAllowed(taskName string, consecutiveFailures int64, now time.Time) bool {
+	if isDedicatedSchedulerFailure(taskName) || isDatasetSchedulerTask(taskName) && consecutiveFailures < 3 {
+		return false
+	}
+	return s.allowSchedulerFailureEmail(taskName, now)
+}
+
+func (s *Server) resetSchedulerFailureNotification(taskName string, err error) {
+	if err != nil {
+		return
+	}
+	s.schedulerNotificationMu.Lock()
+	delete(s.schedulerFailureNotified, taskName)
+	delete(s.schedulerConsecutiveFailures, taskName)
+	s.schedulerNotificationMu.Unlock()
+}
+
+func (s *Server) nextSchedulerFailureCount(taskName string) int64 {
+	s.schedulerNotificationMu.Lock()
+	defer s.schedulerNotificationMu.Unlock()
+	if s.schedulerConsecutiveFailures == nil {
+		s.schedulerConsecutiveFailures = make(map[string]int64)
+	}
+	s.schedulerConsecutiveFailures[taskName]++
+	return s.schedulerConsecutiveFailures[taskName]
+}
+
+func (observer serverSchedulerObserver) TaskStarted(name string) {
+	if observer.metrics != nil {
+		observer.metrics.TaskStarted(name)
+	}
+}
+
+func (observer serverSchedulerObserver) TaskFinished(name string, duration time.Duration, err error) {
+	if observer.metrics != nil {
+		observer.metrics.TaskFinished(name, duration, err)
+	}
+	if observer.onFinish != nil {
+		observer.onFinish(name, err)
+	}
 }
 
 type brokerListener struct {
@@ -335,6 +415,7 @@ func NewWithStartup(cfg *config.Config, version, commitID, buildDate string, sta
 		submissions:   newSubmitRegistry(),
 	}
 	s.trustedProxies = NewTrustedProxyManager(cfg.Server.TrustedProxies, cfg.Server.Address)
+	s.originLearner = newProxyOriginLearner()
 	if err := s.trustedProxies.Refresh(context.Background()); err != nil {
 		log.Printf("WARNING: trusted proxy DNS initialization incomplete: %v", err)
 	}
@@ -420,6 +501,11 @@ func NewWithStartup(cfg *config.Config, version, commitID, buildDate string, sta
 	if cfg.Server.RateLimit.GlobalBurst > 0 {
 		s.rateLimiter.SetLimit("global_burst", cfg.Server.RateLimit.GlobalBurst, time.Minute)
 	}
+	if cfg.Server.RateLimit.AuthFailures.Window > 0 {
+		window := time.Duration(cfg.Server.RateLimit.AuthFailures.Window) * time.Second
+		s.rateLimiter.SetLimit("auth_failures_prefix", cfg.Server.RateLimit.PrefixRequests, window)
+		s.rateLimiter.SetLimit("auth_failures_global", cfg.Server.RateLimit.GlobalRequests, window)
+	}
 	s.rateLimiter.SetLimit("reports_minute", cfg.Web.Reports.RateLimitPerMinute, time.Minute)
 	s.rateLimiter.SetLimit("reports_burst", cfg.Web.Reports.RateLimitPerIPBurst, 10*time.Second)
 	s.rateLimiter.SetOwnerIdentifier(s.handlers.RateLimitOwnerID)
@@ -499,7 +585,7 @@ func NewWithStartup(cfg *config.Config, version, commitID, buildDate string, sta
 
 	// Create scheduler (PART 19)
 	s.scheduler = scheduler.New("America/New_York")
-	s.scheduler.SetObserver(s.metrics)
+	s.scheduler.SetObserver(serverSchedulerObserver{metrics: s.metrics, onFinish: s.resetSchedulerFailureNotification})
 	s.scheduler.SetAuditLogger(func(action, task, reason string) {
 		details := map[string]string{"task_name": task}
 		if reason != "" {
@@ -518,6 +604,17 @@ func NewWithStartup(cfg *config.Config, version, commitID, buildDate string, sta
 		}
 		s.logAudit(store.AuditEvent{Level: level, Category: "system", Action: action, Source: "scheduler", ActorType: "system", Details: string(encoded), Success: success})
 		if action == "scheduler.task_failed" && s.notifier != nil {
+			if isDedicatedSchedulerFailure(task) {
+				return
+			}
+			consecutiveFailures := s.nextSchedulerFailureCount(task)
+			if isDatasetSchedulerTask(task) && consecutiveFailures < 3 {
+				log.Printf("WARN: scheduler task %s failed on consecutive run %d; retaining its last-known-good data and delaying notification until the third failure", task, consecutiveFailures)
+				return
+			}
+			if !s.schedulerFailureNotificationAllowed(task, consecutiveFailures, time.Now().UTC()) {
+				return
+			}
 			nextRun := ""
 			if scheduledAt, ok := s.scheduler.NextRun(task); ok {
 				nextRun = scheduledAt.Format(time.RFC3339)
@@ -526,18 +623,20 @@ func NewWithStartup(cfg *config.Config, version, commitID, buildDate string, sta
 		}
 	})
 	s.registerScheduledTasks()
-	if settings, err := schedulerEnabledSettings(cfg.Paths.ConfigDir); err != nil {
-		log.Printf("WARNING: could not load scheduler enable settings: %v", err)
-	} else {
-		s.scheduler.ApplyEnabledSettings(settings)
+	s.scheduler.ApplyEnabledSettings(schedulerEnabledSettings(cfg.Scheduler))
+	for task, schedule := range schedulerScheduleSettings(cfg.Scheduler) {
+		if err := s.scheduler.UpdateSchedule(task, schedule); err != nil {
+			log.Printf("WARNING: could not apply schedule for %s: %v", task, err)
+		}
 	}
-	if schedules, err := schedulerScheduleSettings(cfg.Paths.ConfigDir); err != nil {
-		log.Printf("WARNING: could not load scheduler schedule settings: %v", err)
-	} else {
-		for task, schedule := range schedules {
-			if err := s.scheduler.UpdateSchedule(task, schedule); err != nil {
-				log.Printf("WARNING: could not apply schedule for %s: %v", task, err)
-			}
+	applyScheduledTimeoutSettings(s.scheduler, cfg.Scheduler)
+	if db := s.handlers.Database(); db != nil {
+		nodeID, err := os.Hostname()
+		if err != nil || strings.TrimSpace(nodeID) == "" {
+			nodeID = fmt.Sprintf("casman-%d", os.Getpid())
+		}
+		if err := s.scheduler.ConfigurePersistence(context.Background(), db, nodeID, pidfile.ProcessAlive); err != nil {
+			log.Printf("WARNING: scheduler persistence could not be initialized: %v", err)
 		}
 	}
 
@@ -558,6 +657,7 @@ func NewWithStartup(cfg *config.Config, version, commitID, buildDate string, sta
 
 	// Create backup manager (PART 22)
 	backupCfg := backup.DefaultConfig()
+	backupCfg.CacheDir = cfg.Paths.CacheDir
 	backupCfg.DiskThreshold = float64(cfg.Server.Maintenance.Cleanup.DiskThreshold)
 	backupCfg.Compliance = cfg.Server.Compliance.Enabled()
 	backupCfg.Restore = backup.RestoreLimitsFromConfig(cfg.Server.Restore)
@@ -826,6 +926,8 @@ func NewWithStartup(cfg *config.Config, version, commitID, buildDate string, sta
 		log.Printf("WARNING: blocklist initialization degraded: %v", err)
 	}
 	s.handlers.SetBlocklistHealthBackend(s.blocklists)
+	s.vulnerabilityHealth = newDatasetHealth(cfg.Paths.DataDir, cfg.DataDirectory.Trivy.Enabled)
+	s.handlers.SetDatasetHealthBackend(s.vulnerabilityHealth)
 
 	// Initialize router
 	s.router = s.setupRouter()
@@ -903,7 +1005,7 @@ func normalizeListenerPorts(cfg *config.Config) {
 	}
 	if ports[0] == 443 {
 		cfg.Server.SSL.Enabled = true
-		if cfg.Sources["server.ssl.letsencrypt.challenge"] == "" {
+		if cfg.Sources["ssl.letsencrypt.challenge"] == "" {
 			cfg.Server.SSL.LetsEncrypt.Challenge = string(ssl.TLSALPN01)
 		}
 	}
@@ -1080,21 +1182,13 @@ func (s *Server) applyConfigReload(change config.ConfigChange) {
 		}
 	}
 	if s.scheduler != nil && hasSchedulerConfigChange(change.Changed) {
-		settings, err := schedulerEnabledSettings(change.Config.Paths.ConfigDir)
-		if err != nil {
-			log.Printf("WARNING: could not apply scheduler configuration reload: %v", err)
-		} else {
-			s.scheduler.ApplyEnabledSettings(settings)
-		}
-		if schedules, err := schedulerScheduleSettings(change.Config.Paths.ConfigDir); err != nil {
-			log.Printf("WARNING: could not apply scheduler schedules on reload: %v", err)
-		} else {
-			for task, schedule := range schedules {
-				if err := s.scheduler.UpdateSchedule(task, schedule); err != nil {
-					log.Printf("WARNING: could not apply schedule for %s: %v", task, err)
-				}
+		s.scheduler.ApplyEnabledSettings(schedulerEnabledSettings(change.Config.Scheduler))
+		for task, schedule := range schedulerScheduleSettings(change.Config.Scheduler) {
+			if err := s.scheduler.UpdateSchedule(task, schedule); err != nil {
+				log.Printf("WARNING: could not apply schedule for %s: %v", task, err)
 			}
 		}
+		applyScheduledTimeoutSettings(s.scheduler, change.Config.Scheduler)
 	}
 	if s.trustedProxies != nil && hasTrustedProxyConfigChange(change.Changed) {
 		if err := s.trustedProxies.Configure(change.Config.Server.TrustedProxies, change.Config.Server.Address); err != nil {
@@ -1127,7 +1221,7 @@ func (s *Server) applyConfigReload(change config.ConfigChange) {
 		}
 	}
 	for _, key := range change.GracefulReload {
-		if strings.HasPrefix(key, "server.i2p.") && s.i2p != nil {
+		if strings.HasPrefix(key, "i2p.") && s.i2p != nil {
 			if err := s.i2p.UpdateConfig(context.Background(), i2pConfigFrom(change.Config), s.router); err != nil {
 				log.Printf("WARN: could not apply I2P configuration reload: %v", err)
 			}
@@ -1141,19 +1235,24 @@ func (s *Server) applyConfigReload(change config.ConfigChange) {
 		return
 	}
 	for _, key := range change.HotReload {
-		if strings.HasPrefix(key, "server.notifications.email.") {
+		if strings.HasPrefix(key, "notify.email.") {
 			s.refreshSMTP(SMTPConfigFrom(change.Config))
 			break
 		}
 	}
 	for _, key := range change.HotReload {
-		if strings.HasPrefix(key, "server.rate_limit.") && s.rateLimiter != nil {
+		if strings.HasPrefix(key, "limit.") && s.rateLimiter != nil {
 			limits := change.Config.Server.RateLimit
 			for name, limit := range map[string]config.RateLimitWindow{
 				"read": limits.Read, "write": limits.Write, "health": limits.Health,
 				"strict": limits.Strict, "auth_failures": limits.AuthFailures,
 			} {
 				s.rateLimiter.SetLimit(name, limit.Requests, time.Duration(limit.Window)*time.Second)
+			}
+			if limits.AuthFailures.Window > 0 {
+				window := time.Duration(limits.AuthFailures.Window) * time.Second
+				s.rateLimiter.SetLimit("auth_failures_prefix", limits.PrefixRequests, window)
+				s.rateLimiter.SetLimit("auth_failures_global", limits.GlobalRequests, window)
 			}
 			s.rateLimiter.SetLimit("global_burst", limits.GlobalBurst, time.Minute)
 			break
@@ -1392,7 +1491,7 @@ func (s *Server) recoverUnavailableDatabase(cfg *config.Config) {
 
 func hasSchedulerConfigChange(keys []string) bool {
 	for _, key := range keys {
-		if strings.HasPrefix(key, "server.scheduler.tasks.") {
+		if strings.HasPrefix(key, "scheduler.") {
 			return true
 		}
 	}
@@ -1401,7 +1500,7 @@ func hasSchedulerConfigChange(keys []string) bool {
 
 func hasBlocklistConfigChange(keys []string) bool {
 	for _, key := range keys {
-		if strings.HasPrefix(key, "server.security.blocklists") {
+		if strings.HasPrefix(key, "security.blocklists") {
 			return true
 		}
 	}
@@ -1410,7 +1509,7 @@ func hasBlocklistConfigChange(keys []string) bool {
 
 func hasTrustedProxyConfigChange(keys []string) bool {
 	for _, key := range keys {
-		if strings.HasPrefix(key, "server.trusted_proxies") || key == "server.address" {
+		if strings.HasPrefix(key, "proxy.") || key == "server.address" {
 			return true
 		}
 	}
@@ -1448,7 +1547,7 @@ func blocklistRuntimeConfig(cfg *config.Config, proxies *TrustedProxyManager, ou
 
 func hasIPAllowlistChange(keys []string) bool {
 	for _, key := range keys {
-		if key == "server.security.allowlist" {
+		if key == "security.allowlist" {
 			return true
 		}
 	}
@@ -1472,56 +1571,68 @@ func (s *Server) auditUnblockedIPs(blocks []store.IPBlock, source, reason string
 	}
 }
 
-func schedulerEnabledSettings(configDir string) (map[string]bool, error) {
-	path := filepath.Join(config.ConfigAreaDir(configDir), "maintenance.yml")
-	data, err := os.ReadFile(path)
-	if os.IsNotExist(err) {
-		return map[string]bool{}, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	var values map[string]interface{}
-	if err := yaml.Unmarshal(data, &values); err != nil {
-		return nil, fmt.Errorf("parse scheduler config: %w", err)
-	}
-	serverValues, _ := values["server"].(map[string]interface{})
-	schedulerValues, _ := serverValues["scheduler"].(map[string]interface{})
-	tasks, _ := schedulerValues["tasks"].(map[string]interface{})
+func schedulerEnabledSettings(schedulerValues map[string]interface{}) map[string]bool {
 	settings := make(map[string]bool)
-	for id, value := range tasks {
+	for id, value := range schedulerValues {
 		item, _ := value.(map[string]interface{})
 		if enabled, ok := item["enabled"].(bool); ok {
 			settings[id] = enabled
 		}
 	}
-	return settings, nil
+	return settings
 }
 
-func schedulerScheduleSettings(configDir string) (map[string]string, error) {
-	path := filepath.Join(config.ConfigAreaDir(configDir), "maintenance.yml")
-	data, err := os.ReadFile(path)
-	if os.IsNotExist(err) {
-		return map[string]string{}, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	var values map[string]interface{}
-	if err := yaml.Unmarshal(data, &values); err != nil {
-		return nil, fmt.Errorf("parse scheduler config: %w", err)
-	}
-	serverValues, _ := values["server"].(map[string]interface{})
-	schedulerValues, _ := serverValues["scheduler"].(map[string]interface{})
-	tasks, _ := schedulerValues["tasks"].(map[string]interface{})
+func schedulerScheduleSettings(schedulerValues map[string]interface{}) map[string]string {
 	schedules := make(map[string]string)
-	for id, value := range tasks {
+	for id, value := range schedulerValues {
 		item, _ := value.(map[string]interface{})
 		if schedule, ok := item["schedule"].(string); ok && scheduler.ValidateSchedule(schedule) == nil {
 			schedules[id] = schedule
 		}
 	}
-	return schedules, nil
+	return schedules
+}
+
+func schedulerTimeoutSettings(schedulerValues map[string]interface{}) (map[string]time.Duration, error) {
+	timeouts := make(map[string]time.Duration)
+	for id, value := range schedulerValues {
+		item, _ := value.(map[string]interface{})
+		text, exists := item["timeout"]
+		if !exists {
+			continue
+		}
+		timeoutText, ok := text.(string)
+		if !ok {
+			return nil, fmt.Errorf("scheduler task %s timeout must be a duration string", id)
+		}
+		timeout, err := time.ParseDuration(strings.TrimSpace(timeoutText))
+		if err != nil || timeout < 10*time.Second {
+			return nil, fmt.Errorf("scheduler task %s timeout must be at least 10s", id)
+		}
+		timeouts[id] = timeout
+	}
+	return timeouts, nil
+}
+
+func applyScheduledTimeoutSettings(sched *scheduler.Scheduler, schedulerValues map[string]interface{}) {
+	if sched == nil {
+		return
+	}
+	settings, err := schedulerTimeoutSettings(schedulerValues)
+	if err != nil {
+		log.Printf("WARNING: could not load scheduler timeout settings: %v", err)
+		return
+	}
+	for _, task := range sched.GetTasks() {
+		if err := sched.UpdateTimeout(task.ID, 0); err != nil {
+			log.Printf("WARNING: could not reset timeout for %s: %v", task.Name, err)
+		}
+	}
+	for task, timeout := range settings {
+		if err := sched.UpdateTimeout(task, timeout); err != nil {
+			log.Printf("WARNING: could not apply timeout for %s: %v", task, err)
+		}
+	}
 }
 
 func (s *Server) addI2PHealthTask() {
@@ -1557,7 +1668,7 @@ func (s *Server) syncTorHealthTask(available bool) {
 			return s.tor.HealthCheck(ctx)
 		})
 	}
-	applyScheduledTaskSettings(s.scheduler, s.cfg.Paths.ConfigDir, "tor_health")
+	applyScheduledTaskSettings(s.scheduler, s.cfg.Scheduler, "tor_health")
 }
 
 func (s *Server) syncI2PHealthTask(enabled bool) {
@@ -1569,31 +1680,36 @@ func (s *Server) syncI2PHealthTask(enabled bool) {
 		return
 	}
 	s.addI2PHealthTask()
-	applyScheduledTaskSettings(s.scheduler, s.cfg.Paths.ConfigDir, "i2p_health")
+	applyScheduledTaskSettings(s.scheduler, s.cfg.Scheduler, "i2p_health")
 }
 
-func applyScheduledTaskSettings(sched *scheduler.Scheduler, configDir, taskName string) {
-	if settings, err := schedulerEnabledSettings(configDir); err == nil {
-		if value, ok := settings[taskName]; ok {
-			if value {
-				sched.EnableTask(taskName)
-			} else {
-				sched.DisableTask(taskName)
-			}
+func applyScheduledTaskSettings(sched *scheduler.Scheduler, schedulerValues map[string]interface{}, taskName string) {
+	if value, ok := schedulerEnabledSettings(schedulerValues)[taskName]; ok {
+		if value {
+			sched.EnableTask(taskName)
+		} else {
+			sched.DisableTask(taskName)
 		}
 	}
-	if schedules, err := schedulerScheduleSettings(configDir); err == nil {
-		if schedule, ok := schedules[taskName]; ok {
-			if err := sched.UpdateSchedule(taskName, schedule); err != nil {
-				log.Printf("WARNING: could not apply %s schedule: %v", taskName, err)
+	if schedule, ok := schedulerScheduleSettings(schedulerValues)[taskName]; ok {
+		if err := sched.UpdateSchedule(taskName, schedule); err != nil {
+			log.Printf("WARNING: could not apply %s schedule: %v", taskName, err)
+		}
+	}
+	if timeouts, err := schedulerTimeoutSettings(schedulerValues); err == nil {
+		if timeout, ok := timeouts[taskName]; ok {
+			if err := sched.UpdateTimeout(taskName, timeout); err != nil {
+				log.Printf("WARNING: could not apply %s timeout: %v", taskName, err)
 			}
+		} else if err := sched.UpdateTimeout(taskName, 0); err != nil {
+			log.Printf("WARNING: could not reset %s timeout: %v", taskName, err)
 		}
 	}
 }
 
 func hasI2PEnabledConfigChange(keys []string) bool {
 	for _, key := range keys {
-		if key == "server.i2p.enabled" {
+		if key == "i2p.enabled" {
 			return true
 		}
 	}
@@ -1603,12 +1719,12 @@ func hasI2PEnabledConfigChange(keys []string) bool {
 func (s *Server) torAvailable() bool {
 	s.torMu.Lock()
 	defer s.torMu.Unlock()
-	return s.tor != nil && s.tor.Available()
+	return s.torEnabled.Load() && s.tor != nil && s.tor.Available()
 }
 
 func hasLogConfigChange(keys []string) bool {
 	for _, key := range keys {
-		if strings.HasPrefix(key, "server.logs.") {
+		if strings.HasPrefix(key, "log.") {
 			return true
 		}
 	}
@@ -1617,7 +1733,7 @@ func hasLogConfigChange(keys []string) bool {
 
 func hasBackupTLSConfigChange(keys []string) bool {
 	for _, key := range keys {
-		if strings.HasPrefix(key, "server.cache.tls_") || strings.HasPrefix(key, "server.ssl.") {
+		if strings.HasPrefix(key, "cache.tls_") || strings.HasPrefix(key, "ssl.") {
 			return true
 		}
 	}
@@ -1626,7 +1742,7 @@ func hasBackupTLSConfigChange(keys []string) bool {
 
 func hasACMEConfigChange(keys []string) bool {
 	for _, key := range keys {
-		if strings.HasPrefix(key, "server.ssl.letsencrypt.") {
+		if strings.HasPrefix(key, "ssl.letsencrypt.") {
 			return true
 		}
 	}
@@ -1680,7 +1796,7 @@ func hasHTTPTimeoutChange(keys []string) bool {
 
 func hasTorConfigChange(keys []string) bool {
 	for _, key := range keys {
-		if strings.HasPrefix(key, "server.tor.") {
+		if strings.HasPrefix(key, "tor.") {
 			return true
 		}
 	}
@@ -1754,10 +1870,9 @@ func (s *Server) replaceHTTPServer(cfg *config.Config) {
 	}()
 }
 
-// initTor builds the Tor hidden-service wrapper. Per AI.md PART 32 the
-// service is auto-enabled whenever a tor binary is present; configuration
-// just tunes performance and bookkeeping. Errors here are non-fatal.
+// initTor builds the Tor hidden-service wrapper and applies tor.enabled.
 func (s *Server) initTor() {
+	s.torEnabled.Store(s.cfg != nil && s.cfg.Server.Tor != nil && s.cfg.Server.Tor.Enabled)
 	s.tor = s.newTorService(s.cfg)
 	s.syncTorHealthTask(s.torAvailable())
 	s.updateTorMetrics()
@@ -1774,6 +1889,10 @@ func (s *Server) updateTorMetrics() {
 		return
 	}
 	if s.tor == nil {
+		s.metrics.SetTorStatus(false, false, false)
+		return
+	}
+	if !s.torEnabled.Load() {
 		s.metrics.SetTorStatus(false, false, false)
 		return
 	}
@@ -1961,7 +2080,7 @@ func (s *Server) initSSL() error {
 			}
 		}
 		if s.scheduler != nil {
-			s.scheduler.SetObserver(s.metrics)
+			s.scheduler.SetObserver(serverSchedulerObserver{metrics: s.metrics, onFinish: s.resetSchedulerFailureNotification})
 		}
 		s.metricsAllowUnauth = s.cfg.Server.Metrics.Auth.AllowUnauthenticated
 	}
@@ -2285,6 +2404,38 @@ func (s *Server) registerScheduledTasks() {
 	s.scheduler.AddTask("update_check", "0 6 * * *", true, func(ctx context.Context) error {
 		return s.runUpdateCheck(ctx, true)
 	})
+	s.scheduler.AddTask("cve_update", "0 5 * * *", true, func(ctx context.Context) error {
+		active := s.cfg
+		if snapshot := s.handlers.ConfigSnapshot(); snapshot != nil {
+			active = snapshot
+		}
+		cveDir := filepath.Join(active.Paths.DataDir, "security", "cve")
+		nvd := &vulnerabilitydata.NVDUpdater{Config: vulnerabilitydata.NVDConfig{
+			Source: active.DataDirectory.CVE.Source,
+			Dir:    cveDir,
+		}}
+		var updateErr error
+		if err := nvd.Update(ctx); err != nil {
+			s.vulnerabilityHealth.MarkFailure("cve_nvd", filepath.Join(cveDir, "nvd.json"))
+			updateErr = errors.Join(updateErr, fmt.Errorf("update NVD vulnerability data: %w", err))
+		} else {
+			s.vulnerabilityHealth.RefreshFromFiles("cve_nvd", filepath.Join(cveDir, "nvd.json"), filepath.Join(cveDir, "nvd.last_updated"))
+		}
+		if active.DataDirectory.Trivy.Enabled {
+			securityDir := filepath.Join(active.Paths.DataDir, "security")
+			trivy := &vulnerabilitydata.TrivyUpdater{Config: vulnerabilitydata.TrivyConfig{
+				Source: active.DataDirectory.Trivy.Source,
+				Dir:    securityDir,
+			}}
+			if _, err := trivy.Update(ctx); err != nil {
+				s.vulnerabilityHealth.MarkFailure("trivy_db", filepath.Join(securityDir, "trivy", "trivy.db"))
+				updateErr = errors.Join(updateErr, fmt.Errorf("update Trivy vulnerability data: %w", err))
+			} else {
+				s.vulnerabilityHealth.RefreshFromFiles("trivy_db", filepath.Join(securityDir, "trivy", "trivy.db"), filepath.Join(securityDir, "trivy.last_updated"))
+			}
+		}
+		return updateErr
+	})
 	s.scheduler.AddTask("public_ip_refresh", "@every 12h", true, func(ctx context.Context) error {
 		return s.refreshPublicIPs(ctx)
 	})
@@ -2498,7 +2649,9 @@ func (s *Server) registerScheduledTasks() {
 		path, err := s.backup.BackupDaily(ctx, "", "scheduler")
 		if err != nil {
 			log.Printf("Backup failed: %v", err)
-			s.notifier.BackupFailed(err.Error())
+			if s.notifier != nil && s.allowSchedulerFailureEmail("backup_daily", time.Now().UTC()) {
+				s.notifier.BackupFailed(err.Error())
+			}
 			return err
 		}
 		var size int64
@@ -2547,6 +2700,7 @@ func (s *Server) registerScheduledTasks() {
 			return nil
 		}
 		log.Printf("SSL renewal: inspecting %d cached cert(s)", len(domains))
+		var renewalFailure error
 		// Notify at every threshold; send email only at 7, 3, and 1 days.
 		logThresholds := []int{30, 14, 7, 3, 1}
 		emailThresholds := []int{7, 3, 1}
@@ -2587,12 +2741,17 @@ func (s *Server) registerScheduledTasks() {
 			log.Printf("SSL renewal: %s expires in %s, re-provisioning", d, until.Round(time.Hour))
 			if _, err := s.provisioner.Provision(ctx, []string{d}); err != nil {
 				safeErr := s.provisioner.SanitizeError(err)
+				if renewalFailure == nil {
+					renewalFailure = fmt.Errorf("renew %s: %s", d, safeErr)
+				}
 				log.Printf("SSL renewal: %s: %s", d, safeErr)
 				nextRetry, ok := s.scheduler.NextRunAfter("ssl_renewal", time.Now())
 				if !ok {
 					nextRetry = time.Now().Add(24 * time.Hour)
 				}
-				s.notifier.SSLRenewalFailed(d, safeErr, daysLeft, expiry, nextRetry)
+				if s.notifier != nil && s.allowSchedulerFailureEmail("ssl_renewal", time.Now().UTC()) {
+					s.notifier.SSLRenewalFailed(d, safeErr, daysLeft, expiry, nextRetry)
+				}
 				continue
 			}
 			renewedExpiry, expiryErr := s.provisioner.CertExpiry(d)
@@ -2604,7 +2763,7 @@ func (s *Server) registerScheduledTasks() {
 			}
 			log.Printf("SSL renewal: %s renewed", d)
 		}
-		return nil
+		return renewalFailure
 	})
 
 	// GeoIP update - weekly on Sunday at 03:00
@@ -2650,10 +2809,13 @@ func (s *Server) rotateCookieSigningKey(_ context.Context) error {
 	if s == nil || s.securityDB == nil || s.handlers == nil || s.handlers.Database() == nil || s.handlers.Database().RemoteOffline() {
 		return nil
 	}
-	rotated, err := s.securityDB.RotateCookieSigningKeyIfDue(time.Now().UTC())
+	rotated, invalidTimestamp, timestampInvalid, err := s.securityDB.RotateCookieSigningKeyIfDue(time.Now().UTC())
 	if err != nil {
 		log.Printf("WARN: cookie signing key rotation failed: %v", err)
 		return nil
+	}
+	if timestampInvalid {
+		log.Printf("WARN: app_secrets.cookie_signing_key updated_at %q is invalid; rotating the key", invalidTimestamp)
 	}
 	if rotated {
 		s.logAudit(store.AuditEvent{
@@ -3066,6 +3228,11 @@ func securityAuditEvent(event serverlogging.SecurityEvent) store.AuditEvent {
 	if event.Reason != "" {
 		details["reason"] = event.Reason
 	}
+	action := event.Name
+	if event.Name == "security.alert" && event.Reason == "api_abuse" {
+		action = "security.suspicious_activity"
+		details["activity_type"] = "api_abuse"
+	}
 	encoded, _ := json.Marshal(details)
 	source := "web"
 	switch {
@@ -3076,7 +3243,7 @@ func securityAuditEvent(event serverlogging.SecurityEvent) store.AuditEvent {
 	}
 	actorIP := event.RemoteIP
 	return store.AuditEvent{
-		Level: "warning", Category: "security", Action: event.Name, Source: source,
+		Level: "warning", Category: "security", Action: action, Source: source,
 		ActorType: "anonymous", ActorIP: actorIP, TargetType: "endpoint", TargetID: event.Endpoint,
 		Details: string(encoded), Success: false,
 	}
@@ -3120,9 +3287,9 @@ func configReloadAuditEvents(change config.ConfigChange) []store.AuditEvent {
 			action string
 			prefix string
 		}{
-			{action: "config.smtp_updated", prefix: "server.notifications.email.smtp."},
-			{action: "config.ssl_updated", prefix: "server.ssl."},
-			{action: "config.branding_updated", prefix: "server.branding."},
+			{action: "config.smtp_updated", prefix: "notify.email.smtp_"},
+			{action: "config.ssl_updated", prefix: "ssl."},
+			{action: "config.branding_updated", prefix: "branding."},
 		} {
 			keys := make([]string, 0)
 			for _, key := range change.Changed {
@@ -3285,11 +3452,31 @@ func (s *Server) setupRouter() *chi.Mux {
 	r.Use(RobotsDirectiveMiddlewareWithConfigProvider(func() bool { return h.ConfigSnapshot().Server.SEO.NoIndex }, h.ConfigSnapshot))
 	r.Use(ContentNegotiationMiddlewareWithRegistry(s.swagger.Registry()))
 	r.Use(func(next http.Handler) http.Handler {
-		return SecurityHeadersMiddlewareWithConfigProvider(next, serverAPIVersion(s.cfg), h.BuildURL, h.ConfigSnapshot)
+		return SecurityHeadersMiddlewareWithConfigProviderAndLearner(next, serverAPIVersion(s.cfg), h.BuildURL, h.ConfigSnapshot, s.originLearner)
 	})
+	var corsRouteMethods sync.Map
 	r.Use(func(next http.Handler) http.Handler {
-		return CORSMiddlewareWithConfigProvider(next, func() *config.CORSConfig {
-			return &h.ConfigSnapshot().Server.CORS
+		return CORSMiddlewareWithRuntimeConfigProviderAndRouteMethods(next, func() *config.Config {
+			return h.ConfigSnapshot()
+		}, s.originLearner, func(request *http.Request) []string {
+			if cached, ok := corsRouteMethods.Load(request.URL.Path); ok {
+				return cached.([]string)
+			}
+			methods := []string{"GET", "POST", "PUT", "PATCH", "DELETE"}
+			allowed := make([]string, 0, len(methods)+2)
+			for _, method := range methods {
+				if r.Match(chi.NewRouteContext(), method, request.URL.Path) {
+					allowed = append(allowed, method)
+					if method == http.MethodGet {
+						allowed = append(allowed, http.MethodHead)
+					}
+				}
+			}
+			if len(allowed) > 0 {
+				allowed = append(allowed, http.MethodOptions)
+			}
+			corsRouteMethods.Store(request.URL.Path, allowed)
+			return allowed
 		})
 	})
 	r.Use(RecoveryMiddleware)
@@ -3415,6 +3602,8 @@ func (s *Server) setupRouter() *chi.Mux {
 	// Homepage
 	r.Get("/", h.Home)
 	r.Head("/", h.Home)
+	r.Get("/server", h.ServerRoot)
+	r.Head("/server", h.ServerRoot)
 	r.Get("/server/healthz", h.Healthz)
 	r.Head("/server/healthz", h.Healthz)
 	r.Get("/server/about", h.ServerPage)
@@ -4226,7 +4415,7 @@ func (s *Server) startTorBackend() {
 }
 
 func (s *Server) startTorBackendLocked() {
-	if s.tor == nil {
+	if !s.torEnabled.Load() || s.tor == nil {
 		s.updateTorMetrics()
 		return
 	}
@@ -4313,6 +4502,7 @@ func (s *Server) restartTorForConfig(cfg *config.Config) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	s.shutdownTorBackendLocked(ctx)
+	s.torEnabled.Store(cfg != nil && cfg.Server.Tor != nil && cfg.Server.Tor.Enabled)
 	s.tor = s.newTorService(cfg)
 	s.startTorBackendLocked()
 	log.Printf("INFO: restarted Tor after configuration change")

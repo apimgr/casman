@@ -283,7 +283,7 @@ func (p *Provisioner) ensureClientLocked() error {
 
 // GetCertificate is the tls.Config.GetCertificate hook.
 func (p *Provisioner) GetCertificate(hello *tls.ClientHelloInfo) (*tls.Certificate, error) {
-	host := strings.ToLower(strings.TrimSpace(hello.ServerName))
+	host := strings.ToLower(hello.ServerName)
 	if host == "" {
 		return nil, errors.New("ssl: missing SNI ServerName")
 	}

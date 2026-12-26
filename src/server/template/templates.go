@@ -801,6 +801,7 @@ type SEOData struct {
 	RuntimeCSS                    bool
 	BrandTitle                    string
 	RepositoryURL                 string
+	DocsURL                       string
 	OnionAddress                  string
 	I2PAddress                    string
 	LastUpdated                   string

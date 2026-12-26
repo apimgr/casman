@@ -11,6 +11,19 @@ type databaseTimestamp struct {
 	time.Time
 }
 
+// ParseAppSecretTimestamp parses a persisted application-secret timestamp and
+// returns it in UTC.
+func ParseAppSecretTimestamp(value any) (time.Time, error) {
+	var timestamp databaseTimestamp
+	if err := timestamp.Scan(value); err != nil {
+		return time.Time{}, err
+	}
+	if timestamp.IsZero() {
+		return time.Time{}, fmt.Errorf("application-secret timestamp is empty")
+	}
+	return timestamp.UTC(), nil
+}
+
 func (timestamp *databaseTimestamp) Scan(value any) error {
 	if timestamp == nil {
 		return fmt.Errorf("cannot scan a database timestamp into a nil receiver")

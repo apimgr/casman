@@ -5,8 +5,10 @@ package scheduler
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -17,29 +19,32 @@ import (
 type TaskStatus string
 
 const (
-	StatusPending TaskStatus = "pending"
-	StatusRunning TaskStatus = "running"
-	StatusSuccess TaskStatus = "success"
-	StatusFailed  TaskStatus = "failed"
-	StatusSkipped TaskStatus = "skipped"
+	StatusPending     TaskStatus = "pending"
+	StatusRunning     TaskStatus = "running"
+	StatusSuccess     TaskStatus = "success"
+	StatusFailed      TaskStatus = "failed"
+	StatusSkipped     TaskStatus = "skipped"
+	StatusInterrupted TaskStatus = "interrupted"
 )
 
 // Task represents a scheduled task.
 type Task struct {
-	ID          string
-	Name        string
-	Schedule    string
-	Enabled     bool
-	Func        func(context.Context) error
-	LastRun     time.Time
-	LastStatus  TaskStatus
-	LastError   string
-	NextRun     time.Time
-	RunCount    int64
-	FailCount   int64
-	Running     bool
-	RetryOnFail bool
-	RetryDelay  time.Duration
+	ID                string
+	Name              string
+	Schedule          string
+	Enabled           bool
+	Func              func(context.Context) error
+	LastRun           time.Time
+	LastStatus        TaskStatus
+	LastError         string
+	NextRun           time.Time
+	RunCount          int64
+	FailCount         int64
+	Running           bool
+	RetryOnFail       bool
+	RetryDelay        time.Duration
+	Timeout           time.Duration
+	TimeoutConfigured bool
 }
 
 // Config holds scheduler configuration.
@@ -58,17 +63,87 @@ func DefaultConfig() Config {
 
 // Scheduler manages scheduled tasks.
 type Scheduler struct {
-	config   Config
-	tasks    map[string]*Task
-	defaults map[string]bool
-	mu       sync.RWMutex
-	ctx      context.Context
-	cancel   context.CancelFunc
-	wg       sync.WaitGroup
-	timezone *time.Location
-	running  bool
-	observer TaskObserver
-	audit    func(action, task, reason string)
+	config      Config
+	tasks       map[string]*Task
+	defaults    map[string]bool
+	mu          sync.RWMutex
+	ctx         context.Context
+	cancel      context.CancelFunc
+	wg          sync.WaitGroup
+	timezone    *time.Location
+	running     bool
+	observer    TaskObserver
+	audit       func(action, task, reason string)
+	persistence Persistence
+	lockHolder  string
+}
+
+// ConfigurePersistence restores task runtime state and prepares persistent leases.
+func (s *Scheduler) ConfigurePersistence(ctx context.Context, persistence Persistence, lockHolder string, cliProcessAlive func(int) bool) error {
+	if persistence == nil || strings.TrimSpace(lockHolder) == "" {
+		return errors.New("scheduler persistence and lock holder are required")
+	}
+	s.mu.Lock()
+	tasks := make([]*Task, 0, len(s.tasks))
+	for _, task := range s.tasks {
+		tasks = append(tasks, task)
+	}
+	s.mu.Unlock()
+	leaseFor := func(id string) time.Duration {
+		s.mu.RLock()
+		defer s.mu.RUnlock()
+		if task := s.tasks[id]; task != nil {
+			lease := 2 * task.Timeout
+			if lease < 10*time.Minute {
+				return 10 * time.Minute
+			}
+			return lease
+		}
+		return 10 * time.Minute
+	}
+	now := time.Now().UTC()
+	if err := persistence.RecoverSchedulerTasks(ctx, lockHolder, now, leaseFor, cliProcessAlive); err != nil {
+		return err
+	}
+	stored, err := persistence.LoadSchedulerTasks(ctx)
+	if err != nil {
+		return err
+	}
+	byID := make(map[string]PersistedTask, len(stored))
+	for _, state := range stored {
+		byID[state.ID] = state
+	}
+	for _, task := range tasks {
+		if state, ok := byID[task.ID]; ok {
+			if state.Schedule == task.Schedule && !state.NextRun.IsZero() {
+				task.NextRun = state.NextRun.In(s.timezone)
+			}
+			task.LastRun = state.LastRun.In(s.timezone)
+			task.LastStatus = state.LastStatus
+			task.LastError = state.LastError
+			task.RunCount = state.RunCount
+			task.FailCount = state.FailCount
+			if task.LastStatus == StatusInterrupted {
+				task.NextRun = now.In(s.timezone)
+			}
+		}
+		if err := persistence.SaveSchedulerTask(ctx, persistedTask(task)); err != nil {
+			return err
+		}
+	}
+	s.mu.Lock()
+	s.persistence = persistence
+	s.lockHolder = lockHolder
+	s.mu.Unlock()
+	return nil
+}
+
+func persistedTask(task *Task) PersistedTask {
+	return PersistedTask{
+		ID: task.ID, Name: task.Name, Enabled: task.Enabled, Schedule: task.Schedule,
+		LastRun: task.LastRun, NextRun: task.NextRun, LastStatus: task.LastStatus,
+		LastError: task.LastError, RunCount: task.RunCount, FailCount: task.FailCount,
+	}
 }
 
 // TaskObserver receives task lifecycle events for metrics and diagnostics.
@@ -95,6 +170,11 @@ func New(timezone string) *Scheduler {
 func ValidateSchedule(schedule string) error {
 	_, err := New("UTC").calculateNextRun(schedule, time.Now().UTC())
 	return err
+}
+
+// DefaultTaskTimeout returns the default deadline for a valid schedule.
+func DefaultTaskTimeout(schedule string) time.Duration {
+	return New("UTC").defaultTaskTimeout(schedule, time.Now().UTC())
 }
 
 // NewWithConfig creates a new Scheduler with configuration.
@@ -170,6 +250,7 @@ func (s *Scheduler) AddTask(name, schedule string, enabled bool, fn func(context
 		Enabled:    enabled,
 		Func:       fn,
 		LastStatus: StatusPending,
+		Timeout:    s.defaultTaskTimeout(schedule, time.Now().In(s.timezone)),
 	}
 
 	// Calculate initial next run
@@ -190,6 +271,11 @@ func (s *Scheduler) AddTaskWithOptions(task *Task) {
 
 	if task.ID == "" {
 		task.ID = task.Name
+	}
+	if task.Timeout <= 0 {
+		task.Timeout = s.defaultTaskTimeout(task.Schedule, time.Now().In(s.timezone))
+	} else {
+		task.TimeoutConfigured = true
 	}
 	task.LastStatus = StatusPending
 
@@ -263,10 +349,9 @@ func (s *Scheduler) Stop() {
 // checkCatchUp runs missed tasks within the catch-up window.
 func (s *Scheduler) checkCatchUp() {
 	s.mu.RLock()
-	defer s.mu.RUnlock()
-
 	now := time.Now().In(s.timezone)
 	cutoff := now.Add(-s.config.CatchUpWindow)
+	missed := make([]*Task, 0)
 
 	for _, task := range s.tasks {
 		if !task.Enabled {
@@ -276,8 +361,28 @@ func (s *Scheduler) checkCatchUp() {
 		// If next run is in the past but within catch-up window
 		if task.NextRun.Before(now) && task.NextRun.After(cutoff) {
 			log.Printf("Scheduler: catch-up queuing missed task %s", task.Name)
-			go s.runTask(task, false)
+			missed = append(missed, task)
 		}
+	}
+	s.mu.RUnlock()
+	sort.SliceStable(missed, func(i, j int) bool { return missed[i].NextRun.Before(missed[j].NextRun) })
+	var previous <-chan struct{}
+	for _, task := range missed {
+		finished := make(chan struct{})
+		go func(task *Task, wait <-chan struct{}, done chan struct{}) {
+			defer close(done)
+			if wait != nil {
+				select {
+				case <-wait:
+				case <-s.ctx.Done():
+					return
+				}
+			}
+			if s.ctx.Err() == nil {
+				s.runTask(task, false)
+			}
+		}(task, previous, finished)
+		previous = finished
 	}
 }
 
@@ -305,7 +410,7 @@ func (s *Scheduler) checkTasks() {
 	var toRun []*Task
 
 	for _, task := range s.tasks {
-		if !task.Enabled || task.Running {
+		if !task.Enabled {
 			continue
 		}
 
@@ -323,25 +428,94 @@ func (s *Scheduler) checkTasks() {
 // runTask executes a task.
 func (s *Scheduler) runTask(task *Task, manual bool) {
 	s.mu.Lock()
+	if task.Running {
+		persistence := s.persistence
+		id := task.ID
+		scheduledAt := task.NextRun
+		nextRun, _ := s.calculateNextRun(task.Schedule, scheduledAt)
+		if nextRun.After(scheduledAt) {
+			task.NextRun = nextRun
+		}
+		nextRun = task.NextRun
+		s.mu.Unlock()
+		if persistence != nil {
+			if err := persistence.RecordSkippedSchedulerRun(context.Background(), id, scheduledAt, nextRun); err != nil {
+				log.Printf("Scheduler: task %s skipped occurrence could not be recorded: %v", id, err)
+			}
+		}
+		return
+	}
 	task.Running = true
 	task.LastStatus = StatusRunning
 	observer := s.observer
 	audit := s.audit
+	persistence := s.persistence
+	lockHolder := s.lockHolder
+	timeout := task.Timeout
+	if timeout <= 0 {
+		timeout = s.defaultTaskTimeout(task.Schedule, time.Now().In(s.timezone))
+	}
 	s.mu.Unlock()
 	started := time.Now()
+	var historyID int64
+	if persistence != nil {
+		lease := 2 * timeout
+		if lease < 10*time.Minute {
+			lease = 10 * time.Minute
+		}
+		var acquired bool
+		var err error
+		historyID, acquired, err = persistence.BeginSchedulerRun(s.ctx, task.ID, lockHolder, started, lease)
+		if err != nil || !acquired {
+			s.mu.Lock()
+			task.Running = false
+			task.LastStatus = StatusSkipped
+			scheduledAt := task.NextRun
+			nextRun, _ := s.calculateNextRun(task.Schedule, scheduledAt)
+			if nextRun.After(scheduledAt) {
+				task.NextRun = nextRun
+			}
+			nextRun = task.NextRun
+			s.mu.Unlock()
+			if err == nil {
+				if recordErr := persistence.RecordSkippedSchedulerRun(context.Background(), task.ID, scheduledAt, nextRun); recordErr != nil {
+					log.Printf("Scheduler: task %s skipped occurrence could not be recorded: %v", task.Name, recordErr)
+				}
+			}
+			if err != nil {
+				log.Printf("Scheduler: task %s could not acquire persistent lock: %v", task.Name, err)
+			}
+			return
+		}
+	}
 	if observer != nil {
 		observer.TaskStarted(task.Name)
 	}
 
 	log.Printf("Scheduler: running task %s", task.Name)
 
-	ctx, cancel := context.WithTimeout(s.ctx, 30*time.Minute)
+	ctx, cancel := context.WithTimeout(s.ctx, timeout)
 	defer cancel()
 	if manual {
 		ctx = context.WithValue(ctx, manualRunContextKey{}, true)
 	}
-
-	err := runTaskSafely(task, ctx)
+	result := make(chan error, 1)
+	go func() {
+		result <- runTaskSafely(task, ctx)
+	}()
+	var err error
+	select {
+	case err = <-result:
+		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			err = fmt.Errorf("task exceeded its %s deadline", timeout)
+		}
+	case <-ctx.Done():
+		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			err = fmt.Errorf("task exceeded its %s deadline", timeout)
+		} else {
+			err = fmt.Errorf("task stopped: %w", ctx.Err())
+		}
+	}
 
 	s.mu.Lock()
 
@@ -349,7 +523,10 @@ func (s *Scheduler) runTask(task *Task, manual bool) {
 	task.Running = false
 	task.LastRun = now
 
-	if err != nil {
+	interrupted := errors.Is(err, context.Canceled) && s.ctx.Err() != nil
+	if interrupted {
+		task.LastStatus = StatusInterrupted
+	} else if err != nil {
 		task.LastStatus = StatusFailed
 		task.LastError = err.Error()
 		task.FailCount++
@@ -372,7 +549,13 @@ func (s *Scheduler) runTask(task *Task, manual bool) {
 		task.NextRun = nextRun
 	}
 	s.mu.Unlock()
-	if err != nil && audit != nil && !strings.HasPrefix(task.Name, "backup_") {
+	if persistence != nil {
+		persistErr := persistence.FinishSchedulerRun(context.Background(), persistedTask(task), lockHolder, historyID, started, now, time.Since(started), err)
+		if persistErr != nil {
+			log.Printf("Scheduler: task %s state persistence failed: %v", task.Name, persistErr)
+		}
+	}
+	if err != nil && !interrupted && audit != nil && !strings.HasPrefix(task.Name, "backup_") {
 		audit("scheduler.task_failed", task.Name, err.Error())
 	}
 	if observer != nil {
@@ -656,7 +839,50 @@ func (s *Scheduler) UpdateSchedule(name, schedule string) error {
 
 	task.Schedule = schedule
 	task.NextRun = nextRun
+	if !task.TimeoutConfigured {
+		task.Timeout = s.defaultTaskTimeout(schedule, now)
+	}
 	return nil
+}
+
+// UpdateTimeout changes a task deadline; zero restores its schedule-derived default.
+func (s *Scheduler) UpdateTimeout(name string, timeout time.Duration) error {
+	if timeout < 0 {
+		return fmt.Errorf("task timeout must be positive")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	task, ok := s.tasks[name]
+	if !ok {
+		return fmt.Errorf("task not found: %s", name)
+	}
+	if timeout == 0 {
+		task.Timeout = s.defaultTaskTimeout(task.Schedule, time.Now().In(s.timezone))
+		task.TimeoutConfigured = false
+		return nil
+	}
+	task.Timeout = timeout
+	task.TimeoutConfigured = true
+	return nil
+}
+
+func (s *Scheduler) defaultTaskTimeout(schedule string, from time.Time) time.Duration {
+	first, err := s.calculateNextRun(schedule, from)
+	if err != nil {
+		return time.Hour
+	}
+	second, err := s.calculateNextRun(schedule, first)
+	if err != nil || !second.After(first) {
+		return time.Hour
+	}
+	timeout := second.Sub(first) / 2
+	if timeout < 10*time.Second {
+		return 10 * time.Second
+	}
+	if timeout > time.Hour {
+		return time.Hour
+	}
+	return timeout
 }
 
 // IsRunning returns whether the scheduler is running.

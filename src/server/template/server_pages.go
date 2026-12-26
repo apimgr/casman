@@ -68,7 +68,7 @@ func operatorHTML(r *http.Request, name string) htmltemplate.HTML {
 	if configuredBody == "" {
 		return ""
 	}
-	key := "server.branding.content." + name
+	key := "branding.content." + name
 	if len(configuredBody) > maxPageContentBytes {
 		log.Printf("WARNING: ignoring oversized %s", key)
 		return ""
@@ -195,7 +195,7 @@ func ServerPageContentForRequest(r *http.Request, path, version, baseURL, apiBas
 				if len(pageContent) <= maxPageContentBytes {
 					data.ExtensionHTML = renderPageSectionBody(pageContent, "markdown", version)
 				} else {
-					log.Printf("WARNING: ignoring oversized server.pages.help.content")
+					log.Printf("WARNING: ignoring oversized page.help.content")
 				}
 			}
 		}

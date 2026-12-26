@@ -441,6 +441,12 @@ coverage before synchronizing the sitemap and user documentation.
   The wrapped full `make test` and Docker Go lint gates pass after these
   workflow and webhook test changes. GitLab hosted pipeline acceptance remains
   open.
+  On 2026-12-25, the wrapped full `make test` gate passes at 66.6% coverage,
+  including the `/server` 301 redirect regression. The eight-target debug and
+  release builds, repository-wide Go lint, strict MkDocs build, and complete
+  browser E2E suite pass; the browser suite includes the PART 16 review matrix
+  and PART 30 locale/accessibility checks. Hosted acceptance remains open for
+  providers without configured runners or credentials.
 - [ ] Finish verification of the AI.md contact and security-report flows.
   `/server/contact` now renders configured abuse, DMCA, privacy, and security
   forms with field descriptors, CAPTCHA/form tokens, validation, antispam,

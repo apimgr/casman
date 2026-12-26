@@ -392,7 +392,8 @@ reads and writes, health reports `status: degraded`,
 recovery full sync, requests receive `503` with `details.reason: database_sync`
 and `Retry-After: 5`; after the full sync, the database check returns to `ok`.
 
-Public information pages are available under `/server/about`, `/server/dpo`,
+`/server` permanently redirects to `/server/about`. Public information pages
+are available under `/server/about`, `/server/dpo`,
 `/server/help`, `/server/privacy`, `/server/terms`, `/server/security`,
 `/server/security/policy`, `/server/security/thanks`, and `/server/contact`.
 The privacy page's contact section links to the configured public DPO email,

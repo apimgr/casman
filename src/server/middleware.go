@@ -41,6 +41,7 @@ import (
 	serverlogging "github.com/apimgr/casman/src/server/logging"
 	"github.com/apimgr/casman/src/server/requestinfo"
 	servertemplate "github.com/apimgr/casman/src/server/template"
+	"github.com/apimgr/casman/src/ssl"
 	"github.com/apimgr/casman/src/swagger"
 	chiMiddleware "github.com/go-chi/chi/v5/middleware"
 )
@@ -117,7 +118,7 @@ func ServerTimingMiddleware(configProvider func() *config.Config, debugEnabled f
 	}
 }
 
-// IsAllowlisted reports whether the request IP matched server.security.allowlist.
+// IsAllowlisted reports whether the request IP matched security.allowlist.
 func IsAllowlisted(ctx context.Context) bool {
 	value, _ := ctx.Value(allowlistedContextKey{}).(bool)
 	return value
@@ -1009,6 +1010,10 @@ func SecurityHeadersMiddlewareWithReportURLBuilder(next http.Handler, apiVersion
 // SecurityHeadersMiddlewareWithConfigProvider applies the current web header
 // policy and resolves public report URLs through the configured origin policy.
 func SecurityHeadersMiddlewareWithConfigProvider(next http.Handler, apiVersion string, buildURL func(*http.Request, string) string, configProvider func() *config.Config) http.Handler {
+	return SecurityHeadersMiddlewareWithConfigProviderAndLearner(next, apiVersion, buildURL, configProvider, nil)
+}
+
+func SecurityHeadersMiddlewareWithConfigProviderAndLearner(next http.Handler, apiVersion string, buildURL func(*http.Request, string) string, configProvider func() *config.Config, learner *proxyOriginLearner) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		settings := defaultSecurityHeaderConfig()
 		var current *config.Config
@@ -1016,6 +1021,17 @@ func SecurityHeadersMiddlewareWithConfigProvider(next http.Handler, apiVersion s
 			current = configProvider()
 			if current != nil && current.Sources != nil {
 				settings = current.Web
+			}
+		}
+		if current != nil {
+			learner.observe(r, current.URLDetection)
+			learned := make([]string, 0, len(learner.origins())+2)
+			for _, host := range ssl.GetAllDomains(config.ProjectName, current.Server.Mode == "development" || current.Server.Mode == "debug") {
+				learned = append(learned, "https://"+host)
+			}
+			learned = append(learned, learner.origins()...)
+			if len(learned) > 0 {
+				settings.CSP.ConnectSrcExtra, settings.CSP.ConnectSrcOverride = appendCSPHosts(settings.CSP.ConnectSrcExtra, settings.CSP.ConnectSrcOverride, strings.Join(learned, " "))
 			}
 		}
 		if current != nil && requestinfo.TorCircuitID(r.Context()) == "" && !i2p.IsI2PRequest(r) {
@@ -1289,24 +1305,74 @@ func CORSMiddlewareWithConfig(next http.Handler, cfg *config.CORSConfig) http.Ha
 
 // CORSMiddlewareWithConfigProvider reads the current CORS policy per request.
 func CORSMiddlewareWithConfigProvider(next http.Handler, configProvider func() *config.CORSConfig) http.Handler {
+	return corsMiddleware(next, func(r *http.Request) (*config.CORSConfig, []string) {
+		if configProvider == nil {
+			return nil, nil
+		}
+		return configProvider(), nil
+	})
+}
+
+func CORSMiddlewareWithRuntimeConfigProvider(next http.Handler, configProvider func() *config.Config) http.Handler {
+	return CORSMiddlewareWithRuntimeConfigProviderAndLearner(next, configProvider, nil)
+}
+
+func CORSMiddlewareWithRuntimeConfigProviderAndLearner(next http.Handler, configProvider func() *config.Config, learner *proxyOriginLearner) http.Handler {
+	return CORSMiddlewareWithRuntimeConfigProviderAndRouteMethods(next, configProvider, learner, nil)
+}
+
+func CORSMiddlewareWithRuntimeConfigProviderAndRouteMethods(next http.Handler, configProvider func() *config.Config, learner *proxyOriginLearner, routeMethods func(*http.Request) []string) http.Handler {
+	return corsMiddlewareWithRouteMethods(next, func(r *http.Request) (*config.CORSConfig, []string) {
+		if configProvider == nil {
+			return nil, nil
+		}
+		cfg := configProvider()
+		if cfg == nil {
+			return nil, nil
+		}
+		return &cfg.Server.CORS, corsRuntimeOrigins(cfg, learner)
+	}, routeMethods)
+}
+
+func corsMiddleware(next http.Handler, configProvider func(*http.Request) (*config.CORSConfig, []string)) http.Handler {
+	return corsMiddlewareWithRouteMethods(next, configProvider, nil)
+}
+
+func corsMiddlewareWithRouteMethods(next http.Handler, configProvider func(*http.Request) (*config.CORSConfig, []string), routeMethods func(*http.Request) []string) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		origin := r.Header.Get("Origin")
+		if origin == "" && r.Method != http.MethodOptions {
+			next.ServeHTTP(w, r)
+			return
+		}
 		origins := []string{"*"}
 		allowCredentials := false
 		maxAge := 86400
 		var cfg *config.CORSConfig
+		var resolvedOrigins []string
 		if configProvider != nil {
-			cfg = configProvider()
+			cfg, resolvedOrigins = configProvider(r)
 		}
 		if cfg != nil {
-			if len(cfg.AllowedOrigins) > 0 {
+			if resolvedOrigins != nil {
+				origins = resolvedOrigins
+			} else if len(cfg.AllowedOrigins) > 0 {
 				origins = cfg.AllowedOrigins
 			}
-			allowCredentials = cfg.AllowCredentials
-			if cfg.MaxAge > 0 {
-				maxAge = cfg.MaxAge
+			allowCredentials = false
+		}
+		methods := []string{"GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"}
+		if routeMethods != nil {
+			methods = routeMethods(r)
+			if len(methods) == 0 {
+				if r.Method == http.MethodOptions {
+					w.WriteHeader(http.StatusNotFound)
+					return
+				}
+				next.ServeHTTP(w, r)
+				return
 			}
 		}
-		origin := r.Header.Get("Origin")
 		allowed, wildcard := false, false
 		allowListConfigured := false
 		for _, candidate := range origins {
@@ -1329,11 +1395,11 @@ func CORSMiddlewareWithConfigProvider(next http.Handler, configProvider func() *
 				w.Header().Set("Access-Control-Allow-Origin", "*")
 			} else {
 				w.Header().Set("Access-Control-Allow-Origin", origin)
-				if allowCredentials {
+				if allowCredentials || (cfg != nil && !wildcard) {
 					w.Header().Set("Access-Control-Allow-Credentials", "true")
 				}
 			}
-			w.Header().Set("Access-Control-Allow-Methods", "GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS")
+			w.Header().Set("Access-Control-Allow-Methods", strings.Join(methods, ", "))
 			w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Accept, X-Requested-With, Authorization, X-CSRF-Token, X-XSRF-Token, MCP-Protocol-Version, Mcp-Method, Mcp-Name")
 			w.Header().Set("Access-Control-Max-Age", strconv.Itoa(maxAge))
 		}
@@ -1346,6 +1412,45 @@ func CORSMiddlewareWithConfigProvider(next http.Handler, configProvider func() *
 
 		next.ServeHTTP(w, r)
 	})
+}
+
+func corsRuntimeOrigins(cfg *config.Config, learner *proxyOriginLearner) []string {
+	origins := make([]string, 0, len(cfg.Server.CORS.AllowedOrigins)+8)
+	usesFQDN := false
+	for _, candidate := range cfg.Server.CORS.AllowedOrigins {
+		switch strings.ToLower(strings.TrimSpace(candidate)) {
+		case "fqdn":
+			usesFQDN = true
+		case "remote":
+			continue
+		default:
+			origins = append(origins, candidate)
+		}
+	}
+	if len(cfg.Server.CORS.AllowedOrigins) == 1 && (strings.TrimSpace(cfg.Server.CORS.AllowedOrigins[0]) == "" || strings.TrimSpace(cfg.Server.CORS.AllowedOrigins[0]) == "*") {
+		return cfg.Server.CORS.AllowedOrigins
+	}
+	for _, host := range ssl.GetAllDomains(config.ProjectName, cfg.Server.Mode == "development" || cfg.Server.Mode == "debug") {
+		appendCORSHostOrigins(&origins, host)
+	}
+	if usesFQDN {
+		appendCORSHostOrigins(&origins, cfg.Server.FQDN)
+	}
+	origins = append(origins, learner.origins()...)
+	return origins
+}
+
+func appendCORSHostOrigins(origins *[]string, raw string) {
+	host := strings.TrimSpace(raw)
+	if host == "" || strings.ContainsAny(host, "/\\?#@ \t\r\n") {
+		return
+	}
+	if parsed, err := url.Parse("https://" + host); err == nil && parsed.Hostname() != "" && parsed.User == nil && parsed.Path == "" && parsed.RawQuery == "" && parsed.Fragment == "" {
+		host = strings.ToLower(strings.TrimSuffix(parsed.Host, "."))
+	} else {
+		return
+	}
+	*origins = append(*origins, "https://"+host)
 }
 
 // RecoveryMiddleware recovers from panics and returns 500.
@@ -1410,7 +1515,7 @@ func (rl *RateLimiter) observeAPIAbuse(tokenID, class string, now time.Time) (ti
 	if !ok || limit.limit < 1 || limit.window <= 0 {
 		return time.Time{}, false, 0
 	}
-	perMinute := (limit.limit*int(time.Minute) + int(limit.window) - 1) / int(time.Minute)
+	perMinute := (limit.limit*int(time.Minute) + int(limit.window) - 1) / int(limit.window)
 	if perMinute < 1 {
 		perMinute = 1
 	}
@@ -1456,18 +1561,20 @@ func NewRateLimiter() *RateLimiter {
 		counters: make(map[string]*rateLimitEntry),
 		limits: map[string]rateLimitConfig{
 			// Per AI.md PART 11 defaults
-			"login":          {limit: 5, window: 15 * time.Minute},
-			"password_reset": {limit: 3, window: time.Hour},
-			"api_auth":       {limit: 120, window: time.Minute},
-			"api_unauth":     {limit: 120, window: time.Minute},
-			"registration":   {limit: 5, window: time.Hour},
-			"upload":         {limit: 10, window: time.Hour},
-			"strict":         {limit: 10, window: 15 * time.Minute},
-			"read":           {limit: 120, window: time.Minute},
-			"write":          {limit: 10, window: time.Minute},
-			"health":         {limit: 120, window: time.Minute},
-			"auth_failures":  {limit: 5, window: 15 * time.Minute},
-			"global_burst":   {limit: 240, window: time.Minute},
+			"login":                {limit: 5, window: 15 * time.Minute},
+			"password_reset":       {limit: 3, window: time.Hour},
+			"api_auth":             {limit: 120, window: time.Minute},
+			"api_unauth":           {limit: 120, window: time.Minute},
+			"registration":         {limit: 5, window: time.Hour},
+			"upload":               {limit: 10, window: time.Hour},
+			"strict":               {limit: 10, window: 15 * time.Minute},
+			"read":                 {limit: 120, window: time.Minute},
+			"write":                {limit: 10, window: time.Minute},
+			"health":               {limit: 120, window: time.Minute},
+			"auth_failures":        {limit: 5, window: 15 * time.Minute},
+			"auth_failures_prefix": {limit: 20, window: 15 * time.Minute},
+			"auth_failures_global": {limit: 1000, window: 15 * time.Minute},
+			"global_burst":         {limit: 240, window: time.Minute},
 		},
 	}
 
@@ -2250,6 +2357,7 @@ func RateLimitMiddleware(rl *RateLimiter) func(http.Handler) http.Handler {
 			if rl.credentialID != nil && bearerTokenForRateLimit(r.Header.Get("Authorization")) != "" {
 				credentialID = rl.credentialID(r)
 			}
+			bearerToken := bearerTokenForRateLimit(r.Header.Get("Authorization"))
 			if credentialID != "" {
 				class := "write"
 				if r.URL.Path == "/healthz" || strings.HasSuffix(r.URL.Path, "/healthz") {
@@ -2278,6 +2386,21 @@ func RateLimitMiddleware(rl *RateLimiter) func(http.Handler) http.Handler {
 				logRateLimitHit(r, ip, rl, "auth_failures")
 				writeRateLimitError(w, r, http.StatusTooManyRequests, "RATE_LIMITED", "Too many requests", retryAfter)
 				return
+			}
+			if bearerToken != "" && credentialID == "" {
+				prefix := rateLimitTokenPrefix(bearerToken)
+				if locked, resetTime := rl.Exceeded("auth_failures_prefix", prefix); locked {
+					retryAfter := rateLimitRetryAfter(resetTime)
+					logRateLimitHit(r, ip, rl, "auth_failures_prefix")
+					writeRateLimitError(w, r, http.StatusTooManyRequests, "RATE_LIMITED", "Too many requests", retryAfter)
+					return
+				}
+				if locked, resetTime := rl.Exceeded("auth_failures_global", "global"); locked {
+					retryAfter := rateLimitRetryAfter(resetTime)
+					logRateLimitHit(r, ip, rl, "auth_failures_global")
+					writeRateLimitError(w, r, http.StatusTooManyRequests, "RATE_LIMITED", "Too many requests", retryAfter)
+					return
+				}
 			}
 			globalIdentifier := ip
 			if credentialID != "" {
@@ -2325,11 +2448,20 @@ func RateLimitMiddleware(rl *RateLimiter) func(http.Handler) http.Handler {
 
 			wrapped := chiMiddleware.NewWrapResponseWriter(w, r.ProtoMajor)
 			next.ServeHTTP(wrapped, r)
-			if bearerTokenForRateLimit(r.Header.Get("Authorization")) != "" && wrapped.Status() == http.StatusUnauthorized {
+			if bearerToken != "" && wrapped.Status() == http.StatusUnauthorized {
 				rl.Allow("auth_failures", ip)
+				rl.Allow("auth_failures_prefix", rateLimitTokenPrefix(bearerToken))
+				rl.Allow("auth_failures_global", "global")
 			}
 		})
 	}
+}
+
+func rateLimitTokenPrefix(token string) string {
+	if len(token) > 12 {
+		return token[:12]
+	}
+	return token
 }
 
 // BrowserReportsRateLimitMiddleware applies both configured shared sliding
@@ -2706,7 +2838,9 @@ func (c *CSRF) Middleware(next http.Handler) http.Handler {
 				writeRequestError(w, r, http.StatusInternalServerError, "INTERNAL_ERROR", "Internal Server Error")
 				return
 			}
-			c.setTokenCookie(w, r, token)
+			if r.Method != http.MethodHead {
+				c.setTokenCookie(w, r, token)
+			}
 		}
 
 		// Store token in context for templates

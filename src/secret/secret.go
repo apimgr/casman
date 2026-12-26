@@ -67,10 +67,10 @@ func LoadOrCreateWithOperator(configDir string) (*Vault, string, []string, error
 		serverValues = map[string]any{}
 		secrets["server"] = serverValues
 	}
-	securityValues, _ := serverValues["security"].(map[string]any)
+	securityValues, _ := secrets["security"].(map[string]any)
 	if securityValues == nil {
 		securityValues = map[string]any{}
-		serverValues["security"] = securityValues
+		secrets["security"] = securityValues
 	}
 	changed := false
 	var generated []string
@@ -89,7 +89,7 @@ func LoadOrCreateWithOperator(configDir string) (*Vault, string, []string, error
 				return nil, "", nil, fmt.Errorf("generating encryption key: %w", err)
 			}
 			keyHex = hex.EncodeToString(key)
-			generated = append(generated, "server.security.encryption_key")
+			generated = append(generated, "security.encryption_key")
 		}
 		securityValues["encryption_key"] = keyHex
 		securityValues["encryption_key_version"] = 1
@@ -237,37 +237,61 @@ func LoadOrCreateMetricsTokens(configDir string) (map[string]string, []string, e
 			return nil, nil, fmt.Errorf("parsing secrets file: %w", err)
 		}
 	}
-	serverValues, _ := secrets["server"].(map[string]any)
-	if serverValues == nil {
-		serverValues = map[string]any{}
-		secrets["server"] = serverValues
-	}
-	metricsValues, _ := serverValues["metrics"].(map[string]any)
+	metricsValues, _ := secrets["metrics"].(map[string]any)
 	if metricsValues == nil {
 		metricsValues = map[string]any{}
-		serverValues["metrics"] = metricsValues
+		secrets["metrics"] = metricsValues
 	}
-	authValues, _ := metricsValues["auth"].(map[string]any)
-	if authValues == nil {
-		authValues = map[string]any{}
-		metricsValues["auth"] = authValues
+	prometheus, _ := metricsValues["prometheus"].(map[string]any)
+	if prometheus == nil {
+		prometheus = map[string]any{}
+		metricsValues["prometheus"] = prometheus
 	}
-	tokens, _ := authValues["tokens"].(map[string]any)
+	grafana, _ := metricsValues["grafana"].(map[string]any)
+	if grafana == nil {
+		grafana = map[string]any{}
+		metricsValues["grafana"] = grafana
+	}
+	loki, _ := metricsValues["loki"].(map[string]any)
+	if loki == nil {
+		loki = map[string]any{}
+		metricsValues["loki"] = loki
+	}
+	tokens, _ := loki["token"].(map[string]any)
 	if tokens == nil {
 		tokens = map[string]any{}
-		authValues["tokens"] = tokens
+		loki["token"] = tokens
 	}
 	values := make(map[string]string, 3)
 	var generated []string
 	for _, service := range []string{"prometheus", "grafana", "loki"} {
-		value, _ := tokens[service].(string)
+		var value string
+		switch service {
+		case "prometheus":
+			value, _ = prometheus["token"].(string)
+		case "grafana":
+			value, _ = grafana["token"].(string)
+		case "loki":
+			value, _ = tokens["pull"].(string)
+		}
 		if value == "" {
 			value, err = newServiceToken()
 			if err != nil {
 				return nil, nil, fmt.Errorf("generating %s metrics token: %w", service, err)
 			}
-			tokens[service] = value
-			generated = append(generated, "server.metrics.auth.tokens."+service)
+			switch service {
+			case "prometheus":
+				prometheus["token"] = value
+			case "grafana":
+				grafana["token"] = value
+			case "loki":
+				tokens["pull"] = value
+			}
+			key := "metrics." + service + ".token"
+			if service == "loki" {
+				key = "metrics.loki.token.pull"
+			}
+			generated = append(generated, key)
 		}
 		values[service] = value
 	}
@@ -403,8 +427,7 @@ func ReadEncryptionKey(configDir string) ([]byte, error) {
 	if err := yaml.Unmarshal(data, &secrets); err != nil {
 		return nil, err
 	}
-	serverValues, _ := secrets["server"].(map[string]any)
-	securityValues, _ := serverValues["security"].(map[string]any)
+	securityValues, _ := secrets["security"].(map[string]any)
 	encoded, _ := securityValues["encryption_key"].(string)
 	key, err := hex.DecodeString(encoded)
 	if err != nil || len(key) != keyLen {
@@ -423,8 +446,7 @@ func ReadStagedEncryptionKey(configDir string) ([]byte, error) {
 	if err := yaml.Unmarshal(data, &secrets); err != nil {
 		return nil, err
 	}
-	serverValues, _ := secrets["server"].(map[string]any)
-	securityValues, _ := serverValues["security"].(map[string]any)
+	securityValues, _ := secrets["security"].(map[string]any)
 	encoded, _ := securityValues["encryption_key"].(string)
 	key, err := hex.DecodeString(encoded)
 	if err != nil || len(key) != keyLen {
@@ -510,8 +532,7 @@ func StageEncryptionKey(configDir string) ([]byte, error) {
 	if secrets == nil {
 		secrets = make(map[string]any)
 	}
-	serverValues := nestedValues(secrets, "server")
-	securityValues := nestedValues(serverValues, "security")
+	securityValues := nestedValues(secrets, "security")
 	currentHex, _ := securityValues["encryption_key"].(string)
 	current, err := hex.DecodeString(currentHex)
 	if err != nil || len(current) != keyLen {
@@ -534,7 +555,7 @@ func StageEncryptionKey(configDir string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	if sslValues, ok := serverValues["ssl"].(map[string]any); ok {
+	if sslValues, ok := secrets["ssl"].(map[string]any); ok {
 		if letsencryptValues, ok := sslValues["letsencrypt"].(map[string]any); ok {
 			if credentials, ok := letsencryptValues["dns_credentials"].(map[string]any); ok {
 				for name, raw := range credentials {
@@ -604,8 +625,7 @@ func ProtectDNSCredentials(configDir string, vault *Vault, values map[string]str
 			return nil, fmt.Errorf("parsing secrets file: %w", err)
 		}
 	}
-	serverValues := nestedValues(secrets, "server")
-	sslValues := nestedValues(serverValues, "ssl")
+	sslValues := nestedValues(secrets, "ssl")
 	letsencryptValues := nestedValues(sslValues, "letsencrypt")
 	stored := nestedValues(letsencryptValues, "dns_credentials")
 	plain := make(map[string]string, len(values))

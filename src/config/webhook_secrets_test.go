@@ -64,9 +64,9 @@ func TestEnsureWebhookSecretsPreservesOperatorProvidedSecret(t *testing.T) {
 
 func TestContactRecipientAndWebhookSettingsAreHotReloadable(t *testing.T) {
 	for _, key := range []string{
-		"server.contact.admin.email",
-		"server.contact.security.webhooks_generic",
-		"server.contact.security.webhooks_generic_secret",
+		"contact.admin.email",
+		"contact.security.webhooks_generic",
+		"contact.security.webhooks_generic_secret",
 	} {
 		if got := configChangeClass(key); got != "hot" {
 			t.Errorf("configChangeClass(%q) = %q, want hot", key, got)

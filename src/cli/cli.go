@@ -334,7 +334,7 @@ func runStartup(binaryName string, cfg *CLIConfig, metadata BuildMetadata, servi
 					}
 					appConfig.RuntimeOverrides["server.port.generated"] = true
 				}
-				if appConfig.Sources["server.logs.level"] == "" {
+				if appConfig.Sources["log.level"] == "" {
 					if appConfig.Server.Mode == "development" || appConfig.Server.Mode == "debug" {
 						appConfig.Server.Logs.Level = "debug"
 					} else {
@@ -551,7 +551,7 @@ func resolveOutputLanguage(flagLanguage string, cfg *config.Config) string {
 	if strings.TrimSpace(flagLanguage) != "" {
 		return i18n.NormalizeLanguage(flagLanguage)
 	}
-	if cfg != nil && cfg.Sources["server.i18n.default_language"] != "" {
+	if cfg != nil && cfg.Sources["i18n.default_language"] != "" {
 		return i18n.NormalizeLanguage(cfg.Server.I18N.DefaultLanguage)
 	}
 	for _, name := range []string{"LC_ALL", "LANG"} {
@@ -668,13 +668,6 @@ func BuildConfig(cliCfg *CLIConfig, metadata BuildMetadata) (*config.Config, err
 		debugEnabled = true
 	}
 	cfg.RuntimeOverrides["debug.enabled"] = debugEnabled
-	if cliCfg.I2P != nil {
-		if cfg.Server.I2P == nil {
-			cfg.Server.I2P = &config.I2PConfig{}
-		}
-		cfg.Server.I2P.Enabled = *cliCfg.I2P
-		cfg.RuntimeOverrides["server.i2p.enabled"] = *cliCfg.I2P
-	}
 	cfg.Build = config.BuildInfo{Version: metadata.Version, CommitID: metadata.CommitID, BuildDate: metadata.BuildDate, BuildEpoch: metadata.BuildEpoch, OfficialSite: metadata.OfficialSite}
 	return cfg, nil
 }
@@ -790,7 +783,6 @@ type CLIConfig struct {
 	DaemonSet bool
 	Debug     bool
 	DebugSet  bool
-	I2P       *bool
 
 	// Subcommand arguments
 	ServiceCmd      string
@@ -820,7 +812,6 @@ func parseFlagArgs(binaryName string, args []string) (*CLIConfig, actionType) {
 
 	var help, shortHelp, version, shortVersion, status bool
 	var shellCommand, serviceCommand, maintenanceCommand, updateCommand string
-	var i2pEnabled bool
 	flags.BoolVar(&help, "help", false, "Show help")
 	flags.BoolVar(&shortHelp, "h", false, "Show help")
 	flags.BoolVar(&version, "version", false, "Show version")
@@ -844,7 +835,6 @@ func parseFlagArgs(binaryName string, args []string) (*CLIConfig, actionType) {
 	flags.StringVar(&cfg.Color, "color", "auto", "Color output: auto, yes, or no")
 	flags.BoolVar(&cfg.Daemon, "daemon", false, "Run as a background daemon")
 	flags.BoolVar(&cfg.Debug, "debug", false, "Enable diagnostics")
-	flags.BoolVar(&i2pEnabled, "i2p", false, "Enable the I2P eepsite")
 
 	if err := flags.Parse(args); err != nil {
 		fmt.Fprint(os.Stderr, i18n.TranslateFormat(language, "cli.errors.flag_parse", map[string]string{"error": err.Error(), "binary": binaryName}))
@@ -855,9 +845,6 @@ func parseFlagArgs(binaryName string, args []string) (*CLIConfig, actionType) {
 	cfg.DaemonSet = visited["daemon"]
 	cfg.DebugSet = visited["debug"]
 	cfg.ColorSet = visited["color"]
-	if visited["i2p"] {
-		cfg.I2P = &i2pEnabled
-	}
 	if help || shortHelp {
 		return cfg, actionHelp
 	}
@@ -1009,7 +996,7 @@ func normalizeOptionalBooleanArgs(args []string) []string {
 	normalized := make([]string, 0, len(args))
 	for index := 0; index < len(args); index++ {
 		arg := args[index]
-		if (arg == "--daemon" || arg == "--debug" || arg == "--i2p") && index+1 < len(args) {
+		if (arg == "--daemon" || arg == "--debug") && index+1 < len(args) {
 			value := strings.ToLower(args[index+1])
 			if value == "true" || value == "false" {
 				normalized = append(normalized, arg+"="+value)
@@ -1437,7 +1424,7 @@ _%s_completions() {
     prev="${COMP_WORDS[COMP_CWORD-1]}"
 
     # Main options
-    opts="--help --version --status --shell --mode --config --data --cache --log --backup --pid --address --port --daemon --debug --lang --i2p --service --maintenance --update"
+    opts="--help --version --status --shell --mode --config --data --cache --log --backup --pid --address --port --daemon --debug --lang --service --maintenance --update"
 
     case "${prev}" in
         --mode)
@@ -1517,7 +1504,6 @@ __%s() {
         '--daemon[__ZSH_DESC_DAEMON__]'
         '--debug[__ZSH_DESC_DEBUG__]'
 		'--lang[__ZSH_DESC_LANG__]:language:(__SUPPORTED_LANGUAGES__)'
-        '--i2p[__ZSH_DESC_I2P__]:enabled:(true false)'
         '--service[__ZSH_DESC_SERVICE__]:command:(start stop restart reload --install --uninstall --disable --help)'
         '--maintenance[__ZSH_DESC_MAINTENANCE__]:command:(backup restore mode setup pgp security secret email token data compliance --help)'
         '--update[__ZSH_DESC_UPDATE__]:command:(check yes branch rollback --help)'
@@ -1562,11 +1548,10 @@ complete -c %s -l port -d '__FISH_DESC_PORT__'
 complete -c %s -l daemon -d '__FISH_DESC_DAEMON__'
 complete -c %s -l debug -d '__FISH_DESC_DEBUG__'
 complete -c %s -l lang -d '__FISH_DESC_LANG__' -xa '__SUPPORTED_LANGUAGES__'
-complete -c %s -l i2p -d '__FISH_DESC_I2P__' -x -a 'true false'
 complete -c %s -l service -d '__FISH_DESC_SERVICE__' -xa 'start stop restart reload --install --uninstall --disable --help'
 complete -c %s -l maintenance -d '__FISH_DESC_MAINTENANCE__' -xa 'backup restore mode setup pgp security secret email token data compliance --help'
 complete -c %s -l update -d '__FISH_DESC_UPDATE__' -xa 'check yes branch rollback --help'
-`, binaryName, binaryName, binaryName, binaryName, binaryName, binaryName, binaryName, binaryName, binaryName, binaryName, binaryName, binaryName, binaryName, binaryName, binaryName, binaryName, binaryName, binaryName, binaryName, binaryName, binaryName, binaryName, binaryName)
+`, binaryName, binaryName, binaryName, binaryName, binaryName, binaryName, binaryName, binaryName, binaryName, binaryName, binaryName, binaryName, binaryName, binaryName, binaryName, binaryName, binaryName, binaryName, binaryName, binaryName, binaryName, binaryName)
 	output = strings.ReplaceAll(output, "__SUPPORTED_LANGUAGES__", cliLanguageCodes(" ", ""))
 	for flag, description := range fishCompletionDescriptions(language) {
 		output = strings.ReplaceAll(output, "__FISH_DESC_"+strings.ToUpper(flag)+"__", fishSingleQuote(description))
@@ -1575,7 +1560,7 @@ complete -c %s -l update -d '__FISH_DESC_UPDATE__' -xa 'check yes branch rollbac
 }
 
 func fishCompletionDescriptions(language string) map[string]string {
-	flags := []string{"help", "version", "status", "shell", "mode", "config", "data", "cache", "log", "backup", "pid", "address", "port", "daemon", "debug", "lang", "i2p", "service", "maintenance", "update"}
+	flags := []string{"help", "version", "status", "shell", "mode", "config", "data", "cache", "log", "backup", "pid", "address", "port", "daemon", "debug", "lang", "service", "maintenance", "update"}
 	descriptionPattern := regexp.MustCompile(`\s{2,}(\S.*)$`)
 	help := i18n.TranslateFormat(language, "cli.server_help", map[string]string{"binary": "casman", "version": Version})
 	descriptions := make(map[string]string, len(flags))
@@ -1641,7 +1626,6 @@ Register-ArgumentCompleter -Native -CommandName %s -ScriptBlock {
         @{Name='--daemon'; Description='__PWSH_DESC_DAEMON__'}
         @{Name='--debug'; Description='__PWSH_DESC_DEBUG__'}
         @{Name='--lang'; Description='__PWSH_DESC_LANG__'}
-        @{Name='--i2p'; Description='__PWSH_DESC_I2P__'}
         @{Name='--service'; Description='__PWSH_DESC_SERVICE__'}
         @{Name='--maintenance'; Description='__PWSH_DESC_MAINTENANCE__'}
         @{Name='--update'; Description='__PWSH_DESC_UPDATE__'}
@@ -3069,7 +3053,7 @@ func setServerUpdateBranch(configDir, branch string) (string, error) {
 	oldBranch := "stable"
 	if branchNode.Value != "" {
 		if err := branchNode.Decode(&oldBranch); err != nil {
-			return "", fmt.Errorf("invalid existing server.update.branch value")
+			return "", fmt.Errorf("invalid existing update.branch value")
 		}
 	}
 	branchNode.Kind, branchNode.Tag, branchNode.Value = yaml.ScalarNode, "!!str", branch
@@ -3505,6 +3489,7 @@ func maintenanceDatabaseEmpty(path, driver, language string) (empty bool, retErr
 
 func loadBackupManager(appCfg *config.Config, language string) (*backup.Manager, error) {
 	backupCfg := backup.DefaultConfig()
+	backupCfg.CacheDir = appCfg.Paths.CacheDir
 	backupCfg.Compliance = appCfg.Server.Compliance.Enabled()
 	backupCfg.DiskThreshold = float64(appCfg.Server.Maintenance.Cleanup.DiskThreshold)
 	backupCfg.Restore = backup.RestoreLimitsFromConfig(appCfg.Server.Restore)

@@ -419,21 +419,24 @@ func flattenConfig(values map[string]interface{}) map[string]interface{} {
 }
 
 func configChangeClass(key string) string {
-	if key == "server.port" || key == "server.address" || key == "server.daemonize" || key == "server.pid" || key == "server.healthz.root.enabled" || strings.HasPrefix(key, "db.") || strings.HasPrefix(key, "server.ssl.") && !strings.HasPrefix(key, "server.ssl.letsencrypt.") {
+	if key == "server.port" || key == "server.address" || key == "server.daemonize" || key == "server.pid" || key == "server.mode" || key == "healthz.root.enabled" || strings.HasPrefix(key, "db.") || strings.HasPrefix(key, "ssl.") && !strings.HasPrefix(key, "ssl.letsencrypt.") {
 		return "restart"
 	}
-	if strings.HasPrefix(key, "limit.") || strings.HasPrefix(key, "server.tor.") || strings.HasPrefix(key, "server.i2p.") {
+	if key == "config.dir" || key == "data.dir" || key == "cache.dir" || key == "log.dir" || key == "backup.dir" || key == "log.audit.group" || key == "log.audit.file" {
+		return "restart"
+	}
+	if strings.HasPrefix(key, "tor.") || strings.HasPrefix(key, "i2p.") || key == "limit.max_active_requests" || key == "limit.max_body_size" || key == "limit.read_timeout" || key == "limit.write_timeout" || key == "limit.idle_timeout" {
 		return "graceful"
 	}
-	if key == "server.baseurl" || key == "server.logs.level" || strings.HasPrefix(key, "server.ssl.letsencrypt.") {
+	if key == "server.baseurl" || key == "log.level" || strings.HasPrefix(key, "ssl.letsencrypt.") {
 		return "hot"
 	}
-	for _, prefix := range []string{"server.rate_limit.", "server.cors.", "server.csrf.", "server.security.allowlist", "server.security.blocked_ips", "server.security.abuse_detection.", "server.branding.", "server.contact.", "server.seo.", "server.i18n.", "server.notifications.", "web."} {
+	for _, prefix := range []string{"limit.", "web.cors", "web.csrf.", "security.", "branding.", "contact.", "seo.", "i18n.", "notify.", "proxy.", "web."} {
 		if strings.HasPrefix(key, prefix) {
 			return "hot"
 		}
 	}
-	if strings.HasPrefix(key, "server.logs.") {
+	if strings.HasPrefix(key, "log.") {
 		return "graceful"
 	}
 	return "unclassified"

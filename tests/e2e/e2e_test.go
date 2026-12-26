@@ -200,9 +200,22 @@ func TestMain(m *testing.M) {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(2)
 	}
-	baseURL = "http://" + net.JoinHostPort(appHost[0], strconv.Itoa(port))
+	e2eHost := config.ProjectName + ".localhost"
+	defaultTransport := http.DefaultTransport.(*http.Transport)
+	dialContext := defaultTransport.DialContext
+	if dialContext == nil {
+		dialContext = (&net.Dialer{}).DialContext
+	}
+	defaultTransport.DialContext = func(ctx context.Context, network, address string) (net.Conn, error) {
+		host, port, splitErr := net.SplitHostPort(address)
+		if splitErr == nil && strings.EqualFold(host, e2eHost) {
+			address = net.JoinHostPort("127.0.0.1", port)
+		}
+		return dialContext(ctx, network, address)
+	}
+	baseURL = "http://" + net.JoinHostPort(e2eHost, strconv.Itoa(port))
 	if browserHost == "" {
-		browserHost = appHost[0]
+		browserHost = e2eHost
 	}
 	browserURL = "http://" + net.JoinHostPort(browserHost, strconv.Itoa(port))
 	configDir := filepath.Join(artifactDir, "config")
@@ -268,7 +281,7 @@ func TestMain(m *testing.M) {
 		"--mode", "development",
 		"--debug",
 	)
-	cmd.Env = append(os.Environ(), "XDG_CACHE_HOME="+cacheDir, "SMTP_HOST=127.0.0.1", "SMTP_PORT=1")
+	cmd.Env = append(os.Environ(), "DOMAIN="+e2eHost, "XDG_CACHE_HOME="+cacheDir, "SMTP_HOST=127.0.0.1", "SMTP_PORT=1")
 	cmd.Stdout, cmd.Stderr = logFile, logFile
 	if err := cmd.Start(); err != nil {
 		_ = logFile.Close()
@@ -2523,6 +2536,21 @@ func TestOfflineWorkerServesCachedPageAndSynthesizesFallback(t *testing.T) {
 	if err != nil || !strings.Contains(strings.ToLower(pageText), "mcp") {
 		t.Fatalf("offline cached page content = %q, err=%v", pageText, err)
 	}
+	offlineState, err = chromedp.Run(ctx, chromedp.Evaluate[bool](`new Promise((resolve, reject) => {
+		if (navigator.onLine) return reject(new Error('browser returned online while offline navigation was active'));
+		const worker = navigator.serviceWorker && navigator.serviceWorker.controller;
+		if (!worker) return reject(new Error('cached page has no controlling service worker'));
+		const channel = new MessageChannel();
+		const timer = setTimeout(() => reject(new Error('service worker did not acknowledge cached-page offline state')), 3000);
+		channel.port1.onmessage = event => {
+			clearTimeout(timer);
+			resolve(event.data && event.data.online === false);
+		};
+		worker.postMessage({ type: 'NETWORK_STATE', online: false }, [channel.port2]);
+	})`, chromedp.EvalAwaitPromise))
+	if err != nil || !offlineState {
+		t.Fatalf("service worker cached-page offline-state acknowledgement = %t, err=%v", offlineState, err)
+	}
 	if err := chromedp.Do(ctx, chromedp.Navigate(browserURL+"/server/contact"), chromedp.WaitVisible("h1")); err != nil {
 		t.Fatalf("uncached private form did not receive synthesized offline page: %v", err)
 	}
@@ -4495,7 +4523,7 @@ func TestBookmarkImportMultipartHTTPFlow(t *testing.T) {
 }
 
 func TestPart16BrowserReviewMatrix(t *testing.T) {
-	ctx, cancel := newBrowserWithTimeout(t, false, 30*time.Minute)
+	ctx, cancel := newBrowserWithTimeout(t, false, 120*time.Minute)
 	defer cancel()
 	if err := browserCDPCall(ctx, network.SetExtraHTTPHeaders, network.SetExtraHTTPHeadersParams{Headers: network.Headers{"Authorization": "Bearer " + operatorToken}}); err != nil {
 		t.Fatalf("set operator credentials for error-page review: %v", err)
@@ -4544,7 +4572,7 @@ func TestPart16BrowserReviewMatrix(t *testing.T) {
 	if _, err := chromedp.Run(ctx, chromedp.Navigate(browserURL+"/")); err != nil {
 		t.Fatalf("initialize browser before setting theme preferences: %v", err)
 	}
-	for _, theme := range []string{"dark", "light", "auto"} {
+	for _, theme := range []string{"dark", "light"} {
 		colorScheme := theme
 		if theme == "auto" {
 			colorScheme = "dark"

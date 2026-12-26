@@ -49,6 +49,7 @@ type sourceState struct {
 	lastUpdated time.Time
 	lastAttempt time.Time
 	lastError   string
+	goneWarnDay string
 	entries     Entries
 	loaded      bool
 }
@@ -222,6 +223,14 @@ func (m *Manager) updateOne(ctx context.Context, id string, force bool) error {
 	data, err := m.fetch(ctx, source.URL)
 	if err != nil {
 		reason := "download_failed"
+		var statusErr *urlutil.HTTPStatusError
+		if errors.As(err, &statusErr) {
+			reason = fmt.Sprintf("http_%d", statusErr.StatusCode)
+			if statusErr.StatusCode == http.StatusNotFound || statusErr.StatusCode == http.StatusGone {
+				m.markSourceGone(id, statusErr.StatusCode, source.URL, now)
+				return err
+			}
+		}
 		if strings.Contains(err.Error(), "exceeds transfer limit") || strings.Contains(err.Error(), "exceeds expanded limit") {
 			reason = "too_large"
 		}
@@ -264,6 +273,23 @@ func (m *Manager) updateOne(ctx context.Context, id string, force bool) error {
 	m.mu.Unlock()
 	log.Printf("INFO: blocklist updated source=%s rules=%d skipped=%d", id, len(entries.IPs)+len(entries.Domains), entries.Skipped)
 	return nil
+}
+
+func (m *Manager) markSourceGone(id string, statusCode int, sourceURL string, now time.Time) {
+	day := now.UTC().Format("2006-01-02")
+	m.mu.Lock()
+	state := m.sources[id]
+	shouldLog := state != nil && state.goneWarnDay != day
+	if state != nil {
+		state.lastError = fmt.Sprintf("http_%d", statusCode)
+		if shouldLog {
+			state.goneWarnDay = day
+		}
+	}
+	m.mu.Unlock()
+	if shouldLog {
+		log.Printf("WARN: Data source %s is gone: HTTP %d for %s", id, statusCode, sourceURL)
+	}
 }
 
 func (m *Manager) loadSources() {

@@ -74,6 +74,24 @@ func TestResolveFQDN_SkipsLocalhostDomainAndContinues(t *testing.T) {
 	}
 }
 
+func TestResolveFQDNNormalizesHostnameCandidates(t *testing.T) {
+	for _, test := range []struct {
+		name      string
+		hostname  string
+		envHost   string
+		want      string
+	}{
+		{name: "system hostname", hostname: "HTTPS://MyApp.com:8443/path", want: "myapp.com"},
+		{name: "environment hostname", envHost: "https://MyApp.com:8443/path", want: "myapp.com"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			if got := resolveFQDN("", test.hostname, test.envHost, "", "", false, "casman"); got != test.want {
+				t.Fatalf("resolveFQDN() = %q, want %q", got, test.want)
+			}
+		})
+	}
+}
+
 func TestIsValidHostByMode(t *testing.T) {
 	for _, test := range []struct {
 		host string
@@ -90,6 +108,13 @@ func TestIsValidHostByMode(t *testing.T) {
 		{"myhost", true, false},
 		{"co.uk", false, false},
 		{"hidden.onion", true, true},
+		{"casman", true, true},
+		{"api.example.com ", false, false},
+		{" https://api.example.com", false, false},
+		{"api.example.com:443", false, false},
+		{"api.example.com/path", false, false},
+		{"api.example.com?x=1", false, false},
+		{"user@api.example.com", false, false},
 	} {
 		if got := IsValidHost(test.host, test.dev, "casman"); got != test.want {
 			t.Errorf("IsValidHost(%q, %v) = %v, want %v", test.host, test.dev, got, test.want)
@@ -97,6 +122,9 @@ func TestIsValidHostByMode(t *testing.T) {
 	}
 	if IsValidEnvironmentHost("hidden.onion", true, "casman") {
 		t.Fatal("environment host accepted an app-managed overlay name")
+	}
+	if !IsValidEnvironmentHost("https://api.example.com:8443/path", false, "casman") {
+		t.Fatal("environment host was not normalized before validation")
 	}
 }
 
@@ -120,13 +148,19 @@ func TestGetAllDomainsValidatesEnvironmentHostsByMode(t *testing.T) {
 
 func TestIsValidSSLHost(t *testing.T) {
 	for host, want := range map[string]bool{
-		"api.example.com": true,
-		"localhost":       false,
-		"hidden.onion":    false,
-		"hidden.i2p":      false,
-		"service.exit":    false,
-		"app.test":        false,
-		"192.0.2.1":       false,
+		"api.example.com":         true,
+		"localhost":               false,
+		"hidden.onion":            false,
+		"hidden.i2p":              false,
+		"service.exit":            false,
+		"app.test":                false,
+		"192.0.2.1":               false,
+		" api.example.com":        false,
+		"api.example.com ":        false,
+		"https://api.example.com": false,
+		"api.example.com:443":     false,
+		"api.example.com/path":    false,
+		"user@api.example.com":    false,
 	} {
 		if got := IsValidSSLHost(host); got != want {
 			t.Errorf("IsValidSSLHost(%q) = %v, want %v", host, got, want)

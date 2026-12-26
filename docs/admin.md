@@ -8,7 +8,8 @@ command-line flags override the corresponding settings.
 Versioned API examples use the default `/api/v1` prefix; `server.api_version`
 in `server.yml` controls the canonical versioned routes.
 
-Public information pages are available at `/server/about`, `/server/dpo`,
+`/server` permanently redirects to `/server/about`. Public information pages
+are available at `/server/about`, `/server/dpo`,
 `/server/help`, `/server/help/mcp`, `/server/privacy`, `/server/terms`,
 `/server/security`, `/server/security/policy`, `/server/security/thanks`, and
 `/server/contact`.

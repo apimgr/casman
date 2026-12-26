@@ -13,6 +13,17 @@ import (
 	"time"
 )
 
+// HTTPStatusError preserves the status and source URL from a remote-file
+// response so callers can distinguish retired sources from transient failures.
+type HTTPStatusError struct {
+	URL        string
+	StatusCode int
+}
+
+func (e *HTTPStatusError) Error() string {
+	return fmt.Sprintf("remote file %s returned HTTP %d", e.URL, e.StatusCode)
+}
+
 func FetchRemoteFile(ctx context.Context, rawURL string, maxTransferred, maxExpanded int64, timeout time.Duration) ([]byte, error) {
 	return fetchRemoteFile(ctx, rawURL, maxTransferred, maxExpanded, timeout, nil, net.DefaultResolver, (&net.Dialer{Timeout: 10 * time.Second, KeepAlive: 30 * time.Second}).DialContext, nil)
 }
@@ -99,7 +110,7 @@ func fetchRemoteFile(ctx context.Context, rawURL string, maxTransferred, maxExpa
 	}
 	defer func() { _ = response.Body.Close() }()
 	if response.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("remote file returned status %d", response.StatusCode)
+		return nil, &HTTPStatusError{URL: parsed.String(), StatusCode: response.StatusCode}
 	}
 	if response.ContentLength > maxTransferred {
 		return nil, fmt.Errorf("remote file exceeds transfer limit")

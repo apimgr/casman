@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"runtime"
 	"sort"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -15,8 +16,9 @@ import (
 	"github.com/go-chi/chi/v5"
 )
 
-var routePathCell = regexp.MustCompile("^`(/[^`]+)`$")
-var routeMethodCell = regexp.MustCompile(`^(GET|HEAD|POST|PUT|PATCH|DELETE|OPTIONS)([/,](GET|HEAD|POST|PUT|PATCH|DELETE|OPTIONS))*$`)
+var routePathCell = regexp.MustCompile("^`(/[^`\\s|]*)`$")
+var routeMethodCell = regexp.MustCompile(`^(GET|POST|PUT|PATCH|DELETE)([/,]\s*(GET|POST|PUT|PATCH|DELETE))*$`)
+var protocolMethodCell = regexp.MustCompile(`^[A-Z]+([/,][A-Z]+)*$`)
 var wellKnownPathCell = regexp.MustCompile("`(/\\.well-known/[^`]+)`")
 var wellKnownMethodPath = regexp.MustCompile("\\b(GET|HEAD|POST|PUT|PATCH|DELETE|OPTIONS) (/\\.well-known/[^\\s`;,]+)")
 
@@ -41,7 +43,7 @@ func TestTemplateAndProjectRouteInventoriesMatchLiveServer(t *testing.T) {
 	projectAPIRoutes, hasAPIInventory := parseIDEARouteSection(string(idea), "API routes", "v1")
 	projectPageRoutes, hasPageInventory := parseIDEARouteSection(string(idea), "Page routes", "v1")
 	if len(templateRoutes.invalid) > 0 || len(projectAPIRoutes.invalid) > 0 || len(projectPageRoutes.invalid) > 0 {
-		t.Fatalf("invalid route inventory prefix rows: AI.md=%v IDEA.md API=%v IDEA.md pages=%v", templateRoutes.invalid, projectAPIRoutes.invalid, projectPageRoutes.invalid)
+		t.Fatalf("invalid route inventory rows: AI.md=%v IDEA.md API=%v IDEA.md pages=%v", templateRoutes.invalid, projectAPIRoutes.invalid, projectPageRoutes.invalid)
 	}
 	if !hasAPIInventory {
 		t.Fatal("IDEA.md is missing the required ### API routes inventory")
@@ -64,7 +66,7 @@ func TestTemplateAndProjectRouteInventoriesMatchLiveServer(t *testing.T) {
 
 	expected := mergeRouteInventories(templateRoutes.methods, projectAPIRoutes.methods, projectPageRoutes.methods, wellKnownRoutes.methods)
 	assertRouteSetsContain(t, "router", expected, inventoryRouterRoutes(mounted))
-	assertPrefixesRegistered(t, templateRoutes.prefixes, mounted)
+	assertPrefixesRegistered(t, templateRoutes.prefixes, expected, mounted)
 	for _, hub := range []string{"/server/help", "/server/preferences"} {
 		for _, page := range servertemplate.RegisteredHubPages(hub, "en", server.cfg) {
 			if _, registered := mounted[routeKey(http.MethodGet, page.Path)]; !registered {
@@ -124,7 +126,7 @@ func projectRootForTest(t *testing.T) string {
 func parseTemplateRouteInventory(markdown, apiVersion string) routeInventory {
 	var inventory routeInventory
 	inventory.methods = make(map[string]struct{})
-	parseMarkdownRouteTables(markdown, func(path string, methods []string, description string, optional bool) {
+	parseMarkdownRouteTables(markdown, "AI.md", 0, false, &inventory.invalid, func(path string, methods []string, description string, optional bool) {
 		if len(methods) == 1 && methods[0] == "ALL" && !strings.HasSuffix(path, "/*") {
 			inventory.invalid = append(inventory.invalid, "ALL method on non-prefix path "+path)
 			return
@@ -148,6 +150,15 @@ func parseTemplateRouteInventory(markdown, apiVersion string) routeInventory {
 			}
 		}
 	})
+	if strings.Contains(markdown, "/api/{api_version}/server/metrics[/{service}]") {
+		for _, service := range []string{"", "prometheus", "grafana", "loki"} {
+			path := "/api/" + apiVersion + "/server/metrics"
+			if service != "" {
+				path += "/" + service
+			}
+			inventory.methods[routeKey(http.MethodGet, path)] = struct{}{}
+		}
+	}
 	return inventory
 }
 
@@ -346,7 +357,7 @@ func parseIDEARouteSection(markdown, title, apiVersion string) (routeInventory, 
 			break
 		}
 	}
-	parseMarkdownRouteTables(strings.Join(lines[start:end], "\n"), func(path string, methods []string, _ string, _ bool) {
+	parseMarkdownRouteTables(strings.Join(lines[start:end], "\n"), "IDEA.md", start, true, &inventory.invalid, func(path string, methods []string, _ string, _ bool) {
 		if len(methods) == 1 && methods[0] == "ALL" && !strings.HasSuffix(path, "/*") {
 			inventory.invalid = append(inventory.invalid, "ALL method on non-prefix path "+path)
 			return
@@ -369,7 +380,7 @@ func parseIDEARouteSection(markdown, title, apiVersion string) (routeInventory, 
 	return inventory, true
 }
 
-func parseMarkdownRouteTables(markdown string, add func(path string, methods []string, description string, optional bool)) {
+func parseMarkdownRouteTables(markdown, source string, lineOffset int, allowProtocolMethods bool, invalid *[]string, add func(path string, methods []string, description string, optional bool)) {
 	lines := strings.Split(markdown, "\n")
 	inFence := false
 	optionalDepth := 0
@@ -401,20 +412,32 @@ func parseMarkdownRouteTables(markdown string, add func(path string, methods []s
 		}
 		for index++; index < len(lines) && strings.HasPrefix(strings.TrimSpace(lines[index]), "|"); index++ {
 			cells := markdownTableCells(strings.TrimSpace(lines[index]))
-			if len(cells) <= maxInt(pathColumn, methodColumn) || isMarkdownSeparator(cells) {
+			if isMarkdownSeparator(cells) {
 				continue
 			}
-			pathMatch := routePathCell.FindStringSubmatch(strings.TrimSpace(cells[pathColumn]))
+			lineNumber := lineOffset + index + 1
+			if len(cells) <= maxInt(pathColumn, methodColumn) {
+				*invalid = append(*invalid, routeCellError(source, lineNumber, "row", "", "is missing the path or method cell"))
+				continue
+			}
+			pathCell := strings.TrimSpace(cells[pathColumn])
+			pathMatch := routePathCell.FindStringSubmatch(pathCell)
 			if len(pathMatch) != 2 {
+				*invalid = append(*invalid, routeCellError(source, lineNumber, header[pathColumn], pathCell, "must contain exactly one backticked path starting with `/`"))
 				continue
 			}
 			methodCell := strings.TrimSpace(cells[methodColumn])
-			methods := []string{}
-			if methodCell == "ALL" {
-				methods = append(methods, "ALL")
-			} else if routeMethodCell.MatchString(methodCell) {
-				methods = append(methods, strings.FieldsFunc(methodCell, func(r rune) bool { return r == '/' || r == ',' })...)
-			} else {
+			methods, validMethodCell := parseRouteMethods(methodCell, allowProtocolMethods)
+			if !validMethodCell {
+				*invalid = append(*invalid, routeCellError(source, lineNumber, header[methodColumn], methodCell, "contains an unsupported or malformed method list"))
+				continue
+			}
+			if len(methods) == 1 && methods[0] == "ALL" && !strings.HasSuffix(pathMatch[1], "/*") {
+				*invalid = append(*invalid, routeCellError(source, lineNumber, header[methodColumn], methodCell, "`ALL` is valid only when the path ends in `/*`"))
+				continue
+			}
+			if strings.HasSuffix(pathMatch[1], "/*") && (len(methods) != 1 || methods[0] != "ALL") {
+				*invalid = append(*invalid, routeCellError(source, lineNumber, header[methodColumn], methodCell, "a prefix path ending in `/*` requires the `ALL` method"))
 				continue
 			}
 			description := ""
@@ -432,6 +455,33 @@ func parseMarkdownRouteTables(markdown string, add func(path string, methods []s
 		}
 		index--
 	}
+}
+
+func parseRouteMethods(cell string, allowProtocolMethods bool) ([]string, bool) {
+	if cell == "ALL" {
+		return []string{"ALL"}, true
+	}
+	valid := routeMethodCell.MatchString(cell)
+	if allowProtocolMethods {
+		valid = protocolMethodCell.MatchString(cell)
+	}
+	if !valid {
+		return nil, false
+	}
+	methods := strings.FieldsFunc(cell, func(r rune) bool { return r == '/' || r == ',' })
+	for index := range methods {
+		methods[index] = strings.TrimSpace(methods[index])
+	}
+	for _, method := range methods {
+		if method == "ALL" {
+			return nil, false
+		}
+	}
+	return methods, true
+}
+
+func routeCellError(source string, line int, column, value, reason string) string {
+	return source + ":" + strconv.Itoa(line) + ": " + column + " cell " + strconv.Quote(value) + " " + reason
 }
 
 func markdownTableCells(line string) []string {
@@ -502,15 +552,21 @@ func stripRouteQuery(path string) string {
 	return path
 }
 
-func assertPrefixesRegistered(t *testing.T, prefixes []string, mounted map[string]struct{}) {
+func assertPrefixesRegistered(t *testing.T, prefixes []string, expected, mounted map[string]struct{}) {
 	t.Helper()
 	for _, prefix := range prefixes {
 		found := false
 		prefixPath := strings.TrimSuffix(prefix, "*")
 		for key := range mounted {
-			_, path, _ := strings.Cut(key, " ")
+			method, path, _ := strings.Cut(key, " ")
+			if method == http.MethodHead && hasMatchingRoute(expected, http.MethodGet, path) {
+				continue
+			}
 			if strings.HasPrefix(path, prefixPath) {
 				found = true
+				if !hasMatchingRoute(expected, method, path) {
+					t.Errorf("router route %s under inventory prefix %s has no explicit route inventory row", key, prefix)
+				}
 			}
 		}
 		if !found {
@@ -568,7 +624,12 @@ func routePatternMatches(pattern, path string) bool {
 func inventoryOpenAPIRoutes(routes map[string]struct{}) map[string]struct{} {
 	filtered := make(map[string]struct{}, len(routes))
 	for route := range routes {
-		_, path, _ := strings.Cut(route, " ")
+		method, path, _ := strings.Cut(route, " ")
+		if method == http.MethodHead {
+			if _, getExists := routes[routeKey(http.MethodGet, path)]; getExists {
+				continue
+			}
+		}
 		if isOpenAPIRoute(path) {
 			filtered[route] = struct{}{}
 		}
@@ -648,7 +709,6 @@ func TestRouteInventoryParserRejectsInlineMethodsAndExpandsPrefixes(t *testing.T
 		"|--------|----------|-------------|",
 		"| GET,POST | `/api/v1/items` | valid |",
 		"| GET | `/api/v1/search?q={term}` | query is not part of route path |",
-		"| GET /api/v1/inline | | illustrative |",
 		"| ALL | `/admin/*` | prefix |",
 		"| GET | `/metrics[/{service}]` | optional segment |",
 	}, "\n")
@@ -661,8 +721,63 @@ func TestRouteInventoryParserRejectsInlineMethodsAndExpandsPrefixes(t *testing.T
 	if len(got.prefixes) != 1 || got.prefixes[0] != "/admin/*" {
 		t.Errorf("prefixes = %v, want [/admin/*]", got.prefixes)
 	}
-	if _, exists := got.methods["GET /api/v1/inline"]; exists {
-		t.Error("inline method/path example was incorrectly treated as an inventory row")
+	if len(got.invalid) != 0 {
+		t.Fatalf("valid inventory was rejected: %v", got.invalid)
+	}
+}
+
+func TestRouteInventoryParserRejectsMalformedRows(t *testing.T) {
+	cases := []struct {
+		name string
+		row  string
+		cell string
+	}{
+		{name: "multiple paths", row: "| GET | `/one` and `/two` | invalid |", cell: "Endpoint cell"},
+		{name: "inline path", row: "| GET /inline | | invalid |", cell: "Endpoint cell"},
+		{name: "empty method", row: "| | `/empty-method` | invalid |", cell: "Method cell"},
+		{name: "head is implicit", row: "| HEAD | `/head` | invalid |", cell: "Method cell"},
+		{name: "options is middleware generated", row: "| OPTIONS | `/options` | invalid |", cell: "Method cell"},
+		{name: "all is not a route method", row: "| ALL | `/admin` | invalid |", cell: "Method cell"},
+		{name: "all cannot be combined", row: "| ALL/GET | `/admin/*` | invalid |", cell: "Method cell"},
+		{name: "prefix needs all", row: "| GET | `/admin/*` | invalid |", cell: "Method cell"},
+	}
+	for _, test := range cases {
+		t.Run(test.name, func(t *testing.T) {
+			markdown := strings.Join([]string{
+				"| Method | Endpoint | Description |",
+				"|--------|----------|-------------|",
+				test.row,
+			}, "\n")
+			got := parseTemplateRouteInventory(markdown, "v1")
+			if len(got.invalid) != 1 {
+				t.Fatalf("invalid rows = %v, want one row error", got.invalid)
+			}
+			if !strings.Contains(got.invalid[0], "AI.md:3: "+test.cell) {
+				t.Errorf("error %q does not identify the source line and cell", got.invalid[0])
+			}
+		})
+	}
+}
+
+func TestProjectRouteInventoryReportsMalformedCellsAndKeepsProtocolMethods(t *testing.T) {
+	idea := strings.Join([]string{
+		"### API routes",
+		"| Method | Path | Notes |",
+		"|--------|------|-------|",
+		"| PROPFIND,OPTIONS | `/dav` | Protocol route |",
+		"| GET | `/one` and `/two` | malformed path |",
+	}, "\n")
+	inventory, found := parseIDEARouteSection(idea, "API routes", "v1")
+	if !found {
+		t.Fatal("API route section was not found")
+	}
+	for _, route := range []string{"PROPFIND /dav", "OPTIONS /dav"} {
+		if _, exists := inventory.methods[route]; !exists {
+			t.Errorf("project protocol route inventory is missing %q", route)
+		}
+	}
+	if len(inventory.invalid) != 1 || !strings.Contains(inventory.invalid[0], "IDEA.md:5: Path cell") {
+		t.Errorf("malformed IDEA route error = %v, want IDEA.md line 5 path cell", inventory.invalid)
 	}
 }
 

@@ -19,7 +19,15 @@ func PrepareStartup(config.PathConfig, string, string, string) (*StartupPlan, er
 }
 
 func PrepareStartupPaths(paths config.PathConfig, language ...string) (*StartupPlan, error) {
-	for _, directory := range []string{paths.ConfigDir, paths.DataDir, filepath.Join(paths.DataDir, "db"), filepath.Join(paths.DataDir, "assets"), filepath.Join(paths.DataDir, "security"), filepath.Join(paths.DataDir, "tor"), filepath.Join(paths.DataDir, "tor", "site"), paths.CacheDir, paths.LogDir, paths.BackupDir, paths.DatabaseDir} {
+	for _, directory := range []string{
+		paths.ConfigDir, config.ConfigAreaDir(paths.ConfigDir), filepath.Join(paths.ConfigDir, "assets"),
+		filepath.Join(paths.ConfigDir, "ssl"), filepath.Join(paths.ConfigDir, "ssl", "letsencrypt"), filepath.Join(paths.ConfigDir, "tor"), filepath.Join(paths.ConfigDir, "i2p"),
+		paths.DataDir, filepath.Join(paths.DataDir, "db"), filepath.Join(paths.DataDir, "assets"), filepath.Join(paths.DataDir, "security"),
+		filepath.Join(paths.DataDir, "security", "geoip"), filepath.Join(paths.DataDir, "security", "blocklists"),
+		filepath.Join(paths.DataDir, "security", "cve"), filepath.Join(paths.DataDir, "security", "cve", "feeds"), filepath.Join(paths.DataDir, "security", "trivy"),
+		filepath.Join(paths.DataDir, "update"), filepath.Join(paths.DataDir, "tor"), filepath.Join(paths.DataDir, "tor", "site"),
+		paths.CacheDir, filepath.Join(paths.CacheDir, "tmp"), paths.LogDir, paths.BackupDir, paths.DatabaseDir,
+	} {
 		if directory == "" {
 			continue
 		}

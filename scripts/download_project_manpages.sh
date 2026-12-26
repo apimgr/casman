@@ -286,6 +286,31 @@ __render_roff() {
           rm -- "$metadata_path"
         fi
         rm -- "$target"
+      elif [ "$SOURCE_ID" = gnu_coreutils ] && [[ "$previous_version" =~ ^[0-9]+\.[0-9]+$ ]] && [[ "$VERSION" =~ ^[0-9]+\.[0-9]+$ ]] && [ "$previous_version" != "$VERSION" ] && [ "$previous_license" = GPL-3.0-or-later ]; then
+        legacy_dir="$NOTICE_DIR/superseded/$previous_version"
+        legacy_source="$legacy_dir/man/$output_name"
+        legacy_metadata="$legacy_dir/metadata/$output_name.json"
+        mkdir -p "${legacy_source%/*}" "${legacy_metadata%/*}"
+        if [ -e "$legacy_source" ]; then
+          cmp -s -- "$target" "$legacy_source" || {
+            printf 'ERROR: existing superseded source differs at %s\n' "$legacy_source" >&2
+            return 1
+          }
+        else
+          cp -p -- "$target" "$legacy_source"
+        fi
+        if [ -f "$metadata_path" ]; then
+          if [ -e "$legacy_metadata" ]; then
+            cmp -s -- "$metadata_path" "$legacy_metadata" || {
+              printf 'ERROR: existing superseded metadata differs at %s\n' "$legacy_metadata" >&2
+              return 1
+            }
+          else
+            cp -p -- "$metadata_path" "$legacy_metadata"
+          fi
+          rm -- "$metadata_path"
+        fi
+        rm -- "$target"
       else
         printf 'Warning: preserving existing %s; source path collision at %s\n' "$SOURCE_ID" "$target" >&2
         return 0

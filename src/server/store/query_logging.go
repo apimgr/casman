@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/apimgr/casman/src/common/requestinfo"
@@ -40,7 +41,7 @@ func (c queryLoggingConnector) Connect(ctx context.Context) (driver.Conn, error)
 	if err != nil {
 		return nil, err
 	}
-	return queryLoggingConn{Conn: connection, logger: c.logger, prefixObjects: c.prefixObjects, dialect: c.dialect}, nil
+	return queryLoggingConn{Conn: connection, logger: c.logger, prefixObjects: c.prefixObjects, dialect: c.dialect, state: &queryLoggingConnState{}}, nil
 }
 
 func (c queryLoggingConnector) Driver() driver.Driver {
@@ -60,6 +61,42 @@ type queryLoggingConn struct {
 	logger        QueryLogger
 	prefixObjects bool
 	dialect       sqlDialect
+	state         *queryLoggingConnState
+}
+
+type queryLoggingConnState struct {
+	invalid atomic.Bool
+}
+
+func (c queryLoggingConn) Close() error {
+	if c.dialect == dialectLibSQL && c.state != nil && c.state.invalid.Load() {
+		return nil
+	}
+	return c.Conn.Close()
+}
+
+func (c queryLoggingConn) IsValid() bool {
+	if c.state != nil && c.state.invalid.Load() {
+		return false
+	}
+	validator, ok := c.Conn.(driver.Validator)
+	return !ok || validator.IsValid()
+}
+
+func (c queryLoggingConn) invalidateIfBroken(ctx context.Context, err error) {
+	if c.dialect != dialectLibSQL || c.state == nil {
+		return
+	}
+	if ctx != nil && ctx.Err() != nil || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		c.state.invalid.Store(true)
+		return
+	}
+	if err != nil {
+		message := strings.ToLower(err.Error())
+		if strings.Contains(message, "baton") || strings.Contains(message, "stream handle") || strings.Contains(message, "stream is closed") || strings.Contains(message, "stream_expired") || strings.Contains(message, "stream expired") {
+			c.state.invalid.Store(true)
+		}
+	}
 }
 
 func (c queryLoggingConn) Prepare(query string) (driver.Stmt, error) {
@@ -71,7 +108,7 @@ func (c queryLoggingConn) Prepare(query string) (driver.Stmt, error) {
 	if err != nil {
 		return nil, err
 	}
-	return queryLoggingStmt{Stmt: statement, query: query, logger: c.logger, dialect: c.dialect}, nil
+	return queryLoggingStmt{Stmt: statement, query: query, logger: c.logger, dialect: c.dialect, state: c.state}, nil
 }
 
 func (c queryLoggingConn) PrepareContext(ctx context.Context, query string) (driver.Stmt, error) {
@@ -88,7 +125,7 @@ func (c queryLoggingConn) PrepareContext(ctx context.Context, query string) (dri
 	if err != nil {
 		return nil, err
 	}
-	return queryLoggingStmt{Stmt: statement, query: query, logger: c.logger, dialect: c.dialect}, nil
+	return queryLoggingStmt{Stmt: statement, query: query, logger: c.logger, dialect: c.dialect, state: c.state}, nil
 }
 
 func (c queryLoggingConn) ExecContext(ctx context.Context, query string, args []driver.NamedValue) (driver.Result, error) {
@@ -170,6 +207,7 @@ func (c queryLoggingConn) ExecContext(ctx context.Context, query string, args []
 		}
 	}
 	c.log(ctx, query, time.Since(started), affected, len(args), err)
+	c.invalidateIfBroken(ctx, err)
 	return result, err
 }
 
@@ -190,9 +228,10 @@ func (c queryLoggingConn) QueryContext(ctx context.Context, query string, args [
 	rows, err := queryer.QueryContext(ctx, rewritten, args)
 	if err != nil {
 		c.log(ctx, query, time.Since(started), 0, len(args), err)
+		c.invalidateIfBroken(ctx, err)
 		return nil, err
 	}
-	return &queryLoggingRows{Rows: rows, query: query, started: started, args: len(args), logger: c.logger, ctx: ctx}, nil
+	return &queryLoggingRows{Rows: rows, query: query, started: started, args: len(args), logger: c.logger, ctx: ctx, dialect: c.dialect, state: c.state}, nil
 }
 
 func (c queryLoggingConn) rewrite(query string) (string, error) {
@@ -294,6 +333,7 @@ type queryLoggingStmt struct {
 	query   string
 	logger  queryLogFunc
 	dialect sqlDialect
+	state   *queryLoggingConnState
 }
 
 func (s queryLoggingStmt) Exec(args []driver.Value) (driver.Result, error) {
@@ -351,6 +391,7 @@ func (s queryLoggingStmt) ExecContext(ctx context.Context, args []driver.NamedVa
 	if s.logger != nil {
 		s.logger(s.query, elapsed, affected, len(args), err)
 	}
+	(queryLoggingConn{dialect: s.dialect, state: s.state}).invalidateIfBroken(ctx, err)
 	return result, err
 }
 
@@ -370,9 +411,10 @@ func (s queryLoggingStmt) QueryContext(ctx context.Context, args []driver.NamedV
 		if s.logger != nil {
 			s.logger(s.query, elapsed, 0, len(args), err)
 		}
+		(queryLoggingConn{dialect: s.dialect, state: s.state}).invalidateIfBroken(ctx, err)
 		return nil, err
 	}
-	return &queryLoggingRows{Rows: rows, query: s.query, started: started, args: len(args), logger: s.logger, ctx: ctx}, nil
+	return &queryLoggingRows{Rows: rows, query: s.query, started: started, args: len(args), logger: s.logger, ctx: ctx, dialect: s.dialect, state: s.state}, nil
 }
 
 type queryLoggingRows struct {
@@ -384,6 +426,8 @@ type queryLoggingRows struct {
 	logger  queryLogFunc
 	ctx     context.Context
 	logged  bool
+	dialect sqlDialect
+	state   *queryLoggingConnState
 }
 
 func (r *queryLoggingRows) Next(values []driver.Value) error {
@@ -405,6 +449,7 @@ func (r *queryLoggingRows) Close() error {
 }
 
 func (r *queryLoggingRows) finish(err error) {
+	(queryLoggingConn{dialect: r.dialect, state: r.state}).invalidateIfBroken(r.ctx, err)
 	if r.logged {
 		return
 	}

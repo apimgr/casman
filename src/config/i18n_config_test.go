@@ -37,7 +37,7 @@ func TestI18NConfigDefaultsAndValidation(t *testing.T) {
 }
 
 func TestI18NConfigChangesAreHotReloadable(t *testing.T) {
-	for _, key := range []string{"server.i18n.default_language", "server.i18n.available_languages"} {
+	for _, key := range []string{"i18n.default_language", "i18n.available_languages"} {
 		if got := configChangeClass(key); got != "hot" {
 			t.Errorf("configChangeClass(%q) = %q, want hot", key, got)
 		}

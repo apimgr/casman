@@ -226,6 +226,7 @@
         font-size: var(--font-size-base);
         line-height: var(--line-height-normal);
         scroll-behavior: smooth;
+        scrollbar-gutter: stable;
     }
 
     body {

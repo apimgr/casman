@@ -8,6 +8,45 @@ import (
 	"time"
 )
 
+type testSchedulerPersistence struct {
+	state       []PersistedTask
+	recovered   bool
+	saved       []PersistedTask
+	beginID     int64
+	finishedErr error
+	skippedAt   []time.Time
+	skippedNext []time.Time
+}
+
+func (p *testSchedulerPersistence) LoadSchedulerTasks(context.Context) ([]PersistedTask, error) {
+	return append([]PersistedTask(nil), p.state...), nil
+}
+
+func (p *testSchedulerPersistence) SaveSchedulerTask(_ context.Context, state PersistedTask) error {
+	p.saved = append(p.saved, state)
+	return nil
+}
+
+func (p *testSchedulerPersistence) RecoverSchedulerTasks(context.Context, string, time.Time, func(string) time.Duration, func(int) bool) error {
+	p.recovered = true
+	return nil
+}
+
+func (p *testSchedulerPersistence) BeginSchedulerRun(context.Context, string, string, time.Time, time.Duration) (int64, bool, error) {
+	return p.beginID, p.beginID != 0, nil
+}
+
+func (p *testSchedulerPersistence) RecordSkippedSchedulerRun(_ context.Context, _ string, now, nextRun time.Time) error {
+	p.skippedAt = append(p.skippedAt, now)
+	p.skippedNext = append(p.skippedNext, nextRun)
+	return nil
+}
+
+func (p *testSchedulerPersistence) FinishSchedulerRun(_ context.Context, _ PersistedTask, _ string, _ int64, _, _ time.Time, _ time.Duration, err error) error {
+	p.finishedErr = err
+	return nil
+}
+
 func TestDefaultConfig(t *testing.T) {
 	cfg := DefaultConfig()
 	if cfg.Timezone != "America/New_York" {
@@ -29,6 +68,29 @@ func TestNewWithConfig_InvalidTimezoneFallsBackToUTC(t *testing.T) {
 	s := NewWithConfig(Config{Timezone: "Not/A/Real/Zone"})
 	if s.timezone != time.UTC {
 		t.Errorf("expected fallback to UTC for invalid timezone, got %v", s.timezone)
+	}
+}
+
+func TestConfigurePersistenceRestoresRuntimeStateAndQueuesInterruptedTask(t *testing.T) {
+	previous := time.Date(2026, time.December, 23, 12, 0, 0, 0, time.UTC)
+	persistence := &testSchedulerPersistence{state: []PersistedTask{{
+		ID: "geoip_update", Name: "GeoIP", Enabled: true, Schedule: "@daily", LastRun: previous,
+		NextRun: previous.Add(time.Hour), LastStatus: StatusInterrupted, LastError: "keep this", RunCount: 4, FailCount: 2,
+	}}}
+	s := New("UTC")
+	s.AddTask("geoip_update", "@daily", true, func(context.Context) error { return nil })
+	if err := s.ConfigurePersistence(context.Background(), persistence, "node-a", nil); err != nil {
+		t.Fatal(err)
+	}
+	task, _ := s.GetTask("geoip_update")
+	if !persistence.recovered || task.LastStatus != StatusInterrupted || task.LastError != "keep this" || task.RunCount != 4 || task.FailCount != 2 {
+		t.Fatalf("restored state = %#v, recovery ran=%t", task, persistence.recovered)
+	}
+	if task.NextRun.Before(time.Now().Add(-time.Second)) {
+		t.Fatalf("interrupted task next run = %s, want immediate startup retry", task.NextRun)
+	}
+	if len(persistence.saved) != 1 || persistence.saved[0].Schedule != "@daily" {
+		t.Fatalf("saved configured scheduler tasks = %#v, want one configured task", persistence.saved)
 	}
 }
 
@@ -165,6 +227,101 @@ func TestUpdateSchedule(t *testing.T) {
 	task, _ := s.GetTask("t")
 	if task.Schedule != "@hourly" {
 		t.Errorf("Schedule = %q, want @hourly", task.Schedule)
+	}
+	if task.Timeout != 30*time.Minute {
+		t.Errorf("Timeout = %s, want 30m after schedule update", task.Timeout)
+	}
+}
+
+func TestDefaultTaskTimeout(t *testing.T) {
+	tests := []struct {
+		schedule string
+		want     time.Duration
+	}{
+		{schedule: "@every 10m", want: 5 * time.Minute},
+		{schedule: "@every 30s", want: 15 * time.Second},
+		{schedule: "@every 10s", want: 10 * time.Second},
+		{schedule: "@daily", want: time.Hour},
+		{schedule: "*/20 * * * *", want: 10 * time.Minute},
+	}
+	for _, test := range tests {
+		if got := DefaultTaskTimeout(test.schedule); got != test.want {
+			t.Errorf("DefaultTaskTimeout(%q) = %s, want %s", test.schedule, got, test.want)
+		}
+	}
+}
+
+func TestUpdateSchedulePreservesConfiguredTimeout(t *testing.T) {
+	s := New("UTC")
+	s.AddTaskWithOptions(&Task{ID: "t", Name: "t", Schedule: "@every 10m", Timeout: 2 * time.Minute})
+	if err := s.UpdateSchedule("t", "@every 30s"); err != nil {
+		t.Fatal(err)
+	}
+	task, _ := s.GetTask("t")
+	if task.Timeout != 2*time.Minute || !task.TimeoutConfigured {
+		t.Fatalf("configured timeout after schedule update = %s configured=%t", task.Timeout, task.TimeoutConfigured)
+	}
+}
+
+func TestUpdateTimeoutResetsToScheduleDefault(t *testing.T) {
+	s := New("UTC")
+	s.AddTask("t", "@every 10m", true, func(context.Context) error { return nil })
+	if err := s.UpdateTimeout("t", 8*time.Minute); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.UpdateTimeout("t", 0); err != nil {
+		t.Fatal(err)
+	}
+	task, _ := s.GetTask("t")
+	if task.Timeout != 5*time.Minute || task.TimeoutConfigured {
+		t.Fatalf("reset timeout = %s configured=%t; want 5m derived default", task.Timeout, task.TimeoutConfigured)
+	}
+}
+
+func TestRunTaskDeadlineCancelsAndFailsPromptly(t *testing.T) {
+	s := New("UTC")
+	s.ctx, s.cancel = context.WithCancel(context.Background())
+	defer s.cancel()
+	task := &Task{
+		ID: "deadline", Name: "deadline", Schedule: "@daily", Timeout: 20 * time.Millisecond,
+		TimeoutConfigured: true,
+		Func: func(ctx context.Context) error {
+			<-ctx.Done()
+			return ctx.Err()
+		},
+	}
+	started := time.Now()
+	s.runTask(task, false)
+	if elapsed := time.Since(started); elapsed > time.Second {
+		t.Fatalf("deadline task took %s to stop", elapsed)
+	}
+	if task.LastStatus != StatusFailed || task.LastError != "task exceeded its 20ms deadline" {
+		t.Fatalf("deadline result = status %q, error %q", task.LastStatus, task.LastError)
+	}
+}
+
+func TestRunTaskRecordsOverlappingOccurrenceAndAdvancesSchedule(t *testing.T) {
+	s := New("UTC")
+	persistence := &testSchedulerPersistence{}
+	s.persistence = persistence
+	scheduledAt := time.Now().UTC().Add(-time.Minute).Truncate(time.Second)
+	task := &Task{ID: "overlap", Name: "overlap", Schedule: "@every 1h", NextRun: scheduledAt, Running: true}
+	s.mu.Lock()
+	s.tasks[task.ID] = task
+	s.mu.Unlock()
+
+	s.runTask(task, false)
+	if !task.Running {
+		t.Fatal("overlapping occurrence changed the active run state")
+	}
+	if !task.NextRun.After(time.Now()) {
+		t.Fatalf("next run was not advanced past the skipped occurrence: %s", task.NextRun)
+	}
+	if len(persistence.skippedAt) != 1 || !persistence.skippedAt[0].Equal(scheduledAt) {
+		t.Fatalf("skipped occurrence times = %v, want one occurrence at %s", persistence.skippedAt, scheduledAt)
+	}
+	if len(persistence.skippedNext) != 1 || !persistence.skippedNext[0].Equal(task.NextRun) {
+		t.Fatalf("persisted next runs = %v, want %s", persistence.skippedNext, task.NextRun)
 	}
 }
 

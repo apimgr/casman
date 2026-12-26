@@ -114,7 +114,7 @@ func TestAvailableFalseForMissingBinary(t *testing.T) {
 	}
 }
 
-func TestHealthCheckRetriesTorAfterRestartFailure(t *testing.T) {
+func TestHealthCheckQueuesRestartWithoutWaitingForFailure(t *testing.T) {
 	dir := t.TempDir()
 	binary := filepath.Join(dir, "tor")
 	if err := os.WriteFile(binary, []byte("not an executable"), 0o600); err != nil {
@@ -125,14 +125,21 @@ func TestHealthCheckRetriesTorAfterRestartFailure(t *testing.T) {
 	service.status = "unavailable"
 	service.mu.Unlock()
 
-	for attempt := 1; attempt <= 2; attempt++ {
-		if err := service.HealthCheck(context.Background()); err == nil {
-			t.Fatalf("HealthCheck attempt %d succeeded for an invalid Tor executable", attempt)
-		}
-		if service.Status() != "unavailable" {
-			t.Fatalf("status after failed restart %d = %q, want unavailable", attempt, service.Status())
-		}
+	if err := service.HealthCheck(context.Background()); err != nil {
+		t.Fatalf("HealthCheck returned restart result instead of queueing it: %v", err)
 	}
+	deadline := time.Now().Add(time.Second)
+	for time.Now().Before(deadline) {
+		service.mu.RLock()
+		requested := service.restartRequested
+		status := service.status
+		service.mu.RUnlock()
+		if !requested && status == "unavailable" {
+			return
+		}
+		time.Sleep(time.Millisecond)
+	}
+	t.Fatal("asynchronous restart did not settle back to unavailable")
 }
 
 func TestNilReceivers(t *testing.T) {

@@ -33,7 +33,7 @@ func TestServerPageShellConformance(t *testing.T) {
 		{"security_thanks.html", SecurityThanksData{Title: "Acknowledgments"}, ""},
 		{"security_report_status.html", SecurityReportStatusData{Title: "Report status", TrackingID: "tracking"}, ""},
 		{"error.html", ErrorData{Title: "Not found", Code: 404, Message: "Not found"}, ""},
-		{"server_page.html", ServerPageData{Title: "About", Heading: "About", Intro: "About this service", Sections: []ServerPageSection{{Heading: "Details", Body: "Information"}}}, ""},
+		{"server_page.html", ServerPageData{Title: "About", Heading: "About", Intro: "About this service", SEO: SEOData{DocsURL: "https://example.test/tree/main/docs"}, Sections: []ServerPageSection{{Heading: "Details", Body: "Information"}}}, ""},
 		{"server_page.html", ServerPageData{Title: "About", Heading: "About", Intro: "About this service", Sections: []ServerPageSection{{Heading: "Reference", Body: "[Help for MCP](/server/help/mcp)\n\n| Name | Value |\n| --- | --- |\n| one | two |", BodyFormat: "markdown"}}}, ""},
 	}
 	for _, path := range []string{"about", "privacy", "help", "terms", "contact", "dpo", "help/mcp", "security", "security/policy"} {
@@ -63,6 +63,9 @@ func TestServerPageShellConformance(t *testing.T) {
 				t.Fatal(err)
 			}
 			assertPageShell(t, output.String(), page.breadcrumb, page.name != "preferences.html")
+			if serverPage, ok := page.data.(ServerPageData); ok && serverPage.SEO.DocsURL != "" && !strings.Contains(output.String(), `href="https://example.test/tree/main/docs" target="_blank" rel="noopener noreferrer">Docs</a>`) {
+				t.Error("server page footer does not link to the canonical documentation URL")
+			}
 		})
 	}
 	for code := 400; code < 600; code++ {

@@ -7,37 +7,38 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log"
 	"net/netip"
 	"os"
 	"path/filepath"
 	"reflect"
 	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/apimgr/casman/src/scheduler"
 	"github.com/apimgr/casman/src/secret"
 	"gopkg.in/yaml.v3"
 )
 
 func TestSanitizeIPNetworkEntries(t *testing.T) {
 	settings := map[string]interface{}{
-		"server": map[string]interface{}{
-			"security": map[string]interface{}{
-				"allowlist": []interface{}{
-					map[string]interface{}{"cidr": "192.0.2.7", "description": "v4"},
-					map[string]interface{}{"cidr": "2001:db8::1", "description": "v6"},
-					map[string]interface{}{"cidr": "10.0.0.0/8"},
-					map[string]interface{}{"cidr": "10.0.0.0/7"},
-					map[string]interface{}{"cidr": "not-an-ip"},
-					map[string]interface{}{"description": "missing CIDR"},
-					map[string]interface{}{"cidr": "192.0.2.9", "description": 42},
-				},
-				"blocked_ips": []interface{}{
-					map[string]interface{}{"cidr": "2001:db8:1::/48"},
-					map[string]interface{}{"cidr": "::/15"},
-				},
+		"security": map[string]interface{}{
+			"allowlist": []interface{}{
+				map[string]interface{}{"cidr": "192.0.2.7", "description": "v4"},
+				map[string]interface{}{"cidr": "2001:db8::1", "description": "v6"},
+				map[string]interface{}{"cidr": "10.0.0.0/8"},
+				map[string]interface{}{"cidr": "10.0.0.0/7"},
+				map[string]interface{}{"cidr": "not-an-ip"},
+				map[string]interface{}{"description": "missing CIDR"},
+				map[string]interface{}{"cidr": "192.0.2.9", "description": 42},
+			},
+			"blocked_ips": []interface{}{
+				map[string]interface{}{"cidr": "2001:db8:1::/48"},
+				map[string]interface{}{"cidr": "::/15"},
 			},
 		},
 	}
@@ -46,7 +47,7 @@ func TestSanitizeIPNetworkEntries(t *testing.T) {
 	log.SetOutput(&warnings)
 	defer log.SetOutput(previousOutput)
 	sanitizeIPNetworkEntries(settings)
-	security := settings["server"].(map[string]interface{})["security"].(map[string]interface{})
+	security := settings["security"].(map[string]interface{})
 	allowlist := security["allowlist"].([]interface{})
 	if len(allowlist) != 3 {
 		t.Fatalf("allowlist valid entry count = %d, want 3", len(allowlist))
@@ -183,7 +184,7 @@ func TestLoadNormalizesSecurityNetworksAndSkipsInvalidEntries(t *testing.T) {
 }
 
 func TestSecurityNetworkChangesAreHotReloadable(t *testing.T) {
-	for _, key := range []string{"server.security.allowlist", "server.security.blocked_ips"} {
+	for _, key := range []string{"security.allowlist", "security.blocked_ips"} {
 		if got := configChangeClass(key); got != "hot" {
 			t.Errorf("configChangeClass(%q) = %q, want hot", key, got)
 		}
@@ -193,26 +194,55 @@ func TestSecurityNetworkChangesAreHotReloadable(t *testing.T) {
 func TestReloadClassifiesNotificationLoggingAndACMEChanges(t *testing.T) {
 	for _, key := range []string{
 		"server.baseurl",
-		"server.notifications.webhook.enabled",
-		"server.notifications.email.smtp.host",
-		"server.logs.level",
-		"server.ssl.letsencrypt.challenge",
-		"server.ssl.letsencrypt.dns_credentials.API_TOKEN",
+		"notify.webhook.enabled",
+		"notify.email.smtp_host",
+		"log.level",
+		"ssl.letsencrypt.challenge",
+		"ssl.letsencrypt.dns_credentials.API_TOKEN",
 	} {
 		if got := configChangeClass(key); got != "hot" {
 			t.Errorf("configChangeClass(%q) = %q, want hot", key, got)
 		}
 	}
-	for _, key := range []string{"server.logs.server.format", "server.logs.access.rotate"} {
+	for _, key := range []string{"log.server.type", "log.access.rotate"} {
 		if got := configChangeClass(key); got != "graceful" {
 			t.Errorf("configChangeClass(%q) = %q, want graceful", key, got)
 		}
 	}
-	if got := configChangeClass("server.ssl.cert"); got != "restart" {
-		t.Errorf("configChangeClass(server.ssl.cert) = %q, want restart", got)
+	if got := configChangeClass("ssl.cert"); got != "restart" {
+		t.Errorf("configChangeClass(ssl.cert) = %q, want restart", got)
 	}
-	if got := configChangeClass("server.healthz.root.enabled"); got != "restart" {
-		t.Errorf("configChangeClass(server.healthz.root.enabled) = %q, want restart", got)
+	if got := configChangeClass("healthz.root.enabled"); got != "restart" {
+		t.Errorf("configChangeClass(healthz.root.enabled) = %q, want restart", got)
+	}
+}
+
+func TestReloadClassifiesCanonicalRootSections(t *testing.T) {
+	for _, key := range []string{
+		"limit.read.requests",
+		"web.cors",
+		"web.csrf.enabled",
+		"security.allowlist",
+		"branding.title",
+		"contact.admin.email",
+		"seo.og_image",
+		"i18n.default_language",
+		"notify.email.smtp_host",
+		"proxy.trusted",
+	} {
+		if got := configChangeClass(key); got != "hot" {
+			t.Errorf("configChangeClass(%q) = %q, want hot", key, got)
+		}
+	}
+	for _, key := range []string{"tor.enabled", "i2p.enabled"} {
+		if got := configChangeClass(key); got != "graceful" {
+			t.Errorf("configChangeClass(%q) = %q, want graceful", key, got)
+		}
+	}
+	for _, key := range []string{"config.dir", "data.dir", "cache.dir", "log.dir", "backup.dir", "log.audit.group", "log.audit.file"} {
+		if got := configChangeClass(key); got != "restart" {
+			t.Errorf("configChangeClass(%q) = %q, want restart", key, got)
+		}
 	}
 }
 
@@ -241,7 +271,7 @@ func TestEmailNotificationSettingsLoadAndHotReload(t *testing.T) {
 	if email.From.Name != "Operator" || email.From.Email != "alerts@example.test" || email.ReplyTo != "support@example.test" {
 		t.Fatalf("email identity = %#v, reply_to = %q", email.From, email.ReplyTo)
 	}
-	for _, key := range []string{"server.notifications.email.smtp.host", "server.notifications.email.from.email", "server.notifications.email.events.backup_failed"} {
+	for _, key := range []string{"notify.email.smtp_host", "notify.email.from_email", "notify.email.events.backup_failed"} {
 		if got := configChangeClass(key); got != "hot" {
 			t.Errorf("configChangeClass(%q) = %q, want hot", key, got)
 		}
@@ -290,7 +320,7 @@ func TestDatabaseAndDiskNotificationSettingsDefaultAndValidate(t *testing.T) {
 	if got.Server.Notifications.DiskLow.ThresholdPercent != 85 || got.Server.Notifications.DiskLow.Repeat != "24h" {
 		t.Fatalf("invalid disk notification values were not reset: %#v", got.Server.Notifications.DiskLow)
 	}
-	if configChangeClass("server.notifications.disk_low.threshold_percent") != "hot" {
+	if configChangeClass("notify.disk_low.threshold_percent") != "hot" {
 		t.Fatal("disk notification config is not hot-reloaded")
 	}
 }
@@ -542,7 +572,7 @@ func TestLoad_UnsupportedWebhookTransportIsIgnoredWithOneWarning(t *testing.T) {
 	if got := strings.Count(warnings.String(), "WARNING: unknown config key"); got != 1 {
 		t.Fatalf("unknown webhook warning count = %d, want 1; output: %s", got, warnings.String())
 	}
-	if !strings.Contains(warnings.String(), `server.contact.admin.webhooks_gotify`) {
+	if !strings.Contains(warnings.String(), `contact.admin.webhooks_gotify`) {
 		t.Fatalf("unknown webhook warning does not name the key: %s", warnings.String())
 	}
 }
@@ -710,7 +740,7 @@ func TestLoad_UnknownConfigKeyIsIgnored(t *testing.T) {
 	if got := strings.Count(warnings.String(), "WARNING: unknown config key"); got != 1 {
 		t.Fatalf("unknown-key warning count = %d, want 1; output: %s", got, warnings.String())
 	}
-	if !strings.Contains(warnings.String(), "server.unknown_option") {
+	if !strings.Contains(warnings.String(), `unknown config key "unknown_option"`) {
 		t.Fatalf("unknown-key warning does not name the key: %s", warnings.String())
 	}
 }
@@ -862,10 +892,12 @@ func TestLoadMigratesSchedulerTaskKeysAndBuiltInDefaults(t *testing.T) {
       token_cleanup:
         enabled: false
         schedule: '@every 15m'
+        timeout: '7m30s'
         retention: 4
       i2p_health:
         enabled: false
         schedule: '@every 5m'
+        timeout: '4m'
 `)
 	if err := os.WriteFile(path, content, 0o600); err != nil {
 		t.Fatal(err)
@@ -881,20 +913,26 @@ func TestLoadMigratesSchedulerTaskKeysAndBuiltInDefaults(t *testing.T) {
 	if err != nil || len(invalid) != 0 {
 		t.Fatalf("decode migrated scheduler config: invalid=%v err=%v", invalid, err)
 	}
-	if _, exists := getConfigPath(values, "server.scheduler.tasks.backup_hourly"); exists {
+	if _, exists := getConfigPath(values, "scheduler.backup_hourly"); exists {
 		t.Error("default-valued backup_hourly task was retained")
 	}
-	if _, exists := getConfigPath(values, "server.scheduler.tasks.token_cleanup.retention"); exists {
+	if _, exists := getConfigPath(values, "scheduler.token_cleanup.retention"); exists {
 		t.Error("unsupported task retention key was retained")
 	}
-	if enabled, exists := getConfigPath(values, "server.scheduler.tasks.token_cleanup.enabled"); !exists || enabled != false {
+	if enabled, exists := getConfigPath(values, "scheduler.token_cleanup.enabled"); !exists || enabled != false {
 		t.Errorf("token_cleanup enabled = %#v, exists=%v; want explicit false", enabled, exists)
 	}
-	if enabled, exists := getConfigPath(values, "server.scheduler.tasks.i2p_health.enabled"); !exists || enabled != false {
+	if _, exists := getConfigPath(values, "scheduler.token_cleanup.timeout"); exists {
+		t.Error("default-valued token_cleanup timeout was retained")
+	}
+	if enabled, exists := getConfigPath(values, "scheduler.i2p_health.enabled"); !exists || enabled != false {
 		t.Errorf("i2p_health enabled = %#v, exists=%v; want explicit false", enabled, exists)
 	}
-	if schedule, exists := getConfigPath(values, "server.scheduler.tasks.i2p_health.schedule"); !exists || schedule != "@every 5m" {
+	if schedule, exists := getConfigPath(values, "scheduler.i2p_health.schedule"); !exists || schedule != "@every 5m" {
 		t.Errorf("i2p_health schedule = %#v, exists=%v; want @every 5m", schedule, exists)
+	}
+	if timeout, exists := getConfigPath(values, "scheduler.i2p_health.timeout"); !exists || timeout != "4m" {
+		t.Errorf("i2p_health timeout = %#v, exists=%v; want explicit 4m", timeout, exists)
 	}
 	if _, err := os.Stat(path + ".bak"); err != nil {
 		t.Errorf("scheduler migration backup missing: %v", err)
@@ -1099,7 +1137,7 @@ func TestMigrateLegacyKeysInDropIn(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, ok := getConfigPath(values, "server.branding.title"); !ok || got != "Legacy title" {
+	if got, ok := getConfigPath(values, "branding.title"); !ok || got != "Legacy title" {
 		t.Errorf("canonical branding title = %#v, exists=%v", got, ok)
 	}
 }
@@ -1122,7 +1160,7 @@ func TestLoadMigrationPreservesEarlierDropInPrecedence(t *testing.T) {
 	if cfg.Server.Branding.Title != "Drop-in title" {
 		t.Fatalf("migration changed drop-in precedence: title = %q", cfg.Server.Branding.Title)
 	}
-	if got := cfg.Sources["server.branding.title"]; !strings.HasSuffix(got, filepath.Join("server.d", "10-branding.yml")) {
+	if got := cfg.Sources["branding.title"]; !strings.HasSuffix(got, filepath.Join("server.d", "10-branding.yml")) {
 		t.Errorf("source for migrated branding title = %q, want the existing overriding drop-in", got)
 	}
 	serverFile, err := os.ReadFile(filepath.Join(dir, "server.yml"))
@@ -1240,19 +1278,19 @@ func TestMigrateLegacyConfigKeys(t *testing.T) {
 		t.Fatal("legacy migration reported no changes")
 	}
 	for path, want := range map[string]interface{}{
-		"server.port":                             "8080,8443",
-		"server.branding.title":                   "Old title",
-		"log.level":                               "warn",
-		"log.access.type":                         "json",
-		"log.audit.file":                          "events.jsonl",
-		"log.audit.keep":                          "7d",
-		"web.hsts.enabled":                        true,
-		"web.hsts.max_age_seconds":                31536000,
-		"server.branding.content.footer":          map[string]interface{}{"format": "html", "body": "<p>&lt;strong&gt;Legacy&lt;/strong&gt;</p>"},
-		"server.privacy.consent.message":          "Consent",
-		"server.privacy.consent.policy.url":       "https://example.test/policy",
-		"server.scheduler.tasks.cleanup.schedule": "daily",
-		"server.contact.admin.email":              "admin@example.test",
+		"server.port":                "8080,8443",
+		"branding.title":             "Old title",
+		"log.level":                  "warn",
+		"log.access.type":            "json",
+		"log.audit.file":             "events.jsonl",
+		"log.audit.keep":             "7d",
+		"web.hsts.enabled":           true,
+		"web.hsts.max_age_seconds":   31536000,
+		"branding.content.footer":    map[string]interface{}{"format": "html", "body": "<p>&lt;strong&gt;Legacy&lt;/strong&gt;</p>"},
+		"privacy.consent.message":    "Consent",
+		"privacy.consent.policy.url": "https://example.test/policy",
+		"scheduler.cleanup.schedule": "daily",
+		"contact.admin.email":        "admin@example.test",
 	} {
 		got, ok := getConfigPath(values, path)
 		if !ok || !reflect.DeepEqual(got, want) {
@@ -1294,7 +1332,7 @@ func TestMigrateLegacyGeoIPEnabledFromAreaFile(t *testing.T) {
 	if _, exists := getConfigPath(values, "server.geoip.enabled"); exists {
 		t.Fatal("legacy GeoIP enabled setting remains in the migrated area file")
 	}
-	if got, exists := getConfigPath(values, "server.geoip.deny_countries"); !exists || !reflect.DeepEqual(got, []interface{}{"CN"}) {
+	if got, exists := getConfigPath(values, "geoip.deny_countries"); !exists || !reflect.DeepEqual(got, []interface{}{"CN"}) {
 		t.Fatalf("country policy after migration = %#v, exists=%v", got, exists)
 	}
 	if _, err := os.Stat(path + ".bak"); err != nil {
@@ -1310,10 +1348,9 @@ func TestMigrateLegacySchedulerSchedules(t *testing.T) {
     cve_update: "@daily"
     unknown_task: "@hourly"
     geoip_update: malformed
-  scheduler:
-    tasks:
-      cve_update:
-        schedule: "15 2 * * *"
+scheduler:
+  cve_update:
+    schedule: "15 2 * * *"
 `)
 	serverPath := filepath.Join(dir, "server.yml")
 	if err := os.WriteFile(serverPath, content, 0o600); err != nil {
@@ -1350,21 +1387,19 @@ func TestMigrateLegacySchedulerSchedules(t *testing.T) {
 		t.Fatalf("decode migrated scheduler area: invalid=%v err=%v", invalid, err)
 	}
 	for path, want := range map[string]interface{}{
-		"server.scheduler.tasks.backup_hourly.schedule": " 0 4 * * * ",
-		"server.scheduler.tasks.cve_update.schedule":    "15 2 * * *",
+		"scheduler.backup_hourly.schedule": " 0 4 * * * ",
+		"scheduler.cve_update.schedule":    "15 2 * * *",
 	} {
 		got, exists := getConfigPath(area, path)
 		if !exists || got != want {
 			t.Errorf("%s = %#v, exists=%t; want %#v", path, got, exists, want)
 		}
 	}
-	for _, path := range []string{
-		"server.scheduler.tasks.unknown_task.schedule",
-		"server.scheduler.tasks.geoip_update.schedule",
-	} {
-		if _, exists := getConfigPath(area, path); exists {
-			t.Errorf("malformed legacy schedule unexpectedly migrated to %s", path)
-		}
+	if _, exists := getConfigPath(area, "scheduler.unknown_task.schedule"); exists {
+		t.Error("unknown legacy schedule was migrated")
+	}
+	if schedule, exists := getConfigPath(area, "scheduler.geoip_update.schedule"); !exists || scheduler.ValidateSchedule(fmt.Sprint(schedule)) != nil {
+		t.Errorf("malformed legacy GeoIP schedule was not replaced by a valid randomized default: %#v, exists=%v", schedule, exists)
 	}
 }
 
@@ -1444,8 +1479,8 @@ func TestMigrateLegacyDNSSettings(t *testing.T) {
 		t.Fatal("legacy DNS migration reported no changes")
 	}
 	for path, want := range map[string]interface{}{
-		"server.ssl.letsencrypt.dns_provider":                     "cloudflare",
-		"server.ssl.letsencrypt.dns_credentials.CF_DNS_API_TOKEN": "secret-token",
+		"ssl.letsencrypt.dns_provider":                     "cloudflare",
+		"ssl.letsencrypt.dns_credentials.CF_DNS_API_TOKEN": "secret-token",
 	} {
 		got, ok := getConfigPath(values, path)
 		if !ok || !reflect.DeepEqual(got, want) {
@@ -1711,7 +1746,7 @@ func TestBackupEncryptionPasswordUsesCanonicalSecretKeyAndDerivesEnabled(t *test
 			t.Fatal(err)
 		}
 		_, hasLegacyKey := getConfigPath(values, "server.backup.encryption_password")
-		if _, hasCanonicalKey := getConfigPath(values, "server.backup.encryption.password"); hasLegacyKey || !hasCanonicalKey {
+		if _, hasCanonicalKey := getConfigPath(values, "backup.encryption.password"); hasLegacyKey || !hasCanonicalKey {
 			t.Fatal("legacy backup password key was not rewritten to the canonical nested key")
 		}
 	})
@@ -1844,6 +1879,25 @@ func TestValidateCORSConfig_UsesDefaultsForInvalidValues(t *testing.T) {
 	validateCORSConfig(cfg, "server.yml")
 	if len(cfg.AllowedOrigins) != 1 || cfg.AllowedOrigins[0] != "*" || cfg.MaxAge != 86400 {
 		t.Fatalf("invalid CORS config did not fall back to defaults: %+v", cfg)
+	}
+}
+
+func TestCORSConfigEmptyScalarDisablesAndUsesFixedMaxAge(t *testing.T) {
+	var cfg CORSConfig
+	if err := yaml.Unmarshal([]byte(`""`), &cfg); err != nil {
+		t.Fatal(err)
+	}
+	validateCORSConfig(&cfg, "web.yml")
+	if len(cfg.AllowedOrigins) != 1 || cfg.AllowedOrigins[0] != "" || cfg.MaxAge != 86400 {
+		t.Fatalf("empty CORS policy = %+v, want disabled policy and fixed max age", cfg)
+	}
+}
+
+func TestURLDetectionConfigInvalidValuesUseDefaults(t *testing.T) {
+	cfg := URLDetectionConfig{MinSamples: 0, SampleWindow: "25h"}
+	validateURLDetectionConfig(&cfg, "web.yml")
+	if cfg.MinSamples != 3 || cfg.SampleWindow != "5m" {
+		t.Fatalf("URL detection config = %+v, want min_samples=3 and sample_window=5m", cfg)
 	}
 }
 
@@ -2012,6 +2066,180 @@ func TestDefaultConfig_HasHTTPSPorts(t *testing.T) {
 	}
 }
 
+func TestDefaultConfigUsesNVDFeedsAndOptionalTrivy(t *testing.T) {
+	cfg := NewDefaultConfigForPaths(PathConfig{DataDir: "/data"})
+	if cfg.DataDirectory.Dir != "/data" || cfg.DataDirectory.CVE.Source != "https://nvd.nist.gov/feeds/json/cve/2.0" {
+		t.Fatalf("default data config = %+v", cfg.DataDirectory)
+	}
+	if cfg.DataDirectory.Trivy.Enabled || cfg.DataDirectory.Trivy.Source != "ghcr.io/aquasecurity/trivy-db:2" {
+		t.Fatalf("default Trivy config = %+v", cfg.DataDirectory.Trivy)
+	}
+	values := map[string]interface{}{"data": map[string]interface{}{"cve": map[string]interface{}{"api_key": "legacy-secret"}}}
+	if !migrateLegacyConfigKeys(values) {
+		t.Fatal("legacy NVD API key was not removed")
+	}
+	if _, exists := getConfigPath(values, "data.cve.api_key"); exists {
+		t.Fatal("legacy NVD API key remains in configuration")
+	}
+}
+
+func TestConfigMapUsesCanonicalRootSections(t *testing.T) {
+	values, err := configMap(defaultConfig(PathConfig{ConfigDir: "/config", DataDir: "/data"}))
+	if err != nil {
+		t.Fatalf("configMap: %v", err)
+	}
+	for _, key := range []string{"backup", "branding", "cache", "compliance", "contact", "data", "db", "debug", "geoip", "i18n", "i2p", "limit", "log", "maintenance", "metrics", "notify", "page", "privacy", "proxy", "restore", "scheduler", "security", "seo", "ssl", "token", "tor", "update", "web"} {
+		if _, exists := values[key]; !exists {
+			t.Errorf("canonical root section %q is missing", key)
+		}
+	}
+	web, ok := values["web"].(map[string]interface{})
+	if !ok || web["cors"] == nil || web["csrf"] == nil {
+		t.Errorf("canonical web.cors/web.csrf settings are missing: %#v", values["web"])
+	}
+	server, ok := values["server"].(map[string]interface{})
+	if !ok {
+		t.Fatalf("server config has type %T", values["server"])
+	}
+	for _, key := range []string{"backup", "cache", "cors", "csrf", "geoip", "i2p", "logs", "maintenance", "metrics", "notifications", "pages", "privacy", "rate_limit", "security", "seo", "ssl", "tokens", "tor", "trusted_proxies", "update"} {
+		if _, exists := server[key]; exists {
+			t.Errorf("non-identity section server.%s remains in canonical config", key)
+		}
+	}
+}
+
+func TestCanonicalRootSectionsLoadIntoRuntimeConfig(t *testing.T) {
+	dir := t.TempDir()
+	config := []byte("tor:\n  enabled: false\n  expose: true\ni2p:\n  enabled: true\n  expose: true\nlimit:\n  read:\n    requests: 321\n    window: 45\n  health:\n    requests: 777\n    window: 75\n  auth_failures:\n    requests: 7\n    window: 600\n    prefix_requests: 22\n    global_requests: 3333\n  global_burst: 444\n  max_body_size: 12MB\ncache:\n  host: cache.example.test\nnotify:\n  webui:\n    position: bottom-left\nproxy:\n  additional:\n    - 192.0.2.0/24\n")
+	if err := os.WriteFile(filepath.Join(dir, "server.yml"), config, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := Load(dir, dir)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if cfg.Server.Tor == nil || cfg.Server.Tor.Enabled || !cfg.Server.Tor.Expose {
+		t.Errorf("root tor config = %#v", cfg.Server.Tor)
+	}
+	if cfg.Server.I2P == nil || !cfg.Server.I2P.Enabled || !cfg.Server.I2P.Expose {
+		t.Errorf("root i2p config = %#v", cfg.Server.I2P)
+	}
+	if cfg.Limit.AuthFailures.Requests != 7 || cfg.Limit.AuthFailures.Window != 600 || cfg.Limit.AuthFailures.PrefixRequests != 22 || cfg.Limit.AuthFailures.GlobalRequests != 3333 {
+		t.Errorf("nested root auth-failure limits = %#v", cfg.Limit.AuthFailures)
+	}
+	if cfg.Server.RateLimit.Read.Requests != 321 || cfg.Server.RateLimit.Read.Window != 45 || cfg.Server.RateLimit.Health.Requests != 777 || cfg.Server.RateLimit.GlobalBurst != 444 || cfg.Server.RateLimit.PrefixRequests != 22 || cfg.Server.RateLimit.GlobalRequests != 3333 {
+		t.Errorf("root rate limit = %#v", cfg.Server.RateLimit)
+	}
+	if cfg.Limit.MaxBodySize != "12MB" || cfg.Server.Cache.Host != "cache.example.test" || cfg.Server.Notifications.WebUI.Position != "bottom-left" || len(cfg.Server.TrustedProxies.Additional) != 1 {
+		t.Errorf("root config aliases: limit=%#v cache=%#v notify=%#v proxy=%#v", cfg.Limit, cfg.Server.Cache, cfg.Server.Notifications.WebUI, cfg.Server.TrustedProxies)
+	}
+}
+
+func TestMigrateLegacyServerSectionsToCanonicalRoot(t *testing.T) {
+	values := map[string]interface{}{
+		"server": map[string]interface{}{
+			"tor":           map[string]interface{}{"enabled": true, "binary": "/legacy/tor"},
+			"i2p":           map[string]interface{}{"enabled": true, "binary": "/legacy/i2pd"},
+			"rate_limit":    map[string]interface{}{"read": map[string]interface{}{"requests": 111, "window": 60}},
+			"limits":        map[string]interface{}{"health": map[string]interface{}{"requests": 222, "window": 30}},
+			"notifications": map[string]interface{}{"webui": map[string]interface{}{"position": "top-left"}},
+			"cache":         map[string]interface{}{"host": "legacy-cache"},
+		},
+		"tor":   map[string]interface{}{"enabled": false, "binary": "/canonical/tor"},
+		"limit": map[string]interface{}{"read": map[string]interface{}{"requests": 333}},
+	}
+	if !migrateLegacyConfigKeys(values) {
+		t.Fatal("legacy root-section migration made no changes")
+	}
+	if got, _ := getConfigPath(values, "tor.binary"); got != "/canonical/tor" {
+		t.Errorf("canonical tor binary = %#v", got)
+	}
+	if got, _ := getConfigPath(values, "tor.enabled"); got != false {
+		t.Errorf("canonical tor enabled = %#v", got)
+	}
+	if got, _ := getConfigPath(values, "limit.read.requests"); got != 333 {
+		t.Errorf("canonical limit read requests = %#v", got)
+	}
+	if got, _ := getConfigPath(values, "limit.read.window"); got != 60 {
+		t.Errorf("legacy limit read window = %#v", got)
+	}
+	if got, _ := getConfigPath(values, "limit.health.requests"); got != 222 {
+		t.Errorf("legacy limits health requests = %#v", got)
+	}
+	if got, _ := getConfigPath(values, "i2p.binary"); got != "/legacy/i2pd" {
+		t.Errorf("migrated i2p binary = %#v", got)
+	}
+	if got, _ := getConfigPath(values, "notify.webui.position"); got != "top-left" {
+		t.Errorf("migrated notification position = %#v", got)
+	}
+	if got, _ := getConfigPath(values, "cache.host"); got != "legacy-cache" {
+		t.Errorf("migrated cache host = %#v", got)
+	}
+	if _, exists := getConfigPath(values, "server.tor"); exists {
+		t.Fatal("legacy server.tor was not removed")
+	}
+}
+
+func TestEnsureRandomizedTaskSchedulesPersistsDistinctDefaultsAndKeepsOverrides(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "server.yml")
+	if err := os.WriteFile(path, []byte("server:\n  scheduler:\n    tasks:\n      geoip_update:\n        schedule: '0 3 * * 0'\n      blocklist_update:\n        schedule: '17 4 * * *'\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := ensureRandomizedTaskSchedules(path); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	values, invalid, err := decodeConfigYAML(data)
+	if err != nil || len(invalid) != 0 {
+		t.Fatalf("decode schedules: invalid=%v err=%v", invalid, err)
+	}
+	seen := map[string]bool{}
+	for _, id := range []string{"geoip_update", "blocklist_update", "cve_update", "update_check"} {
+		raw, ok := getConfigPath(values, "scheduler."+id+".schedule")
+		if !ok {
+			t.Fatalf("missing %s schedule", id)
+		}
+		schedule := fmt.Sprint(raw)
+		if id == "blocklist_update" && schedule != "17 4 * * *" {
+			t.Fatalf("operator schedule changed: %q", schedule)
+		}
+		if id != "blocklist_update" {
+			parts := strings.Fields(schedule)
+			if len(parts) != 5 {
+				t.Fatalf("invalid cron schedule %q", schedule)
+			}
+			minute, minuteErr := strconv.Atoi(parts[0])
+			hour, hourErr := strconv.Atoi(parts[1])
+			if minuteErr != nil || hourErr != nil || minute < 0 || minute > 59 || hour < 3 || hour > 5 {
+				t.Fatalf("schedule outside random window: %q", schedule)
+			}
+			if id == "geoip_update" && parts[4] != "0" {
+				t.Fatalf("GeoIP schedule is not weekly Sunday: %q", schedule)
+			}
+			if id != "geoip_update" && parts[4] != "*" {
+				t.Fatalf("daily schedule is not daily: %q", schedule)
+			}
+			if seen[schedule] {
+				t.Fatalf("duplicate generated schedule %q", schedule)
+			}
+			seen[schedule] = true
+		}
+	}
+	if err := ensureRandomizedTaskSchedules(path); err != nil {
+		t.Fatal(err)
+	}
+	second, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(data) != string(second) {
+		t.Fatal("persisted randomized schedules changed on restart")
+	}
+}
+
 func TestValidateWebReportsConfigRestoresInvalidLimits(t *testing.T) {
 	cfg := WebReportsConfig{RateLimitPerMinute: 0, RateLimitPerIPBurst: -1}
 	validateWebReportsConfig(&cfg, "test.yml")
@@ -2024,6 +2252,9 @@ func TestValidateWebAnnouncementsConfigFiltersInvalidEntries(t *testing.T) {
 	cfg := WebAnnouncementsConfig{Enabled: true, Messages: []WebAnnouncementConfig{
 		{ID: "notice", Message: "Active"},
 		{ID: "notice", Message: "Duplicate"},
+		{ID: "Uppercase", Message: "Invalid id"},
+		{ID: "bad_id", Message: "Invalid id"},
+		{ID: strings.Repeat("a", 65), Message: "Invalid id"},
 		{ID: "outside-window", Type: "warning", Message: "Invalid time", Start: "2026-01-01T00:00:00-05:00"},
 		{ID: "invalid-type", Type: "urgent", Message: "Invalid type"},
 		{ID: "missing-message", Type: "info"},
@@ -2031,6 +2262,26 @@ func TestValidateWebAnnouncementsConfigFiltersInvalidEntries(t *testing.T) {
 	validateWebAnnouncementsConfig(&cfg, "server.yml")
 	if len(cfg.Messages) != 1 || cfg.Messages[0].ID != "notice" || cfg.Messages[0].Type != "info" {
 		t.Fatalf("validated announcements = %#v", cfg.Messages)
+	}
+}
+
+func TestValidWebAnnouncementID(t *testing.T) {
+	for _, test := range []struct {
+		value string
+		valid bool
+	}{
+		{value: "a", valid: true},
+		{value: "maintenance-2026-12", valid: true},
+		{value: strings.Repeat("a", 64), valid: true},
+		{value: "", valid: false},
+		{value: "A", valid: false},
+		{value: "bad_id", valid: false},
+		{value: "has space", valid: false},
+		{value: strings.Repeat("a", 65), valid: false},
+	} {
+		if got := validWebAnnouncementID(test.value); got != test.valid {
+			t.Errorf("validWebAnnouncementID(%q) = %t, want %t", test.value, got, test.valid)
+		}
 	}
 }
 
@@ -2650,7 +2901,7 @@ func TestConfigManagerHotReloadKeepsRestartSettingsPending(t *testing.T) {
 	if err := os.WriteFile(serverPath, []byte("server:\n  port: '8080'\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(webPath, []byte("server:\n  cors:\n    allowed_origins: ['https://old.example']\n"), 0o600); err != nil {
+	if err := os.WriteFile(webPath, []byte("web:\n  cors: ['https://old.example']\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	manager, err := NewConfigManager(PathConfig{ConfigDir: dir, DataDir: dir})
@@ -2660,7 +2911,7 @@ func TestConfigManagerHotReloadKeepsRestartSettingsPending(t *testing.T) {
 	if err := os.WriteFile(serverPath, []byte("server:\n  port: '8081'\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(webPath, []byte("server:\n  cors:\n    allowed_origins: ['https://new.example']\n"), 0o600); err != nil {
+	if err := os.WriteFile(webPath, []byte("web:\n  cors: ['https://new.example']\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	change, changed, err := manager.Reload()
@@ -2673,8 +2924,8 @@ func TestConfigManagerHotReloadKeepsRestartSettingsPending(t *testing.T) {
 	if !reflect.DeepEqual(change.RestartRequired, []string{"server.port"}) {
 		t.Errorf("restart-required settings = %v, want server.port", change.RestartRequired)
 	}
-	if !reflect.DeepEqual(change.HotReload, []string{"server.cors.allowed_origins"}) {
-		t.Errorf("hot settings = %v, want server.cors.allowed_origins", change.HotReload)
+	if !reflect.DeepEqual(change.HotReload, []string{"web.cors"}) {
+		t.Errorf("hot settings = %v, want web.cors", change.HotReload)
 	}
 	if got := manager.Current().Server.Port; got != "8080" {
 		t.Errorf("active port = %q, want old value until restart", got)
@@ -3250,7 +3501,7 @@ func TestLoadIgnoresLegacyNestedRemoteLogConfig(t *testing.T) {
 	if cfg.Server.Logs.Remote.Syslog.Enabled {
 		t.Fatal("legacy nested remote syslog configuration was accepted")
 	}
-	if !strings.Contains(warnings.String(), `unknown config key "server.logs.remote.syslog.enabled"`) || !strings.Contains(warnings.String(), `unknown config key "server.logs.unsupported"`) {
+	if !strings.Contains(warnings.String(), `unknown config key "log.remote.syslog.address"`) || !strings.Contains(warnings.String(), `unknown config key "log.unsupported"`) {
 		t.Fatalf("legacy config warning is missing its key: %s", warnings.String())
 	}
 }
@@ -3343,8 +3594,8 @@ func TestValidateRemoteSyslogRequiresAddressAndValidTransport(t *testing.T) {
 
 func TestRemoteLokiAuthSecretsRequireSecretsFileAndStayOutOfJSON(t *testing.T) {
 	cfg := defaultConfig(PathConfig{})
-	values := map[string]interface{}{"server": map[string]interface{}{"logs": map[string]interface{}{"remote": map[string]interface{}{"loki": map[string]interface{}{"auth": map[string]interface{}{"bearer_token": "private-token"}}}}}}
-	key := "server.logs.remote.loki.auth.bearer_token"
+	values := map[string]interface{}{"metrics": map[string]interface{}{"loki": map[string]interface{}{"token": map[string]interface{}{"push": "private-token"}}}}
+	key := "metrics.loki.token.push"
 	loadRemoteLokiAuthSecrets(cfg, values, map[string]string{key: filepath.Join("/tmp", "server.yml")}, "/tmp")
 	if cfg.Server.Logs.Remote.Loki.Auth.BearerToken != "" {
 		t.Fatal("Loki bearer token was accepted from server.yml")
@@ -3405,7 +3656,7 @@ func TestAuditEventCategoriesKeepDefaultsAndIgnoreUndocumentedLegacySettings(t *
 	if !configured.Server.Logs.Audit.Events["security"] || !configured.Server.Logs.Audit.Events["configuration"] || configured.Server.Logs.Audit.TokenUsage {
 		t.Fatalf("undocumented audit settings changed the fixed policy: %#v", configured.Server.Logs.Audit)
 	}
-	for _, key := range []string{"server.logs.audit.events.security", "server.logs.audit.token_usage"} {
+	for _, key := range []string{"log.audit.events", "log.audit.token_usage"} {
 		if !strings.Contains(warnings.String(), `unknown config key "`+key+`"`) {
 			t.Errorf("missing key-specific warning for %s: %s", key, warnings.String())
 		}

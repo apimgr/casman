@@ -2,11 +2,29 @@ package store
 
 import (
 	"context"
+	"database/sql/driver"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 )
+
+type queryLoggingTestConn struct {
+	closed bool
+}
+
+func (c *queryLoggingTestConn) Prepare(string) (driver.Stmt, error) {
+	return nil, driver.ErrSkip
+}
+
+func (c *queryLoggingTestConn) Close() error {
+	c.closed = true
+	return nil
+}
+
+func (c *queryLoggingTestConn) Begin() (driver.Tx, error) {
+	return nil, driver.ErrSkip
+}
 
 func TestQueryLoggerReportsCountsWithoutParameterValues(t *testing.T) {
 	type loggedQuery struct {
@@ -49,5 +67,26 @@ func TestQueryLoggerReportsCountsWithoutParameterValues(t *testing.T) {
 	}
 	if last.rows != 1 {
 		t.Fatalf("logged rows = %d, want 1", last.rows)
+	}
+}
+
+func TestCanceledLibSQLRequestDiscardsUncertainStream(t *testing.T) {
+	underlying := &queryLoggingTestConn{}
+	connection := queryLoggingConn{
+		Conn:    underlying,
+		dialect: dialectLibSQL,
+		state:   &queryLoggingConnState{},
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	connection.invalidateIfBroken(ctx, context.Canceled)
+	if connection.IsValid() {
+		t.Fatal("canceled libSQL request left its protocol stream reusable")
+	}
+	if err := connection.Close(); err != nil {
+		t.Fatalf("close discarded libSQL stream: %v", err)
+	}
+	if underlying.closed {
+		t.Fatal("uncertain libSQL stream sent a close request with its stale baton")
 	}
 }

@@ -59,7 +59,7 @@ func EnsureWebhookSecrets(cfg *Config) ([]string, error) {
 				return nil, fmt.Errorf("generate %s webhook secret: %w", item.name, err)
 			}
 			value := base64.RawURLEncoding.EncodeToString(secretBytes)
-			generated["server.contact."+item.name+".webhooks_"+secretKey] = value
+			generated["contact."+item.name+".webhooks_"+secretKey] = value
 			pending = append(pending, pendingSecret{webhooks: item.role.Webhooks, key: secretKey, value: value})
 		}
 	}

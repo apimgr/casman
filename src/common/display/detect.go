@@ -38,7 +38,7 @@ type DisplayEnv struct {
 func DetectDisplayEnv() DisplayEnv {
 	env := DisplayEnv{
 		IsTerminal:   term.IsTerminal(int(os.Stdout.Fd())),
-		IsSSH:        os.Getenv("SSH_CLIENT") != "" || os.Getenv("SSH_TTY") != "",
+		IsSSH:        os.Getenv("SSH_CLIENT") != "" || os.Getenv("SSH_TTY") != "" || os.Getenv("SSH_CONNECTION") != "",
 		IsMosh:       os.Getenv("MOSH") != "" || strings.Contains(strings.ToLower(os.Getenv("TERM")), "mosh"),
 		IsScreen:     os.Getenv("STY") != "" || os.Getenv("TMUX") != "",
 		IsContainer:  detectContainer(),

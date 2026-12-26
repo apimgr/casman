@@ -24,6 +24,8 @@ var cacheIdentifier = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 const remoteCacheSyncPageSize = 500
 const remoteCacheInsertVariableLimit = 30000
 const remoteCacheWriteSyncTimeout = 5 * time.Second
+const remoteDatabaseProbeTimeout = 2 * time.Second
+const remoteCacheProbeTimeout = 5 * time.Second
 
 type remoteSQLiteCache struct {
 	readConn     *sql.DB
@@ -370,7 +372,7 @@ func (cache *remoteSQLiteCache) run(db *DB) {
 			replayErr := cache.replayJournal(ctx, db)
 			cancel()
 			if replayErr != nil {
-				if db.remotePingFailed() {
+				if db.remoteCachePingFailed() {
 					db.markRemoteDegraded("remote journal replay failed")
 				}
 				cache.warnSyncFailure(replayErr)
@@ -390,7 +392,7 @@ func (cache *remoteSQLiteCache) run(db *DB) {
 			if recovering {
 				db.remoteRecoveryRunning.Store(false)
 			}
-			if db.remotePingFailed() {
+			if db.remoteCachePingFailed() {
 				db.markRemoteDegraded("remote mirror synchronization failed")
 			}
 			cache.warnSyncFailure(err)
@@ -755,7 +757,7 @@ func (cache *remoteSQLiteCache) syncWhileMonitoringRemote(db *DB, ticker *time.T
 			}
 			return nil, false
 		case <-ticker.C:
-			if db.remotePingFailed() {
+			if db.remoteCachePingFailed() {
 				db.markRemoteDegraded("remote mirror synchronization failed")
 				cancel()
 			}
@@ -1611,6 +1613,14 @@ func (db *DB) readCacheFirst(query string, args ...any) (*readRows, bool) {
 }
 
 func (db *DB) remotePingFailed() bool {
+	return db.remotePingFailedWithin(remoteDatabaseProbeTimeout)
+}
+
+func (db *DB) remoteCachePingFailed() bool {
+	return db.remotePingFailedWithin(remoteCacheProbeTimeout)
+}
+
+func (db *DB) remotePingFailedWithin(timeout time.Duration) bool {
 	if db == nil || !db.remote {
 		return false
 	}
@@ -1621,7 +1631,7 @@ func (db *DB) remotePingFailed() bool {
 	if connection == nil {
 		return false
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 	var value int
 	return connection.QueryRowContext(ctx, "SELECT 1").Scan(&value) != nil
@@ -1714,7 +1724,7 @@ func (db *DB) writeCacheAfterCommit() {
 		// The remote commit is authoritative. Remove potentially stale local
 		// rows when possible, while the dirty marker blocks reads until resync.
 		clearErr := db.cache.clearRowsAfterWriteSyncFailure()
-		db.cache.remoteDown.Store(db.remotePingFailed())
+		db.cache.remoteDown.Store(db.remoteCachePingFailed())
 		db.cache.warnSyncFailure(errors.Join(err, clearErr))
 		return
 	}

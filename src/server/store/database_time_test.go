@@ -41,3 +41,25 @@ func TestDatabaseTimestampScanRejectsInvalidTypesAndValues(t *testing.T) {
 		}
 	}
 }
+
+func TestParseAppSecretTimestamp(t *testing.T) {
+	want := time.Date(2026, time.December, 24, 3, 20, 0, 125000000, time.UTC)
+	tests := []struct {
+		value any
+		want  time.Time
+	}{
+		{value: "2026-12-24T03:20:00.125Z", want: want},
+		{value: "2026-12-24T03:20:00Z", want: want.Truncate(time.Second)},
+		{value: "2026-12-24 03:20:00", want: want.Truncate(time.Second)},
+		{value: want, want: want},
+	}
+	for _, test := range tests {
+		got, err := ParseAppSecretTimestamp(test.value)
+		if err != nil || !got.Equal(test.want) {
+			t.Errorf("ParseAppSecretTimestamp(%v) = %s, %v; want %s", test.value, got, err, test.want)
+		}
+	}
+	if _, err := ParseAppSecretTimestamp("not-a-time"); err == nil {
+		t.Fatal("invalid app-secret timestamp succeeded")
+	}
+}

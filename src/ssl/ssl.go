@@ -98,6 +98,9 @@ func resolveFQDN(domain, hostname, envHostname, ipv6, ipv4 string, development b
 		}
 	}
 	for index, host := range []string{hostname, envHostname, ipv6, ipv4} {
+		if index < 2 {
+			host = NormalizeDomainEntry(host)
+		}
 		valid := index >= 2 && net.ParseIP(host) != nil
 		if index < 2 {
 			valid = IsValidEnvironmentHost(host, development, projectName)
@@ -202,12 +205,19 @@ var devOnlyTLDs = map[string]bool{
 
 // IsValidHost validates a host name for the active deployment mode.
 func IsValidHost(host string, devMode bool, projectName string) bool {
-	lower := strings.ToLower(strings.TrimSpace(host))
+	if strings.ContainsAny(host, " \t\r\n:/\\?#@") {
+		return false
+	}
+	lower := strings.ToLower(host)
 	if lower == "" || net.ParseIP(lower) != nil {
 		return false
 	}
 	if lower == "localhost" {
 		return devMode
+	}
+	projectName = strings.ToLower(strings.TrimSpace(projectName))
+	if devMode && projectName != "" && lower == projectName {
+		return true
 	}
 	if !strings.Contains(lower, ".") {
 		return false
@@ -220,7 +230,9 @@ func IsValidHost(host string, devMode bool, projectName string) bool {
 			return false
 		}
 		for _, char := range label {
-			if !(char >= 'a' && char <= 'z' || char >= '0' && char <= '9' || char == '-') {
+			isLetter := char >= 'a' && char <= 'z'
+			isDigit := char >= '0' && char <= '9'
+			if !isLetter && !isDigit && char != '-' {
 				return false
 			}
 		}
@@ -228,7 +240,6 @@ func IsValidHost(host string, devMode bool, projectName string) bool {
 	if strings.HasSuffix(lower, ".onion") || strings.HasSuffix(lower, ".i2p") || strings.HasSuffix(lower, ".exit") {
 		return true
 	}
-	projectName = strings.ToLower(strings.TrimSpace(projectName))
 	if projectName != "" && strings.HasSuffix(lower, "."+projectName) {
 		return devMode
 	}
@@ -245,20 +256,24 @@ func IsValidHost(host string, devMode bool, projectName string) bool {
 
 // IsValidEnvironmentHost rejects overlay network names from environment input.
 func IsValidEnvironmentHost(host string, devMode bool, projectName string) bool {
-	lower := strings.ToLower(strings.TrimSpace(host))
+	normalized := NormalizeDomainEntry(host)
+	lower := strings.ToLower(normalized)
 	if strings.HasSuffix(lower, ".onion") || strings.HasSuffix(lower, ".i2p") || strings.HasSuffix(lower, ".exit") {
 		return false
 	}
-	return IsValidHost(lower, devMode, projectName)
+	return IsValidHost(normalized, devMode, projectName)
 }
 
 // IsValidSSLHost accepts only publicly resolvable names suitable for ACME.
 func IsValidSSLHost(host string) bool {
-	lower := strings.ToLower(strings.TrimSpace(host))
+	if host == "" || strings.TrimSpace(host) != host {
+		return false
+	}
+	lower := strings.ToLower(host)
 	if strings.HasSuffix(lower, ".onion") || strings.HasSuffix(lower, ".i2p") || strings.HasSuffix(lower, ".exit") {
 		return false
 	}
-	return IsValidHost(lower, false, "")
+	return IsValidHost(host, false, "")
 }
 
 // NormalizeDomainEntry returns a bare host name from one DOMAIN value.

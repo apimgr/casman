@@ -939,6 +939,30 @@ func TestBuildHealthResponseIncludesDynamicBlocklistChecks(t *testing.T) {
 	}
 }
 
+func TestBuildHealthResponseIncludesVulnerabilityDatasetChecks(t *testing.T) {
+	h := newTestHandlers(t)
+	h.SetDatasetHealthBackend(testGeoIPHealthBackend{
+		"cve_nvd":  "error",
+		"trivy_db": "degraded",
+	})
+	health := h.buildHealthResponse()
+	if health.Status != "degraded" || health.Checks.Additional["cve_nvd"] != "error" || health.Checks.Additional["trivy_db"] != "degraded" {
+		t.Fatalf("vulnerability data health = status %q checks %#v", health.Status, health.Checks.Additional)
+	}
+	encoded, err := json.Marshal(health)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var decoded map[string]any
+	if err := json.Unmarshal(encoded, &decoded); err != nil {
+		t.Fatal(err)
+	}
+	checks, ok := decoded["checks"].(map[string]any)
+	if !ok || checks["cve_nvd"] != "error" || checks["trivy_db"] != "degraded" {
+		t.Fatalf("serialized vulnerability checks = %#v", decoded["checks"])
+	}
+}
+
 func TestAPIHealthz(t *testing.T) {
 	h := newTestHandlers(t)
 	cfg := *h.ConfigSnapshot()

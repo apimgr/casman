@@ -113,6 +113,8 @@ site/
 
 # Runtime volume data (NEVER commit)
 /rootfs/
+**/*.db-wal
+**/*.db-shm
 
 # IDE
 .idea/

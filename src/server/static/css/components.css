@@ -1128,6 +1128,11 @@
     display: none;
 }
 
+.bookmark-btn[hidden] {
+    display: inline-flex;
+    visibility: hidden;
+}
+
 .autocomplete-item {
     display: flex;
     justify-content: space-between;
@@ -1261,7 +1266,25 @@
     }
 
     .result-list--grid {
-        grid-template-columns: repeat(auto-fit, minmax(min(var(--grid-min, 16rem), 100%), 1fr));
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    @media (min-width: 768px) {
+        .result-list--grid {
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+    }
+
+    @media (min-width: 1024px) {
+        .result-list--grid {
+            grid-template-columns: repeat(3, minmax(0, 1fr));
+        }
+    }
+
+    @media (min-width: 1280px) {
+        .result-list--grid {
+            grid-template-columns: repeat(4, minmax(0, 1fr));
+        }
     }
 
     .result-item {

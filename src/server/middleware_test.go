@@ -1167,6 +1167,26 @@ func TestSecurityHeadersCSPAddsOnlySelectedCaptchaProviderOutsideOverlays(t *tes
 	}
 }
 
+func TestSecurityHeadersCSPIncludesSampledTrustedProxyOrigins(t *testing.T) {
+	cfg := &config.Config{Sources: map[string]string{}, URLDetection: config.URLDetectionConfig{Learning: true, MinSamples: 2, SampleWindow: "5m"}, Web: config.WebConfig{CSP: config.WebCSPConfig{Enabled: true, Mode: "enforce"}}}
+	learner := newProxyOriginLearner()
+	h := SecurityHeadersMiddlewareWithConfigProviderAndLearner(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}), "v1", func(*http.Request, string) string { return "https://local.example/" }, func() *config.Config { return cfg }, learner)
+	for attempt := 0; attempt < 2; attempt++ {
+		r := httptest.NewRequest(http.MethodGet, "/", nil)
+		r.Header.Set("X-Forwarded-Host", "public.example:8443")
+		r.Header.Set("X-Forwarded-Proto", "https")
+		r = r.WithContext(requestinfo.WithTrustedProxy(r.Context(), true))
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if attempt == 0 && strings.Contains(w.Header().Get("Content-Security-Policy"), "public.example:8443") {
+			t.Fatal("trusted proxy origin appeared before its sample threshold")
+		}
+		if attempt == 1 && !strings.Contains(w.Header().Get("Content-Security-Policy"), "https://public.example:8443") {
+			t.Fatalf("sampled trusted proxy origin missing from CSP: %q", w.Header().Get("Content-Security-Policy"))
+		}
+	}
+}
+
 func TestPrivacySignalMiddlewareHonorsGPCByDefaultAndDNTByOptIn(t *testing.T) {
 	for _, test := range []struct {
 		name    string
@@ -1675,8 +1695,35 @@ func TestCORSMiddleware_Preflight(t *testing.T) {
 	}
 }
 
+func TestCORSMiddlewareUsesMatchedRouteMethods(t *testing.T) {
+	matcher := func(request *http.Request) []string {
+		if request.URL.Path == "/api/items" {
+			return []string{http.MethodPost, http.MethodOptions}
+		}
+		return nil
+	}
+	handler := corsMiddlewareWithRouteMethods(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		t.Fatal("preflight must not reach the route handler")
+	}), func(*http.Request) (*config.CORSConfig, []string) {
+		return &config.CORSConfig{AllowedOrigins: []string{"*"}}, []string{"*"}
+	}, matcher)
+	request := func(path string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(http.MethodOptions, path, nil)
+		r.Header.Set("Origin", "https://client.example")
+		response := httptest.NewRecorder()
+		handler.ServeHTTP(response, r)
+		return response
+	}
+	if response := request("/api/items"); response.Code != http.StatusNoContent || response.Header().Get("Access-Control-Allow-Methods") != "POST, OPTIONS" {
+		t.Fatalf("matched route preflight = %d, methods %q", response.Code, response.Header().Get("Access-Control-Allow-Methods"))
+	}
+	if response := request("/missing"); response.Code != http.StatusNotFound || response.Header().Get("Access-Control-Allow-Origin") != "" {
+		t.Fatalf("unmatched route preflight = %d, origin %q", response.Code, response.Header().Get("Access-Control-Allow-Origin"))
+	}
+}
+
 func TestCORSMiddlewareWithConfig_AllowsConfiguredCredentials(t *testing.T) {
-	cfg := &config.CORSConfig{AllowedOrigins: []string{"https://example.com"}, AllowCredentials: true, MaxAge: 900}
+	cfg := &config.CORSConfig{AllowedOrigins: []string{"https://example.com"}, MaxAge: 900}
 	h := CORSMiddlewareWithConfig(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}), cfg)
 	r := httptest.NewRequest("GET", "/", nil)
 	r.Header.Set("Origin", "https://example.com")
@@ -1685,8 +1732,8 @@ func TestCORSMiddlewareWithConfig_AllowsConfiguredCredentials(t *testing.T) {
 	if w.Header().Get("Access-Control-Allow-Origin") != "https://example.com" || w.Header().Get("Access-Control-Allow-Credentials") != "true" {
 		t.Fatal("configured origin should be echoed with credentials")
 	}
-	if w.Header().Get("Access-Control-Max-Age") != "900" {
-		t.Fatalf("max-age = %q, want 900", w.Header().Get("Access-Control-Max-Age"))
+	if w.Header().Get("Access-Control-Max-Age") != "86400" {
+		t.Fatalf("max-age = %q, want fixed 86400", w.Header().Get("Access-Control-Max-Age"))
 	}
 }
 
@@ -1721,6 +1768,97 @@ func TestCORSMiddlewareWithConfigProviderUsesCurrentPolicy(t *testing.T) {
 	}
 	if got := request("https://old.example"); got != "" {
 		t.Fatalf("old origin after reload = %q, want rejected", got)
+	}
+}
+
+func TestCORSMiddlewareResolvesFQDNAndTrustedProxyOrigins(t *testing.T) {
+	t.Setenv("DOMAIN", "public.example.com,docs.example.com")
+	cfg := &config.Config{URLDetection: config.URLDetectionConfig{Learning: true, MinSamples: 3, SampleWindow: "5m"}, Server: config.ServerConfig{FQDN: "app.example", CORS: config.CORSConfig{AllowedOrigins: []string{"fqdn"}}}}
+	cfg.Sources = map[string]string{}
+	learner := newProxyOriginLearner()
+	h := SecurityHeadersMiddlewareWithConfigProviderAndLearner(CORSMiddlewareWithRuntimeConfigProviderAndLearner(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}), func() *config.Config { return cfg }, learner), "v1", func(*http.Request, string) string { return "https://app.example/" }, func() *config.Config { return cfg }, learner)
+	request := func(origin, forwardedHost string, trusted bool) string {
+		r := httptest.NewRequest(http.MethodGet, "/", nil)
+		r.Header.Set("Origin", origin)
+		if forwardedHost != "" {
+			r.Header.Set("X-Forwarded-Host", forwardedHost)
+			r.Header.Set("X-Forwarded-Proto", "https")
+		}
+		if trusted {
+			r = r.WithContext(requestinfo.WithTrustedProxy(r.Context(), true))
+		}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		return w.Header().Get("Access-Control-Allow-Origin")
+	}
+	for _, origin := range []string{"https://app.example", "https://public.example.com", "https://docs.example.com"} {
+		if got := request(origin, "", false); got != origin {
+			t.Errorf("configured FQDN origin %q resolved to %q", origin, got)
+		}
+	}
+	if got := request("https://proxy.example", "proxy.example", false); got != "" {
+		t.Fatalf("untrusted forwarded host was allowed: %q", got)
+	}
+	if got := request("https://proxy.example", "proxy.example", true); got != "" {
+		t.Fatalf("proxy origin was learned before meeting its sample threshold: %q", got)
+	}
+	for range 2 {
+		request("https://proxy.example", "proxy.example", true)
+	}
+	if got := request("https://proxy.example", "proxy.example", true); got != "https://proxy.example" {
+		t.Fatalf("trusted forwarded host was not allowed: %q", got)
+	}
+}
+
+func TestCORSMiddlewareRemoteUsesDomainAndTrustedProxyHosts(t *testing.T) {
+	t.Setenv("DOMAIN", "public.example.com")
+	cfg := &config.Config{Server: config.ServerConfig{FQDN: "app.example", CORS: config.CORSConfig{AllowedOrigins: []string{"remote"}}}}
+	h := CORSMiddlewareWithRuntimeConfigProvider(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}), func() *config.Config { return cfg })
+	r := httptest.NewRequest(http.MethodGet, "/", nil)
+	r.Header.Set("Origin", "https://public.example.com")
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, r)
+	if w.Header().Get("Access-Control-Allow-Origin") != "https://public.example.com" {
+		t.Fatalf("remote mode did not allow DOMAIN origin: %v", w.Header())
+	}
+	r = httptest.NewRequest(http.MethodGet, "/", nil)
+	r.Header.Set("Origin", "https://app.example")
+	w = httptest.NewRecorder()
+	h.ServeHTTP(w, r)
+	if w.Header().Get("Access-Control-Allow-Origin") != "" {
+		t.Fatalf("remote mode allowed configured FQDN without a trusted proxy: %v", w.Header())
+	}
+}
+
+func TestCORSMiddlewareListPolicyAllowsCredentialsAndEmptyDisables(t *testing.T) {
+	for _, test := range []struct {
+		name       string
+		origins    []string
+		origin     string
+		wantOrigin string
+		wantCreds  string
+	}{
+		{name: "explicit list", origins: []string{"https://app.example"}, origin: "https://app.example", wantOrigin: "https://app.example", wantCreds: "true"},
+		{name: "wildcard", origins: []string{"*"}, origin: "https://app.example", wantOrigin: "*"},
+		{name: "disabled", origins: []string{""}, origin: "https://app.example"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			cfg := &config.CORSConfig{AllowedOrigins: test.origins, AllowCredentials: false, MaxAge: 1}
+			h := CORSMiddlewareWithConfig(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}), cfg)
+			r := httptest.NewRequest(http.MethodGet, "/", nil)
+			r.Header.Set("Origin", test.origin)
+			w := httptest.NewRecorder()
+			h.ServeHTTP(w, r)
+			if got := w.Header().Get("Access-Control-Allow-Origin"); got != test.wantOrigin {
+				t.Errorf("allow origin = %q, want %q", got, test.wantOrigin)
+			}
+			if got := w.Header().Get("Access-Control-Allow-Credentials"); got != test.wantCreds {
+				t.Errorf("allow credentials = %q, want %q", got, test.wantCreds)
+			}
+			if test.wantOrigin != "" && w.Header().Get("Access-Control-Max-Age") != "86400" {
+				t.Errorf("max age = %q, want fixed 86400", w.Header().Get("Access-Control-Max-Age"))
+			}
+		})
 	}
 }
 
@@ -2252,6 +2390,65 @@ func TestRateLimitAuthFailuresLockOutIP(t *testing.T) {
 			t.Fatalf("lockout response missing code or Retry-After: %s", w.Body.String())
 		}
 	}
+}
+
+func TestRateLimitAuthFailurePrefixAndGlobalBudgets(t *testing.T) {
+	newHandler := func(prefixLimit, globalLimit int) http.Handler {
+		rl := NewRateLimiter()
+		rl.SetLimit("global_burst", 100, time.Minute)
+		rl.SetLimit("auth_failures", 100, time.Minute)
+		rl.SetLimit("auth_failures_prefix", prefixLimit, time.Minute)
+		rl.SetLimit("auth_failures_global", globalLimit, time.Minute)
+		return RateLimitMiddleware(rl)(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+		}))
+	}
+
+	t.Run("one token prefix across IPs", func(t *testing.T) {
+		handler := newHandler(2, 100)
+		ips := []string{"203.0.113.1:443", "203.0.113.2:443", "203.0.113.3:443"}
+		for attempt, token := range []string{
+			"own_12345678AAAAAAAAAAAAAAAAAAAAAAAA",
+			"own_12345678BBBBBBBBBBBBBBBBBBBBBBBB",
+			"own_12345678CCCCCCCCCCCCCCCCCCCCCCCC",
+		} {
+			r := httptest.NewRequest(http.MethodGet, "/api/v1/server/auth/check", nil)
+			r.RemoteAddr = ips[attempt]
+			r.Header.Set("Authorization", "Bearer "+token)
+			w := httptest.NewRecorder()
+			handler.ServeHTTP(w, r)
+			want := http.StatusUnauthorized
+			if attempt == 2 {
+				want = http.StatusTooManyRequests
+			}
+			if w.Code != want {
+				t.Fatalf("prefix attempt %d status = %d, want %d", attempt+1, w.Code, want)
+			}
+		}
+	})
+
+	t.Run("server-wide budget across prefixes", func(t *testing.T) {
+		handler := newHandler(100, 2)
+		ips := []string{"203.0.113.1:443", "203.0.113.2:443", "203.0.113.3:443"}
+		for attempt, token := range []string{
+			"own_11111111AAAAAAAAAAAAAAAAAAAAAAAA",
+			"own_22222222BBBBBBBBBBBBBBBBBBBBBBBB",
+			"own_33333333CCCCCCCCCCCCCCCCCCCCCCCC",
+		} {
+			r := httptest.NewRequest(http.MethodGet, "/api/v1/server/auth/check", nil)
+			r.RemoteAddr = ips[attempt]
+			r.Header.Set("Authorization", "Bearer "+token)
+			w := httptest.NewRecorder()
+			handler.ServeHTTP(w, r)
+			want := http.StatusUnauthorized
+			if attempt == 2 {
+				want = http.StatusTooManyRequests
+			}
+			if w.Code != want {
+				t.Fatalf("global attempt %d status = %d, want %d", attempt+1, w.Code, want)
+			}
+		}
+	})
 }
 
 func TestRateLimitAuthFailureLockoutSurvivesSuccessAndBlocksValidToken(t *testing.T) {

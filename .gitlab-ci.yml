@@ -73,7 +73,6 @@ lint:
     - shfmt -d -i 2 -ci tests/*.sh scripts/*.sh
     - bash scripts/license_attribution_test.sh
     - bash scripts/catalog_license_test.sh
-    - bash scripts/verify-licenses.sh
   rules:
     - if: $CI_PIPELINE_SOURCE != "schedule"
 
@@ -98,12 +97,20 @@ secret-scan:
     - if: $CI_PIPELINE_SOURCE == "schedule"
       when: never
 
+license-check:
+  <<: *go-build
+  stage: security
+  script:
+    - bash scripts/verify-licenses.sh
+  rules:
+    - if: $CI_PIPELINE_SOURCE != "schedule"
+
 workflow-policy:
   stage: security
   image: $BUILD_IMAGE
   script:
     - |
-      bad_actions=$(grep -rhnE -- '^[[:space:]]*-?[[:space:]]*uses:' .github/workflows/ .gitea/workflows/ .forgejo/workflows/ 2>/dev/null | grep -vE -- '@[0-9a-f]{40}([[:space:]]|$)' || true)
+      bad_actions=$(grep -rhnE -- '^[[:space:]]*(-[[:space:]]+)?uses:' .github/workflows/ .gitea/workflows/ .forgejo/workflows/ 2>/dev/null | grep -vE -- '@[0-9a-f]{40}([[:space:]]|$)|uses:[[:space:]]*[.]/' || true)
       bad_images=$(grep -nE -- '^[[:space:]]*(image:[[:space:]]+|name:[[:space:]]+|-[[:space:]]+name:[[:space:]]+)' .gitlab-ci.yml | grep -E -- 'docker\.io/|registry\.' | grep -v -- '@sha256:' || true)
       bad_jenkins_images=$(grep -nE -- 'trufflesecurity/trufflehog|aquasec/trivy' Jenkinsfile | grep -v -- '@sha256:' || true)
       bad_unsafe_triggers=$(grep -rhnE -- '^[[:space:]]*pull_request_target:' .github/workflows/ .gitea/workflows/ .forgejo/workflows/ 2>/dev/null || true)
@@ -825,7 +832,7 @@ docker:build:
         --label "org.opencontainers.image.revision=${CI_COMMIT_SHA:0:7}" \
         --label "org.opencontainers.image.url=${CI_PROJECT_URL}" \
         --label "org.opencontainers.image.source=${CI_PROJECT_URL}" \
-        --label "org.opencontainers.image.documentation=${CI_PROJECT_URL}" \
+        --label "org.opencontainers.image.documentation=${DOCS_URL:-${CI_PROJECT_URL}/-/tree/main/docs}" \
         --annotation "manifest:org.opencontainers.image.vendor=${PROJECT_ORG}" \
         --annotation "manifest:org.opencontainers.image.authors=${PROJECT_ORG}" \
         --annotation "manifest:org.opencontainers.image.title=${PROJECT_NAME}" \
@@ -837,7 +844,7 @@ docker:build:
         --annotation "manifest:org.opencontainers.image.revision=${CI_COMMIT_SHA:0:7}" \
         --annotation "manifest:org.opencontainers.image.url=${CI_PROJECT_URL}" \
         --annotation "manifest:org.opencontainers.image.source=${CI_PROJECT_URL}" \
-        --annotation "manifest:org.opencontainers.image.documentation=${CI_PROJECT_URL}" \
+        --annotation "manifest:org.opencontainers.image.documentation=${DOCS_URL:-${CI_PROJECT_URL}/-/tree/main/docs}" \
         $TAGS \
         --push \
         .
@@ -907,7 +914,7 @@ docker:devel:
         --label "org.opencontainers.image.revision=${CI_COMMIT_SHA:0:7}" \
         --label "org.opencontainers.image.url=${CI_PROJECT_URL}" \
         --label "org.opencontainers.image.source=${CI_PROJECT_URL}" \
-        --label "org.opencontainers.image.documentation=${CI_PROJECT_URL}" \
+        --label "org.opencontainers.image.documentation=${DOCS_URL:-${CI_PROJECT_URL}/-/tree/main/docs}" \
         --annotation "manifest:org.opencontainers.image.vendor=${PROJECT_ORG}" \
         --annotation "manifest:org.opencontainers.image.authors=${PROJECT_ORG}" \
         --annotation "manifest:org.opencontainers.image.title=${PROJECT_NAME}" \
@@ -918,7 +925,7 @@ docker:devel:
         --annotation "manifest:org.opencontainers.image.revision=${CI_COMMIT_SHA:0:7}" \
         --annotation "manifest:org.opencontainers.image.url=${CI_PROJECT_URL}" \
         --annotation "manifest:org.opencontainers.image.source=${CI_PROJECT_URL}" \
-        --annotation "manifest:org.opencontainers.image.documentation=${CI_PROJECT_URL}" \
+        --annotation "manifest:org.opencontainers.image.documentation=${DOCS_URL:-${CI_PROJECT_URL}/-/tree/main/docs}" \
         -t $CI_REGISTRY_IMAGE:devel \
         --push \
         .

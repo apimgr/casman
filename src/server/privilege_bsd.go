@@ -138,8 +138,10 @@ func prepareUnprivilegedRuntimePaths(paths config.PathConfig) error {
 func prepareSystemRuntimePathsWithOps(paths config.PathConfig, uid, gid int, ops startupPrivilegeOps) error {
 	privateDirs := []string{
 		config.ConfigAreaDir(paths.ConfigDir), filepath.Join(paths.ConfigDir, "assets"),
-		filepath.Join(paths.ConfigDir, "ssl"), filepath.Join(paths.ConfigDir, "tor"), filepath.Join(paths.ConfigDir, "i2p"),
-		filepath.Join(paths.DataDir, "assets"), filepath.Join(paths.DataDir, "security"), filepath.Join(paths.DataDir, "tor"), filepath.Join(paths.DataDir, "tor", "site"),
+		filepath.Join(paths.ConfigDir, "ssl"), filepath.Join(paths.ConfigDir, "ssl", "letsencrypt"), filepath.Join(paths.ConfigDir, "tor"), filepath.Join(paths.ConfigDir, "i2p"),
+		filepath.Join(paths.DataDir, "assets"), filepath.Join(paths.DataDir, "security"), filepath.Join(paths.DataDir, "security", "geoip"),
+		filepath.Join(paths.DataDir, "security", "blocklists"), filepath.Join(paths.DataDir, "security", "cve"), filepath.Join(paths.DataDir, "security", "cve", "feeds"), filepath.Join(paths.DataDir, "security", "trivy"),
+		filepath.Join(paths.DataDir, "update"), filepath.Join(paths.DataDir, "tor"), filepath.Join(paths.DataDir, "tor", "site"), filepath.Join(paths.CacheDir, "tmp"),
 	}
 	directories := runtimeDirectories(paths)
 	for _, directory := range directories {
@@ -213,10 +215,12 @@ func runtimePathWithin(path, base string) bool {
 func runtimeDirectories(paths config.PathConfig) []string {
 	directories := []string{
 		paths.ConfigDir, config.ConfigAreaDir(paths.ConfigDir), filepath.Join(paths.ConfigDir, "assets"),
-		filepath.Join(paths.ConfigDir, "ssl"), filepath.Join(paths.ConfigDir, "tor"), filepath.Join(paths.ConfigDir, "i2p"),
+		filepath.Join(paths.ConfigDir, "ssl"), filepath.Join(paths.ConfigDir, "ssl", "letsencrypt"), filepath.Join(paths.ConfigDir, "tor"), filepath.Join(paths.ConfigDir, "i2p"),
 		paths.DataDir, filepath.Join(paths.DataDir, "db"), filepath.Join(paths.DataDir, "security"),
-		filepath.Join(paths.DataDir, "assets"), filepath.Join(paths.DataDir, "tor"), filepath.Join(paths.DataDir, "tor", "site"),
-		paths.CacheDir, paths.LogDir, paths.BackupDir, paths.DatabaseDir,
+		filepath.Join(paths.DataDir, "security", "geoip"), filepath.Join(paths.DataDir, "security", "blocklists"),
+		filepath.Join(paths.DataDir, "security", "cve"), filepath.Join(paths.DataDir, "security", "cve", "feeds"), filepath.Join(paths.DataDir, "security", "trivy"),
+		filepath.Join(paths.DataDir, "assets"), filepath.Join(paths.DataDir, "update"), filepath.Join(paths.DataDir, "tor"), filepath.Join(paths.DataDir, "tor", "site"),
+		paths.CacheDir, filepath.Join(paths.CacheDir, "tmp"), paths.LogDir, paths.BackupDir, paths.DatabaseDir,
 	}
 	if paths.PIDFile != "" {
 		directories = append(directories, filepath.Dir(paths.PIDFile))

@@ -1226,6 +1226,15 @@ func TestRemotePingUsesDedicatedProbeConnection(t *testing.T) {
 	}
 }
 
+func TestRemoteCacheProbeDoesNotChangeCoreProbeDeadline(t *testing.T) {
+	if remoteDatabaseProbeTimeout != 2*time.Second {
+		t.Fatalf("core remote database probe timeout = %s, want 2s", remoteDatabaseProbeTimeout)
+	}
+	if remoteCacheProbeTimeout != 5*time.Second {
+		t.Fatalf("remote cache sync probe timeout = %s, want 5s", remoteCacheProbeTimeout)
+	}
+}
+
 func TestRemoteRecoveryConflictUsesCanonicalAuditEvent(t *testing.T) {
 	root := t.TempDir()
 	remote, err := sql.Open("sqlite", filepath.Join(root, "remote.db"))

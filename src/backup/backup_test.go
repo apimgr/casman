@@ -38,6 +38,9 @@ func setupDirs(t *testing.T) (configDir, dataDir, backupDir string) {
 	if err := os.MkdirAll(filepath.Join(dataDir, "db"), 0o755); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.MkdirAll(filepath.Join(dataDir, "cache", "tmp"), 0o700); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.MkdirAll(configDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -1539,7 +1542,7 @@ func TestRestoreStoresNewScheduledBackupPasswordEncrypted(t *testing.T) {
 	configDir, dataDir, backupDir := setupDirs(t)
 	key := bytes.Repeat([]byte{0x42}, 32)
 	secretsPath := filepath.Join(configDir, "secrets.yml")
-	secrets := fmt.Sprintf("server:\n  security:\n    encryption_key: \"%s\"\n  backup:\n    encryption:\n      password: old-password\n", hex.EncodeToString(key))
+	secrets := fmt.Sprintf("security:\n  encryption_key: \"%s\"\nbackup:\n  encryption:\n    password: old-password\n", hex.EncodeToString(key))
 	if err := os.WriteFile(secretsPath, []byte(secrets), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -1639,14 +1642,73 @@ func TestBackup_NoFilesToBackup(t *testing.T) {
 	cfg.Dir = backupDir
 	m := New(cfg, "1.0.0", configDir, dataDir)
 
-	if _, err := m.Backup(context.Background(), "", "", "tester"); err == nil {
-		t.Error("expected error when there are no files to back up")
+	if _, err := m.Backup(context.Background(), "", "", "tester"); err == nil || !strings.Contains(err.Error(), filepath.Join(configDir, "server.yml")) {
+		t.Errorf("backup without required server.yml = %v", err)
+	}
+}
+
+func TestBackupRequiresStartupCacheTemporaryDirectory(t *testing.T) {
+	configDir, dataDir, backupDir := setupDirs(t)
+	cacheTmp := filepath.Join(dataDir, "cache", "tmp")
+	if err := os.Remove(cacheTmp); err != nil {
+		t.Fatal(err)
+	}
+	cfg := DefaultConfig()
+	cfg.Dir = backupDir
+	m := New(cfg, "1.0.0", configDir, dataDir)
+	if _, err := m.Backup(context.Background(), "", "", "tester"); err == nil || !strings.Contains(err.Error(), cacheTmp) {
+		t.Fatalf("backup with missing startup cache temp dir = %v", err)
+	}
+}
+
+func TestBackupReadsOnlyNamedConfigItems(t *testing.T) {
+	configDir, dataDir, backupDir := setupDirs(t)
+	for path, contents := range map[string]string{
+		filepath.Join(configDir, "server.d", "allowed.yml"): "server: {}\n",
+		filepath.Join(configDir, "template", "welcome.html"): "<p>Welcome</p>",
+		filepath.Join(configDir, "theme", "custom.css"): "body {}",
+		filepath.Join(configDir, ".service-account-created"): "created",
+	} {
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(contents), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cfg := DefaultConfig()
+	cfg.Dir = backupDir
+	m := New(cfg, "1.0.0", configDir, dataDir)
+	path, err := m.Backup(context.Background(), "", "", "tester")
+	if err != nil {
+		t.Fatalf("Backup: %v", err)
+	}
+	manifest, _, err := m.readArchive(path, "")
+	if err != nil {
+		t.Fatalf("read archive: %v", err)
+	}
+	paths := make(map[string]bool, len(manifest.Files))
+	for _, file := range manifest.Files {
+		paths[file.Path] = true
+	}
+	for _, name := range []string{"config/server.yml", "config/server.d/allowed.yml", "config/template/welcome.html"} {
+		if !paths[name] {
+			t.Errorf("backup is missing listed item %s", name)
+		}
+	}
+	for _, name := range []string{"config/theme/custom.css", "config/.service-account-created"} {
+		if paths[name] {
+			t.Errorf("backup contains unlisted config item %s", name)
+		}
 	}
 }
 
 func TestRemoteBackupFailsClosedWithoutSecretsHandler(t *testing.T) {
 	configDir := t.TempDir()
 	dataDir, backupDir := t.TempDir(), t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dataDir, "cache", "tmp"), 0o700); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.WriteFile(filepath.Join(configDir, "server.yml"), []byte("server: {}\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -2024,7 +2086,11 @@ func TestApplyRetention_SkipsIncrementals(t *testing.T) {
 	cfg := DefaultConfig()
 	cfg.Dir = dir
 	cfg.Retention.MaxBackups = 1
-	m := New(cfg, "1.0.0", configDir, t.TempDir())
+	dataDir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dataDir, "cache", "tmp"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	m := New(cfg, "1.0.0", configDir, dataDir)
 	base, err := m.Backup(context.Background(), "", "", "tester")
 	if err != nil {
 		t.Fatalf("create full backup: %v", err)

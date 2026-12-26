@@ -45,10 +45,10 @@ func TestEmbeddedCatalogContainsLicensedGNUCoreutilsPage(t *testing.T) {
 	if sourceID != "gnu_coreutils" || noticeID != "gnu_coreutils:GPL-3.0-or-later" || publisher != "GNU Project" {
 		t.Fatalf("GNU source identity = (%q, %q, %q)", sourceID, noticeID, publisher)
 	}
-	if version != "9.12" || revision != "v9.12" || license != "GPL-3.0-or-later" || licenseBasis != "page-license-statement" {
+	if version != "9.13" || revision != "v9.13" || license != "GPL-3.0-or-later" || licenseBasis != "page-license-statement" {
 		t.Fatalf("GNU source terms = version %q revision %q license %q basis %q", version, revision, license, licenseBasis)
 	}
-	if sourceURL != "https://git.savannah.gnu.org/cgit/coreutils.git/tree/man/ls.1?h=v9.12" || licenseURL != "https://spdx.org/licenses/GPL-3.0-or-later.html" {
+	if sourceURL != "https://git.savannah.gnu.org/cgit/coreutils.git/tree/man/ls.1?h=v9.13" || licenseURL != "https://spdx.org/licenses/GPL-3.0-or-later.html" {
 		t.Fatalf("GNU attribution URLs = source %q license %q", sourceURL, licenseURL)
 	}
 	if strings.HasPrefix(raw, "\x1f\x8b") {

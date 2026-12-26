@@ -131,7 +131,9 @@ func (h *Handlers) OwnerTokens(w http.ResponseWriter, r *http.Request) {
 	if err == nil && cookie.Value != "" && h.Database() != nil {
 		primary, lookupErr := h.Database().TokenByHash(ownertoken.Hash(cookie.Value), time.Now().UTC())
 		if lookupErr == nil && primary.Kind == "primary" {
-			h.setOwnerTokenCookie(w, cookie.Value, time.Now().UTC(), r)
+			if r.Method != http.MethodHead {
+				h.setOwnerTokenCookie(w, cookie.Value, time.Now().UTC(), r)
+			}
 			data.HasOwner = true
 			data.Primary = tokenPageItem(*primary, time.Now().UTC(), r, h.LanguageForRequest(r))
 			if tokens, listErr := h.Database().ListOwnerTokens(primary.OwnerID); listErr == nil {
@@ -141,7 +143,7 @@ func (h *Handlers) OwnerTokens(w http.ResponseWriter, r *http.Request) {
 					}
 				}
 			}
-			if view, viewErr := r.Cookie(ownerTokenViewCookieName); viewErr == nil {
+			if view, viewErr := r.Cookie(ownerTokenViewCookieName); viewErr == nil && r.Method != http.MethodHead {
 				http.SetCookie(w, &http.Cookie{Name: ownerTokenViewCookieName, Value: "", Path: prefixRequestPath(r, h.ConfigSnapshot(), "/server/preferences/tokens"), MaxAge: 0, Expires: time.Unix(1, 0), HttpOnly: true, Secure: !i2p.IsI2PRequest(r), SameSite: http.SameSiteStrictMode})
 				card, nonce, expiry, valid := h.parseOwnerTokenViewCookie(view.Value, time.Now().UTC())
 				consumed := valid && h.Database().ConsumeTokenViewNonce(r.Context(), nonce, expiry) == nil
@@ -163,7 +165,7 @@ func (h *Handlers) OwnerTokens(w http.ResponseWriter, r *http.Request) {
 					}
 				}
 			}
-		} else {
+		} else if r.Method != http.MethodHead {
 			h.clearOwnerTokenCookie(w, r)
 		}
 	}

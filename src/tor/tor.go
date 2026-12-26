@@ -65,6 +65,7 @@ type Service struct {
 	cfg                Config
 	restartMu          sync.Mutex
 	mu                 sync.RWMutex
+	restartRequested   bool
 	cmd                *exec.Cmd
 	cmdDone            chan struct{}
 	cmdErr             error
@@ -580,8 +581,8 @@ func (s *Service) Status() string {
 	return s.status
 }
 
-// HealthCheck restarts an available Tor service when its hidden service is
-// unavailable. The process monitor owns ordinary child-process recovery.
+// HealthCheck queues a Tor restart when the hidden service is unavailable.
+// The manager performs the restart outside the scheduler task.
 func (s *Service) HealthCheck(ctx context.Context) error {
 	if s == nil || !s.Available() {
 		return nil
@@ -589,24 +590,44 @@ func (s *Service) HealthCheck(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	s.mu.Lock()
+	status, stopped := s.status, s.stopped
+	if stopped || status == "healthy" || status == "starting" || s.restartRequested {
+		s.mu.Unlock()
+		return nil
+	}
+	s.restartRequested = true
+	s.mu.Unlock()
+	go s.restartAfterHealthCheck()
+	return nil
+}
+
+func (s *Service) restartAfterHealthCheck() {
+	defer func() {
+		s.mu.Lock()
+		s.restartRequested = false
+		s.mu.Unlock()
+	}()
 	s.restartMu.Lock()
 	defer s.restartMu.Unlock()
 	s.mu.RLock()
 	status, stopped := s.status, s.stopped
 	s.mu.RUnlock()
 	if stopped || status == "healthy" || status == "starting" {
-		return nil
+		return
 	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
 	if err := s.Stop(ctx); err != nil {
-		return err
+		log.Printf("WARN: Tor health restart stop failed: %v", err)
+		return
 	}
-	err := s.Start(ctx)
-	if err != nil {
+	if err := s.Start(context.Background()); err != nil {
 		s.mu.Lock()
 		s.started, s.stopped = false, false
 		s.mu.Unlock()
+		log.Printf("WARN: Tor health restart failed: %v", err)
 	}
-	return err
 }
 
 func (s *Service) NetworkStatus() (int, bool) {

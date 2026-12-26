@@ -3,6 +3,7 @@ package geoip
 import (
 	"bytes"
 	"context"
+	"errors"
 	"log"
 	"net/http"
 	"net/http/httptest"
@@ -358,6 +359,29 @@ func TestPermanentRemoteSourceFailureSetsHealthAndWarnsOncePerDay(t *testing.T) 
 	g.recordSourceResult(spec, nil)
 	if got := g.HealthStatus()["geoip_asn"]; got != "ok" {
 		t.Fatalf("health after a successful refresh = %q, want ok", got)
+	}
+}
+
+func TestConfigurationSourceHTTPFailuresSetErrorHealth(t *testing.T) {
+	for _, status := range []int{http.StatusUnauthorized, http.StatusForbidden, http.StatusMethodNotAllowed, http.StatusNotImplemented} {
+		t.Run(http.StatusText(status), func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				http.Error(w, "configuration rejected", status)
+			}))
+			defer server.Close()
+			g := New(DefaultConfig())
+			g.asnDB = &maxminddb.Reader{}
+			spec := databaseSpec{id: "asn", url: server.URL}
+			err := downloadDatabaseFrom(context.Background(), server.Client(), spec, filepath.Join(t.TempDir(), "asn.mmdb"))
+			var configuration configurationSourceError
+			if !errors.As(err, &configuration) || configuration.statusCode != status {
+				t.Fatalf("download error = %v; want configuration status %d", err, status)
+			}
+			g.recordSourceResult(spec, err)
+			if got := g.HealthStatus()["geoip_asn"]; got != "error" {
+				t.Fatalf("health = %q, want error", got)
+			}
+		})
 	}
 }
 

@@ -29,6 +29,11 @@ var publicIPServices = []string{
 	"http://checkip.amazonaws.com/",
 }
 
+// PublicIPServiceURLs returns the configured public-address lookup endpoints.
+func PublicIPServiceURLs() []string {
+	return append([]string(nil), publicIPServices...)
+}
+
 // RefreshPublicIPs updates the public IPv4 and IPv6 addresses used when no
 // configured host name or machine name resolves.
 func RefreshPublicIPs(ctx context.Context) error {

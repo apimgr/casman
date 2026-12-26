@@ -86,6 +86,7 @@ type Handlers struct {
 	i2pHealthBackend       I2PHealthBackend
 	geoIPHealthBackend     GeoIPHealthBackend
 	blocklistHealthBackend GeoIPHealthBackend
+	datasetHealthBackend   GeoIPHealthBackend
 	maintenanceHealth      func(string) *model.MaintenanceInfo
 	databaseSelfHealing    func() model.SelfHealingInfo
 }
@@ -150,6 +151,13 @@ func (h *Handlers) SetGeoIPHealthBackend(backend GeoIPHealthBackend) {
 func (h *Handlers) SetBlocklistHealthBackend(backend GeoIPHealthBackend) {
 	if h != nil {
 		h.blocklistHealthBackend = backend
+	}
+}
+
+// SetDatasetHealthBackend connects vulnerability dataset freshness to health output.
+func (h *Handlers) SetDatasetHealthBackend(backend GeoIPHealthBackend) {
+	if h != nil {
+		h.datasetHealthBackend = backend
 	}
 }
 
@@ -752,8 +760,10 @@ func (h *Handlers) renderTemplate(w http.ResponseWriter, r *http.Request, name s
 	}
 	theme, lang := h.currentPreferences(r)
 	if requested := r.URL.Query().Get("lang"); requested != "" {
-		if _, supported := h.canonicalLanguage(requested); supported && h.preferenceConsentAllowed(r) {
-			http.SetCookie(w, preferenceCookie(r, "lang", lang))
+		if r.Method != http.MethodHead {
+			if _, supported := h.canonicalLanguage(requested); supported && h.preferenceConsentAllowed(r) {
+				http.SetCookie(w, preferenceCookie(r, "lang", lang))
+			}
 		}
 	}
 	stamp := h.assetStamp()
@@ -1006,6 +1016,7 @@ func (h *Handlers) pageSEOWithStatus(r *http.Request, title string, status int) 
 		data.APIVersion = "1"
 	}
 	data.RepositoryURL = fmt.Sprintf("https://github.com/%s/%s", config.ProjectOrg, config.ProjectName)
+	data.DocsURL = data.RepositoryURL + "/tree/main/docs"
 	toast := effectiveToastConfig(cfg.Server.Notifications.WebUI)
 	data.ToastPosition = toast.Position
 	data.ToastDuration = toast.Duration
@@ -1357,6 +1368,16 @@ func (h *Handlers) buildHealthResponse(language ...string) model.HealthResponse 
 	if h.blocklistHealthBackend != nil {
 		for key, value := range h.blocklistHealthBackend.HealthStatus() {
 			if strings.HasPrefix(key, "blocklist_") && (value == "ok" || value == "degraded" || value == "error") {
+				blocklistChecks[key] = value
+				if value != "ok" {
+					status = "degraded"
+				}
+			}
+		}
+	}
+	if h.datasetHealthBackend != nil {
+		for key, value := range h.datasetHealthBackend.HealthStatus() {
+			if (key == "cve_nvd" || key == "trivy_db") && (value == "ok" || value == "degraded" || value == "error") {
 				blocklistChecks[key] = value
 				if value != "ok" {
 					status = "degraded"
@@ -1720,6 +1741,11 @@ func (h *Handlers) ServerPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.renderTemplate(w, r, "server_page.html", data, http.StatusOK)
+}
+
+// ServerRoot redirects the frontend namespace root to its public about page.
+func (h *Handlers) ServerRoot(w http.ResponseWriter, r *http.Request) {
+	h.redirect(w, r, "/server/about", http.StatusMovedPermanently)
 }
 
 // APIServerPage returns the same public information page data as its browser route.

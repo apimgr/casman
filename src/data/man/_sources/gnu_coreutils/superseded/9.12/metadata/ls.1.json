@@ -1,0 +1,13 @@
+{
+  "source_id": "gnu_coreutils",
+  "source_notice_id": "gnu_coreutils:GPL-3.0-or-later",
+  "source_publisher": "GNU Project",
+  "source_url": "https://git.savannah.gnu.org/cgit/coreutils.git/tree/man/ls.1?h=v9.12",
+  "source_version": "9.12",
+  "source_revision": "v9.12",
+  "source_license": "GPL-3.0-or-later",
+  "source_license_url": "https://spdx.org/licenses/GPL-3.0-or-later.html",
+  "source_license_basis": "page-license-statement",
+  "source_retrieved_at": "2026-11-30T22:45:27Z",
+  "source_modifications": "Rendered from the pinned upstream manual source for catalog display; original source and upstream notices are retained."
+}

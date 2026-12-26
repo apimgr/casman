@@ -44,6 +44,14 @@ func (e permanentSourceError) Error() string {
 	return fmt.Sprintf("HTTP %d", e.statusCode)
 }
 
+type configurationSourceError struct {
+	statusCode int
+}
+
+func (e configurationSourceError) Error() string {
+	return fmt.Sprintf("source configuration rejected: HTTP %d", e.statusCode)
+}
+
 var databases = []databaseSpec{
 	{name: "ASN", id: "asn", filename: "origin-asn.mmdb", url: ASNURL, databaseType: "ASN (compat=GeoLite2-ASN)", probeIP: net.ParseIP("8.8.8.8")},
 	{name: "Country", id: "country", filename: "user-country.mmdb", url: CountryURL, databaseType: "Country (compat=GeoLite2-Country)", probeIP: net.ParseIP("8.8.8.8")},
@@ -279,7 +287,7 @@ func markerPath(dir string, spec databaseSpec) string {
 }
 
 func downloadDatabase(ctx context.Context, spec databaseSpec, destination string) error {
-	return downloadDatabaseFrom(ctx, &http.Client{Timeout: 5 * time.Minute}, spec, destination)
+	return downloadDatabaseFrom(ctx, &http.Client{Timeout: 30 * time.Second}, spec, destination)
 }
 
 func downloadDatabaseFrom(ctx context.Context, client *http.Client, spec databaseSpec, destination string) error {
@@ -299,6 +307,9 @@ func downloadDatabaseFrom(ctx context.Context, client *http.Client, spec databas
 	if resp.StatusCode != http.StatusOK {
 		if resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusGone {
 			return permanentSourceError{statusCode: resp.StatusCode}
+		}
+		if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden || resp.StatusCode == http.StatusMethodNotAllowed || resp.StatusCode == http.StatusNotImplemented {
+			return configurationSourceError{statusCode: resp.StatusCode}
 		}
 		return fmt.Errorf("HTTP %s", resp.Status)
 	}
@@ -479,6 +490,13 @@ func (g *GeoIP) recordSourceResult(spec databaseSpec, err error) {
 	if err == nil {
 		g.mu.Lock()
 		delete(g.sourceErrors, spec.id)
+		g.mu.Unlock()
+		return
+	}
+	var configuration configurationSourceError
+	if errors.As(err, &configuration) {
+		g.mu.Lock()
+		g.sourceErrors[spec.id] = configuration.Error()
 		g.mu.Unlock()
 		return
 	}

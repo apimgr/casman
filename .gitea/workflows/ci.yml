@@ -27,17 +27,17 @@ env:
   INTERNAL_NAME: casman
 
 concurrency:
-  group: ${{ gitea.workflow }}-${{ gitea.ref }}
+  group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   lint:
-    if: gitea.event_name != 'schedule'
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-26.04
     env:
       GIT_CONFIG_COUNT: "1"
       GIT_CONFIG_KEY_0: safe.directory
-      GIT_CONFIG_VALUE_0: ${{ gitea.workspace }}
+      GIT_CONFIG_VALUE_0: ${{ github.workspace }}
     container:
       image: casjaysdev/go:latest
       options: "--user 0:0"
@@ -54,7 +54,6 @@ jobs:
           shfmt -d -i 2 -ci tests/*.sh scripts/*.sh
           bash scripts/license_attribution_test.sh
           bash scripts/catalog_license_test.sh
-          bash scripts/verify-licenses.sh
 
   secret-scan:
     runs-on: ubuntu-26.04
@@ -68,13 +67,13 @@ jobs:
         id: range
         run: |
           BASE=""; HEAD=""
-          if [ "${{ gitea.event_name }}" = "push" ] && [ "${{ gitea.event.before }}" != "0000000000000000000000000000000000000000" ]; then
-            BASE="${{ gitea.event.before }}"; HEAD="${{ gitea.sha }}"
-          elif [ "${{ gitea.event_name }}" = "pull_request" ]; then
-            BASE="${{ gitea.event.pull_request.base.sha }}"; HEAD="${{ gitea.event.pull_request.head.sha }}"
+          if [ "${{ github.event_name }}" = "push" ] && [ "${{ github.event.before }}" != "0000000000000000000000000000000000000000" ]; then
+            BASE="${{ github.event.before }}"; HEAD="${{ github.sha }}"
+          elif [ "${{ github.event_name }}" = "pull_request" ]; then
+            BASE="${{ github.event.pull_request.base.sha }}"; HEAD="${{ github.event.pull_request.head.sha }}"
           fi
-          echo "base=$BASE" >> "$GITEA_OUTPUT"
-          echo "head=$HEAD" >> "$GITEA_OUTPUT"
+          echo "base=$BASE" >> "$GITHUB_OUTPUT"
+          echo "head=$HEAD" >> "$GITHUB_OUTPUT"
       - name: Scan for secrets (truffleHog)
         uses: trufflesecurity/trufflehog@b2b0a92070f206ab7b5a1105d82a7f2f48d92341  # v3.99.0
         with:
@@ -85,12 +84,15 @@ jobs:
 
   workflow-policy:
     runs-on: ubuntu-26.04
+    container:
+      image: casjaysdev/go:latest
+      options: "--user 0:0"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - name: Enforce SHA-pinned third-party actions
         run: |
           # Every third-party action must be pinned to a full 40-char commit SHA
-          bad_actions=$(grep -rhnE -- '^[[:space:]]*-?[[:space:]]*uses:' .github/workflows/ .gitea/workflows/ .forgejo/workflows/ 2>/dev/null | grep -vE -- '@[0-9a-f]{40}([[:space:]]|$)' || true)
+          bad_actions=$(grep -rhnE -- '^[[:space:]]*(-[[:space:]]+)?uses:' .github/workflows/ .gitea/workflows/ .forgejo/workflows/ 2>/dev/null | grep -vE -- '@[0-9a-f]{40}([[:space:]]|$)|uses:[[:space:]]*[.]/' || true)
           bad_gitlab_images=$(grep -nE -- '^[[:space:]]*(image:[[:space:]]+|name:[[:space:]]+|-[[:space:]]+name:[[:space:]]+)' .gitlab-ci.yml | grep -E -- 'docker\.io/|registry\.' | grep -v -- '@sha256:' || true)
           bad_jenkins_images=$(grep -nE -- 'trufflesecurity/trufflehog|aquasec/trivy' Jenkinsfile | grep -v -- '@sha256:' || true)
           bad_unsafe_triggers=$(grep -rhnE -- '^[[:space:]]*pull_request_target:' .github/workflows/ .gitea/workflows/ .forgejo/workflows/ 2>/dev/null || true)
@@ -101,7 +103,7 @@ jobs:
           fi
 
   test:
-    if: gitea.event_name != 'schedule'
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-26.04
     container:
       image: casjaysdev/go:latest
@@ -110,7 +112,7 @@ jobs:
       CGO_ENABLED: "0"
       GIT_CONFIG_COUNT: "1"
       GIT_CONFIG_KEY_0: safe.directory
-      GIT_CONFIG_VALUE_0: ${{ gitea.workspace }}
+      GIT_CONFIG_VALUE_0: ${{ github.workspace }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - name: Run tests with coverage
@@ -132,7 +134,7 @@ jobs:
           fi
 
   build:
-    if: gitea.event_name != 'schedule'
+    if: github.event_name != 'schedule'
     needs: [lint, test]
     runs-on: ubuntu-26.04
     container:

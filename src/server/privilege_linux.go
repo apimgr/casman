@@ -124,7 +124,15 @@ func prepareStartupPlan(paths config.PathConfig, language string, ops startupPri
 }
 
 func prepareUserRuntimePaths(paths config.PathConfig) error {
-	directories := []string{paths.ConfigDir, paths.DataDir, filepath.Join(paths.DataDir, "db"), filepath.Join(paths.DataDir, "security"), filepath.Join(paths.DataDir, "tor"), filepath.Join(paths.DataDir, "tor", "site"), paths.CacheDir, paths.LogDir, paths.BackupDir, paths.DatabaseDir}
+	directories := []string{
+		paths.ConfigDir, config.ConfigAreaDir(paths.ConfigDir), filepath.Join(paths.ConfigDir, "assets"),
+		filepath.Join(paths.ConfigDir, "ssl"), filepath.Join(paths.ConfigDir, "ssl", "letsencrypt"), filepath.Join(paths.ConfigDir, "tor"), filepath.Join(paths.ConfigDir, "i2p"),
+		paths.DataDir, filepath.Join(paths.DataDir, "db"), filepath.Join(paths.DataDir, "security"),
+		filepath.Join(paths.DataDir, "security", "geoip"), filepath.Join(paths.DataDir, "security", "blocklists"),
+		filepath.Join(paths.DataDir, "security", "cve"), filepath.Join(paths.DataDir, "security", "cve", "feeds"), filepath.Join(paths.DataDir, "security", "trivy"),
+		filepath.Join(paths.DataDir, "assets"), filepath.Join(paths.DataDir, "update"), filepath.Join(paths.DataDir, "tor"), filepath.Join(paths.DataDir, "tor", "site"),
+		paths.CacheDir, filepath.Join(paths.CacheDir, "tmp"), paths.LogDir, paths.BackupDir, paths.DatabaseDir,
+	}
 	if paths.PIDFile != "" {
 		directories = append(directories, filepath.Dir(paths.PIDFile))
 	}
@@ -297,7 +305,14 @@ func (p *StartupPlan) Close() {
 }
 
 func prepareRuntimePathsWithOps(paths config.PathConfig, uid, gid int, ops startupPrivilegeOps) error {
-	privateDirs := []string{config.ConfigAreaDir(paths.ConfigDir), filepath.Join(paths.ConfigDir, "assets"), filepath.Join(paths.ConfigDir, "ssl"), filepath.Join(paths.ConfigDir, "tor"), filepath.Join(paths.ConfigDir, "i2p"), filepath.Join(paths.DataDir, "assets"), filepath.Join(paths.DataDir, "security"), filepath.Join(paths.DataDir, "tor"), filepath.Join(paths.DataDir, "tor", "site")}
+	privateDirs := []string{
+		config.ConfigAreaDir(paths.ConfigDir), filepath.Join(paths.ConfigDir, "assets"), filepath.Join(paths.ConfigDir, "ssl"),
+		filepath.Join(paths.ConfigDir, "ssl", "letsencrypt"), filepath.Join(paths.ConfigDir, "tor"), filepath.Join(paths.ConfigDir, "i2p"),
+		filepath.Join(paths.DataDir, "assets"), filepath.Join(paths.DataDir, "security"), filepath.Join(paths.DataDir, "security", "geoip"),
+		filepath.Join(paths.DataDir, "security", "blocklists"), filepath.Join(paths.DataDir, "security", "cve"), filepath.Join(paths.DataDir, "security", "cve", "feeds"),
+		filepath.Join(paths.DataDir, "security", "trivy"), filepath.Join(paths.DataDir, "update"),
+		filepath.Join(paths.DataDir, "tor"), filepath.Join(paths.DataDir, "tor", "site"), filepath.Join(paths.CacheDir, "tmp"),
+	}
 	generalDirs := []string{paths.ConfigDir, paths.DataDir, paths.CacheDir, paths.LogDir, paths.BackupDir, paths.DatabaseDir, filepath.Join(paths.DataDir, "db")}
 	if paths.PIDFile != "" {
 		generalDirs = append(generalDirs, filepath.Dir(paths.PIDFile))

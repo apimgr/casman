@@ -270,33 +270,31 @@ func (s *Store) CookieSigningKeys(now time.Time) ([]byte, []byte, error) {
 
 // RotateCookieSigningKeyIfDue rotates the key after 90 days, unless the
 // previous key is still present or the remote database is degraded.
-func (s *Store) RotateCookieSigningKeyIfDue(now time.Time) (bool, error) {
+func (s *Store) RotateCookieSigningKeyIfDue(now time.Time) (bool, string, bool, error) {
 	if s.db.RemoteOffline() {
-		return false, nil
+		return false, "", false, nil
 	}
 	rotated := false
+	invalidTimestamp := ""
+	timestampInvalid := false
 	err := s.db.Write(context.Background(), func(tx *sql.Tx) error {
 		var current, updatedAt string
 		if err := tx.QueryRow(`SELECT value,updated_at FROM app_secrets WHERE name='cookie_signing_key'`).Scan(&current, &updatedAt); err != nil {
 			return err
 		}
-		stamp, err := time.Parse(time.RFC3339Nano, updatedAt)
-		if err != nil {
-			stamp, err = time.Parse(time.RFC3339, updatedAt)
-		}
-		if err != nil {
-			return fmt.Errorf("cookie signing key timestamp is invalid")
-		}
-		if now.Sub(stamp) < 90*24*time.Hour {
+		stamp, stampErr := store.ParseAppSecretTimestamp(updatedAt)
+		if stampErr == nil && now.Sub(stamp) < 90*24*time.Hour {
 			return nil
 		}
 		var previous string
-		err = tx.QueryRow(`SELECT value FROM app_secrets WHERE name='cookie_signing_key_previous'`).Scan(&previous)
-		if err == nil {
+		if err := tx.QueryRow(`SELECT value FROM app_secrets WHERE name='cookie_signing_key_previous'`).Scan(&previous); err == nil {
 			return nil
-		}
-		if !errors.Is(err, sql.ErrNoRows) {
+		} else if !errors.Is(err, sql.ErrNoRows) {
 			return err
+		}
+		if stampErr != nil {
+			invalidTimestamp = updatedAt
+			timestampInvalid = true
 		}
 		next := make([]byte, 32)
 		if _, err := rand.Read(next); err != nil {
@@ -315,7 +313,7 @@ func (s *Store) RotateCookieSigningKeyIfDue(now time.Time) (bool, error) {
 		rotated = true
 		return nil
 	})
-	return rotated, err
+	return rotated, invalidTimestamp, timestampInvalid, err
 }
 
 func (s *Store) appSecretBytes(name string) ([]byte, error) {

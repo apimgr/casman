@@ -138,7 +138,7 @@ func (s *Server) debugScheduler(w http.ResponseWriter, r *http.Request) {
 	result := make([]map[string]any, 0, len(tasks))
 	for _, task := range tasks {
 		result = append(result, map[string]any{
-			"id": task.ID, "name": task.Name, "schedule": task.Schedule, "enabled": task.Enabled,
+			"id": task.ID, "name": task.Name, "schedule": task.Schedule, "timeout": task.Timeout.String(), "enabled": task.Enabled,
 			"last_run": task.LastRun, "last_status": task.LastStatus, "next_run": task.NextRun,
 			"run_count": task.RunCount, "fail_count": task.FailCount, "running": task.Running,
 		})
@@ -371,7 +371,7 @@ var debugGalleryLabels = map[string]string{
 	"Search enabled": "search_enabled", "Optional export disabled": "optional_export_disabled", "Notifications": "notifications", "Operator": "operator", "Preferences": "preferences",
 	"Operator navigation": "operator_navigation", "Overview": "overview", "Operator tools": "operator_tools", "Light theme": "light_theme", "Dark theme": "dark_theme",
 	"Status states": "status_states", "Search results": "search_results", "Remove recent search": "remove_recent_search", "Search": "search", "Section": "section",
-		"Example text": "example_text", "Sample value": "sample_value", "Sample option": "sample_option", "Sample text": "sample_text", "OP": "operator_abbr",
+	"Example text": "example_text", "Sample value": "sample_value", "Sample option": "sample_option", "Sample text": "sample_text", "OP": "operator_abbr",
 }
 
 func localizeDebugGallery(markup, lang string) string {

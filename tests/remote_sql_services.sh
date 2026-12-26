@@ -42,8 +42,18 @@ case "$ACTION" in
     SQL_TEST_MSSQL_CREATED=0
     SQL_TEST_SQLD_CREATED=0
     trap __cleanup EXIT INT TERM
-    docker network create "$SQL_TEST_NETWORK" >/dev/null
-    SQL_TEST_NETWORK_CREATED=1
+    network_subnet_start=$((RANDOM % 256))
+    for attempt in {0..63}; do
+      network_octet=$(((network_subnet_start + attempt) % 256))
+      if docker network create --subnet "10.253.$network_octet.0/24" "$SQL_TEST_NETWORK" >/dev/null 2>&1; then
+        SQL_TEST_NETWORK_CREATED=1
+        break
+      fi
+    done
+    if [ "$SQL_TEST_NETWORK_CREATED" -ne 1 ]; then
+      printf '%s\n' 'ERROR: could not allocate a private subnet for the remote SQL test network' >&2
+      exit 69
+    fi
     timeout -k 30 180 docker run --detach --name "$SQL_TEST_POSTGRES_CONTAINER" --memory=2g --cpus=2 --cpu-shares=256 --network "$SQL_TEST_NETWORK" \
       --network-alias casman-postgres \
       -e POSTGRES_DB=casman -e POSTGRES_USER=casman -e POSTGRES_PASSWORD=CasmanTest2026! \
@@ -63,7 +73,7 @@ case "$ACTION" in
       --network-alias casman-sqld \
       -e SQLD_HTTP_LISTEN_ADDR=0.0.0.0:8080 \
       -e SQLD_DB_PATH=/tmp/casman-integration.sqld \
-      ghcr.io/tursodatabase/libsql-server:latest >/dev/null
+      ghcr.io/tursodatabase/libsql-server@sha256:dedf5273da945d90f3b85fe367ed8f821349117ac2c488bf43c4a6bf9f2123e0 >/dev/null
     SQL_TEST_SQLD_CREATED=1
     # The inner script intentionally expands positional parameters in its own shell.
     # shellcheck disable=SC2016

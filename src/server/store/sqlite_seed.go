@@ -248,7 +248,7 @@ func decodeSeedAppSecrets(contents []byte) ([]seedAppSecret, error) {
 		if strings.TrimSpace(secret.Name) == "" || secret.UpdatedAt == "" {
 			return nil, fmt.Errorf("remote seed application secrets contain an invalid row")
 		}
-		if _, err := time.Parse(time.RFC3339, secret.UpdatedAt); err != nil {
+		if _, err := ParseAppSecretTimestamp(secret.UpdatedAt); err != nil {
 			return nil, fmt.Errorf("remote seed application secret has an invalid timestamp")
 		}
 	}

@@ -273,6 +273,27 @@ func (h *Handlers) PreferencesSync(w http.ResponseWriter, r *http.Request) {
 	}, http.StatusOK)
 }
 
+type preferenceHeadWriter struct {
+	http.ResponseWriter
+	localHeader http.Header
+}
+
+func (w preferenceHeadWriter) Header() http.Header {
+	if w.localHeader == nil {
+		return make(http.Header)
+	}
+	return w.localHeader
+}
+
+func (w preferenceHeadWriter) Write(body []byte) (int, error) {
+	return 0, nil
+}
+
+func (w preferenceHeadWriter) WriteHeader(status int) {
+	// The wrapped handler's status and representation headers belong to the real response.
+	w.ResponseWriter.WriteHeader(status)
+}
+
 func (h *Handlers) PreferencesSyncImport(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	values := url.Values{}
@@ -288,7 +309,11 @@ func (h *Handlers) PreferencesSyncImport(w http.ResponseWriter, r *http.Request)
 			}
 		}
 	}
-	result := h.applyPreferenceValues(w, r, values, h.preferenceConsentAllowed(r))
+	resultWriter := w
+	if r.Method == http.MethodHead {
+		resultWriter = preferenceHeadWriter{ResponseWriter: w}
+	}
+	result := h.applyPreferenceValues(resultWriter, r, values, h.preferenceConsentAllowed(r))
 	if strings.HasPrefix(r.URL.Path, "/api/") {
 		h.jsonResponse(w, map[string]interface{}{"ok": true, "data": result}, http.StatusOK)
 		return

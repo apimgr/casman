@@ -1,13 +1,19 @@
 package blocklist
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"log"
+	"net/http"
 	"net/netip"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
+
+	"github.com/apimgr/casman/src/common/urlutil"
 )
 
 func TestInitializeLoadsSourcesAndPublishesFreshHealth(t *testing.T) {
@@ -111,5 +117,29 @@ func TestOversizedDownloadHasStableFailureReason(t *testing.T) {
 	defer manager.mu.RUnlock()
 	if got := manager.sources["custom"].lastError; got != "too_large" {
 		t.Fatalf("last_error=%q, want too_large", got)
+	}
+}
+
+func TestGoneSourceWarnsOncePerDayAndKeepsBlocklistDegraded(t *testing.T) {
+	manager := NewManager(Config{Directory: t.TempDir(), Enabled: true, Sources: []Source{{ID: "custom", Type: SourceIP, URL: "https://lists.example.test/ips", Enabled: true}}})
+	now := time.Date(2026, 12, 24, 12, 0, 0, 0, time.UTC)
+	manager.clock = func() time.Time { return now }
+	manager.fetch = func(context.Context, string) ([]byte, error) {
+		return nil, &urlutil.HTTPStatusError{URL: "https://lists.example.test/ips", StatusCode: http.StatusGone}
+	}
+	previousOutput := log.Writer()
+	var output bytes.Buffer
+	log.SetOutput(&output)
+	defer log.SetOutput(previousOutput)
+	for range 2 {
+		if err := manager.Update(context.Background(), true); err == nil {
+			t.Fatal("HTTP 410 update unexpectedly succeeded")
+		}
+	}
+	if got := strings.Count(output.String(), "Data source custom is gone: HTTP 410"); got != 1 {
+		t.Fatalf("gone warning count = %d, want one: %s", got, output.String())
+	}
+	if got := manager.HealthStatus()["blocklist_custom"]; got != "degraded" {
+		t.Fatalf("health = %q, want fail-open degraded state", got)
 	}
 }

@@ -733,9 +733,9 @@ func TestCookieSigningKeyAutomaticRotationUsesSevenDayGrace(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	rotated, err := store.RotateCookieSigningKeyIfDue(now)
+	rotated, invalidTimestamp, _, err := store.RotateCookieSigningKeyIfDue(now)
 	if err != nil || !rotated {
-		t.Fatalf("due key rotation = %t, %v; want rotated", rotated, err)
+		t.Fatalf("due key rotation = %t, invalid timestamp %q, %v; want rotated", rotated, invalidTimestamp, err)
 	}
 	current, previous, err := store.CookieSigningKeys(now.Add(time.Second))
 	if err != nil || len(current) != 32 || !bytes.Equal(previous, initial) {
@@ -744,14 +744,40 @@ func TestCookieSigningKeyAutomaticRotationUsesSevenDayGrace(t *testing.T) {
 	if bytes.Equal(current, initial) {
 		t.Fatal("cookie signing key did not change")
 	}
-	if rotated, err := store.RotateCookieSigningKeyIfDue(now.Add(time.Hour)); err != nil || rotated {
-		t.Fatalf("overlapping rotation = %t, %v; want no rotation", rotated, err)
+	if rotated, invalidTimestamp, timestampInvalid, err := store.RotateCookieSigningKeyIfDue(now.Add(time.Hour)); err != nil || rotated || invalidTimestamp != "" || timestampInvalid {
+		t.Fatalf("overlapping rotation = %t, invalid timestamp %q, %v; want no rotation", rotated, invalidTimestamp, err)
 	}
 	if err := store.CleanupExpiredSecrets(now.Add(8 * 24 * time.Hour)); err != nil {
 		t.Fatal(err)
 	}
 	if _, previous, err := store.CookieSigningKeys(now.Add(8 * 24 * time.Hour)); err != nil || len(previous) != 0 {
 		t.Fatalf("expired previous cookie key = %d bytes, %v; want absent", len(previous), err)
+	}
+}
+
+func TestCookieSigningKeyInvalidTimestampRotatesAndReportsValue(t *testing.T) {
+	secrets, _, err := Open(filepath.Join(t.TempDir(), "server.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = secrets.Close() }()
+	if err := secrets.db.Write(context.Background(), func(tx *sql.Tx) error {
+		_, err := tx.Exec(`UPDATE app_secrets SET updated_at='not-a-timestamp' WHERE name='cookie_signing_key'`)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	rotated, invalidTimestamp, timestampInvalid, err := secrets.RotateCookieSigningKeyIfDue(time.Now().UTC())
+	if err != nil || !rotated || !timestampInvalid || invalidTimestamp != "not-a-timestamp" {
+		t.Fatalf("invalid timestamp rotation = %t, %q, %v; want rotation and the bad value", rotated, invalidTimestamp, err)
+	}
+	var updatedAt string
+	if err := secrets.db.QueryRow(`SELECT updated_at FROM app_secrets WHERE name='cookie_signing_key'`).Scan(&updatedAt); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasSuffix(updatedAt, "Z") {
+		t.Fatalf("rotated key updated_at = %q, want canonical UTC suffix", updatedAt)
 	}
 }
 

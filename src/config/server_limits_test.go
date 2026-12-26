@@ -77,7 +77,7 @@ func TestConfigChangeClassifiesBodyLimitAsHotAndTimeoutsAsGraceful(t *testing.T)
 }
 
 func TestWebSecurityHeaderChangesAreHotReloaded(t *testing.T) {
-	for _, key := range []string{"web.hsts.enabled", "web.csp.mode", "web.headers.nel.sample_rate", "web.reports.rate_limit_per_minute", "server.csrf.enabled", "server.csrf.exempt_paths"} {
+	for _, key := range []string{"web.hsts.enabled", "web.csp.mode", "web.headers.nel.sample_rate", "web.reports.rate_limit_per_minute", "web.csrf.enabled", "web.csrf.exempt_paths"} {
 		if got := configChangeClass(key); got != "hot" {
 			t.Errorf("%s change class = %q, want hot", key, got)
 		}

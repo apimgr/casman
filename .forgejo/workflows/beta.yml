@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: beta-${{ forgejo.ref }}
+  group: beta-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -29,22 +29,22 @@ jobs:
       - name: Compute version
         id: set
         run: |
-          if [ "$FORGEJO_REF_TYPE" != "tag" ]; then
+          if [ "$GITHUB_REF_TYPE" != "tag" ]; then
             echo "::error::Select an existing beta tag when manually rerunning beta.yml"
             exit 1
           fi
-          if [[ ! "$FORGEJO_REF_NAME" =~ ^([0-9]{14}|[vV]?[0-9]+\.[0-9]+\.[0-9]+)-beta$ ]]; then
+          if [[ ! "$GITHUB_REF_NAME" =~ ^([0-9]{14}|[vV]?[0-9]+\.[0-9]+\.[0-9]+)-beta$ ]]; then
             echo "::error::Beta tags must use YYYYMMDDHHMMSS-beta or MAJOR.MINOR.PATCH-beta"
             exit 1
           fi
-          if ! git show-ref --verify --quiet "refs/tags/$FORGEJO_REF_NAME"; then
+          if ! git show-ref --verify --quiet "refs/tags/$GITHUB_REF_NAME"; then
             echo "::error::The selected beta tag does not exist in this checkout"
             exit 1
           fi
-          STAMP="${FORGEJO_REF_NAME#[vV]}"
+          STAMP="${GITHUB_REF_NAME#[vV]}"
           if [[ "$STAMP" =~ ^[0-9]{14}$ ]]; then STAMP="${STAMP}-beta"; fi
-          echo "version=${STAMP}" >> "$FORGEJO_OUTPUT"
-          echo "tag=${STAMP}" >> "$FORGEJO_OUTPUT"
+          echo "version=${STAMP}" >> "$GITHUB_OUTPUT"
+          echo "tag=${STAMP}" >> "$GITHUB_OUTPUT"
 
   build:
     needs: [version]
@@ -79,17 +79,17 @@ jobs:
 
       - name: Set build info
         run: |
-          echo "VERSION=${{ needs.version.outputs.version }}" >> $FORGEJO_ENV
-          echo "COMMIT_ID=$(git rev-parse --short=7 HEAD)" >> $FORGEJO_ENV
+          echo "VERSION=${{ needs.version.outputs.version }}" >> $GITHUB_ENV
+          echo "COMMIT_ID=$(git rev-parse --short=7 HEAD)" >> $GITHUB_ENV
           BUILD_EPOCH=$(date -u +%s)
-          echo "BUILD_EPOCH=${BUILD_EPOCH}" >> $FORGEJO_ENV
-          echo "BUILD_DATE=$(date -u -d @${BUILD_EPOCH} +"%Y-%m-%dT%H:%M:%SZ")" >> $FORGEJO_ENV
+          echo "BUILD_EPOCH=${BUILD_EPOCH}" >> $GITHUB_ENV
+          echo "BUILD_DATE=$(date -u -d @${BUILD_EPOCH} +"%Y-%m-%dT%H:%M:%SZ")" >> $GITHUB_ENV
           # OFFICIAL_SITE (optional): site.txt wins; otherwise use repository secrets or leave empty
           # Never guess or assume - must be explicitly defined by user
           if [ -f site.txt ]; then
-            echo "OFFICIAL_SITE=$(cat site.txt)" >> $FORGEJO_ENV
+            echo "OFFICIAL_SITE=$(cat site.txt)" >> $GITHUB_ENV
           else
-            echo "OFFICIAL_SITE=${{ secrets.OFFICIAL_SITE }}" >> $FORGEJO_ENV
+            echo "OFFICIAL_SITE=${{ secrets.OFFICIAL_SITE }}" >> $GITHUB_ENV
           fi
 
       - name: Build server
@@ -160,7 +160,7 @@ jobs:
           merge-multiple: true
 
       - name: Set version
-        run: echo "VERSION=${{ needs.version.outputs.version }}" >> $FORGEJO_ENV
+        run: echo "VERSION=${{ needs.version.outputs.version }}" >> $GITHUB_ENV
 
       - name: Create version.txt
         run: echo "${{ env.VERSION }}" > binaries/version.txt
@@ -179,7 +179,7 @@ jobs:
 
       - name: Generate checksums
         run: |
-          cd "$FORGEJO_WORKSPACE/binaries"
+          cd "$GITHUB_WORKSPACE/binaries"
           FILES="$(ls)"
           sha256sum $FILES > sha256.txt
           sha512sum $FILES > sha512.txt

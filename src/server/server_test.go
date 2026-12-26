@@ -27,6 +27,7 @@ import (
 	"github.com/apimgr/casman/src/server/securityreport"
 	"github.com/apimgr/casman/src/server/store"
 	"github.com/apimgr/casman/src/ssl"
+	"github.com/apimgr/casman/src/tor"
 )
 
 func TestRunContextRejectsUnpreparedRootStartup(t *testing.T) {
@@ -63,6 +64,62 @@ func TestServerStatusMessagesUseConfiguredLanguage(t *testing.T) {
 	} {
 		if got := serverStatusMessage("es", test.key, test.values); got != test.want {
 			t.Errorf("serverStatusMessage(%q) = %q, want %q", test.key, got, test.want)
+		}
+	}
+}
+
+func TestSchedulerFailureNotificationRepeatLimitAndSuccessReset(t *testing.T) {
+	server := &Server{}
+	start := time.Date(2026, time.January, 2, 3, 4, 5, 0, time.UTC)
+	if !server.schedulerFailureNotificationAllowed("token_cleanup", 1, start) {
+		t.Fatal("first failure did not allow a notification")
+	}
+	if server.schedulerFailureNotificationAllowed("token_cleanup", 2, start.Add(23*time.Hour)) {
+		t.Fatal("failure within 24 hours allowed a duplicate notification")
+	}
+	if !server.schedulerFailureNotificationAllowed("token_cleanup", 3, start.Add(24*time.Hour)) {
+		t.Fatal("failure at 24 hours did not allow a notification")
+	}
+	server.resetSchedulerFailureNotification("token_cleanup", nil)
+	if !server.schedulerFailureNotificationAllowed("token_cleanup", 1, start.Add(24*time.Hour+time.Minute)) {
+		t.Fatal("successful run did not reset failure notification suppression")
+	}
+}
+
+func TestDatasetSchedulerFailureNotificationStartsOnThirdRun(t *testing.T) {
+	server := &Server{}
+	now := time.Date(2026, time.January, 2, 3, 4, 5, 0, time.UTC)
+	for _, task := range []string{"geoip_update", "blocklist_update", "cve_update"} {
+		if server.schedulerFailureNotificationAllowed(task, 1, now) || server.schedulerFailureNotificationAllowed(task, 2, now) {
+			t.Errorf("%s allowed a notification before its third consecutive failure", task)
+		}
+		if !server.schedulerFailureNotificationAllowed(task, 3, now) {
+			t.Errorf("%s did not allow a notification on its third consecutive failure", task)
+		}
+	}
+}
+
+func TestSchedulerFailureCountResetsAfterSuccess(t *testing.T) {
+	server := &Server{}
+	if got := server.nextSchedulerFailureCount("geoip_update"); got != 1 {
+		t.Fatalf("first failure count = %d, want 1", got)
+	}
+	if got := server.nextSchedulerFailureCount("geoip_update"); got != 2 {
+		t.Fatalf("second failure count = %d, want 2", got)
+	}
+	server.resetSchedulerFailureNotification("geoip_update", nil)
+	if got := server.nextSchedulerFailureCount("geoip_update"); got != 1 {
+		t.Fatalf("failure count after success = %d, want 1", got)
+	}
+}
+
+func TestDedicatedSchedulerFailuresUseSpecificNotificationPath(t *testing.T) {
+	for _, task := range []string{"backup_daily", "ssl_renewal"} {
+		if !isDedicatedSchedulerFailure(task) {
+			t.Errorf("%s was not classified as a dedicated notification task", task)
+		}
+		if (&Server{}).schedulerFailureNotificationAllowed(task, 1, time.Now()) {
+			t.Errorf("%s allowed a generic scheduler error notification", task)
 		}
 	}
 }
@@ -111,6 +168,23 @@ func TestSecurityAuditMetadataClassifiesMCPEndpoints(t *testing.T) {
 				t.Fatalf("security event source = %q, want mcp", event.Source)
 			}
 		})
+	}
+}
+
+func TestAPIAbuseAlertUsesDocumentedAuditEvent(t *testing.T) {
+	event := securityAuditEvent(serverlogging.SecurityEvent{
+		Name: "security.alert", RemoteIP: "192.0.2.10", Endpoint: "/api/v1/search",
+		Reason: "api_abuse", Details: map[string]string{"request_class": "read", "multiplier": "10"},
+	})
+	var details map[string]string
+	if err := json.Unmarshal([]byte(event.Details), &details); err != nil {
+		t.Fatalf("decode API abuse audit details: %v", err)
+	}
+	if event.Action != "security.suspicious_activity" || event.Category != "security" || event.ActorIP != "192.0.2.10" {
+		t.Fatalf("API abuse audit metadata = %#v, want documented security activity", event)
+	}
+	if details["activity_type"] != "api_abuse" || details["request_class"] != "read" || details["reason"] != "api_abuse" {
+		t.Fatalf("API abuse audit details = %#v, missing activity metadata", details)
 	}
 }
 
@@ -533,10 +607,10 @@ func TestConfigReloadAuditContainsKeysButNoValues(t *testing.T) {
 
 func TestConfigReloadAuditClassifiesAdminSettingsByChangedKeys(t *testing.T) {
 	changed := []string{
-		"server.notifications.email.smtp.host",
-		"server.ssl.cert",
-		"server.branding.title",
-		"server.tor.use_network",
+		"notify.email.smtp_host",
+		"ssl.cert",
+		"branding.title",
+		"tor.use_network",
 	}
 	events := configReloadAuditEvents(config.ConfigChange{Changed: changed})
 	got := make(map[string]store.AuditEvent, len(events))
@@ -651,6 +725,29 @@ func TestI2PHealthTaskIsRegisteredOnlyWhenI2PIsEnabled(t *testing.T) {
 	}
 }
 
+func TestTorEnabledControlsServiceAvailabilityAndStartup(t *testing.T) {
+	binary := filepath.Join(t.TempDir(), "tor")
+	if err := os.WriteFile(binary, []byte("unused test executable"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	service := tor.New(tor.Config{Binary: binary})
+	server := &Server{tor: service}
+	if !service.Available() {
+		t.Fatal("test Tor executable was not detected")
+	}
+	if server.torAvailable() {
+		t.Fatal("Tor reported available while tor.enabled is false")
+	}
+	server.startTorBackendLocked()
+	if service.Status() != "disabled" {
+		t.Fatalf("Tor status after disabled startup = %q, want disabled", service.Status())
+	}
+	server.torEnabled.Store(true)
+	if !server.torAvailable() {
+		t.Fatal("Tor remained unavailable after tor.enabled became true")
+	}
+}
+
 func TestTorHealthTaskIsRegisteredOnlyWhenTorIsAvailable(t *testing.T) {
 	missing := &Server{cfg: &config.Config{Paths: config.PathConfig{ConfigDir: t.TempDir()}, Server: config.ServerConfig{Tor: &config.TorConfig{Binary: filepath.Join(t.TempDir(), "missing-tor")}}}, scheduler: scheduler.New("UTC")}
 	missing.initTor()
@@ -662,7 +759,7 @@ func TestTorHealthTaskIsRegisteredOnlyWhenTorIsAvailable(t *testing.T) {
 	if err := os.WriteFile(binary, []byte("test"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	available := &Server{cfg: &config.Config{Paths: config.PathConfig{ConfigDir: t.TempDir()}, Server: config.ServerConfig{Tor: &config.TorConfig{Binary: binary}}}, scheduler: scheduler.New("UTC")}
+	available := &Server{cfg: &config.Config{Paths: config.PathConfig{ConfigDir: t.TempDir()}, Server: config.ServerConfig{Tor: &config.TorConfig{Enabled: true, Binary: binary}}}, scheduler: scheduler.New("UTC")}
 	available.initTor()
 	task, ok := available.scheduler.GetTask("tor_health")
 	if !ok {
@@ -929,7 +1026,7 @@ func TestNormalizeListenerPorts(t *testing.T) {
 			cfg.Server.SSL.Enabled = test.sslEnabled
 			cfg.Server.SSL.LetsEncrypt.Challenge = test.challenge
 			if test.source != "" {
-				cfg.Sources = map[string]string{"server.ssl.letsencrypt.challenge": test.source}
+				cfg.Sources = map[string]string{"ssl.letsencrypt.challenge": test.source}
 			}
 			normalizeListenerPorts(cfg)
 			if cfg.Server.HTTPRedirectPort != test.wantHTTP || cfg.Server.HTTPSPort != test.wantHTTPS || cfg.Server.SSL.Enabled != test.wantSSL {

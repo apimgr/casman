@@ -66,12 +66,12 @@ func TestGeneratedSecretsWriteKeyOnlyAuditEvents(t *testing.T) {
 		t.Fatalf("generated-secret audit event count = %d, want 6", len(lines))
 	}
 	wantKeys := map[string]bool{
-		"server.contact.admin.webhooks_generic_secret": false,
-		"server.security.encryption_key":               false,
+		"contact.admin.webhooks_generic_secret": false,
+		"security.encryption_key":               false,
 		"server.token":                                 false,
-		"server.metrics.auth.tokens.prometheus":        false,
-		"server.metrics.auth.tokens.grafana":           false,
-		"server.metrics.auth.tokens.loki":              false,
+		"metrics.prometheus.token": false,
+		"metrics.grafana.token": false,
+		"metrics.loki.token.pull": false,
 	}
 	for _, line := range lines {
 		var entry struct {

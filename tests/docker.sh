@@ -119,7 +119,7 @@ docker run --detach --name "$TEST_SQLD_CONTAINER" --network "$TEST_NETWORK" \
   --network-alias "$PROJECT_NAME-sqld" \
   -e SQLD_HTTP_LISTEN_ADDR=0.0.0.0:8080 \
   -e SQLD_DB_PATH=/tmp/casman-integration.sqld \
-  ghcr.io/tursodatabase/libsql-server:latest >/dev/null
+  ghcr.io/tursodatabase/libsql-server@sha256:dedf5273da945d90f3b85fe367ed8f821349117ac2c488bf43c4a6bf9f2123e0 >/dev/null
 
 echo "Running binary, API, browser and CLI checks in Alpine..."
 docker run --rm --interactive --name "$TEST_CONTAINER" --network "$TEST_NETWORK" \
@@ -241,26 +241,25 @@ docker run --rm --interactive --name "$TEST_CONTAINER" --network "$TEST_NETWORK"
 
         mkdir -p /test/config /test/data /test/cache /test/log
         mkdir -p /test/config/server.d
-        printf 'server:\n  tor:\n    expose: true\n  i2p:\n    expose: true\n' > /test/config/server.d/40-overlay-test.yml
+        printf 'tor:\n  expose: true\ni2p:\n  expose: true\n' > /test/config/server.d/40-overlay-test.yml
         cat > /test/config/server.d/50-test-rate-limits.yml <<'RATE_LIMITS'
-server:
-  rate_limit:
-    read:
-      requests: 1000
-      window: 60
-    write:
-      requests: 1000
-      window: 60
-    health:
-      requests: 5000
-      window: 60
-    strict:
-      requests: 1000
-      window: 900
-    auth_failures:
-      requests: 1000
-      window: 900
-    global_burst: 5000
+limit:
+  read:
+    requests: 1000
+    window: 60
+  write:
+    requests: 1000
+    window: 60
+  health:
+    requests: 5000
+    window: 60
+  strict:
+    requests: 1000
+    window: 900
+  auth_failures:
+    requests: 1000
+    window: 900
+  global_burst: 5000
 RATE_LIMITS
         chmod 0700 /test/config/server.d
         chmod 0600 /test/config/server.d/40-overlay-test.yml
@@ -438,43 +437,39 @@ db:
     max_age: 10m
 REMOTE_CONFIG
 cat >"$TEST_ROOT/remote/config/server.d/maintenance.yml" <<'REMOTE_MAINTENANCE'
-server:
-  scheduler:
-    tasks:
-      update_check:
-        enabled: false
-      database_check:
-        enabled: false
-      disk_check:
-        enabled: false
-      token_cleanup:
-        enabled: false
-      ip_block_cleanup:
-        enabled: false
-      security_cleanup:
-        enabled: false
-      keyserver_retry:
-        enabled: false
-      webhook_delivery:
-        enabled: false
-      audit_log_rotation:
-        enabled: false
-      healthcheck_self:
-        enabled: false
-      backup_daily:
-        enabled: false
-      backup_hourly:
-        enabled: false
-      ssl_renewal:
-        enabled: false
-      geoip_update:
-        enabled: false
-      trusted_proxy_refresh:
-        enabled: false
-      blocklist_update:
-        enabled: false
-      cve_update:
-        enabled: false
+scheduler:
+  update_check:
+    enabled: false
+  database_check:
+    enabled: false
+  disk_check:
+    enabled: false
+  token_cleanup:
+    enabled: false
+  ip_block_cleanup:
+    enabled: false
+  security_cleanup:
+    enabled: false
+  keyserver_retry:
+    enabled: false
+  log_rotation:
+    enabled: false
+  healthcheck_self:
+    enabled: false
+  backup_daily:
+    enabled: false
+  backup_hourly:
+    enabled: false
+  ssl_renewal:
+    enabled: false
+  geoip_update:
+    enabled: false
+  trusted_proxy_refresh:
+    enabled: false
+  blocklist_update:
+    enabled: false
+  cve_update:
+    enabled: false
 REMOTE_MAINTENANCE
 cat >"$TEST_ROOT/start_remote.sh" <<'REMOTE_START'
 #!/bin/sh

@@ -595,7 +595,7 @@ func TestApplyConfigReloadUpdatesRateLimitsAndHandlerSnapshot(t *testing.T) {
 
 	s.applyConfigReload(config.ConfigChange{
 		Config:        updated,
-		HotReload:     []string{"server.rate_limit.read", "server.rate_limit.global_burst"},
+		HotReload:     []string{"limit.read", "limit.global_burst"},
 		AssetsChanged: true,
 		AssetRevision: "a1b2c3d4",
 	})
@@ -625,10 +625,10 @@ func TestApplyConfigReloadRestartsTorForChangedSettings(t *testing.T) {
 	initial.Paths.DataDir = filepath.Join(dir, "data")
 	oldTor := tor.New(tor.DefaultConfig())
 	updated := *initial
-	updated.Server.Tor = &config.TorConfig{Binary: filepath.Join(dir, "missing-tor")}
+	updated.Server.Tor = &config.TorConfig{Enabled: true, Binary: filepath.Join(dir, "missing-tor")}
 	s := &Server{cfg: initial, tor: oldTor}
 
-	s.applyConfigReload(config.ConfigChange{Config: &updated, GracefulReload: []string{"server.tor.binary"}})
+	s.applyConfigReload(config.ConfigChange{Config: &updated, GracefulReload: []string{"tor.binary"}})
 
 	if s.tor == oldTor {
 		t.Fatal("Tor manager was not replaced after a Tor configuration change")
@@ -985,14 +985,15 @@ func TestSchedulerScheduleSettingsLoadsHealthNotificationCadence(t *testing.T) {
 	if err := os.MkdirAll(maintenanceDir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	data := []byte("server:\n  scheduler:\n    tasks:\n      database_check:\n        schedule: '@every 2m'\n      disk_check:\n        schedule: '@every 7m'\n")
+	data := []byte("scheduler:\n  database_check:\n    schedule: '@every 2m'\n  disk_check:\n    schedule: '@every 7m'\n")
 	if err := os.WriteFile(filepath.Join(maintenanceDir, "maintenance.yml"), data, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	got, err := schedulerScheduleSettings(configDir)
+	values, err := config.Load(configDir, filepath.Join(configDir, "data"))
 	if err != nil {
 		t.Fatal(err)
 	}
+	got := schedulerScheduleSettings(values.Scheduler)
 	if got["database_check"] != "@every 2m" || got["disk_check"] != "@every 7m" {
 		t.Fatalf("health notification schedules = %#v", got)
 	}
@@ -1509,6 +1510,23 @@ func TestAPIRootTrailingSlashRedirects(t *testing.T) {
 	}
 	if location := response.Header().Get("Location"); location != "/api/v1?source=test" {
 		t.Fatalf("Location = %q, want canonical API root with query", location)
+	}
+}
+
+func TestServerRootRedirectsToAbout(t *testing.T) {
+	s := newRoutableServer(t)
+	s.cfg.Server.BaseURL = "/manuals"
+	router := s.setupRouter()
+	for _, method := range []string{http.MethodGet, http.MethodHead} {
+		request := httptest.NewRequest(method, "/manuals/server", nil)
+		response := httptest.NewRecorder()
+		router.ServeHTTP(response, request)
+		if response.Code != http.StatusMovedPermanently {
+			t.Errorf("%s /server status = %d, want 301", method, response.Code)
+		}
+		if location := response.Header().Get("Location"); location != "/manuals/server/about" {
+			t.Errorf("%s /server Location = %q, want prefixed about page", method, location)
+		}
 	}
 }
 

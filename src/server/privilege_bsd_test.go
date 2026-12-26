@@ -88,6 +88,17 @@ func TestStartupSequence_PermissionsBeforePrivilegeDrop(t *testing.T) {
 					t.Errorf("runtime directory %s mode = %04o, want 0755", path, info.Mode().Perm())
 				}
 			}
+			for _, path := range []string{
+				filepath.Join(paths.ConfigDir, "ssl", "letsencrypt"),
+				filepath.Join(paths.DataDir, "security", "geoip"), filepath.Join(paths.DataDir, "security", "blocklists"),
+				filepath.Join(paths.DataDir, "security", "cve"), filepath.Join(paths.DataDir, "security", "cve", "feeds"), filepath.Join(paths.DataDir, "security", "trivy"),
+				filepath.Join(paths.DataDir, "update"), filepath.Join(paths.CacheDir, "tmp"),
+			} {
+				info, err := os.Stat(path)
+				if err != nil || info.Mode().Perm() != 0o700 {
+					t.Errorf("private runtime directory %s = %v, %v; want mode 0700", path, info, err)
+				}
+			}
 			if shape == "previous-release-install" {
 				info, err := os.Stat(filepath.Join(configDir, "server.yml"))
 				if err != nil || info.Mode().Perm() != 0o600 {
@@ -95,6 +106,24 @@ func TestStartupSequence_PermissionsBeforePrivilegeDrop(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestPrepareUnprivilegedRuntimePathsCreatesRequiredSubdirectories(t *testing.T) {
+	root := t.TempDir()
+	paths := config.PathConfig{ConfigDir: filepath.Join(root, "config"), DataDir: filepath.Join(root, "data"), CacheDir: filepath.Join(root, "cache"), LogDir: filepath.Join(root, "log"), BackupDir: filepath.Join(root, "backup")}
+	if err := prepareUnprivilegedRuntimePaths(paths); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{
+		filepath.Join(paths.ConfigDir, "ssl", "letsencrypt"), filepath.Join(paths.DataDir, "security", "geoip"),
+		filepath.Join(paths.DataDir, "security", "blocklists"), filepath.Join(paths.DataDir, "security", "cve"), filepath.Join(paths.DataDir, "security", "cve", "feeds"),
+		filepath.Join(paths.DataDir, "security", "trivy"), filepath.Join(paths.DataDir, "update"), filepath.Join(paths.CacheDir, "tmp"),
+	} {
+		info, err := os.Stat(path)
+		if err != nil || info.Mode().Perm() != 0o700 {
+			t.Errorf("user runtime directory %s = %v, %v; want mode 0700", path, info, err)
+		}
 	}
 }
 

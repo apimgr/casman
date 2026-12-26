@@ -55,7 +55,7 @@ func PeekStartupSettings(overrides PathConfig, systemMode ...bool) StartupSettin
 		moveConfigPath(values, "server.pidfile", "server.pid", nil)
 		keys := []string{
 			"server.port", "server.address", "server.daemonize", "server.pid",
-			"server.update.branch",
+			"update.branch", "server.update.branch",
 		}
 		if isSystemMode {
 			keys = append(keys, "log.audit.group", "log.audit.file")
@@ -66,7 +66,11 @@ func PeekStartupSettings(overrides PathConfig, systemMode ...bool) StartupSettin
 				continue
 			}
 			fallback, _ := getConfigPath(defaultMap, key)
-			if key == "log.audit.group" || key == "log.audit.file" {
+			if key == "server.update.branch" || key == "update.branch" {
+				if text, ok := value.(string); ok {
+					setConfigPath(merged, "update.branch", text)
+				}
+			} else if key == "log.audit.group" || key == "log.audit.file" {
 				if text, ok := value.(string); ok {
 					setConfigPath(merged, key, text)
 				}
@@ -81,7 +85,7 @@ func PeekStartupSettings(overrides PathConfig, systemMode ...bool) StartupSettin
 		for _, item := range invalid {
 			switch item.key {
 			case "server.port", "server.address", "server.daemonize", "server.pid",
-				"server.update.branch":
+				"server.update.branch", "update.branch":
 				resetConfigPath(merged, defaultMap, item.key)
 			case "log.audit.group", "log.audit.file":
 				if isSystemMode {
@@ -104,7 +108,11 @@ func PeekStartupSettings(overrides PathConfig, systemMode ...bool) StartupSettin
 	}
 	settings.Daemonize, _ = daemonize.(bool)
 	settings.PIDFile, _ = pidfile.(bool)
-	if branch, ok := getConfigPath(merged, "server.update.branch"); ok {
+	branch, ok := getConfigPath(merged, "update.branch")
+	if !ok {
+		branch, ok = getConfigPath(merged, "server.update.branch")
+	}
+	if ok {
 		if value, isString := branch.(string); isString {
 			if normalized, valid := normalizeUpdateBranch(value); valid {
 				settings.UpdateBranch = normalized

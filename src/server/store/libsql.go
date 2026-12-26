@@ -106,7 +106,7 @@ func openLibSQLHandlesWithOffline(rawURL, token string, logger QueryLogger, pool
 
 func libSQLConnectionPool(configured connectionPoolConfig) connectionPoolConfig {
 	configured.maxOpen = 1
-	configured.maxIdle = 1
+	configured.maxIdle = 0
 	configured.maxLifetime = libSQLConnMaxLifetime(configured.maxLifetime)
 	configured.maxIdleTime = libSQLConnMaxIdleTime(configured.maxIdleTime)
 	return configured

@@ -103,6 +103,25 @@ func TestRequestFloodClassLimitNormalizesConfiguredWindow(t *testing.T) {
 	}
 }
 
+func TestObserveAPIAbuseNormalizesConfiguredWindow(t *testing.T) {
+	base := time.Date(2026, time.December, 24, 12, 0, 0, 0, time.UTC)
+	limiter := &RateLimiter{
+		limits: map[string]rateLimitConfig{
+			"read": {limit: 10, window: 15 * time.Minute},
+		},
+	}
+	for attempt := 1; attempt <= 10; attempt++ {
+		throttleEnd, triggered, perMinute := limiter.observeAPIAbuse("token-id", "read", base)
+		if triggered || !throttleEnd.IsZero() || perMinute != 1 {
+			t.Fatalf("attempt %d = (throttle %v, triggered %v, limit %d); want (zero, false, 1)", attempt, throttleEnd, triggered, perMinute)
+		}
+	}
+	throttleEnd, triggered, perMinute := limiter.observeAPIAbuse("token-id", "read", base)
+	if !triggered || !throttleEnd.Equal(base.Add(time.Hour)) || perMinute != 1 {
+		t.Fatalf("threshold attempt = (throttle %v, triggered %v, limit %d); want (%v, true, 1)", throttleEnd, triggered, perMinute, base.Add(time.Hour))
+	}
+}
+
 func TestBrowserReportsApplyBothHMACSlidingLimitsBeforeParsing(t *testing.T) {
 	var event serverlogging.SecurityEvent
 	rl := &RateLimiter{
