@@ -7877,8 +7877,8 @@ maintenance:
     # Delete logs older than 7 days during cleanup
     log_retention_days: 7
   # How many backups are kept is backup.retention (PART 21), the only place;
-  # disk-pressure cleanup applies that policy and scans the backup directory resolved and cached
-  # at startup step 7 (the directory backups are written to; never re-resolve it at cleanup time)
+  # disk-pressure cleanup applies that policy and scans the directory backups are written to
+  # ({backup_dir} or its fallback, both resolved at startup step 7; never re-resolve them at cleanup time)
 
   # Notifications
   notify:
@@ -11836,7 +11836,7 @@ Exit Codes (0 success, 1 error, 2 usage; the codes above 2 this binary can retur
 | `--backup` | Directory | `/mnt/Backups/{internal_org}/{internal_name}/` (if writable, else `{data_dir}/backup/`) | `/mnt/Backups/{internal_org}/{internal_name}/` if writable, else `~/.local/share/Backups/{internal_org}/{internal_name}/` |
 | `--pid` | File | `/var/run/{internal_org}/{internal_name}/{internal_name}.pid` | `~/.local/share/{internal_org}/{internal_name}/{internal_name}.pid` |
 
-**Note:** `--backup` prefers the system backup dir if writable. Fallback is mode-aware: system mode (started as root) falls back to `{data_dir}/backup/` — never a `$HOME`-derived path; user mode falls back to the user dir. See `GetBackupDir()` in PART 8. **The fallback applies ONLY to the initial choice of the path** (the one decision made at process start, before any backup exists there): once a path is selected, a later failed write probe as the service user (startup step 8j, or a backup run) never selects another directory, because the existing backups would be orphaned; it logs the one error of step 8j, the backup task reports `backup.failed` with the same detail, and the operator fixes the directory or sets `backup.dir`.
+**Note:** `--backup` prefers the system backup dir if writable. Fallback is mode-aware: system mode (started as root) falls back to `{data_dir}/backup/` — never a `$HOME`-derived path; user mode falls back to the user dir. See `GetBackupDir()` in PART 8. That choice is the primary `{backup_dir}`; when it is unavailable later, backups go to `{data_dir}/backup/` and are synced back ("Backup Directory Fallback", PART 21).
 
 **Directory mode is locked at process start.** System vs user paths are decided ONCE from the EUID at startup, before any privilege drop, and cached for the process lifetime. Never resolve `~` or `$HOME` after the privilege drop — the service account's HOME points at `{data_dir}` (e.g. `/var/lib/{internal_org}/{internal_name}`), so a late `$HOME` lookup nests user-style paths like `.local/share/Backups/` inside the system data dir.
 
@@ -11853,7 +11853,7 @@ Exit Codes (0 success, 1 error, 2 usage; the codes above 2 this binary can retur
 | **Windows private ACL (system mode)** | Under `%ProgramData%` the inherited ACL lets `BUILTIN\Users` read, so every private path gets a PROTECTED ACL (inheritance removed) granting Full Control only to `NT SERVICE\{internal_name}` (the service identity), `NT AUTHORITY\SYSTEM` and `BUILTIN\Administrators`, applied to the directory with inheritance to its children (`icacls "{path}" /inheritance:r /grant:r "NT SERVICE\{internal_name}:(OI)(CI)F" "NT AUTHORITY\SYSTEM:(OI)(CI)F" "BUILTIN\Administrators:(OI)(CI)F"`, or the equivalent `SetNamedSecurityInfo` call). User mode keeps the ACL inherited from `%APPDATA%` and `%LOCALAPPDATA%`, which already is user-only. `enforcePrivate` applies it at every start like the Unix modes |
 | **PID directory (root)** | `/var/run/{internal_org}/{internal_name}/`, one directory per service, `0755`, owned by `{internal_name}:{internal_name}`, created in the root phase (PART 8 startup step 8b) or by the init script before the start. Never a directory shared between services of one org: a service account can then remove only its own PID file on shutdown and can never touch another service's |
 | **Parent dirs** | Create parent directories as needed (`mkdir -p` equivalent) |
-| **Validate writable** | Fail fast if a directory is not writable, EXCEPT `{backup_dir}`: at startup it is warning-only (step 8j logs one error and the server starts), and a backup operation fails closed when it cannot use it (PART 22), writing nothing elsewhere |
+| **Validate writable** | Not being able to read and write an app directory is a major bug: fail fast. The one exception is `{backup_dir}`, which may be remote: the server starts and backups go to `{data_dir}/backup/` until it is back ("Backup Directory Fallback", PART 21) |
 | **Create on demand** | Startup creates the app directories themselves, because their parents may not be writable after the privilege drop. Any directory below an app directory is created by whatever needs it, at any time, with these modes; no code fails merely because such a directory is missing, and being unable to create one on a writable filesystem is a bug in the app |
 | **Log on create** | Log directory creation at INFO level |
 | **Every start** | Creation, ownership and modes are checked and repaired on EVERY start (PART 8 startup steps 8a-8d, or step 9 in user mode), recursively on every app path except `{backup_dir}`, whose directory alone is handled; only an entry whose owner or mode differs is changed, and each repair is logged at INFO with the path and the old and new values |
@@ -12260,14 +12260,14 @@ PHASE 5: Server startup (actual server start)
    g. (reserved) No child process is started while root. Tor and I2P start in step 17 as the service user, after the drop; their directories were created and chowned in steps 8b-8c
    h. DROP PRIVILEGES to the {internal_name} user (skipped under the permanent-root exception)
    i. Verify privilege drop succeeded (getuid() != 0) (skipped under the permanent-root exception)
-   j. Verify, as the service user, that {backup_dir} accepts a write (create and remove a probe file). A failure logs ONE error naming the path, the service user and, when the directory exists, its owner and mode, and the server still starts; the backup task then reports backup.failed with the same detail. It NEVER falls back silently to another directory, because existing backups would be orphaned
+   j. Verify, as the service user, that {backup_dir} accepts a write (create and remove a probe file). A failure logs ONE warning naming the path, the service user and, when the directory exists, its owner and mode; the server still starts and backups go to `{data_dir}/backup/` until it is available ("Backup Directory Fallback", PART 21)
 
 9. IF RUNNING AS USER (non-root) - setup user directories:
    ├─ Create {config_dir} (~/.config/{internal_org}/{internal_name}/)
    ├─ Create {data_dir} (~/.local/share/{internal_org}/{internal_name}/) with the subdirectories of step 8b
    ├─ Create {cache_dir} (~/.cache/{internal_org}/{internal_name}/) and {cache_dir}/tmp/
    ├─ Create {log_dir} (~/.local/log/{internal_org}/{internal_name}/)
-   ├─ Create {backup_dir} (system backup dir if writable, else ~/.local/share/Backups/{internal_org}/{internal_name}/ — PART 8 GetBackupDir; a failure to create it or write to it logs the one error of step 8j and is not a startup failure)
+   ├─ Create {backup_dir} (system backup dir if writable, else ~/.local/share/Backups/{internal_org}/{internal_name}/ — PART 8 GetBackupDir; a failure to create it or write to it logs the one warning of step 8j and is not a startup failure)
    ├─ Set permissions on EVERY start, recursively except {backup_dir} (only the directory itself): 0700 dirs and 0600 files (user-only access); nothing is group- or world-writable
    ├─ Daemonize (manual start only; skipped for `--service start` and containers): when `--daemon` was not given, read ONLY `server.daemonize` from the merged config view (same peek rules as step 8e: read-only, a missing or unparsable value means false) and, when daemonizing, re-execute as in step 8e2 and exit the parent before step 10
    ├─ DNS key file (only when `ssl.letsencrypt.dns_credentials.DNSUPDATE_TSIG_FILE` is set): read and parsed as in step 8d4, as that user, with the same read-only rule
@@ -13160,7 +13160,7 @@ The app automatically watches config files and hot-reloads what it can. Settings
 | `server.daemonize` | Process mode cannot change |
 | `server.mode` | The app mode is fixed at start |
 | `server.pid` | The PID file steps run once at start, before the full configuration loads |
-| `config.dir`, `data.dir`, `cache.dir`, `log.dir`, `backup.dir` | The directories are resolved, created and repaired once at start (PART 8 startup steps); the running server never moves to another one |
+| `config.dir`, `data.dir`, `cache.dir`, `log.dir`, `backup.dir` | The directories are resolved, created and repaired once at start (PART 8 startup steps); the running server never moves to another one (an unavailable `{backup_dir}` uses its fallback, "Backup Directory Fallback") |
 | `db.*` | Connection pool must be recreated |
 | `log.audit.group`, `log.audit.file` | Applied by root at start (PART 8 startup step 8d) before privileges drop; the running server cannot change group ownership or directory modes |
 
@@ -14150,7 +14150,7 @@ $ kill -TERM $(cat /var/run/myorg/myapp/myapp.pid)
 | (none) | `DATABASE_DIR` | SQLite database directory (default `{data_dir}/db/`; the Docker image sets `/data/db/sqlite`) |
 | `--backup` | `BACKUP_DIR` | Backup directory (defaults to `/mnt/Backups/{internal_org}/{internal_name}` when writable, else `{data_dir}/backup/`; changeable) |
 
-**External backup mounts:** In production, `BACKUP_DIR` should typically point to external storage (NAS, separate disk, etc.) rather than staying under `{data_dir}`. Example: `BACKUP_DIR=/mnt/Backups/{internal_org}/{internal_name}`. The fallback `{data_dir}/backup/` is for development/testing only.
+**External backup mounts:** In production, `BACKUP_DIR` should typically point to external storage (NAS, separate disk, etc.) rather than staying under `{data_dir}`. Example: `BACKUP_DIR=/mnt/Backups/{internal_org}/{internal_name}`. `{data_dir}/backup/` takes backups only while `{backup_dir}` is unavailable ("Backup Directory Fallback", PART 21), and in development and testing.
 
 **Implementation:**
 
@@ -14200,6 +14200,7 @@ var startedElevated = isElevated()
 // HOME set to {data_dir}, so a $HOME fallback would nest user-style dirs
 // inside /var/lib/{internal_org}/{internal_name}/.
 // User mode: system backup dir if writable, else user backup dir.
+// A default recorded by an earlier backup wins over the choice below (PART 21 "Backup Directory Fallback")
 func GetBackupDir(flagValue string, dataDir string) string {
     if flagValue != "" {
         return flagValue
@@ -33881,7 +33882,7 @@ Every project MUST include these scheduled tasks:
 | **DST** | Cron expressions are evaluated in that timezone. A local time that does not exist (the spring-forward gap) runs once at the first valid instant after the gap; a local time that occurs twice (the autumn overlap) runs once, at its first occurrence. `@every` and UTC schedules are unaffected |
 | **Task deadline** | Every run has a deadline, `scheduler.{id}.timeout`, and the default is the SMALLER of `1h` and half the gap between the task's runs (never below 10 seconds): `tor_health` and `i2p_health` (every 10 minutes) get 5 minutes, `health_probe` (every 30 seconds) 15 seconds, `token_cleanup` (every 15 minutes) 7 minutes 30 seconds; a daily or weekly task such as a backup or a dataset refresh keeps `1h`, and a project task that needs longer sets the key. When the deadline passes, the run's context is cancelled, the run is recorded `failed` with the error `task exceeded its {timeout} deadline` (the configured value), and the lock is released at once (the lease only covers a node that died). A task never waits longer than its own interval, so a task that hangs cannot hide for an hour |
 | **Calls inside a task** | Every network, process and database call a task makes takes the run's context AND has its own timeout shorter than the deadline (a dial, a probe and a health request at most 30 seconds each; a restart waits for its readiness check for at most the bootstrap time of its service; `tor_health` and `i2p_health` ask the service manager for the restart and return, and never wait for the manager's own restart backoff). A task that ends only because its deadline passed has a missing call timeout: that is a defect of the task, not of the deadline |
-| **Directories** | A task never needs `$HOME`, `$TMPDIR` or the working directory: it works in the app directories (config, data, cache, log and backup, and below them `{cache_dir}/tmp/` and the dataset directories under `{data_dir}/security/`). A directory below an app directory that is missing is created by the run that needs it ("Directory Validation Rules" → Create on demand), and a run removes only what it created. `{backup_dir}` itself is created only by a start (PART 8 startup step 8b, or step 9 in user mode), unless it lies inside `{data_dir}`; a run that finds it missing otherwise fails naming the path, and never falls back to another location |
+| **Directories** | A task never needs `$HOME`, `$TMPDIR` or the working directory: it works in the app directories (config, data, cache, log and backup, and below them `{cache_dir}/tmp/` and the dataset directories under `{data_dir}/security/`). A directory below an app directory that is missing is created by the run that needs it ("Directory Validation Rules" → Create on demand), and a run removes only what it created. `{backup_dir}` may be remote: when it is unavailable, a backup run writes to `{data_dir}/backup/` ("Backup Directory Fallback", PART 21) |
 | **Overlap** | A task that is still running when its next run is due is not started again: that occurrence is recorded `skipped` (DEBUG, no email) and the next occurrence after the running one finishes fires on its normal time. |
 
 **Self health check (`healthcheck_self`):** one `GET` of `{baseurl}/api/{api_version}/server/healthz` over loopback to the port the server has actually bound (the HTTPS listener when there is one, without certificate verification; `127.0.0.1` or `::1` for a wildcard bind, matching its address family), with no proxy and a fixed 10-second timeout. `200` succeeds, as does the `503` of maintenance mode (maintenance sends its own notification). Anything else fails the run. The handler reads only cached results ("Health Checks"), including before the first `health_probe` run, so this request never waits on a probe.
@@ -35982,7 +35983,7 @@ groups:
 
 **Only the selected items.** A backup reads the items of this table and nothing else. `{config_dir}` is never walked: only its listed items are opened, by name, so a file the table does not name there (a provisioning or entrypoint marker such as a `.service-account-created` file, an editor swap file, anything a script left behind) can neither fail a backup nor enter an archive. `{data_dir}` is walked only for `--include-data`, which adds every regular file below it except the database files (they are taken once, by the snapshot of their own rows) and without following symlinks; without the flag only the listed items under `{data_dir}` are opened. Every file the server or its entrypoint creates in `{config_dir}` or `{data_dir}` is owned by the service user (a step that runs as root creates it with `chown` to that user, or does not create it there). A SELECTED file that cannot be read fails the run, which sends `backup_failed`, and the error names the path, its owner and mode and the uid the server runs as (`open {path}: permission denied (owner {uid}, mode {mode}, running as {uid})`), never only the bare system error.
 
-**Where a backup stages its files.** The snapshot and the archive are staged in `{cache_dir}/tmp/` (the application's temporary directory, "Auto-cleaned"), with the archive finished beside its final path in `{backup_dir}` so the rename stays on one filesystem. A backup never uses the project temp root of the build and test rules (`${TMPDIR:-$HOME/.local/tmp}/...`): that tree is for development and tests, and a service user's `$HOME` may not exist or be writable (`mkdir /root/.local: permission denied`). `{cache_dir}/tmp/` is created at startup with the other app directories (step 8b, or step 9 in user mode), and a run that finds it missing creates it ("Directory Validation Rules" → Create on demand), and `{backup_dir}` is the directory step 8b creates and step 8j probes.
+**Where a backup stages its files.** The snapshot and the archive are staged in `{cache_dir}/tmp/` (the application's temporary directory, "Auto-cleaned"), with the archive finished beside its final path in the target directory (`{backup_dir}` or its fallback) so the rename stays on one filesystem. A backup never uses the project temp root of the build and test rules (`${TMPDIR:-$HOME/.local/tmp}/...`): that tree is for development and tests, and a service user's `$HOME` may not exist or be writable (`mkdir /root/.local: permission denied`). `{cache_dir}/tmp/` is created at startup with the other app directories (step 8b, or step 9 in user mode), and a run that finds it missing creates it ("Directory Validation Rules" → Create on demand), and `{backup_dir}` is the directory step 8b creates and step 8j probes.
 
 **Remote restore and mismatched key material.** A restore into a remote database compares the archive's `installation_secret` and PGP fingerprint with the live remote rows. When they differ, the archive's secrets and `pgp.*` files are NOT installed (the live remote key material stays authoritative, because other nodes use it), the restore logs one `restore.key_material_kept` WARN naming the mismatch, and reports encrypted under the archived key stay unreadable unless the operator imports that key explicitly (`--maintenance pgp import`).
 
@@ -36196,12 +36197,23 @@ import:
 
 **With retention options:** `max_backups + keep_weekly + keep_monthly + keep_yearly + incrementals`
 
+**Backup Directory Fallback (`{backup_dir}` may be remote: NFS, SMB and the like):**
+
+Not being able to read and write an app directory is a major bug. `{backup_dir}` is the one that can also be unavailable for reasons outside the app, so it has a fallback instead of failing.
+
+- **Fallback:** `{data_dir}/backup/`, created on demand. When `{backup_dir}` is that directory, the rest of this block does not apply
+- **Primary stays primary:** `{backup_dir}` is resolved once at start and is never replaced by the fallback. A default (no flag, environment variable or `backup.dir`) is recorded in `{data_dir}/backup.state` at its first successful backup, and later starts use the recorded path instead of choosing again
+- **Available** means the directory exists or can be created, a write probe succeeds within 30 seconds, and, once a backup was written there, its marker file `.{internal_name}-backup` is present. The marker tells a mounted share from the empty mount point left behind when it is not mounted; after deliberately emptying or replacing the disk, the operator creates the file
+- **While unavailable:** backups are written to the fallback with the same verification, retention and encryption, a run there building only on what the fallback holds. Each run logs one WARN naming both paths and does not fail. `backup.failed` means neither directory could take the backup
+- **Sync back:** at startup, before every backup run, and on each `disk_check` run while the fallback holds backups, an available `{backup_dir}` receives them, full backups before incrementals. Each is copied under a temporary name, its SHA-256 compared with the local file, then renamed into place; only then is the local file deleted. A file of the same name is replaced only by a newer one. A failed copy keeps the local file for the next attempt
+- After a sync, retention runs on `{backup_dir}`. Restore, `backup test` and backup listings look in both directories
+
 **Backup Creation Flow (backup_daily task at 02:00):**
 
 ```
-0. Check that {backup_dir} exists and is writable (a write probe). A backup run creates any missing directory below it, but {backup_dir} itself only a start creates (PART 8 startup step 8b, or step 9 in user mode), unless it lies inside {data_dir} ("Directories" of PART 18)
-   If {backup_dir} is still missing or unwritable, the run aborts with ONE error naming the path and the running user, plus its owner and mode when it exists (backup.failed); nothing is created elsewhere
-1. Pre-run sweep of the backup dir (resolved and cached at startup step 7): removes ONLY leftovers (partial or unverified files from an earlier failed run) and NEVER a valid backup; retention deletion happens only in step 7, after the new backups verify
+0. Choose the target: {backup_dir} when available, after syncing any backups waiting in the fallback, else {data_dir}/backup/ ("Backup Directory Fallback")
+   Only when neither can be written does the run abort with ONE error naming both paths and the running user (backup.failed)
+1. Pre-run sweep of the target directory of step 0: removes ONLY leftovers (partial or unverified files from an earlier failed run) and NEVER a valid backup; retention deletion happens only in step 7, after the new backups verify
 2. Check free space: if free < 2× size of most recent backup, OR disk usage
    > disk_threshold (default 90%), log backup.skipped_disk_full (level=error)
    and abort — do NOT create the backup
@@ -36389,9 +36401,9 @@ Total: 5 files (1 daily + 1 weekly + 1 monthly + 1 yearly + incremental)
 
 **Backup Cleanup Logic (retention runs after every verified backup; the startup sweep removes only leftovers, never a valid backup):**
 
-Retention and disk-pressure cleanup scan the backup directory resolved and
-cached at startup step 7 — the same directory backups are written to.
-Never re-resolve the path at cleanup time.
+Retention and disk-pressure cleanup scan the directory this run writes to
+(`{backup_dir}` or the fallback, both resolved at startup step 7).
+Never re-resolve either path at cleanup time.
 
 The algorithm matches EVERY backup file the app creates:
 - `{project_name}_backup_YYYY-MM-DD.tar.gz[.enc]` — daily full
