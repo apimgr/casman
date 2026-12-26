@@ -32581,7 +32581,7 @@ CREATE INDEX IF NOT EXISTS idx_captcha_challenges_expires ON captcha_challenges(
 
 #### Contact antispam
 
-All thresholds named below (`per_ip`, `per_email`, `global`, `window`, `reject_markup`, `strikes`, `ban_hours`, `duplicate_window_hours`, the fill-time and review-time minimums and maximums, the honeypot, the link limit and the blocked word and domain rules) are FIXED values with the defaults stated here, not settings; the contact page settings are `page.contact.enabled`, the captcha keys and `success_message`.
+All thresholds named below (`per_ip`, `per_email`, `global`, `window`, `reject_markup`, `strikes`, `ban_hours`, `duplicate_window_hours`, the fill-time and review-time minimums and maximums, the honeypot and the link limit) are FIXED values with the defaults stated here, not settings; the contact page settings are `page.contact.enabled`, the captcha keys and `success_message`.
 
 **Antispam is layered, runs on the server, needs no JavaScript and no third party by default (the optional `recaptcha` and `hcaptcha` providers are the one explicit, opt-in exception: they need a third party and JavaScript, and are never offered on a Tor or I2P request), and runs BEFORE anything is delivered. The layers run cheapest first, and the first one that rejects ends the request.**
 

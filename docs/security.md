@@ -173,7 +173,8 @@ whether a confirmation email was sent.
 Status-change notices contain only the tracking ID and status, are encrypted to
 the submitted researcher key when available, and use the report's stored locale.
 The status link reveals triage state only, is marked `no-store` and
-`no-referrer`, and its token can be used once per UTC day. Invalid security IDs
+`no-referrer`, and its token can be used once per UTC day. A `HEAD` request
+checks the link without consuming that day's use. Invalid security IDs
 are recorded in `security.log` with a short hash of the supplied value in the
 structured audit log; the ID itself is not logged. Security events are written
 to the configured security log.

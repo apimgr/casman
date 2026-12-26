@@ -60,15 +60,22 @@ does not generate a drop-in for the default content.
 
 ## Optional network features
 
-Tor hidden-service startup is enabled by `tor.enabled` and attempted when a
-`tor` executable is available on `PATH`; its data directory, virtual port, and
-bootstrap timeout are configured in `server.d/tor.yml`. I2P serves an eepsite
-at an `http://` `.b32.i2p` address. Configure its settings in
+Tor hidden-service startup is enabled by `tor.enabled` (default `true`) and
+attempted when a `tor` executable is available on `PATH`; without the binary,
+Tor stays disabled and allocates no backend port. Its data directory, virtual
+port, and bootstrap timeout are configured in `server.d/tor.yml`. The server
+owns an isolated Tor process with a loopback-only automatic control port and a
+dedicated loopback backend; unexpected process or control failures get three
+restart attempts at 5, 15, and 45 seconds, then wait for a later health or
+configuration restart trigger. I2P serves an eepsite at an `http://`
+`.b32.i2p` address. Configure its settings in
 `server.d/i2p.yml`; `i2p.enabled` opts in on the local platform or a VM.
 `I2P_ENABLED` seeds this key only on first run; there is no `--i2p` flag. It
 defaults on in an application container and off elsewhere. When enabled,
 casman manages a dedicated `i2pd` process if available, otherwise it can use a
 reachable SAM bridge. The destination key persists under `{data_dir}/i2p/site/`.
+The I2P backend port is allocated only after an `i2pd` or SAM provider is
+available, so a missing provider creates no tunnel configuration or listener.
 The `.b32.i2p` address is shown in health and help when the service is running;
 autodiscovery advertises it only when `i2p.expose` is enabled. I2P
 addresses do not use HTTPS or HSTS. GeoIP is always active and downloads the

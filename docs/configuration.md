@@ -291,6 +291,12 @@ I2P always use the built-in challenge and do not contact clearnet providers.
 When selecting a third-party provider, update the privacy page's third-party
 service disclosure to describe the provider and data sent.
 
+Contact antispam thresholds are fixed in code and are not configurable: five
+submissions per IP, three per email, 60 globally per hour, a three-second
+minimum fill time, a 12-hour form token, ten links, markup rejection, three
+strikes before a 24-hour ban, a review delay of two to 900 seconds, and a
+24-hour duplicate window.
+
 Browser reporting and response security headers are configured under `web` in
 `server.d/web.yml`. Both weighted report windows apply to every attempt across
 all report types and are shared through the configured rate-limit backend:

@@ -99,6 +99,19 @@ from `cli.yml` or command-line flags; there is no generic `CASMAN_*` mapping.
 | `77` | Authentication or permission failure |
 | `78` | CLI configuration error |
 
+## Server binary status
+
+The server binary's `casman --status` checks the local server. It resolves the
+port from `--port`, then `PORT`, then the server configuration, and requests
+the `--baseurl` or configured base path's health endpoint over loopback without
+using a proxy. A dual HTTP/HTTPS configuration uses its HTTP port for local
+status checks; HTTPS-only mode uses its HTTPS port and skips certificate
+verification for this loopback request. The command reports the server state,
+port, mode, version, uptime, node and cluster state, Tor state, and persisted
+update-check status. Component health details appear when the server is not
+healthy. Healthy status exits `0`; degraded or unhealthy status, or a failed
+local health request, exits `1`.
+
 ## First-run setup and recovery
 
 `casman --maintenance setup` creates `server.yml` from defaults only when the
