@@ -843,7 +843,9 @@ of full source-family coverage or freshness. On 2026-12-24, the committed
   `scripts/catalog_license_test.sh` now requires every source named in the
   IDEA.md online archive, official repository, and intended coverage tables to
   map to a unique registry entry with a dated import or exclusion status; this
-  inventory check does not grant redistribution rights.
+  inventory check does not grant redistribution rights. IDEA.md now names the
+  OpenBSD 8.0 and NetBSD 11.1 official manual archives separately from their
+  live mirrors, so both imported release inputs have explicit provenance.
   `src/server/data/embed_test.go` now verifies both directions of the active
   catalog/registry relationship: active source IDs must be marked imported,
   and every registry entry marked imported must have active database rows.

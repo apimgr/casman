@@ -208,6 +208,8 @@ credentials.
 | **FreeBSD Man** | man.freebsd.org | FreeBSD all versions |
 | **OpenBSD Man** | man.openbsd.org | OpenBSD current |
 | **NetBSD Man** | man.netbsd.org | NetBSD releases |
+| **OpenBSD 8.0 manual set** | cdn.openbsd.org/pub/OpenBSD/8.0/amd64/man80.tgz | Official OpenBSD 8.0 manual archive; import only pages with verified per-file terms |
+| **NetBSD 11.1 manual set** | cdn.NetBSD.org/pub/NetBSD/NetBSD-11.1/amd64/binary/sets/man.tar.xz | Official NetBSD 11.1 manual archive; import only pages with verified per-file terms |
 | **die.net** | linux.die.net/man/ | Linux aggregated |
 | **mankier.com** | mankier.com | Multi-distro |
 
@@ -230,8 +232,8 @@ credentials.
 |----------|---------|
 | **Linux** | man-pages, GNU, util-linux, systemd, distro packages |
 | **FreeBSD** | FreeBSD src, man.freebsd.org |
-| **OpenBSD** | OpenBSD src, man.openbsd.org |
-| **NetBSD** | NetBSD src, man.netbsd.org |
+| **OpenBSD** | OpenBSD src, OpenBSD 8.0 manual set, man.openbsd.org |
+| **NetBSD** | NetBSD src, NetBSD 11.1 manual set, man.netbsd.org |
 | **DragonFly** | DragonFly gitweb |
 | **macOS** | Apple OSS, BSD heritage |
 | **Void Linux** | Void packages |
