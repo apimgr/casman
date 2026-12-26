@@ -281,10 +281,15 @@ which takes precedence over `auth.token_file`, which takes precedence over
 
 The `output` section supports `format` (default `table`), `color` (default
 `auto`), optional `emoji`, `pager` (default `auto`), `quiet` (default
-`false`), and `verbose` (default `false`). Automatic paging uses `less` or
-`more` only for output taller than an interactive terminal; it stays off when
-stdout is redirected or `TERM` is `dumb`. `always` and `never` force the pager
-on or off. Output format uses flag > `CASMAN_OUTPUT_FORMAT` > config
+`false`), and `verbose` (default `false`). Paging never runs when stdout is
+not a terminal. In `auto` mode, only `table` and `plain` output taller than
+the terminal is paged, and only when stdin and stdout are terminals and
+`TERM` is not `dumb`. `always` pages all command output sent to a terminal;
+`never` prints directly. The command uses non-empty `PAGER` (split on spaces,
+without a shell), else `less`, else `more`. If `less` is used and `LESS` is
+unset, it receives `LESS=FRX`. A missing or unstartable pager falls back to
+direct output; quitting the pager early is not an error and preserves the
+command's exit code. Output format uses flag > `CASMAN_OUTPUT_FORMAT` > config
 precedence. Pager, quiet, and
 verbose are config-only. Color uses flag > `CASMAN_OUTPUT_COLOR` > config >
 terminal auto-detection; `TERM=dumb` disables color except for `--color=yes`,
@@ -311,11 +316,18 @@ If first-run setup is needed on an interactive terminal, the client uses
 line-oriented prompts instead of the full-screen TUI wizard.
 
 The `cache` section supports `enabled` (default `true`), `ttl` (default
-`5m`), and `max_size` (default `100MB`). Successful GET responses are cached
-under the user's cache directory, separated by server URL and token, and
-evicted oldest-first when the configured size cap is exceeded. Cache files
-use mode `0600` and the directory uses mode `0700` on Unix. Health and token
-checks bypass the response cache.
+`5m`), and `max_size` (default `100MB`). The client implements a private HTTP
+cache: it stores only `200` GET responses that are not marked `no-store`, using
+the response freshness lifetime or `cache.ttl` when the response supplies no
+lifetime. Keys include the method, full URL, `Accept`, `Accept-Language`, and
+the SHA-256 digest of the active token. Expired entries are revalidated with
+`If-None-Match` or `If-Modified-Since`; stale data is never returned after a
+network error. A successful non-GET/HEAD request invalidates entries for that
+server and token. Files live under `{cache_dir}/http/`, use mode `0600` with a
+`0700` directory, and are written atomically. Unreadable entries are deleted
+and fetched again; least-recently-used entries are evicted when `max_size` is
+exceeded. When `cache.enabled` is falsey, the client neither reads nor writes
+the response cache.
 
 The `log` section supports `level` (default `warn`), `file` (default
 `~/.local/log/apimgr/casman/cli.log` on Unix-like systems), `rotate` (default

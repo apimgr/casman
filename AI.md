@@ -14425,10 +14425,10 @@ Raw machine values belong to JSON/API responses, Prometheus metrics, and logs on
 
 | Rule | Behavior |
 |------|----------|
-| **Accepted** | A valid public host name (RFC 1123; not an IP, overlay or development TLD) that resolves, following CNAMEs, to one of the server's public addresses ("Public IP Detection"). The server checks this itself at the first request or TLS handshake and caches the answer for 1 hour (a failure for 5 minutes); the `Host` header alone proves nothing |
+| **Accepted** | A valid public host name (RFC 1123; not an IP, overlay or development TLD) that resolves, following CNAMEs, to an address of the server: a public one ("Public IP Detection") or one of its own network interfaces. The server checks this itself at the first request or TLS handshake and caches the answer for 1 hour (a failure for 5 minutes); the `Host` header alone proves nothing |
 | **Effect** | An accepted name is an own host: the URLs of its requests use it. A link built without a request uses `{fqdn}` |
 | **Own origin** | An accepted name counts for "Own-origin trust", except on a direct connection to a private or loopback address, so a name that is re-pointed there gains nothing (DNS rebinding) |
-| **Certificates** | Issued by HTTP-01 or TLS-ALPN-01 at the first handshake, only for accepted names (DNS-01 covers only `DOMAIN` names). Behind a reverse proxy the proxy holds the certificates |
+| **Certificates** | Issued by HTTP-01 or TLS-ALPN-01 at the first handshake, only for accepted names (DNS-01 covers only `DOMAIN` names). Behind a reverse proxy the proxy holds the certificates, and the hosts it forwards are own hosts without this DNS check |
 | **Subdomains** | Each is a name like any other and needs no extra step |
 | **Removal** | A name that no longer resolves to the server is dropped at the next check, and its certificate is not renewed |
 | **Limits** | `web.custom_domains.max` names are accepted at once and new certificate orders are rate limited; a name over the limit is not accepted and logs one WARN |
@@ -33905,7 +33905,7 @@ Every project MUST include these scheduled tasks:
 | `log_rotation` | Daily at 00:00 UTC | Rotate and compress old logs; this task's cron is always evaluated in UTC, independent of `scheduler.timezone` (PART 11 → "Rotation Schedule") | No |
 | `backup_daily` | Daily at 02:00 | Full backup + daily incremental (2 files per run and 3 on disk; the first run has no previous full, so it creates only the full backup, "Incremental Backup Contract") | Yes |
 | `backup_hourly` | Hourly | Hourly incremental (disabled by default) | Yes |
-| `disk_check` | Every 5 minutes | Disk space low check (PART 17 → "Disk Space Low") | Yes |
+| `disk_check` | Every 5 minutes | Disk space low check (PART 17 → "Disk Space Low"); syncs backups waiting in the fallback ("Backup Directory Fallback") | Yes |
 | `database_check` | Every minute | Database connection probe for the `database_error` notification (PART 17 → "Database Connection Problem") | Yes |
 | `healthcheck_self` | Every 5 minutes | Self-health verification | No |
 | `health_probe` | Every 30 seconds (`@every 30s`) | Refresh the cached core health probes behind `checks.*` (the 30-second refresh of "Health Checks"; the `healthcheck_self` task is the separate 5-minute end-to-end self-request) | No |
