@@ -4273,7 +4273,7 @@ User preferences like theme, language, and UI settings can be stored client-side
 │            │                                                     │
 │            ▼                                                     │
 │   ┌──────────────────┐                                          │
-│   │ 2. Determine     │ ◄─── Decide Custom domains (client is    │
+│   │ 2. Determine     │ ◄─── Decide optional PARTs (client is    │
 │   │    optional      │      always REQUIRED)                    │
 │   └────────┬─────────┘                                          │
 │            │                                                     │
@@ -8549,6 +8549,8 @@ metrics:
 | `web.llms.include_endpoints` | `true` | Auto-generate endpoint list from routes |
 | `web.llms.include_schemas` | `false` | Include request/response schemas (verbose) |
 | `web.llms.custom_sections` | `[]` | Sections appended after the generated ones, in this order |
+| `web.custom_domains.enabled` | `true` | Accept any name whose DNS points at the server (PART 8 "Custom Domains (DNS Only)") |
+| `web.custom_domains.max` | `50` | Most accepted names at once; `0` is unlimited |
 | `web.ui.theme` | `dark` | Default theme for visitors without a theme cookie |
 | `web.ui.accent` | `""` | Brand color `#RRGGBB`; empty = built-in |
 | `web.announcements.enabled` | `true` | Show announcement banners |
@@ -14392,6 +14394,21 @@ Raw machine values belong to JSON/API responses, Prometheus metrics, and logs on
 | **Raw value preserved** | HTML MAY carry the machine value in a `title=`/`data-` attribute for tooltips; the visible text is always the human form |
 | **Machine surfaces unchanged** | JSON API fields, Prometheus metrics, and log files keep raw base units (seconds, bytes) — formatting is a presentation concern only. The one exception is the health `uptime`, which is the compact string `{d}d {h}h {m}m` on the machine surfaces, the JSON and the API text form, while the HTML health page shows it through `format.Duration()` (PART 13 → "`uptime` (JSON, API text)" and "`uptime` (frontend)"); a numeric uptime is a metric (`uptime_seconds`), never the health field |
 
+## Custom Domains (DNS Only)
+
+**Pointing a name at the server is enough: with an A, AAAA or CNAME record that leads to it, the name is served like the server's own.** There is no registration, TXT verification, account or per-name setting.
+
+| Rule | Behavior |
+|------|----------|
+| **Accepted** | A valid public host name (RFC 1123; not an IP, overlay or development TLD) that resolves, following CNAMEs, to one of the server's public addresses ("Public IP Detection"). The server checks this itself at the first request or TLS handshake and caches the answer for 1 hour (a failure for 5 minutes); the `Host` header alone proves nothing |
+| **Effect** | An accepted name is an own host: the URLs of its requests use it. A link built without a request uses `{fqdn}` |
+| **Own origin** | An accepted name counts for "Own-origin trust", except on a direct connection to a private or loopback address, so a name that is re-pointed there gains nothing (DNS rebinding) |
+| **Certificates** | Issued by HTTP-01 or TLS-ALPN-01 at the first handshake, only for accepted names (DNS-01 covers only `DOMAIN` names). Behind a reverse proxy the proxy holds the certificates |
+| **Subdomains** | Each is a name like any other and needs no extra step |
+| **Removal** | A name that no longer resolves to the server is dropped at the next check, and its certificate is not renewed |
+| **Limits** | `web.custom_domains.max` names are accepted at once and new certificate orders are rate limited; a name over the limit is not accepted and logs one WARN |
+| **Off** | With `web.custom_domains.enabled` falsey, only `DOMAIN` hosts and the hosts of "Own-origin trust" count |
+
 ## URL & FQDN Detection
 
 **CRITICAL: Never hardcode host, IP, or port in project code. Always detect dynamically.**
@@ -14469,7 +14486,7 @@ All templates, Swagger/OpenAPI, GraphQL, email links, etc. MUST use these resolv
 
 **The request `Host` header (between priorities 1 and 2).** Priority 1 applies only when the TCP peer is a trusted proxy (PART 12 → "Trusted Proxies"); forwarded headers from any other peer are ignored. When no usable forwarded host exists, the request's own `Host` header is used when it is a valid hostname (RFC 1123, optional port) AND an OWN host: a host name of the own-origin set defined once in "Own-origin trust" below (host names only, without scheme and port; nothing is restated here). A `Host` that is not an own host is NEVER copied into a URL, redirect, sitemap, feed, `robots.txt` or email link: priorities 2-7 supply the host instead, the first `DOMAIN` entry when `DOMAIN` is set (host-header injection defense). The loopback names of the node's self-identity (`localhost` and the loopback addresses) belong to the own-origin set for `Origin` checks only: a request `Host` of that kind is never used as `{fqdn}` or in a URL, redirect, sitemap, feed or email link, because `localhost` is never a value of `{fqdn}` (priority 7). Priorities 2-7 apply when no request exists (the startup banner) or when this rule found nothing.
 
-**Own-origin trust (the `Origin` checks of MCP and WebSocket).** A check that asks whether an `Origin` is this server's OWN never compares it with the request `Host` alone: with `DOMAIN` empty the `Host` header is whatever the client sent, so a DNS-rebinding page whose name resolves to this server sends `Host: evil.example` with `Origin: http://evil.example`, and the two always match. The own-origin set is the origins (scheme, host and port) of: every `DOMAIN` host and every host matching the wildcard inferred from them ("Auto-infer wildcard"); the Tor and I2P addresses when exposed; every host learned through a trusted proxy (PART 12 → "Trusted Proxies"); and, only while `DOMAIN` is empty, the node's self-identity: `localhost` and the loopback addresses, its system hostname, and the addresses configured on its own network interfaces. Each is taken with the listening port(s) and the schemes the listener serves. An `Origin` outside the set is not own, whatever the `Host` says, and the CORS `*` fallback never adds to it.
+**Own-origin trust (the `Origin` checks of MCP and WebSocket).** A check that asks whether an `Origin` is this server's OWN never compares it with the request `Host` alone: with `DOMAIN` empty the `Host` header is whatever the client sent, so a DNS-rebinding page whose name resolves to this server sends `Host: evil.example` with `Origin: http://evil.example`, and the two always match. The own-origin set is the origins (scheme, host and port) of: every `DOMAIN` host and every host matching the wildcard inferred from them ("Auto-infer wildcard"); the Tor and I2P addresses when exposed; every host learned through a trusted proxy (PART 12 → "Trusted Proxies"); every accepted custom domain ("Custom Domains (DNS Only)"), except on a direct connection to a private or loopback address; and, only while `DOMAIN` is empty, the node's self-identity: `localhost` and the loopback addresses, its system hostname, and the addresses configured on its own network interfaces. Each is taken with the listening port(s) and the schemes the listener serves. An `Origin` outside the set is not own, whatever the `Host` says, and the CORS `*` fallback never adds to it.
 
 **Public IP Detection (latest stable Go):**
 - Uses `ip.IsGlobalUnicast() && !ip.IsPrivate()`
@@ -46512,7 +46529,7 @@ echo '=== All open API smoke tests passed ==='
 
 | Rule | Requirement |
 |------|-------------|
-| **No auth setup** | Tests MUST NOT attempt login or pass tokens |
+| **No auth for public routes** | Tests of public routes and pages MUST NOT log in or pass a token. A token is used only for the extra checks of the Bearer routes and metrics described above, against the test's own instance |
 | **Test rate limiting** | Verify 429 is returned after burst threshold |
 | **Test all public routes** | Every route MUST return 200 for valid requests |
 | **Test error paths** | Verify 400/404/405 for invalid inputs, unknown routes, wrong methods |
