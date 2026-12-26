@@ -447,6 +447,14 @@ coverage before synchronizing the sitemap and user documentation.
   browser E2E suite pass; the browser suite includes the PART 16 review matrix
   and PART 30 locale/accessibility checks. Hosted acceptance remains open for
   providers without configured runners or credentials.
+  The first GitHub CI run for commit `3403a9d3eff2` found one unverified
+  credential-shaped URI in the embedded database's imported Linux `uri(7)`
+  example, which targets the reserved `example.org` domain. The shared
+  TruffleHog exclusion list now names only the embedded database path for this
+  reviewed imported-content false positive, and GitHub, Gitea, and Forgejo CI
+  pass that list to the scanner, matching GitLab and Jenkins. The local range
+  scan reports zero verified or unverified findings; hosted confirmation of
+  this fix is pending.
 - [ ] Finish verification of the AI.md contact and security-report flows.
   `/server/contact` now renders configured abuse, DMCA, privacy, and security
   forms with field descriptors, CAPTCHA/form tokens, validation, antispam,

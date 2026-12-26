@@ -1,0 +1,5 @@
+^go\.sum$
+(^|/)testdata/
+^AI\.md$
+(^|/)\.env\.(example|sample)$
+^src/server/data/manpages\.db$
