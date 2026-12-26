@@ -1278,7 +1278,7 @@ src/
 
 **See PART 5: "Boolean Handling" for the complete list of truthy/falsy values and implementation.**
 
-Quick reference: Accept `yes/no`, `true/false`, `1/0`, `on/off`, `enable/disable`, etc. (40+ variations). Use `config.ParseBool()`.
+Quick reference: Accept `yes/no`, `true/false`, `1/0`, `on/off`, `enable/disable`, etc. (40+ variations). Use the "Boolean Handling" helpers.
 
 ## What NOT To Do
 
@@ -1292,7 +1292,7 @@ Quick reference: Accept `yes/no`, `true/false`, `1/0`, `on/off`, `enable/disable
 | Use Makefile in CI/CD | Explicit commands with env vars |
 | Modify ENTRYPOINT/CMD | Customize via entrypoint.sh |
 | Use CGO | CGO_ENABLED=0 always |
-| Use `strconv.ParseBool()` | Use `config.ParseBool()` for all boolean parsing |
+| Use `strconv.ParseBool()` | Use the "Boolean Handling" helpers for all boolean parsing |
 | Hardcode dev machine values | Detect at runtime (hostname, IP, cores, memory) |
 | Use external cron for scheduling | Use internal scheduler (PART 18) |
 | Add comments to JSON files | JSON has no comment syntax |
@@ -7937,7 +7937,7 @@ db:
 
 ## Boolean Handling
 
-**ALL boolean parsing in the application MUST use `config.ParseBool()` or `config.IsTruthy()`.**
+**ALL boolean parsing in the application MUST use the helpers of the boolean module: `config.ParseBoolOrDefault()` for configuration input (files, environment variables, flags), `config.ParseBool()` for request input, and `config.IsTruthy()` / `config.IsFalsy()` only where an empty or invalid value simply means no.**
 
 This applies to:
 - Environment variables (`DEBUG`, `ENABLE_*`, etc.)
@@ -8120,7 +8120,7 @@ func (req *CreateResourceRequest) Parse() (*Resource, error) {
 }
 ```
 
-**NEVER use `strconv.ParseBool()` directly** - it only accepts `true/false/1/0/t/f`. Always use `config.ParseBool()` for consistent behavior across the application.
+**NEVER use `strconv.ParseBool()` directly** - it only accepts `true/false/1/0/t/f`. Always use the helpers above for consistent behavior across the application.
 
 ## Environment Variables
 
@@ -9948,7 +9948,7 @@ The annotated example of every default lives in the "Configuration Key Reference
 
 Before proceeding, confirm you understand:
 - [ ] Config file is `server.yml` (not .yaml)
-- [ ] Boolean handling uses `config.ParseBool()` - NEVER `strconv.ParseBool()`
+- [ ] Boolean handling uses the "Boolean Handling" helpers - NEVER `strconv.ParseBool()`
 - [ ] All boolean inputs accept truthy/falsy values (yes, enable, oui, etc.)
 - [ ] Environment variables: some runtime, some init-only
 - [ ] `server.yml` and `secrets.yml` auto-created on first run; the server never creates a file in `server.d/`
@@ -39528,7 +39528,6 @@ log "Starting ${APP_NAME}..."
 
 # Build flags from environment (the address is passed quoted so "[::]" is never glob-expanded)
 FLAGS="--port ${PORT:-80}"
-[ "${DEBUG:-false}" = "true" ] && FLAGS="$FLAGS --debug"
 
 # Start binary (binary handles ALL setup: dirs, perms, user/group, Tor, etc.)
 exec $APP_BIN --address "${LISTEN:-[::]}" $FLAGS "$@"
@@ -39539,7 +39538,7 @@ exec $APP_BIN --address "${LISTEN:-[::]}" $FLAGS "$@"
 | Feature | Description |
 |---------|-------------|
 | **Environment defaults** | Sets `TZ`, `CONFIG_DIR`, `DATA_DIR` |
-| **Flag building** | Constructs CLI flags from env vars (`LISTEN`, `PORT`, `DEBUG`) |
+| **Flag building** | Constructs CLI flags from env vars (`LISTEN`, `PORT`); the binary reads `DEBUG` itself |
 | **Signal handling** | The binary handles SIGTERM/SIGINT/SIGQUIT itself after `exec`; the shell traps them only to stop optional helper services before `exec` |
 | **Service startup** | Optional: pre-flight checks before binary exec |
 | **Binary exec** | Runs server binary with `exec` (replaces shell) |
@@ -53689,7 +53688,7 @@ update:
   auto: enabled
 ```
 
-**ALL boolean inputs MUST use `config.ParseBool()` or `config.IsTruthy()` - NEVER `strconv.ParseBool()`.**
+**ALL boolean inputs MUST use the helpers of "Boolean Handling" (`config.ParseBoolOrDefault()` for configuration input (files, environment variables, flags), `config.ParseBool()` for request input, and `config.IsTruthy()` / `config.IsFalsy()` only where an empty or invalid value simply means no), never `strconv.ParseBool()`.**
 
 ### Common Optional Flags (if needed)
 

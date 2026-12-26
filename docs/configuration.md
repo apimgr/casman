@@ -968,8 +968,9 @@ Per AI.md PART 15, casman ships built-in Let's Encrypt support and an
 encrypted DNS provider credential vault. The wiring is:
 
 - Set `ssl.enabled: true` with a single `server.port` value to serve
-  HTTPS on that port. A comma-separated pair uses the first port for HTTP and
-  the second for HTTPS; HTTP redirects to HTTPS. Port `443` selects
+  HTTPS on that port. A pair separated by `,` or `:` uses the first port for
+  HTTP and the second for HTTPS; HTTP redirects to HTTPS. A falsey first half
+  such as `0` or `none` opens only the HTTPS listener. Port `443` selects
   HTTPS-only mode and enables TLS-ALPN-01 by default. The HTTPS listener uses
   a tightened TLS profile (TLS 1.2+, ECDHE+AES/ChaCha20, X25519/P256).
 - For an operator-supplied cert, set `ssl.cert` and `ssl.key`. The cert is
@@ -989,8 +990,8 @@ encrypted DNS provider credential vault. The wiring is:
   (non-ACME) certs are inspected too so operators get an early-warning
   log entry before expiry.
 - HTTP-01 is answered on the HTTP listener and TLS-ALPN-01 on the HTTPS
-  listener. Set `server.port` to a comma-separated pair such as `"80,443"`
-  when both listeners are needed.
+  listener. Set `server.port` to a pair such as `"80,443"` or `"80:443"`
+  when both listeners are needed, or `"none:443"` for HTTPS only.
 
 ## Environment Variables
 
@@ -1008,7 +1009,7 @@ startup; their flags take precedence when supplied:
 | `DATABASE_DIR` | — | SQLite database directory |
 | `DOMAIN` | — | Comma-separated host names for generated URLs, own-origin checks, and email identity. Names are validated for the active mode; production rejects IP literals and development-only suffixes, while development permits `localhost` and internal suffixes. `localhost` remains in the own-origin set but is skipped when resolving `{fqdn}`. Invalid entries and overlay-network suffixes are ignored. |
 | `HOSTNAME` | — | System/container hostname fallback after `os.Hostname()`; it is read-only input, mode-validated, and never treated as an operator override |
-| `PORT` | `--port` | Listener port or HTTP/HTTPS port pair |
+| `PORT` | `--port` | One listener port, an HTTP/HTTPS pair separated by `,` or `:`, or a falsey HTTP half followed by the HTTPS port for HTTPS-only mode |
 | `LISTEN` | `--address` | Listener bind address |
 | `MODE` | `--mode` | Application mode (`production`, `development`, or `debug`) |
 | `DEBUG` | `--debug` | Enable debug behavior independently of application mode |
@@ -1106,7 +1107,7 @@ casman --port 8080 --mode development --debug
 
 | Flag | Description | Default |
 |------|-------------|---------|
-| `--port` | One port or an HTTP,HTTPS pair | Random 64xxx; 80 in an application container |
+| `--port` | One port, an HTTP/HTTPS pair separated by `,` or `:`, or `0:8443` / `none:8443` for HTTPS-only mode | Random 64xxx; 80 in an application container |
 | `--address` | Listen address | `[::]` |
 | `--baseurl` | Public URL path prefix used for routing and generated absolute links | `/` |
 | `--mode` | production/development/debug | production |
