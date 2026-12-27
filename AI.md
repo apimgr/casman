@@ -5035,7 +5035,7 @@ IDEA.md (project spec - update as needed)
 5. **Production** - Production deployment instructions (Docker, binary, systemd)
 6. **Client** - Client installation and usage (if applicable)
 7. **Configuration** - Key configuration options
-8. **API** - API endpoints summary with full URLs if `{official_site}` is set
+8. **API** - API endpoints summary with relative paths; a runnable example uses `https://YOUR_SERVER`, never one built from `{official_site}` ("URL Standards")
 9. **Other** - Additional info (troubleshooting, FAQ, etc.)
 10. **Development** - Development setup (last content section, for contributors only; the closing Disclaimer and License sections follow it)
 11. **Disclaimer** - Clear, readable disclaimer (see template below)
