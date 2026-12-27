@@ -11883,13 +11883,27 @@ Exit Codes (0 success, 1 error, 2 usage; the codes above 2 this binary can retur
 In code: `os.Stat` with `IsDir()`, `Mode().IsRegular()` or the `Mode()` type bits, which follow links; for "nothing", `os.Lstat` returning `fs.ErrNotExist`.
 
 - **Missing:** a directory or file that may be created is created, with its parent directories; anything required that cannot be created is an error naming the path
-- **Wrong type:** an error that names the path, what was expected and what was found. It is never deleted, renamed or replaced to make it fit
+- **Wrong type:** an error that names the path, what was expected and what was found. It is never deleted, renamed or replaced to make it fit, with the one exception of "A file where a directory belongs"
 - **Not expected:** where nothing should be there, something there is an error or is left alone, never overwritten
 - **A check that fails for another reason** (permission denied, I/O error) is an error, not "missing"
 - **Links** count as what they point to, except where another rule of this document says a link is not followed or not accepted; a link is never replaced by a real file or directory
 - **Where another user or process could swap the path,** check what was actually opened (the handle), not only the name
 - **App directories:** startup creates them, because their parents may not be writable after the privilege drop. Any directory below one is created by whatever needs it, at any time, with the modes of "Directory Validation Rules"; no code fails merely because such a directory is missing, and being unable to create one on a writable filesystem is a bug in the app. `{backup_dir}` may be remote ("Backup Directory Fallback", PART 21)
 - Modes and ownership: "Directory Validation Rules". Which app paths may be links and how they resolve: "Symlinked App Paths"
+
+**A file where a directory belongs.** It is deleted and the directory created, and only when every one of these is true:
+
+- the path is, or is inside, the app's own directory tree (`.../{internal_org}/{internal_name}` and everything below it, or `/config/{project_name}` and `/data/{project_name}` in a container). Where it is does the deciding, not how it was named: a flag, variable or setting that points elsewhere never makes a file there deletable
+- what is there is a regular file: not a link, not a socket, pipe or device
+- the deletion is logged as a warning naming the path
+
+In doubt, do not delete: report the wrong type. The reverse never applies: a directory where a file is expected is never deleted.
+
+| Found where a directory is expected | Action |
+|-------------------------------------|--------|
+| `{config_dir}` at its default, `.../{internal_org}/{internal_name}`, is a regular file | Delete it, create the directory, log it |
+| `{config_dir}` set to `/etc/aliases`, or to any path outside that tree, and a file is there | **Do not delete.** Error naming the path |
+| A link, at the app's own path, that points to a file | **Do not delete.** The link was made on purpose: error |
 
 ### Directory Validation Rules
 
