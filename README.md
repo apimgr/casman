@@ -204,6 +204,15 @@ Full references: [API](docs/api.md), [security](docs/security.md), and
 user accounts; configure and maintain it through `server.yml` and the command
 line.
 
+## Other
+
+### Troubleshooting
+
+- Check `/server/healthz` for service health and maintenance status.
+- For startup, logs, and configuration issues, see the
+  [server operations](docs/admin.md) and
+  [configuration](docs/configuration.md) guides.
+
 ---
 
 ## Development

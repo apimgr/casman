@@ -3,7 +3,7 @@
 ## Reporting a source-code vulnerability
 
 Report vulnerabilities in the casman source code privately through [GitHub's
-private vulnerability reporting for this repository](https://github.com/apimgr/man/security/advisories/new).
+private vulnerability reporting for this repository](https://github.com/apimgr/casman/security/advisories/new).
 Do not open a public issue, discussion, or bug report for an unpatched
 vulnerability. The security mailbox listed in `security.txt` is a secondary
 contact, not the primary source-code reporting channel.
