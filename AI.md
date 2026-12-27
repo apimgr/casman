@@ -10730,6 +10730,7 @@ func FromEnv() {
 | Dependencies | None at runtime |
 | Build | **CGO_ENABLED=0** |
 | Libraries | Pure Go only (no CGO) |
+| One exception | The optional `gui` build of the client ("GUI build separation"): an extra artifact that depends on the system loader, never one of the required binaries |
 
 ## Default Behavior
 
