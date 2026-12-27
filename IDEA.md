@@ -92,23 +92,23 @@ The public catalog pages and browser-owned bookmark actions are the
 project-defined server-rendered routes. Template server pages and preference
 forms are inventoried in AI.md.
 
-| Path | Method | Description |
-|------|--------|-------------|
-| `/search` | GET | Search the catalog. |
-| `/browse` | GET | Browse the first page of the catalog. |
-| `/browse/{section}` | GET | Browse a manual section. |
-| `/browse/os/{os}` | GET | Browse pages for an operating system. |
-| `/man/{name}` | GET | Read the best matching manual page. |
-| `/man/{section}/{name}` | GET | Read a manual page by section and name. |
-| `/man/{os}/{section}/{name}` | GET | Read a manual page for one operating system. |
-| `/man/{lang}/{os}/{section}/{name}` | GET | Read an exact stored translation. |
-| `/compare/{name}` | GET | Compare a manual page across platforms. |
-| `/compare/{section}/{name}` | GET | Compare a manual page within one section. |
-| `/whatis/{name}` | GET | Show a one-line manual page description. |
-| `/apropos` | GET | Search manual page descriptions. |
-| `/server/preferences/bookmarks` | GET | Explain browser-local bookmarks and import/export controls. |
-| `/server/preferences/bookmarks/import` | POST | Import a browser-owned bookmark document. |
-| `/server/preferences/bookmarks/manage` | POST | Apply a browser-owned bookmark action. |
+| Path | Method | Page or action | Auth | Purpose | Form fields | Paired API route |
+|------|--------|---------------|------|---------|-------------|------------------|
+| `/search` | GET | Search | Public | Search the catalog. | N/A | N/A |
+| `/browse` | GET | Browse catalog | Public | Browse the first page of the catalog. | N/A | N/A |
+| `/browse/{section}` | GET | Browse section | Public | Browse a manual section. | N/A | N/A |
+| `/browse/os/{os}` | GET | Browse platform | Public | Browse pages for an operating system. | N/A | N/A |
+| `/man/{name}` | GET | Manual page | Public | Read the best matching manual page. | N/A | N/A |
+| `/man/{section}/{name}` | GET | Manual page | Public | Read a manual page by section and name. | N/A | N/A |
+| `/man/{os}/{section}/{name}` | GET | Manual page | Public | Read a manual page for one operating system. | N/A | N/A |
+| `/man/{lang}/{os}/{section}/{name}` | GET | Translated manual page | Public | Read an exact stored translation. | N/A | N/A |
+| `/compare/{name}` | GET | Compare pages | Public | Compare a manual page across platforms. | N/A | N/A |
+| `/compare/{section}/{name}` | GET | Compare pages | Public | Compare a manual page within one section. | N/A | N/A |
+| `/whatis/{name}` | GET | What is | Public | Show a one-line manual page description. | N/A | N/A |
+| `/apropos` | GET | Apropos | Public | Search manual page descriptions. | N/A | N/A |
+| `/server/preferences/bookmarks` | GET | Bookmarks | Public | Explain browser-local bookmarks and import/export controls. | N/A | N/A |
+| `/server/preferences/bookmarks/import` | POST | Import bookmark document | Public | Validate and return the submitted browser-owned working-copy document as a normalized download without storing it. | `csrf_token`, `file` | N/A |
+| `/server/preferences/bookmarks/manage` | POST | Manage bookmark working copy | Public | Apply an action to only the submitted browser-owned working copy. | `csrf_token`, `action`, `bookmarks`, optional `file`, `key`, `name`, `section`, `platform` | N/A |
 
 ### Well-known routes
 

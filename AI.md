@@ -15207,7 +15207,7 @@ type APIResponse struct {
     Data    any             `json:"data,omitempty"`
     Error   string          `json:"error,omitempty"`
     Message string          `json:"message,omitempty"`
-    // The canonical error object carries "details" (PART 14); empty when the error has none
+    // The canonical error object carries structured "details" only when present (PART 14)
     Details map[string]any  `json:"details,omitempty"`
 }
 
@@ -21326,7 +21326,7 @@ GET /api/{api_version}/items?status=active            ✓ Filtering
 | **Trailing newline** | Every JSON response ends with exactly one `\n` |
 | **No bare arrays at root** | Never emit a top-level JSON array — always wrap: `{ "data": [...] }`. Bare arrays cannot grow new sibling fields (pagination, metadata) without a breaking change, and some older clients reject them as JSON. |
 | **Success shape** | `{ "ok": true, "data": { ... } }` — `ok` is the discriminator; `data` carries the payload (object or array); list responses add a sibling `pagination` object (see "Standard Response Formats"). Exceptions: health endpoints return the bare health object (see PART 13); compatibility-layer routes return the target service's native body (see PART 14 → "External API Compatibility"); a route declared `Binary` returns its own bytes and `Content-Type`; the MCP endpoints answer with JSON-RPC 2.0 objects (canonical error body only for a request that cannot be parsed); the GraphQL endpoint (`/api/{api_version}/server/graphql` and its alias) answers with the standard GraphQL response map, never the envelope: success is `{"data": {...}}`; an execution error is `{"data": null or partial, "errors": [{"message": ..., "extensions": {"code": ...}}]}` with HTTP `200`; authorization and rate-limit failures (`401`, `429`) keep the canonical error body; malformed GraphQL-over-HTTP requests keep the GraphQL response map and the appropriate HTTP error status. |
-| **Error shape** | `{ "ok": false, "error": "CODE", "message": "...", "details": {} }` — see PART 14 |
+| **Error shape** | `{ "ok": false, "error": "CODE", "message": "..." }` with optional `details` only when structured context exists; omit it when unnecessary — see PART 14 |
 
 ```go
 // ALL JSON responses MUST be indented and end with newline
@@ -28639,7 +28639,7 @@ type APIResponse struct {
     Data    json.RawMessage `json:"data,omitempty"`
     Error   string          `json:"error,omitempty"`
     Message string          `json:"message,omitempty"`
-    // The canonical error object carries "details" (PART 14); empty when the error has none
+    // The canonical error object carries structured "details" only when present (PART 14)
     Details map[string]any  `json:"details,omitempty"`
 }
 
