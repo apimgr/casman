@@ -7538,7 +7538,7 @@ Repeated slashes are collapsed BEFORE any trailing-slash redirect, so `///` norm
 
 ### File Path Security
 
-**When constructing file paths from user input, ALWAYS validate the result stays within bounds:**
+**When constructing file paths from user input, ALWAYS validate the result stays within bounds:** A path inside the bounds is still checked for its type before use ("Path Checks").
 
 ```go
 // SafeFilePath ensures path stays within base directory
@@ -11852,7 +11852,7 @@ Exit Codes (0 success, 1 error, 2 usage; the codes above 2 this binary can retur
 
 ## Directory Flags
 
-**All directory flags MUST create directories if they don't exist.**
+**All directory flags MUST create directories if they don't exist** ("Path Checks").
 
 | Flag | Type | Default (Linux root) | Default (Linux user) |
 |------|------|----------------------|----------------------|
@@ -11867,11 +11867,35 @@ Exit Codes (0 success, 1 error, 2 usage; the codes above 2 this binary can retur
 
 **Directory mode is locked at process start.** System vs user paths are decided ONCE from the EUID at startup, before any privilege drop, and cached for the process lifetime. Never resolve `~` or `$HOME` after the privilege drop — the service account's HOME points at `{data_dir}` (e.g. `/var/lib/{internal_org}/{internal_name}`), so a late `$HOME` lookup nests user-style paths like `.local/share/Backups/` inside the system data dir.
 
+### Path Checks
+
+**Check the type, not just the name. This is the one place for the rules about what a path must be before it is used; other rules point here.**
+
+| Expected | Test |
+|----------|------|
+| Directory, or a link to one | `test -d` |
+| Regular file, or a link to one | `test -f` |
+| Program to run | `test -f` and `test -x` |
+| Socket, named pipe | `test -S`, `test -p` |
+| Anything | `test -e` |
+| Nothing | `! -e` and `! -L`: a broken link fails `-e` but still occupies the name |
+
+In code: `os.Stat` with `IsDir()`, `Mode().IsRegular()` or the `Mode()` type bits, which follow links; for "nothing", `os.Lstat` returning `fs.ErrNotExist`.
+
+- **Missing:** a directory or file that may be created is created, with its parent directories; anything required that cannot be created is an error naming the path
+- **Wrong type:** an error that names the path, what was expected and what was found. It is never deleted, renamed or replaced to make it fit
+- **Not expected:** where nothing should be there, something there is an error or is left alone, never overwritten
+- **A check that fails for another reason** (permission denied, I/O error) is an error, not "missing"
+- **Links** count as what they point to, except where another rule of this document says a link is not followed or not accepted; a link is never replaced by a real file or directory
+- **Where another user or process could swap the path,** check what was actually opened (the handle), not only the name
+- **App directories:** startup creates them, because their parents may not be writable after the privilege drop. Any directory below one is created by whatever needs it, at any time, with the modes of "Directory Validation Rules"; no code fails merely because such a directory is missing, and being unable to create one on a writable filesystem is a bug in the app. `{backup_dir}` may be remote ("Backup Directory Fallback", PART 21)
+- Modes and ownership: "Directory Validation Rules". Which app paths may be links and how they resolve: "Symlinked App Paths"
+
 ### Directory Validation Rules
 
 | Rule | Description |
 |------|-------------|
-| **Create if missing** | All directories are created with proper permissions if they don't exist |
+| **Existence and type** | What must be there, creating what is missing, and wrong types: "Path Checks" |
 | **Permissions (root)** | Directories: `0755`, Files: `0644`, PID: `0644`, except the private paths below |
 | **Permissions (user)** | Directories: `0700`, Files: `0600`, PID: `0600` |
 | **Backup archives** | Created `0600`, owned by the service identity `{internal_name}:{internal_name}`. A root-run `--maintenance backup` (and any other root write into `{backup_dir}`) chowns every file and directory it creates to the service identity, so the service can later read, verify and prune them. A retention sweep that cannot delete a file logs a WARN with the path and mode, continues, and never fails the backup |
@@ -11879,9 +11903,7 @@ Exit Codes (0 success, 1 error, 2 usage; the codes above 2 this binary can retur
 | **Private path enforcement** | `enforcePrivate` runs on every private path at every start, BEFORE the first read of `server.yml` and BEFORE any child process (tor, i2pd) is spawned. A wrong mode is FIXED, never reported as a config load failure; only a path that is neither private nor fixable stops the start, with an error naming the path and its mode (never any content). The unit test builds the tree at `0755`/`0644` and asserts every private path ends `0700`/`0600`, `tor/site` and `server.yml` included |
 | **Windows private ACL (system mode)** | Under `%ProgramData%` the inherited ACL lets `BUILTIN\Users` read, so every private path gets a PROTECTED ACL (inheritance removed) granting Full Control only to `NT SERVICE\{internal_name}` (the service identity), `NT AUTHORITY\SYSTEM` and `BUILTIN\Administrators`, applied to the directory with inheritance to its children (`icacls "{path}" /inheritance:r /grant:r "NT SERVICE\{internal_name}:(OI)(CI)F" "NT AUTHORITY\SYSTEM:(OI)(CI)F" "BUILTIN\Administrators:(OI)(CI)F"`, or the equivalent `SetNamedSecurityInfo` call). User mode keeps the ACL inherited from `%APPDATA%` and `%LOCALAPPDATA%`, which already is user-only. `enforcePrivate` applies it at every start like the Unix modes |
 | **PID directory (root)** | `/var/run/{internal_org}/{internal_name}/`, one directory per service, `0755`, owned by `{internal_name}:{internal_name}`, created in the root phase (PART 8 startup step 8b) or by the init script before the start. Never a directory shared between services of one org: a service account can then remove only its own PID file on shutdown and can never touch another service's |
-| **Parent dirs** | Create parent directories as needed (`mkdir -p` equivalent) |
 | **Validate writable** | Not being able to read and write an app directory is a major bug: fail fast. The one exception is `{backup_dir}`, which may be remote: the server starts and backups go to `{data_dir}/backup/` until it is back ("Backup Directory Fallback", PART 21) |
-| **Create on demand** | Startup creates the app directories themselves, because their parents may not be writable after the privilege drop. Any directory below an app directory is created by whatever needs it, at any time, with these modes; no code fails merely because such a directory is missing, and being unable to create one on a writable filesystem is a bug in the app |
 | **Log on create** | Log directory creation at INFO level |
 | **Every start** | Creation, ownership and modes are checked and repaired on EVERY start (PART 8 startup steps 8a-8d, or step 9 in user mode), recursively on every app path except `{backup_dir}`, whose directory alone is handled; only an entry whose owner or mode differs is changed, and each repair is logged at INFO with the path and the old and new values |
 | **Never world-writable** | The only modes the app uses are `0700`/`0600` (private and user mode), `0755`/`0644` (general paths in system mode) and `2750`/`0640` (the audit log group, PART 8 step 8d3). No path the app owns is ever group- or world-writable (`0777`, `0666`, `0775`, `0664`, sticky `1777` included); such a bit is removed at the next start |
@@ -33927,7 +33949,7 @@ Every project MUST include these scheduled tasks:
 | **DST** | Cron expressions are evaluated in that timezone. A local time that does not exist (the spring-forward gap) runs once at the first valid instant after the gap; a local time that occurs twice (the autumn overlap) runs once, at its first occurrence. `@every` and UTC schedules are unaffected |
 | **Task deadline** | Every run has a deadline, `scheduler.{id}.timeout`, and the default is the SMALLER of `1h` and half the gap between the task's runs (never below 10 seconds): `tor_health` and `i2p_health` (every 10 minutes) get 5 minutes, `health_probe` (every 30 seconds) 15 seconds, `token_cleanup` (every 15 minutes) 7 minutes 30 seconds; a daily or weekly task such as a backup or a dataset refresh keeps `1h`, and a project task that needs longer sets the key. When the deadline passes, the run's context is cancelled, the run is recorded `failed` with the error `task exceeded its {timeout} deadline` (the configured value), and the lock is released at once (the lease only covers a node that died). A task never waits longer than its own interval, so a task that hangs cannot hide for an hour |
 | **Calls inside a task** | Every network, process and database call a task makes takes the run's context AND has its own timeout shorter than the deadline (a dial, a probe and a health request at most 30 seconds each; a restart waits for its readiness check for at most the bootstrap time of its service; `tor_health` and `i2p_health` ask the service manager for the restart and return, and never wait for the manager's own restart backoff). A task that ends only because its deadline passed has a missing call timeout: that is a defect of the task, not of the deadline |
-| **Directories** | A task never needs `$HOME`, `$TMPDIR` or the working directory: it works in the app directories (config, data, cache, log and backup, and below them `{cache_dir}/tmp/` and the dataset directories under `{data_dir}/security/`). A directory below an app directory that is missing is created by the run that needs it ("Directory Validation Rules" → Create on demand), and a run removes only what it created. `{backup_dir}` may be remote: when it is unavailable, a backup run writes to `{data_dir}/backup/` ("Backup Directory Fallback", PART 21) |
+| **Directories** | A task never needs `$HOME`, `$TMPDIR` or the working directory: it works in the app directories (config, data, cache, log and backup, and below them `{cache_dir}/tmp/` and the dataset directories under `{data_dir}/security/`). A directory below an app directory that is missing is created by the run that needs it ("Path Checks"), and a run removes only what it created. `{backup_dir}` may be remote: when it is unavailable, a backup run writes to `{data_dir}/backup/` ("Backup Directory Fallback", PART 21) |
 | **Overlap** | A task that is still running when its next run is due is not started again: that occurrence is recorded `skipped` (DEBUG, no email) and the next occurrence after the running one finishes fires on its normal time. |
 
 **Self health check (`healthcheck_self`):** one `GET` of `{baseurl}/api/{api_version}/server/healthz` over loopback to the port the server has actually bound (the HTTPS listener when there is one, without certificate verification; `127.0.0.1` or `::1` for a wildcard bind, matching its address family), with no proxy and a fixed 10-second timeout. `200` succeeds, as does the `503` of maintenance mode (maintenance sends its own notification). Anything else fails the run. The handler reads only cached results ("Health Checks"), including before the first `health_probe` run, so this request never waits on a probe.
@@ -36028,7 +36050,7 @@ groups:
 
 **Only the selected items.** A backup reads the items of this table and nothing else. `{config_dir}` is never walked: only its listed items are opened, by name, so a file the table does not name there (a provisioning or entrypoint marker such as a `.service-account-created` file, an editor swap file, anything a script left behind) can neither fail a backup nor enter an archive. `{data_dir}` is walked only for `--include-data`, which adds every regular file below it except the database files (they are taken once, by the snapshot of their own rows) and without following symlinks; without the flag only the listed items under `{data_dir}` are opened. Every file the server or its entrypoint creates in `{config_dir}` or `{data_dir}` is owned by the service user (a step that runs as root creates it with `chown` to that user, or does not create it there). A SELECTED file that cannot be read fails the run, which sends `backup_failed`, and the error names the path, its owner and mode and the uid the server runs as (`open {path}: permission denied (owner {uid}, mode {mode}, running as {uid})`), never only the bare system error.
 
-**Where a backup stages its files.** The snapshot and the archive are staged in `{cache_dir}/tmp/` (the application's temporary directory, "Auto-cleaned"), with the archive finished beside its final path in the target directory (`{backup_dir}` or its fallback) so the rename stays on one filesystem. A backup never uses the project temp root of the build and test rules (`${TMPDIR:-$HOME/.local/tmp}/...`): that tree is for development and tests, and a service user's `$HOME` may not exist or be writable (`mkdir /root/.local: permission denied`). `{cache_dir}/tmp/` is created at startup with the other app directories (step 8b, or step 9 in user mode), and a run that finds it missing creates it ("Directory Validation Rules" → Create on demand), and `{backup_dir}` is the directory step 8b creates and step 8j probes.
+**Where a backup stages its files.** The snapshot and the archive are staged in `{cache_dir}/tmp/` (the application's temporary directory, "Auto-cleaned"), with the archive finished beside its final path in the target directory (`{backup_dir}` or its fallback) so the rename stays on one filesystem. A backup never uses the project temp root of the build and test rules (`${TMPDIR:-$HOME/.local/tmp}/...`): that tree is for development and tests, and a service user's `$HOME` may not exist or be writable (`mkdir /root/.local: permission denied`). `{cache_dir}/tmp/` is created at startup with the other app directories (step 8b, or step 9 in user mode), and a run that finds it missing creates it ("Path Checks"), and `{backup_dir}` is the directory step 8b creates and step 8j probes.
 
 **Remote restore and mismatched key material.** A restore into a remote database compares the archive's `installation_secret` and PGP fingerprint with the live remote rows. When they differ, the archive's secrets and `pgp.*` files are NOT installed (the live remote key material stays authoritative, because other nodes use it), the restore logs one `restore.key_material_kept` WARN naming the mismatch, and reports encrypted under the archived key stay unreadable unless the operator imports that key explicitly (`--maintenance pgp import`).
 
