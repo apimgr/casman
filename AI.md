@@ -55542,14 +55542,22 @@ maintainer_email: jane@example.com
 
 ### Behavior Rules
 
-- [ ] **NEVER assume or guess** - ask questions when unclear
+- [ ] Resolve unclear wording from the owning AI.md sections, the documented authority hierarchy and applicable type rules; research uncertain external facts, and ask only when a project-specific behavior choice remains undefined after that review
 - [ ] **NEVER skip steps** - follow specifications exactly
-- [ ] **NEVER add features not requested** - implement what is specified
+- [ ] Implement every applicable AI.md requirement and every feature declared by IDEA.md; do not invent behavior outside the documented project scope
 - [ ] **NEVER use deprecated patterns** - check the spec for current standards
 - [ ] **ALWAYS verify before modifying** - read existing code first
 - [ ] **ALWAYS use exact naming** - config paths, routes, file names as specified
 - [ ] **ALWAYS check cross-references** - ensure consistency across sections
 - [ ] **No silent fixes** - surface the issue in your response, then fix it unless the user asked for report-only analysis
+
+### Cross-Cutting Completion Rules
+
+- [ ] Keep project work inside `{project_dir}`; paths outside it are not governed by this template, and must not be inspected or changed as a workaround
+- [ ] Research uncertain or changing facts using current authoritative documentation, standards/RFCs, release notes, security advisories/CVEs, or other relevant sources before deciding
+- [ ] The default executable identity is `{project_name}`; when IDEA.md declares an explicit rename, executable filenames and runtime help/version identity reflect the configured name
+- [ ] Report completion only after all applicable AI.md requirements and IDEA.md features are implemented, all required tests and validation gates pass, and the change is committed; never skip or weaken a gate to make it pass
+- [ ] Declared protocol services use conventional filenames and applicable RFC/ecosystem record formats (for example, HTTP access/error, DNS query/error/transfer, and mail service logs), with configurable format selection where multiple formats exist; routine protocol outcomes and failures are logged and follow their response/retry contract without per-request webhooks or operator alerts
 
 ### Code Rules
 
@@ -56105,6 +56113,11 @@ make docker
 
 ---
 
+## DATE/TIME AND DATABASE COMPATIBILITY CHECKLIST
+
+- [ ] The ordinary unit-test suite covers signed 64-bit epoch values `2147483647`, `2147483648`, `2208988800`, and `253402300799`, including schema-declared text timestamp round-trips; these checks need no database and run with the normal test gate
+- [ ] `./tests/database_compatibility.sh` verifies each supported SQL driver against the schema mapping table (MySQL/MariaDB use `DATETIME`, never `TIMESTAMP`), runs at least quarterly through scheduled CI where supported and after driver/schema/date-time mapping changes, and stays manual outside `make test` and ordinary push/PR gates
+
 ## SECURITY AUDIT CHECKLIST
 
 ### Authentication & Authorization
@@ -56227,6 +56240,7 @@ make docker
 - [ ] Frontend is fully functional (not just display)
 - [ ] Every CRUD operation the product defines in IDEA.md works from both frontend and API
 - [ ] No orphan routes (a frontend-only or API-only route that is not a documented exception)
+- [ ] Project-defined API and page/action routes come only from their matching IDEA.md inventories; examples in AI.md do not create product routes. Route audits verify inventory parity, frontend/API pairing, and declared client responses: browser HTML/JSON, text-browser no-JS HTML, HTTP-tool text, CLI JSON, and explicit Accept/.txt formats.
 - [ ] Routes follow scope rules (`/server/`, `/api/{api_version}/*`)
 
 ### REST API (`/api/{api_version}/`)
@@ -56876,17 +56890,17 @@ After each significant change:
 |------|-------------|
 | **NEVER break production** | Integration should be incremental and safe |
 | **NEVER lose data** | Migrations must preserve all existing data |
-| **NEVER remove features** | Unless explicitly approved by human |
+| **Feature removal** | Follow the current AI.md, SPEC.md and IDEA.md contract, including any explicitly required removal; never remove behavior the current project specification still requires |
 | **ALWAYS test** | Every change must be tested before proceeding |
 | **ALWAYS backup** | Before major structural changes |
 | **ALWAYS document** | Breaking changes, migrations, deletions |
-| **ALWAYS ask** | When unsure about preserving existing behavior |
+| **Resolve uncertainty** | Read the owning AI.md and IDEA.md rules, apply the authority hierarchy and research external facts; ask only when a project-specific behavior choice remains undefined |
 
 ---
 
-## Red Flags (Stop and Ask Human)
+## Review Gates
 
-Stop immediately and ask the human if you encounter:
+Review these conditions against AI.md, SPEC.md, IDEA.md, project data and current authoritative sources. Resolve them using the documented rules; ask only when a project-specific behavior choice remains undefined after that review. Destructive or irreversible actions still require the confirmation defined by the applicable safety rules.
 
 - Existing data that might be lost
 - Breaking API changes affecting external users
@@ -56904,8 +56918,8 @@ Before starting integration:
 
 - [ ] Have you read every PART that applies to this work, section by section, following "How to Read This Large File"?
 - [ ] Have you read and understood the existing codebase?
-- [ ] Have you created a comprehensive TODO.AI.md with prioritized tasks?
-- [ ] Have you reviewed the TODO.AI.md with the human?
+- [ ] TODO.AI.md exists only when required by this template's TODO rules and contains only unfinished work with accurate priorities
+- [ ] Does TODO.AI.md list only unfinished work and reflect the current implementation state?
 - [ ] Have you identified all risks and breaking changes?
 - [ ] Have you planned for data migration (if needed)?
 - [ ] Have you planned for incremental rollout?
