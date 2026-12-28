@@ -8,10 +8,12 @@ when related unit tests or builds pass.
 ## Open findings
 
 - **Startup, configuration, and logging:** Startup and log work has advanced
-  substantially. Remaining checks include the last configured hot-reload
-  categories, custom image pipeline, and native platform/provider startup
-  acceptance. Security-event routing and audit ownership/permissions have
-  focused coverage now. See TODO.AI.md PART 8 and PART 11 entries.
+  substantially. The typed reload classifier now covers the full default
+  configuration and representative previously unlisted categories, with the
+  wrapped full Go gate passing at 66.4% coverage. Remaining checks include the
+  custom image pipeline and native platform/provider startup acceptance.
+  Security-event routing and audit ownership/permissions have focused coverage
+  now. See TODO.AI.md PART 8 and PART 11 entries.
 - **Debug and component contract:** The component gallery and current browser
   review matrix cover documented component states, themes, directions,
   responsive viewports, and axe checks. Remaining global WCAG, keyboard,

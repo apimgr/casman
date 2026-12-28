@@ -195,8 +195,10 @@ coverage before synchronizing the sitemap and user documentation.
   explicit graceful/restart lists as hot, matching PART 5's all-settings
   reload rule and PART 8's route-mount condition behavior. New config tests
   assert every default typed setting has a classification and cover
-  representative formerly unclassified categories. These changes still need
-  the primary session's prescribed Go test and lint gates.
+  representative formerly unclassified categories. On 2026-12-28 the wrapped
+  full `make test` gate passed at 66.4% coverage, including those regressions,
+  and containerized `golangci-lint run --timeout=30m ./...` reported zero
+  issues. Browser E2E and native BSD startup acceptance remain outstanding.
 
 - [ ] Complete the PART 32 CLI configuration contract. Server and token
   resolution now reads `cli.yml`, supports `--config`, validates URLs, keeps
@@ -488,7 +490,9 @@ coverage before synchronizing the sitemap and user documentation.
   include a single-use simple challenge fallback; Tor and I2P always use the
   built-in provider. CSP adds only the selected provider's endpoints to
   clearnet requests. Configuration, failure, fallback, overlay, and CSP tests
-  cover this implementation.
+  cover this implementation. The provider regression matrix now verifies
+  success, rejection, and non-2xx fail-closed behavior for both reCAPTCHA and
+  hCaptcha.
   The public `/server/dpo` page and `/api/{api_version}/server/dpo` JSON mirror
   now follow the DPO-to-general email fallback and never expose the admin
   address; the privacy URL resolves from each request. Both routes are in SEO,
@@ -865,6 +869,10 @@ of full source-family coverage or freshness. On 2026-12-24, the committed
   inventory check does not grant redistribution rights. IDEA.md now names the
   OpenBSD 8.0 and NetBSD 11.1 official manual archives separately from their
   live mirrors, so both imported release inputs have explicit provenance.
+  The third-party copyleft verifier now checks complete numbered license text
+  and its ending marker, not only a title/version heading; attribution tests
+  cover missing text and a later complete version allowed by an `or-later`
+  grant.
   `src/server/data/embed_test.go` now verifies both directions of the active
   catalog/registry relationship: active source IDs must be marked imported,
   and every registry entry marked imported must have active database rows.
@@ -970,7 +978,10 @@ of full source-family coverage or freshness. On 2026-12-24, the committed
   labels and formats counts for the resolved locale; the Spanish response
   regression passes in Docker. The saved-bookmarks HTML export now uses the
   page language and translated title, heading, and contents label; its static
-  asset regression passes in Docker. Atom, RSS, JSON Feed, and static `llms.txt`
+  asset regression passes in Docker. The startup banner now formats its date
+  in the resolved language and server timezone; linked-token labels and dates
+  use the request locale, with Spanish and timezone regressions. Atom, RSS,
+  JSON Feed, and static `llms.txt`
   discovery strings now use locale keys, and feed caches vary by language
   inputs. The health response sources project branding from `server.branding.*`,
   and its HTML title uses the request language. Runtime response-string audits

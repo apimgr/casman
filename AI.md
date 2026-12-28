@@ -332,10 +332,10 @@ permission rules, business invariants. The HOW lives in AI.md PARTS 0-32; PART 3
 **ALL file operations are relative to PROJECT root directory.**
 
 **Rules:**
-- **Project root** = Where AI.md lives (this file's directory)
+- **Project root** = `{project_dir}`: the Git top-level from `git rev-parse --show-toplevel`; without Git metadata, the directory containing `AI.md`
 - **ALL file operations** = Relative to project root
+- **Project scope** = This template governs only this project's files and work. A path outside `{project_dir}` (for example, `../../myotherproject/repo` or `/usr/bin/myscript`) is not subject to this project's layout, naming, or validation rules; a mismatch there is not a defect in this project. Do not inspect or change an outside path just to make it match. Explicit external runtime or deployment paths remain part of the product contract, not project source files.
 - **Never edit files outside project root as a workaround** — a failing build/test/tool is fixed inside the project, never by touching host system files, shell rc files, systemd units, other repos, or global tool configs; the only exception is an external path the user explicitly names for that specific task
-- **Use `git rev-parse --show-toplevel`** when in a git repo to find project root
 - **Never assume** cwd is the project root - always verify
 
 ## ⚠️ CRITICAL: AI.md is the Source of Truth ⚠️
