@@ -86,9 +86,7 @@ All catalog reads are public and return JSON on `/api/` routes. The browser pref
 | GET | `/api/v1/tldr/{name}` | Public | Short page summary and examples. | `tldrName` |
 | GET | `/api/v1/export/formats` | Public | Supported page export formats. | `exportFormats` |
 | GET | `/export/section/{section}` | Public | Download all pages in a section; the section path value ends in the requested format suffix (`.pdf`, `.epub`, `.mobi`, or `.html`), and the response is an attachment. | N/A — binary document downloads are not representable in GraphQL. |
-| HEAD | `/export/section/{section}` | Public | Return the headers for a section download; the section path value ends in the requested format suffix. | N/A — binary document downloads are not representable in GraphQL. |
 | GET | `/export/platform/{platform}` | Public | Download all pages for a platform; the platform path value ends in the requested format suffix (`.pdf`, `.epub`, `.mobi`, or `.html`), and the response is an attachment. | N/A — binary document downloads are not representable in GraphQL. |
-| HEAD | `/export/platform/{platform}` | Public | Return the headers for a platform download; the platform path value ends in the requested format suffix. | N/A — binary document downloads are not representable in GraphQL. |
 | GET | `/api/v1/server/preferences/bookmarks` | Public | Describe browser-local bookmark storage and its import/manage API paths; saved records remain in the browser. | `serverPreferencesBookmarks` |
 | POST | `/api/v1/server/preferences/bookmarks/import` | Public | Validate and normalize a submitted bookmark document as a browser-owned working copy without storing it. | `postServerPreferencesBookmarksImport` |
 | POST | `/api/v1/server/preferences/bookmarks/manage` | Public | Apply add, remove, clear, upload, or export to a submitted browser-owned working copy without storing it. | `postServerPreferencesBookmarksManage` |

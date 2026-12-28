@@ -191,6 +191,12 @@ coverage before synchronizing the sitemap and user documentation.
   lifecycle suite passed. The lifecycle checks now verify that the running
   post-drop process retains `HOME` equal to `DATA_DIR` and that the service
   account owns that directory. Native BSD startup acceptance remains open.
+  The reload classifier now treats typed configuration keys outside the
+  explicit graceful/restart lists as hot, matching PART 5's all-settings
+  reload rule and PART 8's route-mount condition behavior. New config tests
+  assert every default typed setting has a classification and cover
+  representative formerly unclassified categories. These changes still need
+  the primary session's prescribed Go test and lint gates.
 
 - [ ] Complete the PART 32 CLI configuration contract. Server and token
   resolution now reads `cli.yml`, supports `--config`, validates URLs, keeps
@@ -464,6 +470,14 @@ coverage before synchronizing the sitemap and user documentation.
   and both standard and devel multi-platform image publication. Hosted
   acceptance remains open for providers without configured runners or
   credentials.
+  On 2026-12-28, the PART 27 parity review confirmed that all 15 GitHub, Gitea,
+  and Forgejo artifact/image build-info steps, the Jenkins build-info stage,
+  and GitLab's five build-info steps already validate `OFFICIAL_SITE` before
+  environment-file, build-argument, or linker use. They read the first
+  `site.txt` line when present, otherwise the provider value, and reject
+  values outside the HTTP(S) URL character contract. Workflow syntax and
+  provider-hosted acceptance still need primary-session verification; hosted
+  runner availability remains provider-specific.
 - [ ] Finish verification of the AI.md contact and security-report flows.
   `/server/contact` now renders configured abuse, DMCA, privacy, and security
   forms with field descriptors, CAPTCHA/form tokens, validation, antispam,

@@ -84,6 +84,10 @@ when related unit tests or builds pass.
 
 ## Corrected in this alignment run
 
+- [x] **Export route inventory:** IDEA.md listed explicit `HEAD` entries for
+  the section and platform export routes. AI.md says `HEAD` is implied by
+  `GET` and should not be inventoried for these routes; the redundant entries
+  have been removed while the live GET/HEAD registrations remain intact.
 - [x] **Build and test temp paths:** Makefile scratch and coverage data used
   bare `/tmp` or `/var/tmp` fallbacks and omitted the canonical `runs/`
   directory; both now use the stable project temp root and per-run children.
