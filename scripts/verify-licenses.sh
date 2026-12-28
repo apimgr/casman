@@ -117,9 +117,52 @@ for module in "${!LICENSE_EXCEPTIONS[@]}"; do
 done
 echo "All shipped dependency licenses are compatible"
 
+__has_complete_license_text() {
+  local license_title="$1" license_version="$2" final_section="$3" license_file="$PROJECT_DIR/LICENSE.md"
+  awk -v title="$license_title" -v version="$license_version" -v final_section="$final_section" '
+    function finish_block(    section) {
+      if (!in_block || !has_version || !has_end) return
+      for (section = 0; section <= final_section; section++) {
+        if (!sections[section]) return
+      }
+      found = 1
+    }
+
+    /^#{1,6}[[:space:]]/ {
+      finish_block()
+      in_block = 0
+    }
+
+    index($0, title) {
+      finish_block()
+      delete sections
+      in_block = 1
+      has_version = 0
+      has_end = 0
+      next
+    }
+
+    in_block {
+      if (index($0, version)) has_version = 1
+      if ($0 ~ /^[[:space:]]*[0-9]+\./) {
+        section = $0
+        sub(/^[[:space:]]*/, "", section)
+        sub(/\..*/, "", section)
+        sections[section] = 1
+      }
+      if (index($0, "END OF TERMS AND CONDITIONS")) has_end = 1
+    }
+
+    END {
+      finish_block()
+      exit !found
+    }
+  ' "$license_file"
+}
+
 __verify_license_attribution() {
   local report="$1" line package library_name library_source license source_url scanned_license table_license accepted_license license_title license_version
-  local in_table=false project_module
+  local in_table=false project_module license_final_section license_text_present
   local -A license_table=()
   local -A license_source=()
 
@@ -184,26 +227,33 @@ __verify_license_attribution() {
     accepted_license=${ACCEPTED_LICENSES[$package]-$scanned_license}
     license_title=""
     license_version=""
+    license_final_section=""
+    license_text_present=0
     case "$accepted_license" in
       GPL-2.0 | GPL-2.0-or-later)
         license_title='GNU GENERAL PUBLIC LICENSE'
         license_version='Version 2'
+        license_final_section=12
         ;;
       GPL-3.0-*)
         license_title='GNU GENERAL PUBLIC LICENSE'
         license_version='Version 3'
+        license_final_section=17
         ;;
       LGPL-2.1-*)
         license_title='GNU LESSER GENERAL PUBLIC LICENSE'
         license_version='Version 2.1'
+        license_final_section=16
         ;;
       LGPL-3.0-*)
         license_title='GNU LESSER GENERAL PUBLIC LICENSE'
         license_version='Version 3'
+        license_final_section=7
         ;;
       AGPL-3.0-*)
         license_title='GNU AFFERO GENERAL PUBLIC LICENSE'
         license_version='Version 3'
+        license_final_section=17
         ;;
     esac
     if [[ -n "$license_title" ]]; then
@@ -211,7 +261,14 @@ __verify_license_attribution() {
         printf 'ERROR: copyleft dependency %s must link to its source in LICENSE.md\n' "$package" >&2
         return 1
       fi
-      if ! grep -Fq -- "$license_title" "$PROJECT_DIR/LICENSE.md" || ! grep -Fq -- "$license_version" "$PROJECT_DIR/LICENSE.md"; then
+      if __has_complete_license_text "$license_title" "$license_version" "$license_final_section"; then
+        license_text_present=1
+      elif [[ "$accepted_license" == GPL-2.0-or-later ]] && __has_complete_license_text "$license_title" 'Version 3' 17; then
+        license_text_present=1
+      elif [[ "$accepted_license" == LGPL-2.1-or-later ]] && __has_complete_license_text "$license_title" 'Version 3' 7; then
+        license_text_present=1
+      fi
+      if [[ "$license_text_present" != 1 ]]; then
         printf 'ERROR: LICENSE.md is missing the full %s text required by %s\n' "$license_version" "$package" >&2
         return 1
       fi

@@ -3,6 +3,9 @@ package banner
 import (
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/apimgr/casman/src/common/i18n"
 )
 
 func TestPublicURLUsesConfiguredBasePathAndCanonicalPorts(t *testing.T) {
@@ -25,6 +28,20 @@ func TestResolveFQDNSkipsLocalhostAndUsesNextDomain(t *testing.T) {
 	t.Setenv("DOMAIN", "localhost,docs.example.test")
 	if got := ResolveFQDN("development"); got != "docs.example.test" {
 		t.Fatalf("ResolveFQDN() = %q, want docs.example.test", got)
+	}
+}
+
+func TestBuildInfoUsesLocalizedStartupDateAndConfiguredTimezone(t *testing.T) {
+	t.Setenv("TZ", "America/New_York")
+	now := time.Date(2026, time.December, 1, 17, 0, 0, 0, time.UTC)
+
+	info := BuildInfo("1.2.3", "production", "https", "443", "/", "es", now)
+	want := i18n.FormatTimeInZone(now, "es", "America/New_York")
+	if info.StartupDatetime != want || !strings.Contains(info.StartupDatetime, "01/12/2026") {
+		t.Fatalf("Spanish startup date = %q, want localized New York date %q", info.StartupDatetime, want)
+	}
+	if strings.Contains(info.StartupDatetime, "December") {
+		t.Fatalf("Spanish startup date contains an English month: %q", info.StartupDatetime)
 	}
 }
 

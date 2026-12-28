@@ -25,12 +25,18 @@ func TestProviderCaptchaVerification(t *testing.T) {
 	for _, test := range []struct {
 		name       string
 		provider   string
+		status     int
 		body       string
 		wantValid  bool
+		wantErr    bool
 		wantSecret string
 	}{
-		{name: "recaptcha success", provider: "recaptcha", body: `{"success":true}`, wantValid: true, wantSecret: "recaptcha-secret"},
-		{name: "hcaptcha rejection", provider: "hcaptcha", body: `{"success":false}`, wantSecret: "hcaptcha-secret"},
+		{name: "recaptcha success", provider: "recaptcha", status: http.StatusOK, body: `{"success":true}`, wantValid: true, wantSecret: "recaptcha-secret"},
+		{name: "recaptcha rejection", provider: "recaptcha", status: http.StatusOK, body: `{"success":false}`, wantSecret: "recaptcha-secret"},
+		{name: "recaptcha non-2xx", provider: "recaptcha", status: http.StatusServiceUnavailable, body: `{"success":true}`, wantErr: true, wantSecret: "recaptcha-secret"},
+		{name: "hcaptcha success", provider: "hcaptcha", status: http.StatusOK, body: `{"success":true}`, wantValid: true, wantSecret: "hcaptcha-secret"},
+		{name: "hcaptcha rejection", provider: "hcaptcha", status: http.StatusOK, body: `{"success":false}`, wantSecret: "hcaptcha-secret"},
+		{name: "hcaptcha non-2xx", provider: "hcaptcha", status: http.StatusServiceUnavailable, body: `{"success":true}`, wantErr: true, wantSecret: "hcaptcha-secret"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			engine := &contactEngine{config: config.PageContactConfig{CaptchaSecretKey: test.wantSecret}}
@@ -45,11 +51,11 @@ func TestProviderCaptchaVerification(t *testing.T) {
 				if err != nil || data.Get("secret") != test.wantSecret || data.Get("response") != "proof-token" || data.Get("remoteip") != "192.0.2.8" {
 					t.Errorf("provider request fields = %v, %v", data, err)
 				}
-				return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(test.body)), Header: make(http.Header)}, nil
+				return &http.Response{StatusCode: test.status, Body: io.NopCloser(strings.NewReader(test.body)), Header: make(http.Header)}, nil
 			})}
 			valid, err := engine.verifyProviderCaptcha(context.Background(), test.provider, "proof-token", "192.0.2.8")
-			if err != nil || valid != test.wantValid {
-				t.Fatalf("verifyProviderCaptcha() = (%t, %v), want (%t, nil)", valid, err, test.wantValid)
+			if (err != nil) != test.wantErr || valid != test.wantValid {
+				t.Fatalf("verifyProviderCaptcha() = (%t, %v), want (%t, error=%t)", valid, err, test.wantValid, test.wantErr)
 			}
 		})
 	}

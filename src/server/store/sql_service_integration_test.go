@@ -214,6 +214,7 @@ func TestRemoteSQLServiceIntegration(t *testing.T) {
 				t.Fatalf("%s seeded page = (%+v), direct=%q mirror_count=%d offline=%t schema_degraded=%t, want title %q", service.driver, loaded, directTitle, mirrorCount, db.RemoteOffline(), db.SchemaDegraded(), page.Title)
 			}
 			page.Title = "Remote SQL integration updated"
+			page.UpdatedAt = page.UpdatedAt.Add(time.Second)
 			if err := db.InsertManPage(page); err != nil {
 				t.Fatalf("upsert through %s: %v", service.driver, err)
 			}

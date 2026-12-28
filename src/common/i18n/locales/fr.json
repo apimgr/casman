@@ -3687,6 +3687,7 @@
     "restore_identity": "Restaurer l’identité",
     "restore_merge_explainer": "Les données et les jetons de ce navigateur seront associés à l’identité restaurée. Les noms de ressources en conflit seront numérotés.",
     "token_merged_notice": "Le jeton précédent de ce navigateur est maintenant associé à celui-ci ; {count} {resources} déplacés.",
+    "linked_from_this_browser": "Associé depuis ce navigateur ({date})",
     "token_merge_limit": "Cette restauration créerait {count} jetons associés actifs, au-delà de la limite de {max}. Aucune modification n’a été effectuée.",
     "token_restore_invalid": "Le jeton n’a pas pu être restauré. Vérifiez qu’il s’agit d’un jeton principal actif.",
     "contact_lead": "Ce formulaire sert uniquement aux signalements de sécurité, violations des conditions sur une URL de ce site, notifications DMCA et demandes de confidentialité. Il ne sert pas au support, aux bugs, aux demandes de fonctionnalités ou aux questions générales.",

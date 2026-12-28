@@ -3687,6 +3687,7 @@
     "restore_identity": "Identität wiederherstellen",
     "restore_merge_explainer": "Die Daten und Tokens dieses Browsers werden mit der wiederhergestellten Identität verknüpft. Konfliktierende Ressourcennamen werden nummeriert.",
     "token_merged_notice": "Das vorherige Token dieses Browsers ist nun mit diesem verknüpft; {count} {resources} verschoben.",
+    "linked_from_this_browser": "Von diesem Browser verknüpft ({date})",
     "token_merge_limit": "Durch diese Wiederherstellung entstünden {count} aktive verknüpfte Tokens; das Limit beträgt {max}. Es wurden keine Änderungen vorgenommen.",
     "token_restore_invalid": "Das Token konnte nicht wiederhergestellt werden. Prüfen Sie, ob es ein aktives primäres Token ist.",
     "contact_lead": "Dieses Formular ist nur für Sicherheitsmeldungen, Verstöße gegen die Bedingungen auf einer URL dieser Website, DMCA-Mitteilungen und Datenschutzanfragen vorgesehen. Es ist nicht für Support, Fehlerberichte, Funktionswünsche oder allgemeine Fragen gedacht.",

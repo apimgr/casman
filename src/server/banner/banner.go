@@ -267,8 +267,8 @@ func toCommonBanner(info ServerBannerInfo) commonbanner.Banner {
 }
 
 // BuildInfo resolves startup-only display values from the effective config.
-func BuildInfo(version, mode, proto, port, baseURL string, now time.Time) ServerBannerInfo {
-	info := ServerBannerInfo{AppName: strings.ToUpper(paths.ProjectName), Version: version, AppMode: mode}
+func BuildInfo(version, mode, proto, port, baseURL, lang string, now time.Time) ServerBannerInfo {
+	info := ServerBannerInfo{AppName: strings.ToUpper(paths.ProjectName), Version: version, AppMode: mode, Lang: lang}
 	if now.IsZero() {
 		now = time.Now()
 	}
@@ -276,12 +276,7 @@ func BuildInfo(version, mode, proto, port, baseURL string, now time.Time) Server
 	if tz == "" {
 		tz = "America/New_York"
 	}
-	location, err := time.LoadLocation(tz)
-	if err != nil {
-		location, _ = time.LoadLocation("America/New_York")
-	}
-	now = now.In(location)
-	info.StartupDatetime = now.Format("January 02, 2006 at 15:04:05 MST")
+	info.StartupDatetime = i18n.FormatTimeInZone(now, lang, tz)
 	if value := PublicURL(proto, ResolveFQDN(mode), port, baseURL); value != "" {
 		info.URLs = append(info.URLs, value)
 	}

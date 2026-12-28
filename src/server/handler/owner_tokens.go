@@ -196,7 +196,8 @@ func (h *Handlers) RestoreOwnerToken(w http.ResponseWriter, r *http.Request) {
 		current, currentErr := h.Database().TokenByHash(ownertoken.Hash(currentCookie.Value), now)
 		if currentErr == nil && current.Kind == "primary" {
 			if current.OwnerID != token.OwnerID {
-				mergeName := "Linked from this browser (" + now.Format("2006-01-02") + ")"
+				language := h.LanguageForRequest(r)
+				mergeName := i18n.TranslateFormat(language, "server_ui.linked_from_this_browser", map[string]string{"date": i18n.FormatDate(r, now, language)})
 				merged, mergeErr := h.Database().MergeTokenOwner(current.OwnerID, token.OwnerID, mergeName, h.ConfigSnapshot().Server.Tokens.MaxLinked, now, auditOwnerRequest(r, current.OwnerID))
 				var limitErr *store.TokenMergeLimitError
 				if errors.As(mergeErr, &limitErr) {

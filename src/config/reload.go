@@ -439,7 +439,7 @@ func configChangeClass(key string) string {
 	if strings.HasPrefix(key, "log.") {
 		return "graceful"
 	}
-	return "unclassified"
+	return "hot"
 }
 
 func unionSorted(left, right []string) []string {

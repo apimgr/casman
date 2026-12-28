@@ -93,6 +93,7 @@ func TestRestoreOwnerTokenMergesSavedBrowserIdentity(t *testing.T) {
 	body := "token=" + url.QueryEscape(targetRaw)
 	request := httptest.NewRequest(http.MethodPost, "/server/preferences/token/restore", strings.NewReader(body))
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	request.Header.Set("Accept-Language", "es")
 	request.AddCookie(&http.Cookie{Name: OwnerTokenCookieName, Value: sourceRaw})
 	response := httptest.NewRecorder()
 	h.RestoreOwnerToken(response, request)
@@ -116,8 +117,12 @@ func TestRestoreOwnerTokenMergesSavedBrowserIdentity(t *testing.T) {
 	if err := db.QueryRow(`SELECT owner_id,kind,scope,name FROM api_tokens WHERE token_hash=?`, ownertoken.Hash(sourceRaw)).Scan(&movedOwner, &movedKind, &movedScope, &movedName); err != nil {
 		t.Fatal(err)
 	}
-	if movedOwner != targetOwner.ID || movedKind != "linked" || movedScope != "read-write" || !strings.HasPrefix(movedName, "Linked from this browser (") {
+	if movedOwner != targetOwner.ID || movedKind != "linked" || movedScope != "read-write" || !strings.HasPrefix(movedName, "Vinculado desde este navegador (") {
 		t.Fatalf("source primary after merge = %q %q %q %q", movedOwner, movedKind, movedScope, movedName)
+	}
+	mergeDate := strings.TrimSuffix(strings.TrimPrefix(movedName, "Vinculado desde este navegador ("), ")")
+	if _, err := time.Parse("02/01/2006", mergeDate); err != nil {
+		t.Fatalf("Spanish linked-token date = %q, want DD/MM/YYYY: %v", mergeDate, err)
 	}
 	sameOwner := httptest.NewRequest(http.MethodPost, "/server/preferences/token/restore", strings.NewReader(body))
 	sameOwner.Header.Set("Content-Type", "application/x-www-form-urlencoded")

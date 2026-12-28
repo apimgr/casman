@@ -198,7 +198,8 @@ coverage before synchronizing the sitemap and user documentation.
   representative formerly unclassified categories. On 2026-12-28 the wrapped
   full `make test` gate passed at 66.4% coverage, including those regressions,
   and containerized `golangci-lint run --timeout=30m ./...` reported zero
-  issues. Browser E2E and native BSD startup acceptance remain outstanding.
+  issues. The full browser E2E suite passed on 2026-12-28. Native BSD startup
+  acceptance remains outstanding.
 
 - [ ] Complete the PART 32 CLI configuration contract. Server and token
   resolution now reads `cli.yml`, supports `--config`, validates URLs, keeps
@@ -980,8 +981,9 @@ of full source-family coverage or freshness. On 2026-12-24, the committed
   page language and translated title, heading, and contents label; its static
   asset regression passes in Docker. The startup banner now formats its date
   in the resolved language and server timezone; linked-token labels and dates
-  use the request locale, with Spanish and timezone regressions. Atom, RSS,
-  JSON Feed, and static `llms.txt`
+  use the request locale, with Spanish and timezone regressions. The strict
+  MkDocs build passed in a Python 3.14 Docker container. Atom, RSS, JSON Feed,
+  and static `llms.txt`
   discovery strings now use locale keys, and feed caches vary by language
   inputs. The health response sources project branding from `server.branding.*`,
   and its HTML title uses the request language. Runtime response-string audits

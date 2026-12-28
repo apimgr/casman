@@ -246,6 +246,34 @@ func TestReloadClassifiesCanonicalRootSections(t *testing.T) {
 	}
 }
 
+func TestReloadClassifiesEveryTypedConfigKey(t *testing.T) {
+	values, err := configMap(defaultConfig(PathConfig{}))
+	if err != nil {
+		t.Fatalf("configMap(defaultConfig()) error = %v", err)
+	}
+	for key := range flattenConfig(values) {
+		if got := configChangeClass(key); got == "unclassified" {
+			t.Errorf("configChangeClass(%q) = unclassified", key)
+		}
+	}
+}
+
+func TestReloadDefaultsUnlistedTypedCategoriesToHot(t *testing.T) {
+	for _, key := range []string{
+		"backup.retention.max_backups",
+		"cache.url",
+		"metrics.enabled",
+		"privacy.data.sold",
+		"scheduler.token_cleanup.schedule",
+		"third_party.maps.proxy",
+		"update.enabled",
+	} {
+		if got := configChangeClass(key); got != "hot" {
+			t.Errorf("configChangeClass(%q) = %q, want hot", key, got)
+		}
+	}
+}
+
 func TestDefaultConfigDoesNotUseLocalhostAsFQDN(t *testing.T) {
 	if got := defaultConfig(PathConfig{}).Server.FQDN; strings.EqualFold(got, "localhost") {
 		t.Fatalf("default server FQDN = %q, want a detected hostname or empty value", got)
@@ -2942,8 +2970,17 @@ func TestConfigManagerHotReloadKeepsRestartSettingsPending(t *testing.T) {
 	if !reflect.DeepEqual(change.RestartRequired, []string{"server.port"}) {
 		t.Errorf("restart-required settings = %v, want server.port", change.RestartRequired)
 	}
-	if !reflect.DeepEqual(change.HotReload, []string{"web.cors"}) {
-		t.Errorf("hot settings = %v, want web.cors", change.HotReload)
+	webCORSHot := false
+	for _, setting := range change.HotReload {
+		if setting == "web.cors" {
+			webCORSHot = true
+		}
+		if setting == "server.port" {
+			t.Errorf("restart-required server.port was also classified as hot: %v", change.HotReload)
+		}
+	}
+	if !webCORSHot {
+		t.Errorf("hot settings = %v, missing web.cors", change.HotReload)
 	}
 	if got := manager.Current().Server.Port; got != "8080" {
 		t.Errorf("active port = %q, want old value until restart", got)

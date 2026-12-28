@@ -3688,6 +3688,7 @@
     "restore_identity": "Ripristinare l'identità",
     "restore_merge_explainer": "I dati e i token di questo browser verranno collegati all’identità ripristinata. I nomi delle risorse in conflitto verranno numerati.",
     "token_merged_notice": "Il token precedente di questo browser è ora collegato a questo; spostati {count} {resources}.",
+    "linked_from_this_browser": "Collegato da questo browser ({date})",
     "token_merge_limit": "Questo ripristino creerebbe {count} token collegati attivi, oltre il limite di {max}. Non è stata apportata alcuna modifica.",
     "token_restore_invalid": "Impossibile ripristinare il token. Verifica che sia un token primario attivo.",
     "contact_lead": "Questo modulo è riservato solo a segnalazioni sulla sicurezza, violazioni dei termini in un URL su questo sito, avvisi DMCA e richieste sulla privacy. Non può essere utilizzato per supporto, segnalazioni di bug, richieste di funzionalità o domande generali.",

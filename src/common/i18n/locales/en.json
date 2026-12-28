@@ -3695,6 +3695,7 @@
     "restore_identity": "Restore identity",
     "restore_merge_explainer": "Link this browser’s data and tokens into the restored identity. Conflicting resource names will be numbered.",
     "token_merged_notice": "This browser’s previous token is now linked to this one; {count} {resources} moved.",
+    "linked_from_this_browser": "Linked from this browser ({date})",
     "token_merge_limit": "This restore would create {count} active linked tokens, above the limit of {max}. Nothing was changed.",
     "token_restore_invalid": "The token could not be restored. Check that it is an active primary token.",
     "contact_lead": "This form is only for security reports, terms violations at a URL on this site, DMCA notices and privacy requests. It cannot be used for support, bug reports, feature requests or general questions.",

@@ -43,12 +43,7 @@ MIT License
 
 # 2. Built Binaries
 
-GPL-3.0-or-later
-GNU GENERAL PUBLIC LICENSE
-Version 2
-Version 3
-GNU AFFERO GENERAL PUBLIC LICENSE
-Version 3
+__LICENSE_TEXT_PLACEHOLDER__
 
 # 3. Attributions
 
@@ -131,9 +126,13 @@ if ! grep -Fq -- 'scanner reports Apache-2.0' "$WORK_DIR/mismatch.log"; then
 fi
 
 printf '%s\n' 'example.invalid/gpl-later,https://example.invalid/LICENSE,GPL-2.0-or-later' >"$WORK_DIR/gpl-later.csv"
-if ! __run_verifier "$WORK_DIR/gpl-later.csv" >"$WORK_DIR/gpl-later.log" 2>&1; then
-  cat "$WORK_DIR/gpl-later.log" >&2
-  printf 'expected explicitly permitted GPL-2.0-or-later to pass\n' >&2
+if __run_verifier "$WORK_DIR/gpl-later.csv" >"$WORK_DIR/gpl-short-text.log" 2>&1; then
+  printf 'expected the short copyleft text placeholder to fail\n' >&2
+  exit 1
+fi
+if ! grep -Fq -- 'missing the full Version 2 text' "$WORK_DIR/gpl-short-text.log"; then
+  cat "$WORK_DIR/gpl-short-text.log" >&2
+  printf 'short copyleft text placeholder did not fail with the expected message\n' >&2
   exit 1
 fi
 
@@ -149,17 +148,22 @@ if ! grep -Fq -- 'must link to its source' "$WORK_DIR/gpl-no-source.log"; then
 fi
 sed -i 's#example.invalid/gpl-later |#\[example.invalid/gpl-later\](https://example.invalid/gpl-later) |#' "$FIXTURE_DIR/LICENSE.md"
 
-sed -i '/^Version 2$/d' "$FIXTURE_DIR/LICENSE.md"
-if __run_verifier "$WORK_DIR/gpl-later.csv" >"$WORK_DIR/gpl-no-text.log" 2>&1; then
-  printf 'expected copyleft dependency without its full license text to fail\n' >&2
+awk '
+  /^GNU GENERAL PUBLIC LICENSE$/ { in_license = 1 }
+  in_license && /^# 3\. Attributions$/ { exit }
+  in_license { print }
+' "$PROJECT_DIR/LICENSE.md" >"$WORK_DIR/gpl3-text.txt"
+{
+  sed '/^__LICENSE_TEXT_PLACEHOLDER__$/,$d' "$FIXTURE_DIR/LICENSE.md"
+  cat -- "$WORK_DIR/gpl3-text.txt"
+  sed -n '/^# 3\. Attributions$/,$p' "$FIXTURE_DIR/LICENSE.md"
+} >"$WORK_DIR/full-license.md"
+mv -- "$WORK_DIR/full-license.md" "$FIXTURE_DIR/LICENSE.md"
+if ! __run_verifier "$WORK_DIR/gpl-later.csv" >"$WORK_DIR/gpl-later.log" 2>&1; then
+  cat "$WORK_DIR/gpl-later.log" >&2
+  printf 'expected a complete later GPL text to satisfy GPL-2.0-or-later\n' >&2
   exit 1
 fi
-if ! grep -Fq -- 'missing the full Version 2 text' "$WORK_DIR/gpl-no-text.log"; then
-  cat "$WORK_DIR/gpl-no-text.log" >&2
-  printf 'missing copyleft license text did not fail with the expected message\n' >&2
-  exit 1
-fi
-sed -i '/^# 3. Attributions$/i Version 2' "$FIXTURE_DIR/LICENSE.md"
 
 printf '%s\n' 'example.invalid/dual,https://example.invalid/LICENSE,GPL-2.0-only OR MIT' >"$WORK_DIR/dual.csv"
 if ! __run_verifier "$WORK_DIR/dual.csv" >"$WORK_DIR/dual.log" 2>&1; then
@@ -191,8 +195,13 @@ if ! grep -Fq -- 'license not allowed by AI.md: GPL-2.0' "$WORK_DIR/gpl-ambiguou
 fi
 printf '%s\n' 'example.invalid/gpl-ambiguous' >"$FIXTURE_DIR/.github/license-exceptions.txt"
 if ! __run_verifier "$WORK_DIR/gpl-ambiguous.csv" >"$WORK_DIR/gpl-exception.log" 2>&1; then
-  cat "$WORK_DIR/gpl-exception.log" >&2
-  printf 'expected reviewed GPL-2.0 exception to pass\n' >&2
+  if ! grep -Fq -- 'All shipped dependency licenses are compatible' "$WORK_DIR/gpl-exception.log" || ! grep -Fq -- 'missing the full Version 2 text' "$WORK_DIR/gpl-exception.log"; then
+    cat "$WORK_DIR/gpl-exception.log" >&2
+    printf 'reviewed GPL-2.0 exception did not reach copyleft text validation\n' >&2
+    exit 1
+  fi
+else
+  printf 'expected ambiguous GPL-2.0 without its version text to fail attribution\n' >&2
   exit 1
 fi
 
@@ -203,9 +212,13 @@ if __run_verifier "$WORK_DIR/agpl.csv" >"$WORK_DIR/agpl-unlisted.log" 2>&1; then
   exit 1
 fi
 printf '\nAGPL dependency: example.invalid/agpl\n' >>"$FIXTURE_DIR/IDEA.md"
-if ! __run_verifier "$WORK_DIR/agpl.csv" >"$WORK_DIR/agpl-approved.log" 2>&1; then
+if __run_verifier "$WORK_DIR/agpl.csv" >"$WORK_DIR/agpl-approved.log" 2>&1; then
+  printf 'expected IDEA-declared AGPL module without its license text to fail attribution\n' >&2
+  exit 1
+fi
+if ! grep -Fq -- 'All shipped dependency licenses are compatible' "$WORK_DIR/agpl-approved.log" || ! grep -Fq -- 'missing the full Version 3 text' "$WORK_DIR/agpl-approved.log"; then
   cat "$WORK_DIR/agpl-approved.log" >&2
-  printf 'expected IDEA-declared AGPL module with reviewed exception to pass\n' >&2
+  printf 'IDEA-declared AGPL module did not reach copyleft text validation\n' >&2
   exit 1
 fi
 

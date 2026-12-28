@@ -4337,8 +4337,7 @@ func (s *Server) printStartupBanner(ctx context.Context, proto, listenAddr strin
 		return
 	}
 	started := time.Now()
-	info := serverbanner.BuildInfo(s.version, s.cfg.Server.Mode, proto, port, s.cfg.Server.BaseURL, started)
-	info.Lang = s.cfg.Server.I18N.DefaultLanguage
+	info := serverbanner.BuildInfo(s.version, s.cfg.Server.Mode, proto, port, s.cfg.Server.BaseURL, s.cfg.Server.I18N.DefaultLanguage, started)
 	info.Debug = s.cfg.Server.Mode == "debug"
 	if s.cfg.RuntimeOverrides != nil {
 		if color, ok := s.cfg.RuntimeOverrides["cli.color"].(string); ok && color != "auto" {
