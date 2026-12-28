@@ -186,6 +186,11 @@ coverage before synchronizing the sitemap and user documentation.
   and graceful listener replacement.
   Required by AI.md PART 8, PART 12,
   PART 14, PART 23, and PART 25.
+  On 2026-12-28, the wrapped full `make test` and Go lint gate passed, the
+  complete browser E2E suite passed, and the wrapped systemd/OpenRC Incus
+  lifecycle suite passed. The lifecycle checks now verify that the running
+  post-drop process retains `HOME` equal to `DATA_DIR` and that the service
+  account owns that directory. Native BSD startup acceptance remains open.
 
 - [ ] Complete the PART 32 CLI configuration contract. Server and token
   resolution now reads `cli.yml`, supports `--config`, validates URLs, keeps

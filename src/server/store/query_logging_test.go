@@ -11,6 +11,7 @@ import (
 
 type queryLoggingTestConn struct {
 	closed bool
+	resets int
 }
 
 func (c *queryLoggingTestConn) Prepare(string) (driver.Stmt, error) {
@@ -24,6 +25,11 @@ func (c *queryLoggingTestConn) Close() error {
 
 func (c *queryLoggingTestConn) Begin() (driver.Tx, error) {
 	return nil, driver.ErrSkip
+}
+
+func (c *queryLoggingTestConn) ResetSession(context.Context) error {
+	c.resets++
+	return nil
 }
 
 func TestQueryLoggerReportsCountsWithoutParameterValues(t *testing.T) {
@@ -88,5 +94,20 @@ func TestCanceledLibSQLRequestDiscardsUncertainStream(t *testing.T) {
 	}
 	if underlying.closed {
 		t.Fatal("uncertain libSQL stream sent a close request with its stale baton")
+	}
+}
+
+func TestLibSQLSessionResetIsForwarded(t *testing.T) {
+	underlying := &queryLoggingTestConn{}
+	connection := queryLoggingConn{
+		Conn:    underlying,
+		dialect: dialectLibSQL,
+		state:   &queryLoggingConnState{},
+	}
+	if err := connection.ResetSession(context.Background()); err != nil {
+		t.Fatalf("reset libSQL session: %v", err)
+	}
+	if underlying.resets != 1 {
+		t.Fatalf("underlying session resets = %d, want 1", underlying.resets)
 	}
 }

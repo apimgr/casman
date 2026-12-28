@@ -39,11 +39,12 @@ func TestResponseCacheReusesPrivateSuccessfulGETResponses(t *testing.T) {
 	if string(first) != string(second) || requests.Load() != 1 {
 		t.Fatalf("cache response/count = %q/%q and %d; want same response and one request", first, second, requests.Load())
 	}
-	info, err := os.Stat(directory)
+	httpDirectory := filepath.Join(directory, "http")
+	info, err := os.Stat(httpDirectory)
 	if err != nil || runtime.GOOS != "windows" && info.Mode().Perm() != 0o700 {
 		t.Fatalf("cache directory permissions = %v, %v; want 0700", info, err)
 	}
-	entries, err := os.ReadDir(directory)
+	entries, err := os.ReadDir(httpDirectory)
 	if err != nil || len(entries) != 1 {
 		t.Fatalf("cache entries = %d, %v; want one entry", len(entries), err)
 	}
@@ -67,20 +68,21 @@ func TestResponseCacheExpiresEntries(t *testing.T) {
 		t.Fatal(err)
 	}
 	requestURL := "https://example.test/api/v1/health"
-	cache.Put(requestURL, "", []byte(`{"status":"healthy"}`))
-	path := cache.path(requestURL, "")
-	data, err := json.Marshal(cachedResponse{ExpiresAt: time.Now().Add(-time.Second), Body: []byte("stale")})
+	key := cacheKey{Method: http.MethodGet, URL: requestURL, Accept: "application/json", AcceptLanguage: "en", TokenHash: tokenDigest("")}
+	cache.Put(cachedResponse{Key: key, ExpiresAt: time.Now().Add(-time.Second), Body: []byte(`{"status":"healthy"}`)})
+	path := cache.path(key)
+	data, err := json.Marshal(cachedResponse{Key: key, ExpiresAt: time.Now().Add(-time.Second), Body: []byte("stale")})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(path, data, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := cache.Get(requestURL, ""); ok {
-		t.Fatal("expired response was returned")
+	if response, ok := cache.Get(key); !ok || time.Now().Before(response.ExpiresAt) {
+		t.Fatal("expired response metadata was unavailable for revalidation")
 	}
-	if _, err := os.Stat(filepath.Clean(path)); !os.IsNotExist(err) {
-		t.Fatalf("expired response file remains: %v", err)
+	if _, err := os.Stat(filepath.Clean(path)); err != nil {
+		t.Fatalf("expired response was removed before revalidation: %v", err)
 	}
 }
 
@@ -122,7 +124,7 @@ func TestResponseCacheConfigurationErrorsAreLocalized(t *testing.T) {
 	}
 }
 
-func TestResponseCacheSkipsDiscoveryHealthAndTokenCheck(t *testing.T) {
+func TestResponseCacheReusesSuccessfulGetResponses(t *testing.T) {
 	var requests atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		requests.Add(1)
@@ -140,7 +142,88 @@ func TestResponseCacheSkipsDiscoveryHealthAndTokenCheck(t *testing.T) {
 			}
 		}
 	}
-	if requests.Load() != 6 {
-		t.Fatalf("discovery/health/auth responses were cached; request count = %d, want 6", requests.Load())
+	if requests.Load() != 3 {
+		t.Fatalf("successful GET response request count = %d, want 3", requests.Load())
+	}
+}
+
+func TestResponseCacheRevalidatesExpiredEntries(t *testing.T) {
+	var requests atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if requests.Add(1) == 1 {
+			w.Header().Set("ETag", `"v1"`)
+			w.Header().Set("Cache-Control", "max-age=0")
+			_, _ = w.Write([]byte("cached body"))
+			return
+		}
+		if r.Header.Get("If-None-Match") != `"v1"` {
+			t.Errorf("If-None-Match = %q, want v1", r.Header.Get("If-None-Match"))
+		}
+		w.Header().Set("Cache-Control", "max-age=60")
+		w.WriteHeader(http.StatusNotModified)
+	}))
+	defer server.Close()
+	client := NewConfigured(server.URL, "token", "v1", time.Second, 0, 0)
+	if err := client.ConfigureResponseCache(t.TempDir(), true, time.Minute, 1<<20); err != nil {
+		t.Fatal(err)
+	}
+	first, err := client.doRequest(http.MethodGet, server.URL+"/resource")
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := client.doRequest(http.MethodGet, server.URL+"/resource")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(first) != "cached body" || string(second) != string(first) || requests.Load() != 2 {
+		t.Fatalf("revalidated response/count = %q/%q and %d", first, second, requests.Load())
+	}
+}
+
+func TestResponseCacheDoesNotStoreNoStoreResponses(t *testing.T) {
+	var requests atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+		w.Header().Set("Cache-Control", "private, no-store")
+		_, _ = w.Write([]byte("private"))
+	}))
+	defer server.Close()
+	client := NewConfigured(server.URL, "token", "v1", time.Second, 0, 0)
+	if err := client.ConfigureResponseCache(t.TempDir(), true, time.Minute, 1<<20); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if _, err := client.doRequest(http.MethodGet, server.URL+"/resource"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if requests.Load() != 2 {
+		t.Fatalf("no-store response request count = %d, want 2", requests.Load())
+	}
+}
+
+func TestSuccessfulMutationInvalidatesServerAndTokenEntries(t *testing.T) {
+	var requests atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+		_, _ = w.Write([]byte(r.Method))
+	}))
+	defer server.Close()
+	client := NewConfigured(server.URL, "token", "v1", time.Second, 0, 0)
+	if err := client.ConfigureResponseCache(t.TempDir(), true, time.Minute, 1<<20); err != nil {
+		t.Fatal(err)
+	}
+	resource := server.URL + "/resource"
+	if _, err := client.doRequest(http.MethodGet, resource); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := client.doRequest(http.MethodPost, server.URL+"/mutate"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := client.doRequest(http.MethodGet, resource); err != nil {
+		t.Fatal(err)
+	}
+	if requests.Load() != 3 {
+		t.Fatalf("request count after mutation = %d, want 3", requests.Load())
 	}
 }

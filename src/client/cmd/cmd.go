@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"time"
@@ -366,24 +367,32 @@ func (r *Runner) writeResult(value any, table string) error {
 }
 
 func (r *Runner) shouldUsePager(content string) bool {
-	if r.config.PagerMode != "auto" {
-		return r.config.PagerMode == "always"
-	}
-	if os.Getenv("TERM") == "dumb" || !term.IsTerminal(int(os.Stdout.Fd())) {
+	stdoutTerminal := term.IsTerminal(int(os.Stdout.Fd()))
+	if !stdoutTerminal {
 		return false
 	}
+	if r.config.PagerMode == "always" {
+		return true
+	}
+	if r.config.PagerMode != "auto" || (r.config.Format != "table" && r.config.Format != "plain" && r.config.Format != "") {
+		return false
+	}
+	stdinTerminal := term.IsTerminal(int(os.Stdin.Fd()))
 	_, height, err := term.GetSize(int(os.Stdout.Fd()))
-	return err == nil && shouldPageOutput(r.config.PagerMode, content, true, false, height)
+	return err == nil && shouldPageOutput(r.config.PagerMode, content, stdinTerminal, stdoutTerminal, os.Getenv("TERM") == "dumb", height, r.config.Format)
 }
 
-func shouldPageOutput(mode, content string, interactive, dumbTerminal bool, height int) bool {
+func shouldPageOutput(mode, content string, stdinTerminal, stdoutTerminal, dumbTerminal bool, height int, format string) bool {
+	if !stdoutTerminal {
+		return false
+	}
 	switch mode {
 	case "always":
 		return true
 	case "never":
 		return false
 	case "auto":
-		if dumbTerminal || !interactive {
+		if dumbTerminal || !stdinTerminal || (format != "table" && format != "plain" && format != "") {
 			return false
 		}
 		return height > 0 && outputLineCount(content) > height
@@ -431,26 +440,47 @@ func formatOutput(value any, table, format string, languages ...string) ([]byte,
 }
 
 func (r *Runner) displayWithPager(content string) error {
-	// Try less first, then more
-	pagers := []string{"less", "more"}
+	configured := os.Getenv("PAGER")
+	var candidates [][]string
+	if configured != "" {
+		fields := strings.Fields(configured)
+		if len(fields) > 0 {
+			candidates = append(candidates, fields)
+		}
+	} else {
+		candidates = append(candidates, []string{"less"}, []string{"more"})
+	}
 
-	for _, pager := range pagers {
-		path, err := exec.LookPath(pager)
+	for _, args := range candidates {
+		path, err := exec.LookPath(args[0])
 		if err != nil {
 			continue
 		}
-
-		cmd := exec.Command(path)
+		cmd := exec.Command(path, args[1:]...)
 		cmd.Stdin = strings.NewReader(content)
 		cmd.Stdout = os.Stdout
 		cmd.Stderr = os.Stderr
-
-		return cmd.Run()
+		if filepath.Base(args[0]) == "less" && isEnvUnset("LESS") {
+			cmd.Env = append(os.Environ(), "LESS=FRX")
+		}
+		if err := cmd.Start(); err != nil {
+			continue
+		}
+		_ = cmd.Wait()
+		return nil
 	}
+	_, err := os.Stdout.Write([]byte(content))
+	return err
+}
 
-	// No pager available, just print
-	fmt.Print(content)
-	return nil
+func isEnvUnset(name string) bool {
+	for _, entry := range os.Environ() {
+		key, _, ok := strings.Cut(entry, "=")
+		if ok && key == name {
+			return false
+		}
+	}
+	return true
 }
 
 // stripHTML removes HTML tags from content.

@@ -70,17 +70,19 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
 
       - name: Set build info
+        env:
+          SECRET_OFFICIAL_SITE: ${{ secrets.OFFICIAL_SITE }}
         run: |
           echo "VERSION=${GITHUB_REF_NAME#[vV]}" >> "$GITHUB_ENV"
           echo "COMMIT_ID=$(git rev-parse --short=7 HEAD)" >> "$GITHUB_ENV"
           BUILD_EPOCH=$(date -u +%s)
           echo "BUILD_EPOCH=${BUILD_EPOCH}" >> "$GITHUB_ENV"
           echo "BUILD_DATE=$(date -u -d "@${BUILD_EPOCH}" +"%Y-%m-%dT%H:%M:%SZ")" >> "$GITHUB_ENV"
-          if [ -f site.txt ]; then
-            echo "OFFICIAL_SITE=$(cat site.txt)" >> "$GITHUB_ENV"
-          else
-            echo "OFFICIAL_SITE=${{ secrets.OFFICIAL_SITE }}" >> "$GITHUB_ENV"
-          fi
+          # OFFICIAL_SITE is data for ldflags and the environment file, never shell source
+          if [ -f site.txt ]; then SITE="$(head -n 1 site.txt)"; else SITE="${SECRET_OFFICIAL_SITE}"; fi
+          case "$SITE" in ''|http://*|https://*) ;; *) echo "::error::OFFICIAL_SITE must be an http(s) URL"; exit 1 ;; esac
+          if printf '%s' "$SITE" | grep -q '[^A-Za-z0-9._~:/?#@!&()*+,;=%-]'; then echo "::error::OFFICIAL_SITE has characters outside a URL"; exit 1; fi
+          printf 'OFFICIAL_SITE=%s\n' "$SITE" >> "$GITHUB_ENV"
 
       - name: Build server
         env:
@@ -135,6 +137,9 @@ jobs:
   release:
     needs: build
     runs-on: ubuntu-26.04
+    container:
+      image: casjaysdev/go:latest
+      options: "--user 0:0"
     permissions:
       contents: write
       id-token: write
@@ -189,8 +194,7 @@ jobs:
 
       - name: Generate SBOM (CycloneDX)
         run: |
-          docker run --rm -v "$PWD":/app -w /app -e GOFLAGS=-buildvcs=false casjaysdev/go:latest \
-            cyclonedx-gomod mod -json -output "binaries/${{ env.PROJECT_NAME }}-${{ env.VERSION }}-sbom.cdx.json"
+          GOFLAGS=-buildvcs=false cyclonedx-gomod mod -json -output "binaries/${{ env.PROJECT_NAME }}-${{ env.VERSION }}-sbom.cdx.json"
 
       - name: Generate checksums
         run: |

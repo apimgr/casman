@@ -50,4 +50,6 @@ func PrepareStartupAuditLog(_ *StartupPlan, groupName, _ string) error {
 
 func (p *StartupPlan) Take(string) net.Listener { return nil }
 
+func (p *StartupPlan) TakeLoopback(string, string) net.Listener { return nil }
+
 func (p *StartupPlan) Close() {}

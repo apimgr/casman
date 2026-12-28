@@ -326,7 +326,7 @@ func TestContactAPITwoStepSubmissionDeliversOnlyAfterConfirmation(t *testing.T) 
 	submission := contactSubmission{
 		Name: "Example Visitor", Email: "visitor@example.test", Type: "privacy",
 		Subject: "Export request", Message: "Please export my data.", RequestKind: "export",
-		FormToken: h.contact.formToken(now), CaptchaID: captchaID, Captcha: strconv.Itoa(answer),
+		FormToken: h.contact.formToken(now.Add(-contactMinFillSeconds * time.Second)), CaptchaID: captchaID, Captcha: strconv.Itoa(answer),
 	}
 	request := func(s contactSubmission) *httptest.ResponseRecorder {
 		values := map[string]interface{}{
@@ -357,11 +357,12 @@ func TestContactAPITwoStepSubmissionDeliversOnlyAfterConfirmation(t *testing.T) 
 	var first struct {
 		OK   bool `json:"ok"`
 		Data struct {
+			FormToken   string `json:"form_token"`
 			ReviewToken string `json:"review_token"`
 		} `json:"data"`
 	}
 	firstResponse := request(submission)
-	if firstResponse.Code != http.StatusOK || json.Unmarshal(firstResponse.Body.Bytes(), &first) != nil || !first.OK || first.Data.ReviewToken == "" {
+	if firstResponse.Code != http.StatusOK || json.Unmarshal(firstResponse.Body.Bytes(), &first) != nil || !first.OK || first.Data.FormToken == "" || first.Data.ReviewToken == "" {
 		t.Fatalf("review response = %d %s", firstResponse.Code, firstResponse.Body.String())
 	}
 	if mailer.to != "" {
@@ -369,8 +370,10 @@ func TestContactAPITwoStepSubmissionDeliversOnlyAfterConfirmation(t *testing.T) 
 	}
 
 	submission.Step = "confirm"
+	submission.FormToken = first.Data.FormToken
 	submission.ReviewToken = first.Data.ReviewToken
 	submission.Confirmed = true
+	time.Sleep(time.Duration(contactReviewMinSeconds) * time.Second)
 	confirmed := request(submission)
 	if confirmed.Code != http.StatusOK || !strings.Contains(confirmed.Body.String(), `"ok": true`) {
 		t.Fatalf("confirmation response = %d %s", confirmed.Code, confirmed.Body.String())
@@ -385,14 +388,12 @@ func TestContactAPITwoStepSubmissionDeliversOnlyAfterConfirmation(t *testing.T) 
 
 func TestContactHoneypotGetsNormalReviewAndSilentSuccess(t *testing.T) {
 	h := newContactTestHandlers(t)
-	h.contact.config.Antispam.Honeypot = true
-	h.contact.config.Antispam.Strikes = 3
 	mailer := &contactTestMailer{}
 	h.contact.mailer = mailer
 	form := url.Values{
 		"name": {"Example Visitor"}, "email": {"visitor@example.test"}, "type": {"privacy"},
 		"subject": {"Export request"}, "message": {"Please export my data."},
-		"request_kind": {"export"}, "form_token": {h.contact.formToken(time.Now())},
+		"request_kind": {"export"}, "form_token": {h.contact.formToken(time.Now().Add(-contactMinFillSeconds * time.Second))},
 		"website": {"filled-by-bot"},
 	}
 	post := func(values url.Values) *httptest.ResponseRecorder {
@@ -420,6 +421,7 @@ func TestContactHoneypotGetsNormalReviewAndSilentSuccess(t *testing.T) {
 	form["step"] = []string{"confirm"}
 	form["review_token"] = []string{reviewToken}
 	form["confirmed"] = []string{"true"}
+	time.Sleep(time.Duration(contactReviewMinSeconds) * time.Second)
 	confirmed := post(form)
 	if confirmed.Code != http.StatusOK || !strings.Contains(confirmed.Body.String(), "Report received") {
 		t.Fatalf("honeypot confirmation response = %d %s", confirmed.Code, confirmed.Body.String())
@@ -464,7 +466,7 @@ func TestSecurityContactConfirmationStoresEncryptedReport(t *testing.T) {
 		Component: "API", Severity: "high", Summary: "A reportable API issue",
 		StepsToReproduce: "Send this request.", Impact: "Private data could be exposed.",
 		CreditPreference: "anonymous", CoordinatedAgree: true, DisclosureDays: 90,
-		FormToken: h.contact.formToken(time.Now()), CaptchaID: captchaID, Captcha: strconv.Itoa(answer),
+		FormToken: h.contact.formToken(time.Now().Add(-contactMinFillSeconds * time.Second)), CaptchaID: captchaID, Captcha: strconv.Itoa(answer),
 	}
 	request := func(s contactSubmission) *httptest.ResponseRecorder {
 		values := map[string]interface{}{
@@ -506,6 +508,7 @@ func TestSecurityContactConfirmationStoresEncryptedReport(t *testing.T) {
 		t.Fatalf("security review response = %d %s", response.Code, response.Body.String())
 	}
 	submission.Step, submission.ReviewToken, submission.Confirmed = "confirm", first.Data.ReviewToken, true
+	time.Sleep(time.Duration(contactReviewMinSeconds) * time.Second)
 	response = request(submission)
 	var completed struct {
 		Data struct {
@@ -550,6 +553,12 @@ func TestSecurityContactConfirmationStoresEncryptedReport(t *testing.T) {
 	}
 	if language, err := store.ResearcherLanguage(completed.Data.TrackingID); err != nil || language != "fr" {
 		t.Fatalf("stored researcher language = %q, %v", language, err)
+	}
+	headRequest := httptest.NewRequest(http.MethodHead, statusURL.String(), nil)
+	headResponse := httptest.NewRecorder()
+	h.SecurityReportStatus(headResponse, headRequest)
+	if headResponse.Code != http.StatusOK || headResponse.Header().Get("Cache-Control") != "no-store" || headResponse.Header().Get("Referrer-Policy") != "no-referrer" {
+		t.Fatalf("status HEAD response = %d, headers = %v", headResponse.Code, headResponse.Header())
 	}
 	statusRequest := httptest.NewRequest(http.MethodGet, statusURL.String(), nil)
 	statusResponse := httptest.NewRecorder()

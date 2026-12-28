@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"net/http"
 	"os"
 	"path/filepath"
 	"sort"
@@ -23,9 +24,20 @@ type responseCache struct {
 	mu        sync.Mutex
 }
 
+type cacheKey struct {
+	Method          string `json:"method"`
+	URL             string `json:"url"`
+	Accept          string `json:"accept"`
+	AcceptLanguage  string `json:"accept_language"`
+	TokenHash       string `json:"token_hash"`
+}
+
 type cachedResponse struct {
-	ExpiresAt time.Time `json:"expires_at"`
-	Body      []byte    `json:"body"`
+	Key        cacheKey   `json:"key"`
+	ExpiresAt  time.Time  `json:"expires_at"`
+	Body       []byte     `json:"body"`
+	ETag       string     `json:"etag,omitempty"`
+	Modified   string     `json:"last_modified,omitempty"`
 }
 
 func newResponseCache(directory, language string, ttl time.Duration, maxBytes int64) (*responseCache, error) {
@@ -38,6 +50,7 @@ func newResponseCache(directory, language string, ttl time.Duration, maxBytes in
 	if maxBytes <= 0 {
 		return nil, errors.New(i18n.Translate(language, "cli.client_config.response_cache_size_invalid"))
 	}
+	directory = filepath.Join(directory, "http")
 	if err := os.MkdirAll(directory, 0o700); err != nil {
 		return nil, i18n.NewLocalizedError(i18n.Translate(language, "cli.client_config.response_cache_directory_create_failed"), err)
 	}
@@ -57,36 +70,43 @@ func newResponseCache(directory, language string, ttl time.Duration, maxBytes in
 	return &responseCache{directory: directory, ttl: ttl, maxBytes: maxBytes}, nil
 }
 
-func (c *responseCache) Get(requestURL, token string) ([]byte, bool) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	path := c.path(requestURL, token)
-	info, err := os.Lstat(path)
-	if err != nil || !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 {
-		return nil, false
-	}
-	if permissions.VerifyOwner(path) != nil {
-		return nil, false
-	}
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return nil, false
-	}
-	var response cachedResponse
-	if json.Unmarshal(data, &response) != nil || time.Now().After(response.ExpiresAt) {
-		_ = os.Remove(path)
-		return nil, false
-	}
-	return append([]byte(nil), response.Body...), true
+func tokenDigest(token string) string {
+	digest := sha256.Sum256([]byte(token))
+	return hex.EncodeToString(digest[:])
 }
 
-func (c *responseCache) Put(requestURL, token string, body []byte) {
-	if int64(len(body)) > c.maxBytes {
+func (c *responseCache) Get(key cacheKey) (cachedResponse, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	path := c.path(key)
+	info, err := os.Lstat(path)
+	if err != nil {
+		return cachedResponse{}, false
+	}
+	if !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 || permissions.VerifyOwner(path) != nil {
+		_ = os.Remove(path)
+		return cachedResponse{}, false
+	}
+	data, err := os.ReadFile(path)
+	var response cachedResponse
+	if err != nil || json.Unmarshal(data, &response) != nil || response.Key != key {
+		_ = os.Remove(path)
+		return cachedResponse{}, false
+	}
+	if err := os.Chtimes(path, time.Now(), time.Now()); err != nil {
+		_ = os.Remove(path)
+		return cachedResponse{}, false
+	}
+	return response, true
+}
+
+func (c *responseCache) Put(response cachedResponse) {
+	if int64(len(response.Body)) > c.maxBytes {
 		return
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	data, err := json.Marshal(cachedResponse{ExpiresAt: time.Now().Add(c.ttl), Body: body})
+	data, err := json.Marshal(response)
 	if err != nil || int64(len(data)) > c.maxBytes {
 		return
 	}
@@ -108,26 +128,75 @@ func (c *responseCache) Put(requestURL, token string, body []byte) {
 	if err != nil {
 		return
 	}
-	path := c.path(requestURL, token)
+	path := c.path(response.Key)
 	if info, err := os.Lstat(path); err == nil {
-		if info.Mode()&os.ModeSymlink != 0 || !info.Mode().IsRegular() || permissions.VerifyOwner(path) != nil {
-			return
+		if !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 || permissions.VerifyOwner(path) != nil {
+			_ = os.Remove(path)
 		}
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return
 	}
 	if err := os.Rename(tempPath, path); err != nil {
-		_ = os.Remove(path)
-		if os.Rename(tempPath, path) != nil {
-			return
-		}
+		return
 	}
 	c.prune()
 }
 
-func (c *responseCache) path(requestURL, token string) string {
-	digest := sha256.Sum256([]byte(requestURL + "\x00" + token))
-	return filepath.Join(c.directory, hex.EncodeToString(digest[:])+".json")
+func (c *responseCache) DeleteServerToken(server, tokenHash string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	entries, err := os.ReadDir(c.directory)
+	if err != nil {
+		return
+	}
+	for _, entry := range entries {
+		if entry.IsDir() || !isCacheFilename(entry.Name()) {
+			continue
+		}
+		path := filepath.Join(c.directory, entry.Name())
+		info, err := os.Lstat(path)
+		if err != nil || !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 || permissions.VerifyOwner(path) != nil {
+			continue
+		}
+		data, err := os.ReadFile(path)
+		var response cachedResponse
+		if err != nil || json.Unmarshal(data, &response) != nil || !response.Key.belongsTo(server, tokenHash) {
+			continue
+		}
+		_ = os.Remove(path)
+	}
+}
+
+func isCacheFilename(name string) bool {
+	if len(name) != sha256.Size*2 {
+		return false
+	}
+	_, err := hex.DecodeString(name)
+	return err == nil
+}
+
+func (c *responseCache) Delete(key cacheKey) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	_ = os.Remove(c.path(key))
+}
+
+func (k cacheKey) belongsTo(server, tokenHash string) bool {
+	return k.TokenHash == tokenHash && serverForURL(k.URL) == server
+}
+
+func serverForURL(rawURL string) string {
+	requestURL, err := http.NewRequest(http.MethodGet, rawURL, nil)
+	if err != nil || requestURL.URL == nil {
+		return ""
+	}
+	return strings.ToLower(requestURL.URL.Scheme) + "://" + strings.ToLower(requestURL.URL.Host)
+}
+
+func (c *responseCache) path(key cacheKey) string {
+	encoded, _ := json.Marshal(key)
+	digest := sha256.Sum256(encoded)
+	return filepath.Join(c.directory, hex.EncodeToString(digest[:]))
 }
 
 func (c *responseCache) prune() {
@@ -143,14 +212,15 @@ func (c *responseCache) prune() {
 	var files []cacheFile
 	var total int64
 	for _, entry := range entries {
-		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".json") {
+		if entry.IsDir() || !isCacheFilename(entry.Name()) {
 			continue
 		}
-		info, err := entry.Info()
-		if err != nil || !info.Mode().IsRegular() || permissions.VerifyOwner(filepath.Join(c.directory, entry.Name())) != nil {
+		path := filepath.Join(c.directory, entry.Name())
+		info, err := os.Lstat(path)
+		if err != nil || !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 || permissions.VerifyOwner(path) != nil {
 			continue
 		}
-		files = append(files, cacheFile{path: filepath.Join(c.directory, entry.Name()), modTime: info.ModTime(), size: info.Size()})
+		files = append(files, cacheFile{path: path, modTime: info.ModTime(), size: info.Size()})
 		total += info.Size()
 	}
 	if total <= c.maxBytes {
@@ -165,4 +235,55 @@ func (c *responseCache) prune() {
 			total -= file.size
 		}
 	}
+}
+
+func responseLifetime(header http.Header, fallback time.Duration, now time.Time) (time.Duration, bool) {
+	noCache := false
+	maxAge := time.Duration(-1)
+	for _, directive := range strings.Split(header.Get("Cache-Control"), ",") {
+		name, value, _ := strings.Cut(strings.TrimSpace(directive), "=")
+		name = strings.TrimSpace(name)
+		if strings.EqualFold(name, "no-store") {
+			return 0, false
+		}
+		if strings.EqualFold(name, "no-cache") {
+			noCache = true
+		}
+		if strings.EqualFold(name, "max-age") {
+			seconds, err := time.ParseDuration(strings.Trim(strings.TrimSpace(value), `"`) + "s")
+			if err == nil && seconds >= 0 {
+				maxAge = seconds
+			}
+		}
+	}
+	if noCache {
+		return 0, true
+	}
+	if maxAge >= 0 {
+		if age, err := time.ParseDuration(strings.TrimSpace(header.Get("Age")) + "s"); err == nil && age > 0 {
+			maxAge -= age
+			if maxAge < 0 {
+				maxAge = 0
+			}
+		}
+		return maxAge, true
+	}
+	if expires, err := http.ParseTime(header.Get("Expires")); err == nil {
+		base := now
+		if date, dateErr := http.ParseTime(header.Get("Date")); dateErr == nil {
+			base = date
+		}
+		if expires.After(base) {
+			lifetime := expires.Sub(base)
+			if age, err := time.ParseDuration(strings.TrimSpace(header.Get("Age")) + "s"); err == nil && age > 0 {
+				lifetime -= age
+				if lifetime < 0 {
+					lifetime = 0
+				}
+			}
+			return lifetime, true
+		}
+		return 0, true
+	}
+	return fallback, true
 }

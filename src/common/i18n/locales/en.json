@@ -2719,6 +2719,30 @@
           "id": "Owner-token identifier."
         }
       },
+      "postServerPreferencesBookmarksImport": {
+        "summary": "Normalize a browser bookmark document",
+        "description": "Validate and normalize only the submitted browser-owned bookmark document. The server does not store bookmark records.",
+        "message": "Bookmark document normalized",
+        "graphql_excluded_reason": "Bookmark transfer routes process browser-owned working copies and are state-changing.",
+        "request_body": "Browser-owned bookmark document",
+        "responses": {
+          "200": "Normalized bookmark working copy",
+          "400": "Invalid bookmark document",
+          "413": "Bookmark document exceeds the transfer limit"
+        }
+      },
+      "postServerPreferencesBookmarksManage": {
+        "summary": "Manage a browser bookmark working copy",
+        "description": "Apply add, remove, clear, upload, or export to only the submitted browser-owned working copy. The server does not store bookmark records.",
+        "message": "Bookmark working copy updated",
+        "graphql_excluded_reason": "Bookmark transfer routes process browser-owned working copies and are state-changing.",
+        "request_body": "Bookmark action and browser-owned working copy",
+        "responses": {
+          "200": "Updated bookmark working copy",
+          "400": "Invalid bookmark action or working copy",
+          "413": "Bookmark working copy exceeds the transfer limit"
+        }
+      },
       "getServerPreferencesSync": {
         "summary": "Export guest preferences",
         "description": "Effective preferences with an import URL and short code",
@@ -3237,6 +3261,10 @@
       "503": "The service is temporarily unavailable."
     },
     "schema_fields": {
+      "action": "Action",
+      "added": "Added",
+      "bookmarks": "Bookmarks",
+      "key": "Bookmark key",
       "name": "Name",
       "source": "Source",
       "email": "Email",

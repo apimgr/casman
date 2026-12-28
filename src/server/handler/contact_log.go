@@ -16,10 +16,6 @@ import (
 
 func (e *contactEngine) checkLimits(r *http.Request, email string, count bool) string {
 	now := time.Now()
-	window, err := time.ParseDuration(e.config.Antispam.Window)
-	if err != nil || window <= 0 {
-		window = time.Hour
-	}
 	keys := []string{"global", "email:" + strings.ToLower(strings.TrimSpace(email))}
 	if !isAnonymousRequest(r) {
 		keys = append(keys, "ip:"+auditRequestIP(r))
@@ -27,7 +23,7 @@ func (e *contactEngine) checkLimits(r *http.Request, email string, count bool) s
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	for _, key := range keys {
-		cutoff := now.Add(-window)
+		cutoff := now.Add(-contactRateWindow)
 		retained := e.counts[key][:0]
 		for _, at := range e.counts[key] {
 			if at.After(cutoff) {
@@ -35,12 +31,12 @@ func (e *contactEngine) checkLimits(r *http.Request, email string, count bool) s
 			}
 		}
 		e.counts[key] = retained
-		limit := e.config.Antispam.Global
+		limit := contactGlobalLimit
 		if strings.HasPrefix(key, "email:") {
-			limit = e.config.Antispam.PerEmail
+			limit = contactPerEmailLimit
 		}
 		if strings.HasPrefix(key, "ip:") {
-			limit = e.config.Antispam.PerIP
+			limit = contactPerIPLimit
 		}
 		if limit > 0 && len(retained) >= limit {
 			if strings.HasPrefix(key, "email:") {

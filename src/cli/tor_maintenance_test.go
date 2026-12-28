@@ -26,9 +26,20 @@ func TestTorControlURLUsesLoopbackForWildcardBind(t *testing.T) {
 	}
 }
 
+func TestTorControlURLUsesHTTPSListenerInHTTPSOnlyMode(t *testing.T) {
+	appConfig := &config.Config{Server: config.ServerConfig{Address: "192.0.2.10", Port: "none:8443", BaseURL: "/man"}}
+	got, err := torControlBaseURL(&CLIConfig{}, appConfig)
+	if err != nil {
+		t.Fatalf("torControlBaseURL(): %v", err)
+	}
+	if got.String() != "https://127.0.0.1:8443/man" {
+		t.Fatalf("torControlBaseURL() = %s, want https://127.0.0.1:8443/man", got)
+	}
+}
+
 func TestTorControlRequestUsesEndpointWhenHealthIsDegraded(t *testing.T) {
 	called := false
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/server/healthz":
 			http.Error(w, "database degraded", http.StatusServiceUnavailable)
@@ -45,7 +56,7 @@ func TestTorControlRequestUsesEndpointWhenHealthIsDegraded(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	appConfig := &config.Config{Server: config.ServerConfig{Address: parsed.Hostname(), Port: parsed.Port()}}
+	appConfig := &config.Config{Server: config.ServerConfig{Address: parsed.Hostname(), Port: parsed.Port(), SSL: config.SSLConfig{Enabled: true}}}
 	data, status, err := requestTorEndpoint(&CLIConfig{}, appConfig, http.MethodGet, "/server/tor/status", nil)
 	if err != nil {
 		t.Fatalf("requestTorEndpoint() error = %v", err)

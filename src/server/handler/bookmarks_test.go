@@ -9,6 +9,8 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+
+	"github.com/apimgr/casman/src/server/model"
 )
 
 const bookmarkManagerPath = "/server/preferences/bookmarks/manage"
@@ -207,14 +209,59 @@ func TestAPIBookmarksDescribesBrowserLocalStorageAndTransferForms(t *testing.T) 
 			Lead             string `json:"lead"`
 			Storage          string `json:"storage"`
 			ImportPath       string `json:"import_path"`
+			ManagePath       string `json:"manage_path"`
 			MaxTransferBytes int    `json:"max_transfer_bytes"`
 		} `json:"data"`
 	}
 	if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil {
 		t.Fatalf("decode bookmark page response: %v", err)
 	}
-	if !body.OK || body.Data.Title == "" || body.Data.Lead == "" || body.Data.Storage != "browser-local" || body.Data.ImportPath != "/server/preferences/bookmarks/import" || body.Data.MaxTransferBytes != MaxBookmarkTransferBytes {
+	if !body.OK || body.Data.Title == "" || body.Data.Lead == "" || body.Data.Storage != "browser-local" || body.Data.ImportPath != "/api/v1/server/preferences/bookmarks/import" || body.Data.ManagePath != "/api/v1/server/preferences/bookmarks/manage" || body.Data.MaxTransferBytes != MaxBookmarkTransferBytes {
 		t.Fatalf("bookmark page data = %#v", body)
+	}
+}
+
+func TestAPIBookmarkImportReturnsNormalizedWorkingCopy(t *testing.T) {
+	h := newTestHandlers(t)
+	request := httptest.NewRequest(http.MethodPost, "/api/v1/server/preferences/bookmarks/import", strings.NewReader(`{"bookmarks":[{"name":"ls","section":"1","platform":"linux","added":1736937000000}]}`))
+	request.Header.Set("Content-Type", "application/json")
+	response := httptest.NewRecorder()
+	h.APIImportBookmarks(response, request)
+	if response.Code != http.StatusOK || response.Header().Get("Cache-Control") != "no-store" {
+		t.Fatalf("bookmark API import = (%d, %v, %s)", response.Code, response.Header(), response.Body.String())
+	}
+	var body struct {
+		OK   bool `json:"ok"`
+		Data struct {
+			Action    string `json:"action"`
+			Bookmarks []struct {
+				Name string `json:"name"`
+			} `json:"bookmarks"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil {
+		t.Fatalf("decode bookmark API import: %v", err)
+	}
+	if !body.OK || body.Data.Action != "import" || len(body.Data.Bookmarks) != 1 || body.Data.Bookmarks[0].Name != "ls" {
+		t.Fatalf("bookmark API import response = %#v", body)
+	}
+}
+
+func TestAPIBookmarkManageChangesOnlySubmittedWorkingCopy(t *testing.T) {
+	h := newTestHandlers(t)
+	request := httptest.NewRequest(http.MethodPost, "/api/v1/server/preferences/bookmarks/manage", strings.NewReader(`{"action":"add","bookmarks":[{"name":"ls","section":"1","platform":"linux","added":1736937000000}],"name":"grep","section":"1","platform":"linux"}`))
+	request.Header.Set("Content-Type", "application/json")
+	response := httptest.NewRecorder()
+	h.APIManageBookmarks(response, request)
+	if response.Code != http.StatusOK || response.Header().Get("Cache-Control") != "no-store" {
+		t.Fatalf("bookmark API manage = (%d, %v, %s)", response.Code, response.Header(), response.Body.String())
+	}
+	var body model.APIBookmarkTransferResponse
+	if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil {
+		t.Fatalf("decode bookmark API manage: %v", err)
+	}
+	if !body.OK || body.Data.Action != "add" || len(body.Data.Bookmarks) != 2 || body.Data.Bookmarks[0].Name != "ls" || body.Data.Bookmarks[1].Name != "grep" {
+		t.Fatalf("bookmark API manage response = %#v", body)
 	}
 }
 

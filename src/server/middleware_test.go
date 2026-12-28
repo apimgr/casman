@@ -764,6 +764,39 @@ func TestContentNegotiationRejectsJSONForUnpairedPage(t *testing.T) {
 	}
 }
 
+func TestContentNegotiationPairsBookmarkFormActionsWithJSONAPIs(t *testing.T) {
+	registry := swagger.NewRouteRegistry()
+	for _, path := range []string{
+		"/api/v1/server/preferences/bookmarks/import",
+		"/api/v1/server/preferences/bookmarks/manage",
+	} {
+		if err := registry.Add(swagger.Route{Method: http.MethodPost, Path: path}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	endpoint := ContentNegotiationMiddlewareWithRegistry(registry)(http.HandlerFunc(func(w http.ResponseWriter, request *http.Request) {
+		if !strings.HasPrefix(request.URL.Path, "/api/v1/server/preferences/bookmarks/") {
+			t.Errorf("JSON form action reached path %q", request.URL.Path)
+		}
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		_, _ = io.WriteString(w, `{"ok":true}`)
+	}))
+	for _, path := range []string{
+		"/server/preferences/bookmarks/import",
+		"/server/preferences/bookmarks/manage",
+	} {
+		t.Run(path, func(t *testing.T) {
+			request := httptest.NewRequest(http.MethodPost, path, nil)
+			request.Header.Set("Accept", "application/json")
+			response := httptest.NewRecorder()
+			endpoint.ServeHTTP(response, request)
+			if response.Code != http.StatusOK || response.Header().Get("Content-Type") != "application/json; charset=utf-8" || response.Body.String() != `{"ok":true}` {
+				t.Fatalf("paired JSON action response = (%d, %q, %q)", response.Code, response.Header().Get("Content-Type"), response.Body.String())
+			}
+		})
+	}
+}
+
 func TestContentNegotiationRejectsJSONForOwnerTokenShell(t *testing.T) {
 	endpoint := ContentNegotiationMiddlewareWithRegistry(swagger.NewRouteRegistry())(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
 		t.Fatal("owner-token shell must not reach an unpaired JSON handler")

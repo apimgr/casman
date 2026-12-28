@@ -245,6 +245,17 @@ func bindAndDropStartup(plan *StartupPlan, address, portSpec, language string) e
 		}
 		plan.listeners[port] = listener
 	}
+	loopbackHost := loopbackHostForBind(address)
+	if loopbackHost != "" {
+		for _, loopbackPort := range privilegedPorts(portSpec) {
+			listener, err := plan.ops.listen(net.JoinHostPort(loopbackHost, loopbackPort))
+			if err != nil {
+				plan.Close()
+				return fmt.Errorf("bind internal loopback port %s: %w", loopbackPort, err)
+			}
+			plan.listeners[loopbackListenerKey(loopbackHost, loopbackPort)] = listener
+		}
+	}
 	if err := plan.ops.setGroups([]int{plan.gid}); err != nil {
 		plan.Close()
 		return fmt.Errorf("set service supplementary groups: %w", err)
@@ -362,6 +373,17 @@ func (p *StartupPlan) Take(port string) net.Listener {
 	}
 	listener := p.listeners[port]
 	delete(p.listeners, port)
+	return listener
+}
+
+func (p *StartupPlan) TakeLoopback(publicAddress, port string) net.Listener {
+	if p == nil || p.listeners == nil {
+		return nil
+	}
+	host := loopbackHostForBind(publicAddress)
+	key := loopbackListenerKey(host, port)
+	listener := p.listeners[key]
+	delete(p.listeners, key)
 	return listener
 }
 

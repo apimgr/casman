@@ -51,11 +51,12 @@ __wait_for() { local n="$1" i; shift; for i in $(seq 1 "$n"); do "$@" >/dev/null
 
 # A native service listens on the port the server saved in server.yml (a random 64xxx port; 80 is only the container default), so read it there
 CONFIG_FILE="/etc/${INTERNAL_ORG}/${INTERNAL_NAME}/server.yml"
-# server.port is at exactly two indentation levels; a dual port such as "8090,8443" yields its first number
-__port() { awk '/^server:/ {s=1; next} /^[^[:space:]#]/ {s=0} s && /^    port:/ {v=$2; gsub(/[^0-9,]/, "", v); sub(/,.*/, "", v); print v; exit}' "$CONFIG_FILE" 2>/dev/null; }
-__api() { echo "http://localhost:$(__port)/api/v1/server/healthz"; }
+# server.port is at exactly two indentation levels; the health probe uses its HTTP half or the HTTPS-only half
+__port() { awk '/^server:/ {s=1; next} /^[^[:space:]#]/ {s=0} s && /^    port:/ {v=$2; gsub(/:/, ",", v); gsub(/[^0-9,:]/, "", v); n=split(v, p, ","); if (n == 2 && (p[1] == "" || p[1] == "0")) print p[2]; else print p[1]; exit}' "$CONFIG_FILE" 2>/dev/null; }
+__scheme() { awk '/^server:/ {s=1; next} /^[^[:space:]#]/ {s=0} s && /^    port:/ {v=$2; gsub(/:/, ",", v); gsub(/[^0-9,:]/, "", v); n=split(v, p, ","); if ((n == 2 && (p[1] == "" || p[1] == "0")) || p[1] == "443") print "https"; else print "http"; exit}' "$CONFIG_FILE" 2>/dev/null; }
+__api() { echo "$(__scheme)://localhost:$(__port)/api/v1/server/healthz"; }
 # The health helper asks for JSON: without an Accept header a curl client gets plain text and every jq __check below would __fail
-__healthz() { curl -q -LSsf --max-time 10 -H 'Accept: application/json' "$(__api)"; }
+__healthz() { if [[ "$(__scheme)" == https ]]; then curl -q -k -LSsf --max-time 10 -H 'Accept: application/json' "$(__api)"; else curl -q -LSsf --max-time 10 -H 'Accept: application/json' "$(__api)"; fi; }
 __healthz_up() { __healthz | jq -e '.status' >/dev/null; }
 __overlay() { __healthz | jq -r ".features.$1.$2"; }
 __check_cli_health() {
@@ -96,6 +97,7 @@ else
     __svc_pid()     { cat "/var/run/${INTERNAL_ORG}/${INTERNAL_NAME}/${INTERNAL_NAME}.pid"; }
 fi
 __svc_stopped() { ! __svc_active; }
+__svc_env() { tr '\0' '\n' <"/proc/$(__svc_pid)/environ"; }
 REMOTE_LIB_EOF
 )
 
@@ -165,6 +167,10 @@ __check "service active after install" __wait_for 30 __svc_active
 __check "health endpoint answers after install" __wait_for 60 __healthz_up
 __check "service account exists" getent passwd "$INTERNAL_NAME"
 __check "server runs as the service account after the privilege drop" test "$(stat -c %U /proc/$(__svc_pid))" = "$INTERNAL_NAME"
+SERVICE_HOME=$(__svc_env | sed -n 's/^HOME=//p')
+SERVICE_DATA_DIR=$(__svc_env | sed -n 's/^DATA_DIR=//p')
+__check "service HOME is the resolved data directory after the privilege drop" test "$SERVICE_HOME" = "$SERVICE_DATA_DIR"
+__check "service account owns its HOME directory" test "$(stat -c %U "$SERVICE_HOME")" = "$INTERNAL_NAME"
 
 echo "=== [$INIT_MODE] Service restart ==="
 OLD_PID=$(__svc_pid)

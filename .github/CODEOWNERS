@@ -1,0 +1,12 @@
+# Repository-wide review owner
+* @casjay
+
+# Security-sensitive implementation and release paths
+/.github/ @casjay
+/docker/ @casjay
+/src/client/permissions/ @casjay
+/src/config/ @casjay
+/src/secret/ @casjay
+/src/server/ @casjay
+/src/ssl/ @casjay
+/src/updater/ @casjay

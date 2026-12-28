@@ -386,11 +386,7 @@ func (e *contactEngine) captchaUnavailable(h *Handlers, w http.ResponseWriter, r
 }
 
 func (e *contactEngine) rateError(h *Handlers, w http.ResponseWriter, r *http.Request, submission contactSubmission) {
-	window, err := time.ParseDuration(e.config.Antispam.Window)
-	if err != nil || window <= 0 {
-		window = time.Hour
-	}
-	w.Header().Set("Retry-After", strconv.Itoa(int(window.Seconds())))
+	w.Header().Set("Retry-After", strconv.Itoa(int(contactRateWindow.Seconds())))
 	if wantsResponseFormat(r, "json") {
 		h.apiError(w, r, http.StatusTooManyRequests, "RATE_LIMITED", e.contactRetryDetails(r))
 		return

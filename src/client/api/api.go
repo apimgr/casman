@@ -421,9 +421,13 @@ func (c *Client) AutodiscoverCheck() error {
 }
 
 func (c *Client) doRequest(method, url string) ([]byte, error) {
-	if cacheableRequest(method, url) && c.cache != nil {
-		if body, ok := c.cache.Get(url, c.cacheScope()); ok {
-			return body, nil
+	key := cacheKey{Method: method, URL: url, Accept: "application/json", AcceptLanguage: c.Language, TokenHash: tokenDigest(c.Token)}
+	var cached cachedResponse
+	cacheFound := false
+	if method == http.MethodGet && c.cache != nil {
+		cached, cacheFound = c.cache.Get(key)
+		if cacheFound && time.Now().Before(cached.ExpiresAt) {
+			return append([]byte(nil), cached.Body...), nil
 		}
 	}
 	ctx := context.Background()
@@ -446,8 +450,15 @@ func (c *Client) doRequest(method, url string) ([]byte, error) {
 	if c.Token != "" {
 		req.Header.Set("Authorization", "Bearer "+c.Token)
 	}
+	if cacheFound && cached.ETag != "" {
+		req.Header.Set("If-None-Match", cached.ETag)
+	} else if cacheFound && cached.Modified != "" {
+		req.Header.Set("If-Modified-Since", cached.Modified)
+	}
 
 	var body []byte
+	var responseStatus int
+	var responseHeader http.Header
 	err = withRetry(ctx, c.Retry, c.RetryDelay, func() error {
 		resp, requestErr := c.HTTPClient.Do(req)
 		if requestErr != nil {
@@ -462,6 +473,8 @@ func (c *Client) doRequest(method, url string) ([]byte, error) {
 		if readErr != nil {
 			return fmt.Errorf("reading response: %w", readErr)
 		}
+		responseStatus = resp.StatusCode
+		responseHeader = resp.Header.Clone()
 		if resp.StatusCode >= 400 {
 			var errResp struct {
 				Code    string `json:"error"`
@@ -476,8 +489,31 @@ func (c *Client) doRequest(method, url string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	if cacheableRequest(method, url) && c.cache != nil {
-		c.cache.Put(url, c.cacheScope(), body)
+	if method == http.MethodGet && c.cache != nil {
+		if responseStatus == http.StatusNotModified && cacheFound {
+			body = append([]byte(nil), cached.Body...)
+			lifetime, storable := responseLifetime(responseHeader, c.cache.ttl, time.Now())
+			if storable {
+				if etag := responseHeader.Get("ETag"); etag != "" {
+					cached.ETag = etag
+				}
+				if modified := responseHeader.Get("Last-Modified"); modified != "" {
+					cached.Modified = modified
+				}
+				cached.ExpiresAt = time.Now().Add(lifetime)
+				c.cache.Put(cached)
+			} else {
+				c.cache.Delete(key)
+			}
+		} else if responseStatus == http.StatusOK {
+			if lifetime, storable := responseLifetime(responseHeader, c.cache.ttl, time.Now()); storable {
+				c.cache.Put(cachedResponse{Key: key, ExpiresAt: time.Now().Add(lifetime), Body: body, ETag: responseHeader.Get("ETag"), Modified: responseHeader.Get("Last-Modified")})
+			} else {
+				c.cache.Delete(key)
+			}
+		}
+	} else if method != http.MethodHead && responseStatus >= 200 && responseStatus < 300 && c.cache != nil {
+		c.cache.DeleteServerToken(serverForURL(url), key.TokenHash)
 	}
 	return body, nil
 }
@@ -552,22 +588,6 @@ func withRetry(ctx context.Context, retries int, delay time.Duration, fn func() 
 		case <-timer.C:
 		}
 	}
-}
-
-func (c *Client) cacheScope() string {
-	return c.Token + "\x00" + c.Language
-}
-
-func cacheableRequest(method, requestURL string) bool {
-	if method != http.MethodGet {
-		return false
-	}
-	parsed, err := url.Parse(requestURL)
-	if err != nil {
-		return false
-	}
-	path := strings.TrimSuffix(parsed.Path, "/")
-	return !strings.HasSuffix(path, "/api/autodiscover") && !strings.HasSuffix(path, "/healthz") && !strings.HasSuffix(path, "/server/auth/check")
 }
 
 // ConfigureResponseCache enables a private, bounded cache for successful GET responses.

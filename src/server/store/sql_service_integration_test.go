@@ -222,14 +222,21 @@ func TestRemoteSQLServiceIntegration(t *testing.T) {
 				t.Fatalf("read through %s: %v", service.driver, err)
 			}
 			if loaded == nil || loaded.Title != page.Title {
-				t.Fatalf("%s read returned (%+v), want updated title %q", service.driver, loaded, page.Title)
+				var remoteTitle, mirrorTitle sql.NullString
+				remoteErr := db.readConn.QueryRowContext(readyContext, `SELECT title FROM manpages WHERE name=? AND section=? AND platform=? AND language=?`, page.Name, page.Section, page.Platform, page.Language).Scan(&remoteTitle)
+				mirrorErr := db.cache.readConn.QueryRowContext(readyContext, `SELECT title FROM manpages WHERE name=? AND section=? AND platform=? AND language=?`, page.Name, page.Section, page.Platform, page.Language).Scan(&mirrorTitle)
+				t.Fatalf("%s read returned (%+v), want updated title %q; remote=%q (err=%v), mirror=%q (err=%v), offline=%t", service.driver, loaded, page.Title, remoteTitle.String, remoteErr, mirrorTitle.String, mirrorErr, db.RemoteOffline())
 			}
 			results, total, err := db.Search("updated", "8", "linux", 1, 10)
 			if err != nil {
 				t.Fatalf("search through %s: %v", service.driver, err)
 			}
 			if total != 1 || len(results) != 1 || results[0].Name != page.Name {
-				t.Fatalf("%s search returned total=%d results=%+v, want the inserted page", service.driver, total, results)
+				var directSearchCount int
+				if err := db.readConn.QueryRowContext(readyContext, `SELECT COUNT(*) FROM manpages WHERE LOWER(COALESCE(title, '')) LIKE '%updated%' AND section='8' AND platform='linux'`).Scan(&directSearchCount); err != nil {
+					t.Fatalf("%s direct search diagnostic failed: %v", service.driver, err)
+				}
+				t.Fatalf("%s search returned total=%d results=%+v, direct_title=%q direct_search_count=%d, want the inserted page", service.driver, total, results, directTitle, directSearchCount)
 			}
 			if service.driver == "mysql" {
 				now := time.Now().UTC().Unix()

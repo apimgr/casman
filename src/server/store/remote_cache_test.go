@@ -80,14 +80,59 @@ func TestRemoteSQLiteCacheSyncsChangesAndRemovalsAtomically(t *testing.T) {
 	if err := cache.readConn.QueryRow(`SELECT COUNT(*) FROM items WHERE id=3`).Scan(&count); err != nil || count != 1 {
 		t.Fatalf("inserted cached row count = %d, %v", count, err)
 	}
-	if _, err := remoteConn.Exec(`UPDATE srv_items SET value='same-watermark-update' WHERE id=1`); err != nil {
+	if _, err := remoteConn.Exec(`UPDATE srv_items SET value='watermark-advanced-update',updated_at='2026-01-03T00:00:00Z' WHERE id=1`); err != nil {
 		t.Fatal(err)
 	}
 	if err := cache.sync(ctx, db); err != nil {
-		t.Fatalf("same-watermark cache sync: %v", err)
+		t.Fatalf("advanced-watermark cache sync: %v", err)
 	}
-	if err := cache.readConn.QueryRow(`SELECT value FROM items WHERE id=1`).Scan(&updated); err != nil || updated != "same-watermark-update" {
-		t.Fatalf("same-watermark cached row = %q, %v", updated, err)
+	if err := cache.readConn.QueryRow(`SELECT value FROM items WHERE id=1`).Scan(&updated); err != nil || updated != "watermark-advanced-update" {
+		t.Fatalf("advanced-watermark cached row = %q, %v", updated, err)
+	}
+}
+
+func TestRemoteSQLiteCacheSkipsUnchangedWatermarkRows(t *testing.T) {
+	root := t.TempDir()
+	remote, err := sql.Open("sqlite", filepath.Join(root, "remote.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = remote.Close() }()
+	if _, err := remote.Exec(`CREATE TABLE srv_items (id INTEGER PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT NOT NULL);
+		INSERT INTO srv_items(id,value,updated_at) VALUES(1,'one','2026-01-01T00:00:00Z'),(2,'two','2026-01-01T00:00:00Z')`); err != nil {
+		t.Fatal(err)
+	}
+	cache, err := openRemoteSQLiteCache(DatabaseCacheConfig{Path: filepath.Join(root, "cache", "cache.db")}, configuredConnectionPool(0, 0, "", ""))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		_ = cache.readConn.Close()
+		_ = cache.writeConn.Close()
+	}()
+	if _, err := cache.writeConn.Exec(`CREATE TABLE items (id INTEGER PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT NOT NULL)`); err != nil {
+		t.Fatal(err)
+	}
+	db := &DB{readConn: remote, remote: true}
+	if err := cache.sync(context.Background(), db); err != nil {
+		t.Fatalf("initial cache sync: %v", err)
+	}
+	if _, err := cache.writeConn.Exec(`CREATE TRIGGER reject_unchanged_row_refresh BEFORE UPDATE ON items
+		BEGIN SELECT RAISE(ABORT,'unchanged watermark rows were rewritten'); END`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := remote.Exec(`DELETE FROM srv_items WHERE id=2`); err != nil {
+		t.Fatal(err)
+	}
+	if err := cache.sync(context.Background(), db); err != nil {
+		t.Fatalf("sync unchanged watermark: %v", err)
+	}
+	var deletedRows int
+	if err := cache.readConn.QueryRow(`SELECT COUNT(*) FROM items WHERE id=2`).Scan(&deletedRows); err != nil {
+		t.Fatal(err)
+	}
+	if deletedRows != 0 {
+		t.Fatalf("unchanged-watermark deleted row count = %d, want 0", deletedRows)
 	}
 }
 
@@ -151,6 +196,7 @@ func TestStaleCacheCleanupDoesNotJournalLocalDeletes(t *testing.T) {
 	}()
 	if _, err := cache.writeConn.Exec(`CREATE TABLE items (id INTEGER PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT NOT NULL);
 		INSERT INTO items(id,value,updated_at) VALUES(1,'stale','2026-01-01T00:00:00Z');
+		INSERT INTO cache_meta(table_name,synced_at,watermark,dirty) VALUES('items','2026-01-01T00:00:00Z','2026-01-01T00:00:00Z',0);
 		UPDATE mirror_state SET degraded=1 WHERE id=1`); err != nil {
 		t.Fatal(err)
 	}
@@ -160,7 +206,7 @@ func TestStaleCacheCleanupDoesNotJournalLocalDeletes(t *testing.T) {
 	if err := cache.clearRowsAfterWriteSyncFailure(); err != nil {
 		t.Fatalf("clear stale cache rows: %v", err)
 	}
-	var rows, journalEntries, syncing int
+	var rows, journalEntries, syncing, dirty int
 	if err := cache.readConn.QueryRow(`SELECT COUNT(*) FROM items`).Scan(&rows); err != nil {
 		t.Fatal(err)
 	}
@@ -170,8 +216,14 @@ func TestStaleCacheCleanupDoesNotJournalLocalDeletes(t *testing.T) {
 	if err := cache.readConn.QueryRow(`SELECT syncing FROM mirror_state WHERE id=1`).Scan(&syncing); err != nil {
 		t.Fatal(err)
 	}
-	if rows != 0 || journalEntries != 0 || syncing != 0 {
-		t.Fatalf("stale cache cleanup left rows=%d journal_entries=%d syncing=%d", rows, journalEntries, syncing)
+	if err := cache.readConn.QueryRow(`SELECT dirty FROM cache_meta WHERE table_name='items'`).Scan(&dirty); err != nil {
+		t.Fatal(err)
+	}
+	if rows != 0 || journalEntries != 0 || syncing != 0 || dirty != 1 {
+		t.Fatalf("stale cache cleanup left rows=%d journal_entries=%d syncing=%d dirty=%d", rows, journalEntries, syncing, dirty)
+	}
+	if !cache.tableNeedsFullSync(nil, true, 1, dirty) {
+		t.Fatal("stale cache cleanup left metadata eligible for incremental sync")
 	}
 }
 
@@ -679,6 +731,22 @@ func TestRemoteSQLiteCacheExcludesSensitiveAndStaleReads(t *testing.T) {
 	}
 	if _, err := os.Stat(cache.dirtyPath); err != nil {
 		t.Fatalf("dirty marker was not persisted: %v", err)
+	}
+}
+
+func TestRemoteOfflineHealthStatsDoNotQueryUnavailablePrimary(t *testing.T) {
+	cache, err := openRemoteSQLiteCache(DatabaseCacheConfig{Path: filepath.Join(t.TempDir(), "cache", "cache.db")}, configuredConnectionPool(0, 0, "", ""))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		_ = cache.readConn.Close()
+		_ = cache.writeConn.Close()
+	}()
+	cache.remoteDown.Store(true)
+	db := &DB{remote: true, cache: cache}
+	if _, err := db.GetStats(); !errors.Is(err, ErrRemoteUnavailable) {
+		t.Fatalf("offline health stats error = %v, want %v", err, ErrRemoteUnavailable)
 	}
 }
 
@@ -1363,6 +1431,78 @@ func TestRemoteCacheDoesNotClearConcurrentInvalidation(t *testing.T) {
 	}
 	if cache.allDirty.Load() || cacheDirtyMarkerExists(cache.dirtyPath) {
 		t.Fatal("cache sync did not clear the current generation")
+	}
+}
+
+func TestRemoteCacheSyncRepeatsAfterConcurrentInvalidation(t *testing.T) {
+	cache, err := openRemoteSQLiteCache(DatabaseCacheConfig{Path: filepath.Join(t.TempDir(), "cache", "cache.db")}, configuredConnectionPool(0, 0, "", ""))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		_ = cache.readConn.Close()
+		_ = cache.writeConn.Close()
+	}()
+
+	cache.invalidate()
+	select {
+	case <-cache.wake:
+	default:
+	}
+	passes := 0
+	err = cache.syncUntilStable(context.Background(), func() error {
+		passes++
+		if passes == 1 {
+			cache.invalidate()
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("sync with concurrent invalidation: %v", err)
+	}
+	if passes != 1 || !cache.allDirty.Load() || !cacheDirtyMarkerExists(cache.dirtyPath) {
+		t.Fatalf("first sync passes = %d, dirty = %t; want one pass and dirty state", passes, cache.allDirty.Load())
+	}
+	select {
+	case <-cache.wake:
+	default:
+		t.Fatal("concurrent invalidation did not queue a follow-up sync")
+	}
+	err = cache.syncUntilStable(context.Background(), func() error {
+		passes++
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("follow-up sync: %v", err)
+	}
+	if passes != 2 {
+		t.Fatalf("sync passes = %d, want 2", passes)
+	}
+	if cache.allDirty.Load() || cacheDirtyMarkerExists(cache.dirtyPath) {
+		t.Fatal("stable synchronization left the cache dirty")
+	}
+}
+
+func TestRemoteCacheInvalidationUsesIncrementalRefreshWhenPossible(t *testing.T) {
+	cache, err := openRemoteSQLiteCache(DatabaseCacheConfig{Path: filepath.Join(t.TempDir(), "cache", "cache.db")}, configuredConnectionPool(0, 0, "", ""))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		_ = cache.readConn.Close()
+		_ = cache.writeConn.Close()
+	}()
+
+	cache.invalidate()
+	if !cache.allDirty.Load() {
+		t.Fatal("cache invalidation did not block stale reads")
+	}
+	if cache.tableNeedsFullSync(nil, true, 1, 0) {
+		t.Fatal("global cache invalidation forced a full table refresh")
+	}
+	cache.forceFull.Store(true)
+	if !cache.tableNeedsFullSync(nil, true, 1, 0) {
+		t.Fatal("remote recovery did not force a full table refresh")
 	}
 }
 

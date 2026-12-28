@@ -83,3 +83,20 @@ func TestIsFalsy(t *testing.T) {
 		t.Error("IsFalsy(true) should be false")
 	}
 }
+
+func TestBooleanVocabulary(t *testing.T) {
+	for _, value := range []string{
+		"1", "y", "t", "yes", "true", "on", "ok", "okay", "enable", "enabled", "yep", "yup", "yeah", "ja", "aye", "si", "oui", "da", "hai", "affirmative", "accept", "allow", "grant", "agree", "approve", "confirm", "permit", "include", "active", "sure", "totally", "always",
+	} {
+		if parsed, err := ParseBool(value, false); err != nil || !parsed || !IsTruthy(value) || IsFalsy(value) {
+			t.Errorf("truthy value %q parsed as %t, %v", value, parsed, err)
+		}
+	}
+	for _, value := range []string{
+		"0", "n", "f", "no", "false", "off", "disable", "disabled", "nope", "nah", "nay", "nee", "nix", "nein", "non", "niet", "iie", "lie", "negative", "reject", "block", "revoke", "deny", "disagree", "decline", "cancel", "forbid", "exclude", "inactive", "noway", "never", "none",
+	} {
+		if parsed, err := ParseBool(value, true); err != nil || parsed || !IsFalsy(value) || IsTruthy(value) {
+			t.Errorf("falsy value %q parsed as %t, %v", value, parsed, err)
+		}
+	}
+}

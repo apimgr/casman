@@ -22,6 +22,21 @@ var (
 	contactEmailPattern  = regexp.MustCompile(`(?i)[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}`)
 )
 
+const (
+	contactPerIPLimit        = 5
+	contactPerEmailLimit     = 3
+	contactGlobalLimit       = 60
+	contactRateWindow        = time.Hour
+	contactMaxLinks          = 10
+	contactStrikeLimit       = 3
+	contactBanDuration       = 24 * time.Hour
+	contactDuplicateWindow   = 24 * time.Hour
+	contactMinFillSeconds    = 3
+	contactFormTokenMaxAge   = 12 * time.Hour
+	contactReviewMinSeconds  = 2
+	contactReviewMaxDuration = 900 * time.Second
+)
+
 func isAnonymousRequest(r *http.Request) bool {
 	return isTorRequest(r) || i2p.IsI2PRequest(r)
 }
@@ -90,21 +105,10 @@ func (e *contactEngine) checkContactContent(h *Handlers, r *http.Request, s cont
 	if security {
 		return ""
 	}
-	if e.config.Antispam.RejectMarkup {
-		for _, value := range texts {
-			decoded := html.UnescapeString(value)
-			if contactMarkupPattern.MatchString(value) || contactMarkupPattern.MatchString(decoded) {
-				return "markup"
-			}
-		}
-	}
-	if e.blockedEmailDomain(s.Email) {
-		return "content"
-	}
-	lower := strings.ToLower(strings.Join(texts, "\n"))
-	for _, word := range e.config.Antispam.BlockedWords {
-		if word = strings.TrimSpace(strings.ToLower(word)); word != "" && strings.Contains(lower, word) {
-			return "content"
+	for _, value := range texts {
+		decoded := html.UnescapeString(value)
+		if contactMarkupPattern.MatchString(value) || contactMarkupPattern.MatchString(decoded) {
+			return "markup"
 		}
 	}
 	for _, field := range []string{s.Name, s.Subject} {
@@ -116,7 +120,7 @@ func (e *contactEngine) checkContactContent(h *Handlers, r *http.Request, s cont
 	allText := strings.Join([]string{s.Message, s.ReportedURL, s.DMCAReason, s.CopyrightedWork, strconv.FormatBool(s.GoodFaith), strconv.FormatBool(s.Accuracy), s.Signature, s.RequestKind}, "\n")
 	masked := contactEmailPattern.ReplaceAllString(allText, "")
 	links := contactLinkPattern.FindAllString(masked, -1)
-	if e.config.Antispam.MaxLinks > 0 && len(links) > e.config.Antispam.MaxLinks {
+	if len(links) > contactMaxLinks {
 		return "content"
 	}
 	for _, link := range links {
@@ -134,25 +138,6 @@ func (e *contactEngine) checkContactContent(h *Handlers, r *http.Request, s cont
 
 func isDisallowedInvisible(value rune) bool {
 	return value == '\u200b' || value == '\u200c' || value == '\u200d' || value == '\u2060' || value >= '\u202a' && value <= '\u202e' || value >= '\u2066' && value <= '\u2069'
-}
-
-func (e *contactEngine) blockedEmailDomain(address string) bool {
-	parsed, err := url.Parse("mailto:" + strings.TrimSpace(address))
-	if err != nil {
-		return false
-	}
-	_, domain, found := strings.Cut(parsed.Opaque, "@")
-	if !found {
-		return false
-	}
-	domain = strings.ToLower(domain)
-	for _, blocked := range e.config.Antispam.BlockedEmailDomains {
-		blocked = strings.TrimPrefix(strings.ToLower(strings.TrimSpace(blocked)), "@")
-		if blocked != "" && (domain == blocked || strings.HasSuffix(domain, "."+blocked)) {
-			return true
-		}
-	}
-	return false
 }
 
 func (e *contactEngine) contactLinkAllowed(h *Handlers, r *http.Request, raw string) bool {
@@ -179,6 +164,11 @@ func (e *contactEngine) contactLinkAllowed(h *Handlers, r *http.Request, raw str
 			return true
 		}
 	}
+	if i2p.IsI2PRequest(r) {
+		if hostname := h.i2pInfo().Hostname; hostname != "" && strings.EqualFold(parsed.Hostname(), hostname) {
+			return true
+		}
+	}
 	return false
 }
 
@@ -201,10 +191,46 @@ func (e *contactEngine) reportedRouteExists(h *Handlers, r *http.Request, raw st
 	}
 	for _, route := range h.routes {
 		if routeMatchesPath(route, path) {
-			return true
+			return contactProjectResourceExists(h, route, path)
 		}
 	}
 	return false
+}
+
+func contactProjectResourceExists(h *Handlers, route, path string) bool {
+	if !strings.HasPrefix(route, "/man/") {
+		return true
+	}
+	if h.Database() == nil {
+		return false
+	}
+	parts := strings.Split(strings.Trim(path, "/"), "/")
+	decoded := make([]string, len(parts))
+	for index, part := range parts {
+		value, err := url.PathUnescape(part)
+		if err != nil || value == "" {
+			return false
+		}
+		decoded[index] = value
+	}
+	var exists bool
+	switch len(decoded) {
+	case 5:
+		page, err := h.Database().GetManPageLanguage(decoded[1], decoded[2], decoded[3], decoded[4])
+		exists = err == nil && page != nil
+	case 4:
+		page, err := h.Database().GetManPage(decoded[1], decoded[2], decoded[3])
+		exists = err == nil && page != nil
+	case 3:
+		page, err := h.Database().GetManPageByName(decoded[2], decoded[1], "")
+		exists = err == nil && page != nil
+	case 2:
+		page, err := h.Database().GetManPageByName(decoded[1], "", "")
+		exists = err == nil && page != nil
+	default:
+		return false
+	}
+	return exists
 }
 
 func routeMatchesPath(route, path string) bool {
@@ -231,10 +257,7 @@ func (e *contactEngine) duplicateSeen(s contactSubmission, now time.Time) bool {
 	if key == "" {
 		return false
 	}
-	window := time.Duration(e.config.Antispam.DuplicateWindowHours) * time.Hour
-	if window <= 0 {
-		return false
-	}
+	window := contactDuplicateWindow
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	if e.duplicates == nil {
@@ -250,10 +273,7 @@ func (e *contactEngine) rememberDuplicate(s contactSubmission, now time.Time) {
 	if key == "" {
 		return
 	}
-	window := time.Duration(e.config.Antispam.DuplicateWindowHours) * time.Hour
-	if window <= 0 {
-		return
-	}
+	window := contactDuplicateWindow
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	if e.duplicates == nil {
@@ -310,14 +330,10 @@ func (e *contactEngine) isBanned(r *http.Request, now time.Time) bool {
 }
 
 func (e *contactEngine) addStrike(r *http.Request, now time.Time) {
-	if isAnonymousRequest(r) || r == nil || e.config.Antispam.Strikes <= 0 || e.config.Antispam.BanHours <= 0 {
+	if isAnonymousRequest(r) || r == nil {
 		return
 	}
 	ip := clientAddress(r)
-	window, err := time.ParseDuration(e.config.Antispam.Window)
-	if err != nil || window <= 0 {
-		window = time.Hour
-	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	if e.strikes == nil {
@@ -326,7 +342,7 @@ func (e *contactEngine) addStrike(r *http.Request, now time.Time) {
 	if e.bans == nil {
 		e.bans = make(map[string]time.Time)
 	}
-	cutoff := now.Add(-window)
+	cutoff := now.Add(-contactRateWindow)
 	retained := e.strikes[ip][:0]
 	for _, at := range e.strikes[ip] {
 		if at.After(cutoff) {
@@ -335,8 +351,8 @@ func (e *contactEngine) addStrike(r *http.Request, now time.Time) {
 	}
 	retained = append(retained, now)
 	e.strikes[ip] = retained
-	if len(retained) >= e.config.Antispam.Strikes {
-		e.bans[ip] = now.Add(time.Duration(e.config.Antispam.BanHours) * time.Hour)
+	if len(retained) >= contactStrikeLimit {
+		e.bans[ip] = now.Add(contactBanDuration)
 		delete(e.strikes, ip)
 	}
 }

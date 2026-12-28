@@ -9,24 +9,18 @@ import (
 
 // Truthy values (case-insensitive)
 var truthyValues = map[string]bool{
-	"1": true, "y": true, "t": true,
-	"yes": true, "true": true, "on": true, "ok": true,
-	"enable": true, "enabled": true,
-	"yep": true, "yup": true, "yeah": true,
-	"aye": true, "si": true, "oui": true, "da": true, "hai": true,
-	"affirmative": true, "accept": true, "allow": true, "grant": true,
-	"sure": true, "totally": true,
+	"1": true, "y": true, "t": true, "yes": true, "true": true, "on": true, "ok": true, "okay": true,
+	"enable": true, "enabled": true, "yep": true, "yup": true, "yeah": true, "ja": true, "aye": true, "si": true,
+	"oui": true, "da": true, "hai": true, "affirmative": true, "accept": true, "allow": true, "grant": true, "agree": true,
+	"approve": true, "confirm": true, "permit": true, "include": true, "active": true, "sure": true, "totally": true, "always": true,
 }
 
 // Falsy values (case-insensitive)
 var falsyValues = map[string]bool{
-	"0": true, "n": true, "f": true,
-	"no": true, "false": true, "off": true,
-	"disable": true, "disabled": true,
-	"nope": true, "nah": true, "nay": true,
-	"nein": true, "non": true, "niet": true, "iie": true, "lie": true,
-	"negative": true, "reject": true, "block": true, "revoke": true,
-	"deny": true, "never": true, "noway": true,
+	"0": true, "n": true, "f": true, "no": true, "false": true, "off": true, "disable": true, "disabled": true,
+	"nope": true, "nah": true, "nay": true, "nee": true, "nix": true, "nein": true, "non": true, "niet": true,
+	"iie": true, "lie": true, "negative": true, "reject": true, "block": true, "revoke": true, "deny": true, "disagree": true,
+	"decline": true, "cancel": true, "forbid": true, "exclude": true, "inactive": true, "noway": true, "never": true, "none": true,
 }
 
 // ParseBool parses a string into a boolean using truthy/falsy values.

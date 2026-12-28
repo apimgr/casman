@@ -290,7 +290,7 @@ func (e *contactEngine) verifyFormToken(token string, now time.Time) bool {
 		return false
 	}
 	issued, err := strconv.ParseInt(parts[0], 10, 64)
-	if err != nil || now.Unix()-issued < int64(e.config.Antispam.MinFillSeconds) || now.Unix()-issued > int64(e.config.Antispam.MaxAgeSeconds) {
+	if err != nil || now.Unix()-issued < contactMinFillSeconds || now.Sub(time.Unix(issued, 0)) > contactFormTokenMaxAge {
 		return false
 	}
 	valid := false
@@ -308,7 +308,7 @@ func (e *contactEngine) verifyFormToken(token string, now time.Time) bool {
 	if _, exists := e.usedNonces[parts[1]]; exists {
 		return false
 	}
-	e.usedNonces[parts[1]] = now.Add(time.Duration(e.config.Antispam.MaxAgeSeconds) * time.Second)
+	e.usedNonces[parts[1]] = now.Add(contactFormTokenMaxAge)
 	return true
 }
 
@@ -649,7 +649,7 @@ func (h *Handlers) Contact(w http.ResponseWriter, r *http.Request) {
 		e.validationError(h, w, r, submission, "Please wait a moment and submit again.")
 		return
 	}
-	honeypot := e.config.Antispam.Honeypot && submission.Website != ""
+	honeypot := submission.Website != ""
 	if honeypot {
 		e.logBlocked(r, "honeypot")
 	}
@@ -688,7 +688,7 @@ func (h *Handlers) Contact(w http.ResponseWriter, r *http.Request) {
 	review := e.reviewToken(submission)
 	data := e.formData(h, r, submission.SecurityID, submission, "review", review, "")
 	if wantsResponseFormat(r, "json") {
-		h.jsonResponse(w, map[string]interface{}{"ok": true, "data": map[string]interface{}{"review": map[string]string{"type": submission.Type, "email": submission.Email, "subject": subjectFor(submission, securityMode)}, "review_token": review, "confirm_after_seconds": e.config.Antispam.ReviewMinSeconds}}, http.StatusOK)
+		h.jsonResponse(w, map[string]interface{}{"ok": true, "data": map[string]interface{}{"review": map[string]string{"type": submission.Type, "email": submission.Email, "subject": subjectFor(submission, securityMode)}, "form_token": data.FormToken, "review_token": review, "confirm_after_seconds": contactReviewMinSeconds}}, http.StatusOK)
 		return
 	}
 	h.renderTemplate(w, r, "contact.html", data, http.StatusOK)
@@ -715,13 +715,17 @@ func sameSiteFormPost(h *Handlers, r *http.Request) bool {
 }
 
 func (e *contactEngine) reviewToken(s contactSubmission) string {
+	return e.reviewTokenAt(s, time.Now())
+}
+
+func (e *contactEngine) reviewTokenAt(s contactSubmission, now time.Time) string {
 	data, _ := json.Marshal(reviewFields(s))
 	digest := sha256.Sum256(data)
 	var nonce [16]byte
 	if _, err := rand.Read(nonce[:]); err != nil {
 		return ""
 	}
-	stamp, key := strconv.FormatInt(time.Now().Unix(), 10), hex.EncodeToString(nonce[:])
+	stamp, key := strconv.FormatInt(now.Unix(), 10), hex.EncodeToString(nonce[:])
 	flags := ""
 	if s.Website == "d" {
 		flags = "d"
@@ -737,7 +741,7 @@ func (e *contactEngine) verifyReviewToken(token string, s contactSubmission, now
 		return "", false
 	}
 	issued, err := strconv.ParseInt(parts[0], 10, 64)
-	if err != nil || now.Unix()-issued < int64(e.config.Antispam.ReviewMinSeconds) || now.Unix()-issued > int64(e.config.Antispam.ReviewMaxSeconds) {
+	if err != nil || now.Unix()-issued < contactReviewMinSeconds || now.Sub(time.Unix(issued, 0)) > contactReviewMaxDuration {
 		return "", false
 	}
 	data, _ := json.Marshal(reviewFields(s))
@@ -757,7 +761,7 @@ func (e *contactEngine) verifyReviewToken(token string, s contactSubmission, now
 	if _, used := e.usedNonces[parts[1]]; used {
 		return "", false
 	}
-	e.usedNonces[parts[1]] = now.Add(time.Duration(e.config.Antispam.ReviewMaxSeconds) * time.Second)
+	e.usedNonces[parts[1]] = now.Add(contactReviewMaxDuration)
 	return parts[2], true
 }
 
@@ -780,6 +784,11 @@ func subjectFor(s contactSubmission, security bool) string {
 }
 
 func (e *contactEngine) confirm(h *Handlers, w http.ResponseWriter, r *http.Request, s contactSubmission, security bool, window int64) {
+	if strings.TrimSpace(s.FormToken) == "" {
+		e.logBlocked(r, "shape")
+		e.validationError(h, w, r, s, "Please check the submitted fields.", "form_token")
+		return
+	}
 	if err := validateContactSubmission(s, security); err != nil || checkContactShape(s, security) != "" {
 		e.logBlocked(r, "shape")
 		e.validationError(h, w, r, s, "Please check the submitted fields.")

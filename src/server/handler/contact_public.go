@@ -373,9 +373,18 @@ func (h *Handlers) SecurityReportStatus(w http.ResponseWriter, r *http.Request) 
 	if token == "" {
 		token = requestinfo.SecurityStatusToken(r.Context())
 	}
-	status, err := h.contact.store.ReadStatus(trackingID, token, time.Now().UTC())
+	var status securityreport.PublicStatus
+	if r.Method == http.MethodHead {
+		status, err = h.contact.store.CheckStatus(trackingID, token, time.Now().UTC())
+	} else {
+		status, err = h.contact.store.ReadStatus(trackingID, token, time.Now().UTC())
+	}
 	if err != nil {
 		h.renderError(w, r, http.StatusNotFound, i18n.Translate(h.LanguageForRequest(r), "errors.not_found"))
+		return
+	}
+	if r.Method == http.MethodHead {
+		w.WriteHeader(http.StatusOK)
 		return
 	}
 	h.renderTemplate(w, r, "security_report_status.html", template.SecurityReportStatusData{

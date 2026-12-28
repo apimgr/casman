@@ -458,7 +458,8 @@ func migrateLegacyConfigKeys(values map[string]interface{}) bool {
 		portText, httpsText := fmt.Sprint(legacyPort), fmt.Sprint(legacyHTTPS)
 		portNumber, portErr := strconv.Atoi(portText)
 		httpsNumber, httpsErr := strconv.Atoi(httpsText)
-		if hasPort && !strings.Contains(portText, ",") && portErr == nil && portNumber > 0 && httpsErr == nil && httpsNumber > 0 {
+		currentPorts, currentErr := ParsePortSpec(portText)
+		if hasPort && currentErr == nil && len(currentPorts) == 1 && portErr == nil && portNumber > 0 && httpsErr == nil && httpsNumber > 0 {
 			setConfigPath(values, "server.port", portText+","+httpsText)
 		}
 		deleteConfigPath(values, "server.https_port")

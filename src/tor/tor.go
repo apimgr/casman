@@ -4,6 +4,7 @@ package tor
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -14,6 +15,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -66,6 +68,10 @@ type Service struct {
 	restartMu          sync.Mutex
 	mu                 sync.RWMutex
 	restartRequested   bool
+	restartSuppressed  bool
+	restartAttempts    int
+	authRecoveryUsed   bool
+	lockRecoveryUsed   bool
 	cmd                *exec.Cmd
 	cmdDone            chan struct{}
 	cmdErr             error
@@ -154,6 +160,10 @@ func (s *Service) Available() bool {
 // Start prepares the isolated torrc and backend listener, then launches
 // bootstrap asynchronously so clearnet startup never waits for Tor consensus.
 func (s *Service) Start(ctx context.Context) error {
+	return s.start(ctx, false)
+}
+
+func (s *Service) start(ctx context.Context, preserveRecoveryState bool) error {
 	if s == nil {
 		return errors.New("tor: nil service")
 	}
@@ -161,6 +171,11 @@ func (s *Service) Start(ctx context.Context) error {
 	if s.started && !s.stopped {
 		s.mu.Unlock()
 		return nil
+	}
+	s.restartSuppressed = false
+	if !preserveRecoveryState {
+		s.authRecoveryUsed = false
+		s.lockRecoveryUsed = false
 	}
 	if s.cfg.VirtualPort < 1 || s.cfg.VirtualPort > 65535 {
 		s.mu.Unlock()
@@ -280,6 +295,14 @@ func (s *Service) monitorProcess(cmd *exec.Cmd, done <-chan struct{}) {
 		s.mu.Unlock()
 		return
 	}
+	if s.restartSuppressed {
+		s.status, s.onion = "unavailable", ""
+		s.bootstrapPercent, s.circuitEstablished = 0, false
+		s.cmd, s.cmdDone = nil, nil
+		s.started = false
+		s.mu.Unlock()
+		return
+	}
 	s.status, s.onion = "unavailable", ""
 	s.bootstrapPercent, s.circuitEstablished = 0, false
 	controlConn, cancel := s.controlConn, s.startCancel
@@ -293,12 +316,17 @@ func (s *Service) monitorProcess(cmd *exec.Cmd, done <-chan struct{}) {
 		cancel()
 	}
 	log.Printf("WARN: Tor process exited; attempting restart")
-	delays := []time.Duration{time.Second, 5 * time.Second, 15 * time.Second, time.Minute}
-	for attempt := 0; ; attempt++ {
-		delay := delays[len(delays)-1]
-		if attempt < len(delays) {
-			delay = delays[attempt]
+	for {
+		s.mu.Lock()
+		if s.stopped || s.restartAttempts >= len(torRestartBackoffs) {
+			s.status = "unavailable"
+			s.mu.Unlock()
+			log.Printf("WARN: Tor restart attempts exhausted; waiting for the next restart trigger")
+			return
 		}
+		delay := torRestartBackoffs[s.restartAttempts]
+		s.restartAttempts++
+		s.mu.Unlock()
 		timer := time.NewTimer(delay)
 		<-timer.C
 		s.restartMu.Lock()
@@ -320,6 +348,8 @@ func (s *Service) monitorProcess(cmd *exec.Cmd, done <-chan struct{}) {
 	}
 }
 
+var torRestartBackoffs = [...]time.Duration{5 * time.Second, 15 * time.Second, 45 * time.Second}
+
 func (s *Service) bootstrap(ctx context.Context, cmd *exec.Cmd, done <-chan struct{}, torrcPath, controlFile, hostnameFile string, startupTimeout, bootstrapTimeout time.Duration) {
 	fail := func(err error) {
 		s.mu.RLock()
@@ -330,6 +360,7 @@ func (s *Service) bootstrap(ctx context.Context, cmd *exec.Cmd, done <-chan stru
 		}
 		log.Printf("WARN: Tor hidden service unavailable: %v", err)
 		s.mu.Lock()
+		s.restartSuppressed = true
 		s.status = "unavailable"
 		s.bootstrapPercent, s.circuitEstablished = 0, false
 		controlConn, cancel := s.controlConn, s.startCancel
@@ -344,12 +375,18 @@ func (s *Service) bootstrap(ctx context.Context, cmd *exec.Cmd, done <-chan stru
 	}
 	addr, err := waitControlPort(ctx, done, controlFile, startupTimeout)
 	if err != nil {
+		if isTorDataDirectoryLock(s.stderr.String()) && s.restartAfterStartupFailure(cmd, done, nil, torLockRecovery) {
+			return
+		}
 		fail(fmt.Errorf("control port (%s): %w; %s", torrcPath, err, s.stderr.String()))
 		_ = stopTor(ctx, cmd, nil, done)
 		return
 	}
 	ctrl, controlConn, err := dialControl(ctx, addr)
 	if err != nil {
+		if isTorAuthenticationFailure(err) && s.restartAfterStartupFailure(cmd, done, nil, torAuthRecovery) {
+			return
+		}
 		fail(fmt.Errorf("control connection: %w; %s", err, s.stderr.String()))
 		_ = stopTor(ctx, cmd, nil, done)
 		return
@@ -450,6 +487,8 @@ func (s *Service) bootstrap(ctx context.Context, cmd *exec.Cmd, done <-chan stru
 				s.mu.Lock()
 				if !s.stopped && s.cmd == cmd {
 					s.status = "healthy"
+					s.restartAttempts = 0
+					s.authRecoveryUsed, s.lockRecoveryUsed = false, false
 				}
 				s.mu.Unlock()
 				go s.monitorControl(cmd, events, eventErr, eventCancel)
@@ -457,6 +496,319 @@ func (s *Service) bootstrap(ctx context.Context, cmd *exec.Cmd, done <-chan stru
 			}
 		}
 	}
+}
+
+type torStartupRecovery uint8
+
+const (
+	torAuthRecovery torStartupRecovery = iota + 1
+	torLockRecovery
+)
+
+func (s *Service) restartAfterStartupFailure(cmd *exec.Cmd, done <-chan struct{}, controlConn net.Conn, recovery torStartupRecovery) bool {
+	s.restartMu.Lock()
+	defer s.restartMu.Unlock()
+	s.mu.Lock()
+	if s.stopped || s.cmd != cmd {
+		s.mu.Unlock()
+		return true
+	}
+	if !s.claimStartupRecoveryLocked(recovery) {
+		s.mu.Unlock()
+		return false
+	}
+	s.restartSuppressed = true
+	s.mu.Unlock()
+
+	if recovery == torAuthRecovery {
+		log.Printf("WARN: Tor control authentication failed; restarting once after removing the stale cookie")
+	} else {
+		log.Printf("WARN: Tor DataDirectory lock detected; checking the recorded Tor process before restarting once")
+	}
+	if err := stopTor(context.Background(), cmd, controlConn, done); err != nil {
+		log.Printf("WARN: Tor startup recovery could not stop the child process: %v", err)
+		return true
+	}
+
+	if recovery == torLockRecovery {
+		owned, err := terminateRecordedTor(filepath.Join(s.cfg.DataDir, "tor.pid"), cmd.Path, filepath.Join(s.cfg.ConfigDir, "torrc"), cmd.Process.Pid)
+		if err != nil || !owned {
+			if err != nil {
+				log.Printf("WARN: Tor DataDirectory lock recovery stopped because process ownership could not be verified: %v", err)
+			} else {
+				log.Printf("WARN: Tor DataDirectory lock recovery stopped because the recorded PID is not a verified app Tor process")
+			}
+			s.clearFailedTorCommand(cmd)
+			return true
+		}
+	} else {
+		if err := removeTorAuthCookie(s.cfg.DataDir); err != nil {
+			log.Printf("WARN: Tor authentication recovery could not remove control_auth_cookie: %v", err)
+			s.clearFailedTorCommand(cmd)
+			return true
+		}
+	}
+
+	s.clearFailedTorCommand(cmd)
+	if err := s.start(context.Background(), true); err != nil {
+		log.Printf("WARN: Tor startup recovery restart failed: %v", err)
+	}
+	return true
+}
+
+func (s *Service) claimStartupRecoveryLocked(recovery torStartupRecovery) bool {
+	used := &s.authRecoveryUsed
+	if recovery == torLockRecovery {
+		used = &s.lockRecoveryUsed
+	}
+	if *used {
+		return false
+	}
+	*used = true
+	return true
+}
+
+func (s *Service) clearFailedTorCommand(cmd *exec.Cmd) {
+	s.mu.Lock()
+	if s.cmd == cmd {
+		s.cmd, s.cmdDone, s.control, s.controlConn = nil, nil, nil, nil
+		s.started, s.status, s.onion = false, "unavailable", ""
+		s.bootstrapPercent, s.circuitEstablished = 0, false
+	}
+	s.mu.Unlock()
+}
+
+func isTorAuthenticationFailure(err error) bool {
+	return err != nil && strings.Contains(strings.ToLower(err.Error()), "515 authentication failed")
+}
+
+func isTorDataDirectoryLock(stderr string) bool {
+	message := strings.ToLower(stderr)
+	return strings.Contains(message, "could not bind") || strings.Contains(message, "already running")
+}
+
+func removeTorAuthCookie(dataDir string) error {
+	err := os.Remove(filepath.Join(dataDir, "control_auth_cookie"))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	return err
+}
+
+func terminateRecordedTor(pidFile, binary, torrc string, currentPID int) (bool, error) {
+	info, err := os.Lstat(pidFile)
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if !info.Mode().IsRegular() || info.Size() < 1 || info.Size() > 32 {
+		return false, nil
+	}
+	data, err := os.ReadFile(pidFile)
+	if err != nil {
+		return false, err
+	}
+	pid, err := strconv.Atoi(strings.TrimSpace(string(data)))
+	if err != nil || pid <= 1 || pid == currentPID || !torProcessMatches(pid, binary, torrc) {
+		return false, nil
+	}
+	process, err := os.FindProcess(pid)
+	if err != nil {
+		return false, err
+	}
+	if !torProcessMatches(pid, binary, torrc) {
+		return false, nil
+	}
+	if err := process.Kill(); err != nil && !errors.Is(err, os.ErrProcessDone) {
+		return false, err
+	}
+	deadline := time.Now().Add(10 * time.Second)
+	for time.Now().Before(deadline) {
+		if !torProcessMatches(pid, binary, torrc) {
+			return true, nil
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	return false, errors.New("verified Tor process did not exit after termination")
+}
+
+func torProcessMatches(pid int, binary, torrc string) bool {
+	if pid <= 1 || binary == "" || torrc == "" {
+		return false
+	}
+	var executable string
+	var args []string
+	switch runtime.GOOS {
+	case "linux":
+		base := filepath.Join("/proc", strconv.Itoa(pid))
+		var err error
+		executable, err = os.Readlink(filepath.Join(base, "exe"))
+		if err != nil {
+			return false
+		}
+		data, err := os.ReadFile(filepath.Join(base, "cmdline"))
+		if err != nil {
+			return false
+		}
+		for _, arg := range bytes.Split(data, []byte{0}) {
+			if len(arg) > 0 {
+				args = append(args, string(arg))
+			}
+		}
+	case "windows":
+		const script = "$p=Get-CimInstance Win32_Process -Filter ('ProcessId=' + [int]$args[0]); if ($p) { @{ExecutablePath=$p.ExecutablePath;CommandLine=$p.CommandLine} | ConvertTo-Json -Compress }"
+		output, err := exec.Command("powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script, strconv.Itoa(pid)).Output()
+		if err != nil {
+			return false
+		}
+		var processInfo struct {
+			ExecutablePath string `json:"ExecutablePath"`
+			CommandLine    string `json:"CommandLine"`
+		}
+		if json.Unmarshal(output, &processInfo) != nil {
+			return false
+		}
+		executable, args = processInfo.ExecutablePath, splitWindowsCommandLine(processInfo.CommandLine)
+	default:
+		output, err := exec.Command("ps", "-ww", "-p", strconv.Itoa(pid), "-o", "command=").Output()
+		if err != nil {
+			return false
+		}
+		args = splitProcessCommandLine(strings.TrimSpace(string(output)))
+		if len(args) == 0 {
+			return false
+		}
+		executable = args[0]
+	}
+	return sameExecutablePath(executable, binary) && torCommandUsesConfig(args, torrc)
+}
+
+func sameExecutablePath(actual, expected string) bool {
+	actualAbs, actualErr := filepath.Abs(actual)
+	expectedAbs, expectedErr := filepath.Abs(expected)
+	if actualErr != nil || expectedErr != nil {
+		return false
+	}
+	if runtime.GOOS == "windows" {
+		return strings.EqualFold(filepath.Clean(actualAbs), filepath.Clean(expectedAbs))
+	}
+	if filepath.Clean(actualAbs) == filepath.Clean(expectedAbs) {
+		return true
+	}
+	actualResolved, actualErr := filepath.EvalSymlinks(actualAbs)
+	expectedResolved, expectedErr := filepath.EvalSymlinks(expectedAbs)
+	return actualErr == nil && expectedErr == nil && filepath.Clean(actualResolved) == filepath.Clean(expectedResolved)
+}
+
+func torCommandUsesConfig(args []string, torrc string) bool {
+	for index := 0; index+1 < len(args); index++ {
+		if args[index] == "-f" && sameExecutablePath(args[index+1], torrc) {
+			return true
+		}
+	}
+	return false
+}
+
+func splitProcessCommandLine(line string) []string {
+	var args []string
+	var current strings.Builder
+	var quote rune
+	escaped := false
+	started := false
+	for _, char := range line {
+		if escaped {
+			current.WriteRune(char)
+			escaped, started = false, true
+			continue
+		}
+		if char == '\\' && quote != '\'' {
+			escaped, started = true, true
+			continue
+		}
+		if quote != 0 {
+			if char == quote {
+				quote = 0
+			} else {
+				current.WriteRune(char)
+			}
+			started = true
+			continue
+		}
+		if char == '\'' || char == '"' {
+			quote, started = char, true
+			continue
+		}
+		if char == ' ' || char == '\t' {
+			if started {
+				args = append(args, current.String())
+				current.Reset()
+				started = false
+			}
+			continue
+		}
+		current.WriteRune(char)
+		started = true
+	}
+	if escaped {
+		current.WriteRune('\\')
+	}
+	if started {
+		args = append(args, current.String())
+	}
+	return args
+}
+
+func splitWindowsCommandLine(line string) []string {
+	var args []string
+	var current strings.Builder
+	inQuotes := false
+	started := false
+	for index := 0; index < len(line); {
+		if line[index] == ' ' || line[index] == '\t' {
+			if !inQuotes {
+				if started {
+					args = append(args, current.String())
+					current.Reset()
+					started = false
+				}
+				index++
+				continue
+			}
+		}
+		backslashes := 0
+		for index < len(line) && line[index] == '\\' {
+			backslashes++
+			index++
+		}
+		if index < len(line) && line[index] == '"' {
+			for count := 0; count < backslashes/2; count++ {
+				current.WriteByte('\\')
+			}
+			if backslashes%2 == 1 {
+				current.WriteByte('"')
+			} else {
+				inQuotes = !inQuotes
+			}
+			index++
+			started = true
+			continue
+		}
+		for count := 0; count < backslashes; count++ {
+			current.WriteByte('\\')
+		}
+		if index >= len(line) {
+			break
+		}
+		current.WriteByte(line[index])
+		started = true
+		index++
+	}
+	if started {
+		args = append(args, current.String())
+	}
+	return args
 }
 
 func (s *Service) setOnionAddress(onion string) bool {
@@ -494,6 +846,8 @@ func (s *Service) monitorControl(cmd *exec.Cmd, events <-chan control.Event, eve
 					s.mu.Lock()
 					if !s.stopped && s.cmd == cmd {
 						s.status = "healthy"
+						s.restartAttempts = 0
+						s.authRecoveryUsed, s.lockRecoveryUsed = false, false
 					}
 					s.mu.Unlock()
 				}
@@ -700,6 +1054,7 @@ func (s *Service) Stop(ctx context.Context) error {
 		return nil
 	}
 	s.stopped, s.status = true, "disabled"
+	s.restartAttempts = 0
 	s.bootstrapPercent, s.circuitEstablished = 0, false
 	cmd, done, controlConn, cancel, backend := s.cmd, s.cmdDone, s.controlConn, s.startCancel, s.backend
 	s.cmd, s.cmdDone, s.control, s.controlConn, s.backend, s.dialer, s.cmdErr = nil, nil, nil, nil, nil, nil, nil

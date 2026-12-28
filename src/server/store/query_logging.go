@@ -75,6 +75,16 @@ func (c queryLoggingConn) Close() error {
 	return c.Conn.Close()
 }
 
+func (c queryLoggingConn) ResetSession(ctx context.Context) error {
+	resetter, ok := c.Conn.(driver.SessionResetter)
+	if !ok {
+		return nil
+	}
+	err := resetter.ResetSession(ctx)
+	c.invalidateIfBroken(ctx, err)
+	return err
+}
+
 func (c queryLoggingConn) IsValid() bool {
 	if c.state != nil && c.state.invalid.Load() {
 		return false

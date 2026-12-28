@@ -1432,34 +1432,13 @@ type PrivacyServiceConfig struct {
 	PolicyURL string `yaml:"policy_url"`
 }
 
-// PageContactConfig controls the public report form and its anti-spam policy.
+// PageContactConfig controls operator-configurable public report form settings.
 type PageContactConfig struct {
 	Enabled          bool                  `yaml:"enabled"`
 	Captcha          string                `yaml:"captcha"`
 	CaptchaSiteKey   string                `yaml:"captcha_site_key"`
 	CaptchaSecretKey string                `yaml:"-" json:"-"`
 	SuccessMessage   string                `yaml:"success_message"`
-	Antispam         ContactAntispamConfig `yaml:"antispam"`
-}
-
-// ContactAntispamConfig bounds report form abuse.
-type ContactAntispamConfig struct {
-	Honeypot             bool     `yaml:"honeypot"`
-	MinFillSeconds       int      `yaml:"min_fill_seconds"`
-	MaxAgeSeconds        int      `yaml:"max_age_seconds"`
-	PerIP                int      `yaml:"per_ip"`
-	PerEmail             int      `yaml:"per_email"`
-	Global               int      `yaml:"global"`
-	Window               string   `yaml:"window"`
-	MaxLinks             int      `yaml:"max_links"`
-	RejectMarkup         bool     `yaml:"reject_markup"`
-	BlockedWords         []string `yaml:"blocked_words"`
-	BlockedEmailDomains  []string `yaml:"blocked_email_domains"`
-	Strikes              int      `yaml:"strikes"`
-	BanHours             int      `yaml:"ban_hours"`
-	ReviewMinSeconds     int      `yaml:"review_min_seconds"`
-	ReviewMaxSeconds     int      `yaml:"review_max_seconds"`
-	DuplicateWindowHours int      `yaml:"duplicate_window_hours"`
 }
 
 // CORSConfig controls cross-origin requests according to AI.md PART 11.
@@ -3228,15 +3207,26 @@ func validPort(raw string) bool {
 	return err == nil && port > 0 && port <= 65535
 }
 
-// ParsePortSpec validates the documented single-port or HTTP,HTTPS format.
+// ParsePortSpec validates one port or an HTTP/HTTPS pair and returns zero for a disabled HTTP port.
 func ParsePortSpec(raw string) ([]int, error) {
-	parts := strings.Split(strings.TrimSpace(raw), ",")
+	raw = strings.TrimSpace(raw)
+	separator := ","
+	if strings.Contains(raw, ":") {
+		if strings.Contains(raw, ",") {
+			return nil, fmt.Errorf("port must use one separator between one or two ports")
+		}
+		separator = ":"
+	}
+	parts := strings.Split(raw, separator)
 	if len(parts) < 1 || len(parts) > 2 {
 		return nil, fmt.Errorf("port must contain one or two ports")
 	}
 	ports := make([]int, len(parts))
 	for index, part := range parts {
 		value := strings.TrimSpace(part)
+		if index == 0 && len(parts) == 2 && IsFalsy(value) {
+			continue
+		}
 		if !validPort(value) {
 			return nil, fmt.Errorf("port %q must be an integer from 1 to 65535", value)
 		}
@@ -4054,11 +4044,11 @@ func resolvePaths(overrides PathConfig) PathConfig {
 	cacheDefault := filepath.Join(userCacheDir(), ProjectOrg, ProjectName)
 	var logDefault, backupDefault string
 	if isContainer {
-		configDefault = "/config"
-		dataDefault = "/data"
+		configDefault = filepath.Join("/config", ProjectName)
+		dataDefault = filepath.Join("/data", ProjectName)
 		cacheDefault = filepath.Join(dataDefault, "cache")
-		logDefault = filepath.Join(dataDefault, "logs")
-		backupDefault = filepath.Join(dataDefault, "backups")
+		logDefault = filepath.Join("/data/log", ProjectName)
+		backupDefault = filepath.Join("/data/backups", ProjectName)
 	} else if isRoot {
 		switch runtime.GOOS {
 		case "darwin":
@@ -4345,12 +4335,6 @@ func defaultConfig(paths PathConfig) *Config {
 			Pages: PagesConfig{Contact: PageContactConfig{
 				Enabled: true, Captcha: "simple",
 				SuccessMessage: "Your report was sent to the configured recipient.",
-				Antispam: ContactAntispamConfig{
-					Honeypot: true, MinFillSeconds: 3, MaxAgeSeconds: 43200,
-					PerIP: 5, PerEmail: 3, Global: 60, Window: "1h",
-					MaxLinks: 10, RejectMarkup: true, Strikes: 3, BanHours: 24,
-					ReviewMinSeconds: 2, ReviewMaxSeconds: 900, DuplicateWindowHours: 24,
-				},
 			}, Help: PageHelpConfig{MCP: DefaultMCPHelpContent}},
 			CORS: CORSConfig{AllowedOrigins: []string{"*"}, MaxAge: 86400},
 			Branding: BrandingConfig{

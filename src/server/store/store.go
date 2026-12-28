@@ -2842,6 +2842,9 @@ func (db *DB) GetStats() (model.Stats, error) {
 		BySection:  make(map[string]int),
 		ByPlatform: make(map[string]int),
 	}
+	if db.remote && db.cache != nil && db.RemoteOffline() && !db.HasUsableCache() {
+		return stats, ErrRemoteUnavailable
+	}
 
 	// Total pages
 	if err := db.QueryRow("SELECT COUNT(*) FROM manpages").Scan(&stats.TotalPages); err != nil {

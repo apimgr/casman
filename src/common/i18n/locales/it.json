@@ -2693,6 +2693,22 @@
         },
         "request_body": "Preferenze aggiornate"
       },
+      "postServerPreferencesBookmarksImport": {
+        "summary": "Normalizzare un documento di segnalibri del browser",
+        "description": "Convalida e normalizza solo il documento di segnalibri inviato dal browser. Il server non memorizza i segnalibri.",
+        "message": "Documento di segnalibri normalizzato",
+        "graphql_excluded_reason": "Le route di trasferimento elaborano copie di lavoro del browser e modificano lo stato.",
+        "request_body": "Documento di segnalibri del browser",
+        "responses": {"200": "Copia di lavoro dei segnalibri normalizzata", "400": "Documento di segnalibri non valido", "413": "Il documento supera il limite di trasferimento"}
+      },
+      "postServerPreferencesBookmarksManage": {
+        "summary": "Gestire una copia di lavoro dei segnalibri",
+        "description": "Applica aggiunta, rimozione, cancellazione, caricamento o esportazione solo alla copia inviata. Il server non memorizza i segnalibri.",
+        "message": "Copia di lavoro dei segnalibri aggiornata",
+        "graphql_excluded_reason": "Le route di trasferimento elaborano copie di lavoro del browser e modificano lo stato.",
+        "request_body": "Azione e copia di lavoro dei segnalibri",
+        "responses": {"200": "Copia di lavoro dei segnalibri aggiornata", "400": "Azione o copia di lavoro non valida", "413": "La copia di lavoro supera il limite di trasferimento"}
+      },
       "getServerPreferencesBookmarks": {
         "summary": "Descrive la gestione dei segnalibri locali del browser",
         "description": "Restituisce le etichette delle pagine dei segnalibri localizzate, i criteri di archiviazione locale del browser e il percorso di importazione in più parti nativo senza leggere i record del browser salvati. L'esportazione viene generata localmente dal browser dopo un'azione dell'utente e non viene inviata al server.",
@@ -3238,6 +3254,10 @@
       "503": "Il servizio non è temporaneamente disponibile."
     },
     "schema_fields": {
+      "action": "Azione",
+      "added": "Aggiunto",
+      "bookmarks": "Segnalibri",
+      "key": "Chiave del segnalibro",
       "name": "Nome",
       "source": "Sorgente",
       "email": "E-mail",

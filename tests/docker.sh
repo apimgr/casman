@@ -308,7 +308,7 @@ RATE_LIMITS
             else
                 printf '%s\n' 'PASS: root startup drops to the service account'
             fi
-            for directory in /test/config /test/data /test/cache /test/log /test/data/db /test/data/security /test/data/tor /test/data/tor/site /data/backups; do
+            for directory in /test/config /test/data /test/cache /test/log /test/data/db /test/data/security /test/data/tor /test/data/tor/site "/data/backups/$PROJECT_NAME"; do
                 if [ ! -d "$directory" ]; then
                     __fail "service runtime directory exists: $directory"
                     continue
@@ -512,6 +512,8 @@ for attempt in {1..60}; do
   sleep 1
 done
 if [ "$REMOTE_READY" -ne 1 ]; then
+  docker inspect --format 'remote container state={{.State.Status}} oom_killed={{.State.OOMKilled}} exit_code={{.State.ExitCode}}' "$TEST_REMOTE_CONTAINER" >&2 || true
+  docker top "$TEST_REMOTE_CONTAINER" -eo pid,comm,pcpu,etime >&2 || true
   docker exec "$TEST_REMOTE_CONTAINER" sh -ec \
     'grep -Ei "ERROR|FATAL|remote database|mirror|journal|cache|catalog" /test/remote/server.log | tail -n 80 | sed -E "s/(adm|own)_[A-Za-z0-9_-]+/\\1_REDACTED/g"
      curl -q -sS --max-time 3 -H "Accept: application/json" \
@@ -624,6 +626,10 @@ done
 if [ "$OFFLINE_READY" -ne 1 ]; then
   docker exec "$TEST_REMOTE_CONTAINER" sh -ec \
     'grep -Ei -- "ERROR|FATAL|remote database|mirror|journal|cache|catalog" /test/remote/server.log | tail -n 80 | sed -E "s/(adm|own)_[A-Za-z0-9_-]+/\\1_REDACTED/g"' >&2 || true
+  docker inspect --format 'remote container state={{.State.Status}} oom_killed={{.State.OOMKilled}} exit_code={{.State.ExitCode}}' "$TEST_REMOTE_CONTAINER" >&2 || true
+  docker top "$TEST_REMOTE_CONTAINER" -eo pid,comm,pcpu,etime >&2 || true
+  docker exec "$TEST_REMOTE_CONTAINER" sh -ec \
+    'test ! -e /test/remote/data/db/cache.db.dirty || printf "%s\n" "cache dirty marker remains"; sqlite3 /test/remote/data/db/cache.db "SELECT table_name,dirty FROM cache_meta WHERE dirty!=0 ORDER BY table_name"; sqlite3 /test/remote/data/db/cache.db "SELECT degraded,syncing FROM mirror_state WHERE id=1"' >&2 || true
   printf 'ERROR: remote database did not enter degraded mirror mode; health returned HTTP %s\n' "$HEALTH_STATUS" >&2
   exit 1
 fi

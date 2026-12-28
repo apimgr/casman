@@ -279,8 +279,9 @@ records only the first eight characters of the old and new addresses.
 Bookmarks, browsing history, display preferences, and consent choices do not
 require an account. In normal browser use, bookmark records and browsing
 history stay in browser storage. The optional no-JavaScript bookmark editor
-processes only the JSON file a visitor explicitly selects, in request memory;
-it stores no bookmark data. The preferences page can reset its site cookies
+and bookmark JSON APIs process only the document and action working copy a
+visitor submits, in request memory; they store no bookmark data. The
+preferences page can reset its site cookies
 and browser storage. Server request logs and operational data are managed by
 the deployment. Review the deployment's log retention and backup settings
 before making the service available to users.

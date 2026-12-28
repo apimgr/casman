@@ -62,10 +62,189 @@ func (h *Handlers) APIBookmarks(w http.ResponseWriter, r *http.Request) {
 			Title:            i18n.Translate(language, "server_ui.bookmarks_title") + " - casman",
 			Lead:             i18n.Translate(language, "server_ui.bookmarks_lead"),
 			Storage:          "browser-local",
-			ImportPath:       "/server/preferences/bookmarks/import",
+			ImportPath:       "/api/v1/server/preferences/bookmarks/import",
+			ManagePath:       "/api/v1/server/preferences/bookmarks/manage",
 			MaxTransferBytes: MaxBookmarkTransferBytes,
 		},
 	}, http.StatusOK)
+}
+
+// APIImportBookmarks normalizes a submitted browser-owned bookmark document.
+func (h *Handlers) APIImportBookmarks(w http.ResponseWriter, r *http.Request) {
+	setBookmarkTransferHeaders(w)
+	if r.Method != http.MethodPost {
+		w.Header().Set("Allow", http.MethodPost)
+		h.apiError(w, r, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED")
+		return
+	}
+	bookmarks, err := readBookmarkImportDocument(w, r)
+	if err != nil {
+		h.writeBookmarkAPIError(w, r, err)
+		return
+	}
+	h.writeBookmarkAPIResponse(w, "import", bookmarks)
+}
+
+// APIManageBookmarks applies an action to one submitted bookmark working copy.
+func (h *Handlers) APIManageBookmarks(w http.ResponseWriter, r *http.Request) {
+	setBookmarkTransferHeaders(w)
+	if r.Method != http.MethodPost {
+		w.Header().Set("Allow", http.MethodPost)
+		h.apiError(w, r, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED")
+		return
+	}
+	var action string
+	var bookmarks []bookmarkRecord
+	var hasUpload bool
+	contentType := strings.ToLower(r.Header.Get("Content-Type"))
+	r.Body = http.MaxBytesReader(w, r.Body, maxBookmarkRequestBytes)
+	if strings.HasPrefix(contentType, "application/json") {
+		data, err := io.ReadAll(r.Body)
+		if err != nil {
+			h.writeBookmarkAPIError(w, r, err)
+			return
+		}
+		var input model.APIBookmarkManageRequest
+		if err := json.Unmarshal(data, &input); err != nil || len(input.Bookmarks) == 0 {
+			h.writeBookmarkAPIError(w, r, errInvalidBookmarkPayload)
+			return
+		}
+		if len(input.Bookmarks) > MaxBookmarkTransferBytes {
+			h.writeBookmarkAPIError(w, r, errBookmarkPayloadTooLarge)
+			return
+		}
+		bookmarks, err = decodeBookmarks(input.Bookmarks)
+		if err != nil {
+			h.writeBookmarkAPIError(w, r, err)
+			return
+		}
+		action = strings.TrimSpace(input.Action)
+		switch action {
+		case "upload", "export", "clear", "remove":
+		case "add":
+			record, normalizeErr := normalizeBookmark(bookmarkInput{Name: input.Name, Section: input.Section, Platform: input.Platform})
+			if normalizeErr != nil {
+				h.writeBookmarkAPIError(w, r, normalizeErr)
+				return
+			}
+			bookmarks = upsertBookmark(bookmarks, record)
+		default:
+			h.writeBookmarkAPIError(w, r, errInvalidBookmarkPayload)
+			return
+		}
+		if action == "remove" {
+			bookmarks = removeBookmark(bookmarks, input.Key)
+		}
+		if action == "clear" {
+			bookmarks = nil
+		}
+	} else {
+		var err error
+		if strings.HasPrefix(contentType, "multipart/form-data") {
+			err = r.ParseMultipartForm(32 << 10)
+			if r.MultipartForm != nil {
+				defer func() { _ = r.MultipartForm.RemoveAll() }()
+			}
+		} else {
+			err = r.ParseForm()
+		}
+		if err == nil {
+			bookmarks, hasUpload, err = readManagedBookmarkState(r)
+		}
+		if err != nil {
+			h.writeBookmarkAPIError(w, r, err)
+			return
+		}
+		action = strings.TrimSpace(r.FormValue("action"))
+		switch action {
+		case "upload":
+			if !hasUpload {
+				h.writeBookmarkAPIError(w, r, errInvalidBookmarkPayload)
+				return
+			}
+		case "add":
+			record, normalizeErr := normalizeBookmark(bookmarkInput{Name: r.FormValue("name"), Section: r.FormValue("section"), Platform: r.FormValue("platform")})
+			if normalizeErr != nil {
+				h.writeBookmarkAPIError(w, r, normalizeErr)
+				return
+			}
+			bookmarks = upsertBookmark(bookmarks, record)
+		case "remove":
+			bookmarks = removeBookmark(bookmarks, r.FormValue("key"))
+		case "clear":
+			bookmarks = nil
+		case "export":
+		default:
+			h.writeBookmarkAPIError(w, r, errInvalidBookmarkPayload)
+			return
+		}
+	}
+	h.writeBookmarkAPIResponse(w, action, bookmarks)
+}
+
+func readBookmarkImportDocument(w http.ResponseWriter, r *http.Request) ([]bookmarkRecord, error) {
+	contentType := strings.ToLower(r.Header.Get("Content-Type"))
+	if strings.HasPrefix(contentType, "multipart/form-data") {
+		r.Body = http.MaxBytesReader(w, r.Body, MaxBookmarkTransferBytes)
+		if err := r.ParseMultipartForm(32 << 10); err != nil {
+			return nil, err
+		}
+		if r.MultipartForm != nil {
+			defer func() { _ = r.MultipartForm.RemoveAll() }()
+		}
+		file, _, err := r.FormFile("file")
+		if err != nil {
+			return nil, errInvalidBookmarkPayload
+		}
+		defer func() { _ = file.Close() }()
+		data, err := io.ReadAll(io.LimitReader(file, MaxBookmarkTransferBytes+1))
+		if err != nil || len(data) > MaxBookmarkTransferBytes {
+			return nil, errBookmarkPayloadTooLarge
+		}
+		return decodeBookmarks(data)
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, maxBookmarkRequestBytes)
+	data, err := io.ReadAll(r.Body)
+	if err != nil {
+		return nil, err
+	}
+	var input model.APIBookmarkImportRequest
+	if err := json.Unmarshal(data, &input); err != nil || len(input.Bookmarks) == 0 {
+		return nil, errInvalidBookmarkPayload
+	}
+	if len(input.Bookmarks) > MaxBookmarkTransferBytes {
+		return nil, errBookmarkPayloadTooLarge
+	}
+	return decodeBookmarks(input.Bookmarks)
+}
+
+func removeBookmark(bookmarks []bookmarkRecord, key string) []bookmarkRecord {
+	filtered := bookmarks[:0]
+	for _, bookmark := range bookmarks {
+		if bookmarkKey(bookmark.Platform, bookmark.Section, bookmark.Name) != key {
+			filtered = append(filtered, bookmark)
+		}
+	}
+	return filtered
+}
+
+func (h *Handlers) writeBookmarkAPIError(w http.ResponseWriter, r *http.Request, err error) {
+	status := http.StatusBadRequest
+	if isBookmarkMaxBytesError(err) || errors.Is(err, errBookmarkPayloadTooLarge) {
+		status = http.StatusRequestEntityTooLarge
+	}
+	h.apiError(w, r, status, map[bool]string{true: "PAYLOAD_TOO_LARGE", false: "INVALID_REQUEST"}[status == http.StatusRequestEntityTooLarge])
+}
+
+func (h *Handlers) writeBookmarkAPIResponse(w http.ResponseWriter, action string, bookmarks []bookmarkRecord) {
+	result := make([]model.APIBookmark, 0, len(bookmarks))
+	for _, bookmark := range bookmarks {
+		result = append(result, model.APIBookmark{
+			Name: bookmark.Name, Section: bookmark.Section, Platform: bookmark.Platform,
+			Added: bookmark.Added.UTC().Format(time.RFC3339Nano), Tags: bookmark.Tags,
+		})
+	}
+	h.jsonResponse(w, model.APIBookmarkTransferResponse{OK: true, Data: model.APIBookmarkTransferData{Action: action, Bookmarks: result}}, http.StatusOK)
 }
 
 // ImportBookmarks validates a native multipart upload and returns normalized JSON.

@@ -1033,7 +1033,33 @@ func (cache *remoteSQLiteCache) validateSync(ctx context.Context, db *DB) error 
 }
 
 func (cache *remoteSQLiteCache) syncLocked(ctx context.Context, db *DB) error {
+	return cache.syncUntilStable(ctx, func() error {
+		return cache.syncPass(ctx, db)
+	})
+}
+
+func (cache *remoteSQLiteCache) syncUntilStable(ctx context.Context, syncPass func() error) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	startGeneration := cache.generation.Load()
+	if err := syncPass(); err != nil {
+		return err
+	}
+	if cache.generation.Load() != startGeneration {
+		cache.wakeSync()
+		return nil
+	}
+	if err := cache.clearDirtyIfGeneration(startGeneration); err != nil {
+		return err
+	}
+	if cache.generation.Load() != startGeneration || cache.allDirty.Load() {
+		cache.wakeSync()
+	}
+	return nil
+}
+
+func (cache *remoteSQLiteCache) syncPass(ctx context.Context, db *DB) error {
 	localTables, err := cache.tableNames(ctx)
 	if err != nil {
 		return err
@@ -1087,9 +1113,6 @@ func (cache *remoteSQLiteCache) syncLocked(ctx context.Context, db *DB) error {
 		if err := tx.Commit(); err != nil {
 			return fmt.Errorf("commit cache synchronization transaction for %s: %w", table, errors.Join(err, rollbackRemoteCacheTransaction(cache.writeConn, tx)))
 		}
-	}
-	if err := cache.clearDirtyIfGeneration(startGeneration); err != nil {
-		return err
 	}
 	return nil
 }
@@ -1230,6 +1253,10 @@ type cacheColumn struct {
 	primaryKey int
 }
 
+func (cache *remoteSQLiteCache) tableNeedsFullSync(metaErr error, updatedAt bool, primaryKeyCount, dirty int) bool {
+	return cache.forceFull.Load() || errors.Is(metaErr, sql.ErrNoRows) || !updatedAt || primaryKeyCount == 0 || dirty != 0
+}
+
 func (cache *remoteSQLiteCache) syncTable(ctx context.Context, remote *sql.DB, tx *sql.Tx, table, syncedAt string, dialect sqlDialect) error {
 	columns, err := cache.columns(ctx, table)
 	if err != nil {
@@ -1255,7 +1282,7 @@ func (cache *remoteSQLiteCache) syncTable(ctx context.Context, remote *sql.DB, t
 	var synced string
 	var dirty int
 	metaErr := tx.QueryRowContext(ctx, `SELECT watermark,synced_at,dirty FROM cache_meta WHERE table_name=?`, table).Scan(&watermark, &synced, &dirty)
-	full := cache.forceFull.Load() || errors.Is(metaErr, sql.ErrNoRows) || !updatedAt || len(primaryKey) == 0 || dirty != 0 || cache.allDirty.Load()
+	full := cache.tableNeedsFullSync(metaErr, updatedAt, len(primaryKey), dirty)
 	if metaErr != nil && !errors.Is(metaErr, sql.ErrNoRows) {
 		return metaErr
 	}
@@ -1287,7 +1314,8 @@ func (cache *remoteSQLiteCache) syncTable(ctx context.Context, remote *sql.DB, t
 	var cursor []any
 	var offset int
 	pageSize := remoteCacheSyncPageSize
-	for {
+	readRows := full || !updatedAt || nextWatermark != watermark
+	for readRows {
 		query, args := remoteCachePageQuery(table, columnNames, updatedAt, full, watermark, nextWatermark, primaryKey, cursor, pageSize, offset, dialect)
 		rows, err := remote.QueryContext(ctx, query, args...)
 		if err != nil {
@@ -1777,6 +1805,9 @@ func (cache *remoteSQLiteCache) clearRowsAfterWriteSyncFailure() error {
 		if _, err := tx.ExecContext(ctx, `DELETE FROM `+quoteCacheIdentifier(table)); err != nil {
 			return fmt.Errorf("delete stale cache rows from %s: %w", table, err)
 		}
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE cache_meta SET dirty=1`); err != nil {
+		return fmt.Errorf("mark stale cache metadata dirty: %w", err)
 	}
 	if containsCacheTable(tables, "manpages_fts") {
 		if _, err := tx.ExecContext(ctx, `INSERT INTO manpages_fts(manpages_fts) VALUES('rebuild')`); err != nil {

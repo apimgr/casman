@@ -46,6 +46,8 @@ __catalog_source_ids() {
     'FreeBSD Man') printf '%s\n' freebsd_man ;;
     'OpenBSD Man') printf '%s\n' openbsd_online ;;
     'NetBSD Man') printf '%s\n' netbsd_online ;;
+    'OpenBSD 8.0 manual set') printf '%s\n' openbsd_man ;;
+    'NetBSD 11.1 manual set') printf '%s\n' netbsd_man ;;
     die.net) printf '%s\n' die_net ;;
     mankier.com) printf '%s\n' mankier ;;
     man-pages) printf '%s\n' linux_manpages ;;
@@ -100,7 +102,9 @@ __verify_catalog_source_entry() {
 }
 
 __verify_catalog_source_coverage() {
-  local manifest=$1 source id ids section
+  local manifest=$1 source id ids section record_id field_count row
+  local -A referenced_ids=()
+  local -a manifest_rows=()
   for section in 'Online Archives' 'Official Repositories'; do
     while IFS= read -r source; do
       if ! ids=$(__catalog_source_ids "$source"); then
@@ -108,6 +112,7 @@ __verify_catalog_source_coverage() {
         return 1
       fi
       while IFS= read -r id; do
+        referenced_ids["$id"]=1
         __verify_catalog_source_entry "$manifest" "$id" || return 1
       done <<<"$ids"
     done < <(__idea_catalog_source_names "$section")
@@ -118,9 +123,22 @@ __verify_catalog_source_coverage() {
       return 1
     fi
     while IFS= read -r id; do
+      referenced_ids["$id"]=1
       __verify_catalog_source_entry "$manifest" "$id" || return 1
     done <<<"$ids"
   done < <(__idea_catalog_coverage_sources)
+
+  mapfile -t manifest_rows <"$manifest"
+  for row in "${manifest_rows[@]}"; do
+    field_count=$(awk -F '\t' '{ print NF }' <<<"$row")
+    IFS=$'\t' read -r record_id _ _ _ _ _ _ _ _ _ _ _ <<<"$row"
+    [ "$record_id" = id ] && continue
+    [ -n "$record_id" ] || continue
+    if [ "$field_count" != 12 ] || [ -z "${referenced_ids[$record_id]+present}" ]; then
+      printf 'catalog source %s is malformed or absent from the IDEA.md inventory\n' "$record_id" >&2
+      return 1
+    fi
+  done
 }
 
 for license in \
@@ -425,6 +443,13 @@ fi
 printf 'sample\tSample source\t1.0\t\t1.0\t\t\t\tper-file\t\timported\t2026-12-20\n' >>"$TEST_MANIFEST"
 if __verify_catalog_source_entry "$TEST_MANIFEST" sample 2>/dev/null; then
   printf 'duplicate catalog source accounting rows were accepted\n' >&2
+  exit 1
+fi
+EXTRA_MANIFEST="$WORK_DIR/catalog-sources-extra.tsv"
+cp -- "$SCRIPT_DIR/catalog-sources.tsv" "$EXTRA_MANIFEST"
+printf 'unmapped_sample\tUnmapped sample source\t1.0\t\t1.0\t\t\t\tper-file\t\timported\t2026-12-20\n' >>"$EXTRA_MANIFEST"
+if __verify_catalog_source_coverage "$EXTRA_MANIFEST" 2>/dev/null; then
+  printf 'catalog source absent from the IDEA.md inventory was accepted\n' >&2
   exit 1
 fi
 

@@ -101,8 +101,8 @@ func TestTemplateAndProjectRouteInventoriesMatchLiveServer(t *testing.T) {
 		}
 		expectedOpenAPI[key] = struct{}{}
 	}
-	assertRouteSetsContain(t, "OpenAPI", expectedOpenAPI, openAPIRoutes)
-	assertRouteSetsContain(t, "router", inventoryOpenAPIRoutes(openAPIRoutes), inventoryRouterRoutes(mounted))
+	assertRouteSetsMatch(t, "OpenAPI", expectedOpenAPI, openAPIRoutes)
+	assertRouteSetsMatch(t, "API router", expectedOpenAPI, inventoryOpenAPIRoutes(mounted))
 	for _, pageAlias := range []string{"/healthz", "/metrics"} {
 		for key := range openAPIRoutes {
 			_, path, _ := strings.Cut(key, " ")
@@ -164,20 +164,15 @@ func parseTemplateRouteInventory(markdown, apiVersion string) routeInventory {
 
 func parseWellKnownRouteInventory(ai, idea string) routeInventory {
 	inventory := routeInventory{methods: make(map[string]struct{})}
-	lines := sectionLines(ai, "### Well-Known Support Matrix")
-	parseMarkdownTable(lines, func(header, cells []string) {
+	parseMarkdownTable(sectionLines(ai, "### Well-Known Support Matrix"), func(header, cells []string) {
 		pathColumn := tableColumn(header, "Path")
 		if pathColumn < 0 || len(cells) <= pathColumn {
 			return
 		}
 		pathCell := cells[pathColumn]
-		paths := wellKnownPathCell.FindAllStringSubmatch(pathCell, -1)
-		for _, match := range paths {
+		for _, match := range wellKnownPathCell.FindAllStringSubmatch(pathCell, -1) {
 			path := match[1]
-			if strings.HasSuffix(path, "/**") {
-				continue
-			}
-			if !wellKnownRouteEnabled(path, idea) {
+			if strings.HasSuffix(path, "/**") || !wellKnownRouteEnabled(path, idea) {
 				continue
 			}
 			addMethods(inventory.methods, path, []string{http.MethodGet, http.MethodHead})
@@ -187,13 +182,14 @@ func parseWellKnownRouteInventory(ai, idea string) routeInventory {
 		}
 	})
 
+	protocolRows := parseWellKnownProtocolExceptions(sectionLines(ai, "### Well-Known Protocol Exceptions (per-standard route declarations)"))
 	if wellKnownFeatureMentioned("est service", idea) || wellKnownFeatureMentioned("rfc 7030", idea) {
-		for _, row := range parseWellKnownProtocolExceptions(sectionLines(ai, "### Well-Known Protocol Exceptions (per-standard route declarations)")) {
+		for _, row := range protocolRows {
 			addMethods(inventory.methods, row.path, row.methods)
 		}
 	}
 	if wellKnownFeatureMentioned("mail autoconfiguration", idea) || wellKnownFeatureMentioned("mail client autoconfiguration", idea) {
-		for _, row := range parseWellKnownProtocolExceptions(sectionLines(ai, "### Well-Known Protocol Exceptions (per-standard route declarations)")) {
+		for _, row := range protocolRows {
 			if strings.Contains(row.path, "/autoconfig/") {
 				addMethods(inventory.methods, row.path, row.methods)
 			}
@@ -215,8 +211,7 @@ func parseWellKnownProtocolExceptions(markdown string) []wellKnownMethodRoute {
 			return
 		}
 		cell := cells[methodPathColumn]
-		matches := wellKnownMethodPath.FindAllStringSubmatch(cell, -1)
-		for _, match := range matches {
+		for _, match := range wellKnownMethodPath.FindAllStringSubmatch(cell, -1) {
 			method, path := match[1], match[2]
 			routes = append(routes, wellKnownMethodRoute{path: path, methods: []string{method}})
 			if method == http.MethodPost && strings.Contains(strings.ToLower(cell), "same for `simplereenroll`") && strings.HasSuffix(path, "/simpleenroll") {
@@ -231,26 +226,30 @@ func wellKnownRouteEnabled(path, idea string) bool {
 	switch path {
 	case "/.well-known/security.txt", "/.well-known/llms.txt":
 		return true
-	case "/.well-known/pgp-key.asc", "/.well-known/openpgpkey/hu/{hash}", "/.well-known/openpgpkey/policy":
+	case "/.well-known/pgp-key.asc":
 		return wellKnownFeatureMentioned("pgp", idea)
 	case "/.well-known/acme-challenge/{token}":
 		return wellKnownFeatureMentioned("acme", idea)
 	case "/.well-known/webfinger":
-		return wellKnownFeatureMentioned("webfinger", idea) || strings.Contains(strings.ToLower(idea), "acct:")
+		return strings.Contains(strings.ToLower(idea), "acct:") || wellKnownFeatureMentioned("webfinger", idea)
 	case "/.well-known/nodeinfo":
-		return wellKnownFeatureMentioned("nodeinfo", idea) || wellKnownFeatureMentioned("federat", idea)
-	case "/.well-known/oauth-protected-resource", "/.well-known/oauth-authorization-server":
-		return wellKnownFeatureMentioned("oauth", idea)
+		return wellKnownFeatureMentioned("federat", idea)
+	case "/.well-known/oauth-protected-resource":
+		return wellKnownFeatureMentioned("oauth for mcp", idea) || wellKnownFeatureMentioned("oauth for its api", idea)
+	case "/.well-known/oauth-authorization-server":
+		return wellKnownFeatureMentioned("oauth authorization server", idea)
 	case "/.well-known/gpc.json":
 		return wellKnownFeatureMentioned("global privacy control", idea)
+	case "/.well-known/openpgpkey/hu/{hash}", "/.well-known/openpgpkey/policy":
+		return wellKnownFeatureMentioned("pgp", idea) && wellKnownFeatureMentioned("security contact", idea)
 	case "/.well-known/openid-configuration":
-		return wellKnownFeatureMentioned("oidc provider", idea) || wellKnownFeatureMentioned("openid provider", idea)
+		return wellKnownFeatureMentioned("oidc provider", idea)
 	case "/.well-known/assetlinks.json":
 		return wellKnownFeatureMentioned("android app links", idea)
 	case "/.well-known/apple-app-site-association":
-		return wellKnownFeatureMentioned("apple universal links", idea) || wellKnownFeatureMentioned("app clips", idea)
+		return wellKnownFeatureMentioned("apple universal links", idea) || wellKnownFeatureMentioned("webcredentials", idea) || wellKnownFeatureMentioned("app clips", idea)
 	case "/.well-known/mta-sts.txt":
-		return wellKnownFeatureMentioned("mta-sts", idea) || wellKnownFeatureMentioned("inbound mail policy", idea)
+		return wellKnownFeatureMentioned("inbound mail policy", idea)
 	case "/.well-known/autoconfig/mail/config-v1.1.xml":
 		return wellKnownFeatureMentioned("mail autoconfiguration", idea)
 	default:
@@ -357,7 +356,11 @@ func parseIDEARouteSection(markdown, title, apiVersion string) (routeInventory, 
 			break
 		}
 	}
-	parseMarkdownRouteTables(strings.Join(lines[start:end], "\n"), "IDEA.md", start, true, &inventory.invalid, func(path string, methods []string, _ string, _ bool) {
+	section := strings.Join(lines[start:end], "\n")
+	if title == "Page routes" {
+		inventory.invalid = append(inventory.invalid, validateIDEAPageRouteSection(section, start)...)
+	}
+	parseMarkdownRouteTables(section, "IDEA.md", start, true, &inventory.invalid, func(path string, methods []string, _ string, _ bool) {
 		if len(methods) == 1 && methods[0] == "ALL" && !strings.HasSuffix(path, "/*") {
 			inventory.invalid = append(inventory.invalid, "ALL method on non-prefix path "+path)
 			return
@@ -378,6 +381,84 @@ func parseIDEARouteSection(markdown, title, apiVersion string) (routeInventory, 
 		}
 	})
 	return inventory, true
+}
+
+func validateIDEAPageRouteSection(markdown string, lineOffset int) []string {
+	requiredColumns := []string{"Path", "Method", "Page or action", "Auth", "Purpose", "Form fields", "Paired API route"}
+	lines := strings.Split(markdown, "\n")
+	invalid := make([]string, 0)
+	headerFound := false
+	for index := 0; index < len(lines); index++ {
+		line := strings.TrimSpace(lines[index])
+		if !strings.HasPrefix(line, "|") {
+			continue
+		}
+		header := markdownTableCells(line)
+		pathColumn, methodColumn := routeTableColumns(header)
+		if pathColumn < 0 || methodColumn < 0 {
+			continue
+		}
+		headerFound = true
+		columns := make(map[string]int, len(header))
+		for column, name := range header {
+			columns[strings.ToLower(strings.TrimSpace(name))] = column
+		}
+		for _, required := range requiredColumns {
+			if _, exists := columns[strings.ToLower(required)]; !exists {
+				invalid = append(invalid, routeCellError("IDEA.md", lineOffset+index+1, "header", strings.Join(header, " | "), "is missing required column `"+required+"`"))
+			}
+		}
+		if len(invalid) > 0 {
+			return invalid
+		}
+		for index++; index < len(lines) && strings.HasPrefix(strings.TrimSpace(lines[index]), "|"); index++ {
+			cells := markdownTableCells(strings.TrimSpace(lines[index]))
+			if isMarkdownSeparator(cells) {
+				continue
+			}
+			lineNumber := lineOffset + index + 1
+			if len(cells) != len(header) {
+				invalid = append(invalid, routeCellError("IDEA.md", lineNumber, "row", strings.Join(cells, " | "), "does not match the page route header"))
+				continue
+			}
+			method := strings.TrimSpace(cells[columns["method"]])
+			pageAction := strings.TrimSpace(cells[columns["page or action"]])
+			auth := strings.TrimSpace(cells[columns["auth"]])
+			purpose := strings.TrimSpace(cells[columns["purpose"]])
+			fields := strings.TrimSpace(cells[columns["form fields"]])
+			pairedAPI := strings.TrimSpace(cells[columns["paired api route"]])
+			if pageAction == "" || auth == "" || purpose == "" {
+				invalid = append(invalid, routeCellError("IDEA.md", lineNumber, "Page or action/Auth/Purpose", "", "must not be empty"))
+			}
+			switch method {
+			case http.MethodGet:
+				if fields != "N/A" || pairedAPI != "N/A" {
+					invalid = append(invalid, routeCellError("IDEA.md", lineNumber, "Form fields/Paired API route", fields+" / "+pairedAPI, "must be `N/A` on a page row"))
+				}
+			case http.MethodPost:
+				if fields == "" || fields == "N/A" {
+					invalid = append(invalid, routeCellError("IDEA.md", lineNumber, "Form fields", fields, "must list action fields"))
+				}
+				lowerPurpose := strings.ToLower(purpose)
+				if pairedAPI == "N/A" && !strings.Contains(lowerPurpose, "working copy") && !strings.Contains(lowerPurpose, "working-copy") {
+					invalid = append(invalid, routeCellError("IDEA.md", lineNumber, "Paired API route", pairedAPI, "may be `N/A` only for a working-copy action"))
+				}
+				if pairedAPI != "N/A" {
+					pairedPath := routePathCell.FindStringSubmatch(pairedAPI)
+					if len(pairedPath) != 2 || !strings.HasPrefix(pairedPath[1], "/api/") {
+						invalid = append(invalid, routeCellError("IDEA.md", lineNumber, "Paired API route", pairedAPI, "must be `N/A` or one backticked `/api/` path"))
+					}
+				}
+			default:
+				invalid = append(invalid, routeCellError("IDEA.md", lineNumber, "Method", method, "must be `GET` for a page or `POST` for a form action"))
+			}
+		}
+		break
+	}
+	if !headerFound {
+		return []string{routeCellError("IDEA.md", lineOffset+1, "header", "", "is missing the required methoded page route table")}
+	}
+	return invalid
 }
 
 func parseMarkdownRouteTables(markdown, source string, lineOffset int, allowProtocolMethods bool, invalid *[]string, add func(path string, methods []string, description string, optional bool)) {
@@ -403,6 +484,12 @@ func parseMarkdownRouteTables(markdown, source string, lineOffset int, allowProt
 			}
 		}
 		if !strings.HasPrefix(line, "|") {
+			continue
+		}
+		if illustrativeTableBefore(lines, index) {
+			for index+1 < len(lines) && strings.HasPrefix(strings.TrimSpace(lines[index+1]), "|") {
+				index++
+			}
 			continue
 		}
 		header := markdownTableCells(line)
@@ -457,6 +544,23 @@ func parseMarkdownRouteTables(markdown, source string, lineOffset int, allowProt
 	}
 }
 
+func illustrativeTableBefore(lines []string, tableStart int) bool {
+	for index := tableStart - 1; index >= 0; index-- {
+		line := strings.TrimSpace(lines[index])
+		if line == "" {
+			return false
+		}
+		lower := strings.ToLower(line)
+		if strings.Contains(lower, "illustrative") && strings.Contains(lower, "example") {
+			return true
+		}
+		if strings.HasPrefix(line, "#") || strings.HasPrefix(line, "|") || strings.HasPrefix(line, "```") || strings.HasPrefix(line, "~~~") {
+			return false
+		}
+	}
+	return false
+}
+
 func parseRouteMethods(cell string, allowProtocolMethods bool) ([]string, bool) {
 	if cell == "ALL" {
 		return []string{"ALL"}, true
@@ -495,13 +599,24 @@ func markdownTableCells(line string) []string {
 
 func routeTableColumns(header []string) (int, int) {
 	pathColumn, methodColumn := -1, -1
+	pathColumnCount := 0
 	for index, cell := range header {
-		switch strings.ToLower(strings.TrimSpace(cell)) {
+		column := strings.ToLower(strings.TrimSpace(cell))
+		if (strings.Contains(column, "route") && !strings.Contains(column, "paired")) || column == "path" || column == "endpoint" {
+			pathColumnCount++
+		}
+		switch column {
 		case "endpoint", "path", "route", "api route":
+			if pathColumn >= 0 {
+				return -1, -1
+			}
 			pathColumn = index
 		case "method", "methods":
 			methodColumn = index
 		}
+	}
+	if pathColumnCount > 1 {
+		return -1, -1
 	}
 	return pathColumn, methodColumn
 }
@@ -587,6 +702,31 @@ func assertRouteSetsContain(t *testing.T, label string, expected, actual map[str
 	sort.Strings(missing)
 	if len(missing) > 0 {
 		t.Errorf("%s is missing inventoried routes: %v", label, missing)
+	}
+}
+
+func assertRouteSetsMatch(t *testing.T, label string, expected, actual map[string]struct{}) {
+	t.Helper()
+	assertRouteSetsContain(t, label, expected, actual)
+	var unexpected []string
+	for route := range actual {
+		method, path, _ := strings.Cut(route, " ")
+		if method == http.MethodOptions && !hasMatchingRoute(expected, method, path) {
+			continue
+		}
+		if method == http.MethodHead && hasMatchingRoute(expected, http.MethodGet, path) {
+			continue
+		}
+		if strings.HasPrefix(path, "/.well-known/") && !hasMatchingRoute(expected, method, path) {
+			continue
+		}
+		if !hasMatchingRoute(expected, method, path) {
+			unexpected = append(unexpected, route)
+		}
+	}
+	sort.Strings(unexpected)
+	if len(unexpected) > 0 {
+		t.Errorf("%s has routes absent from the inventories: %v", label, unexpected)
 	}
 }
 
@@ -781,7 +921,7 @@ func TestProjectRouteInventoryReportsMalformedCellsAndKeepsProtocolMethods(t *te
 	}
 }
 
-func TestWellKnownRouteInventoryUsesFixedMethodsAndFeatureConditions(t *testing.T) {
+func TestMethodlessWellKnownAndPairingTablesAreNotRouteInventories(t *testing.T) {
 	ai := strings.Join([]string{
 		"### Well-Known Protocol Exceptions (per-standard route declarations)",
 		"| Standard | Method and path | Auth | Request | Response | Present when |",
@@ -793,49 +933,29 @@ func TestWellKnownRouteInventoryUsesFixedMethodsAndFeatureConditions(t *testing.
 		"|------|---------|---------------|--------|--------------|----------|",
 		"| `/.well-known/security.txt` | Always | All projects | Generated | text/plain | RFC 9116 |",
 		"| `/.well-known/llms.txt` | Always | All projects | Generated | text/plain | AI discovery file (also served at `/llms.txt`) |",
-		"| `/.well-known/pgp-key.asc` | With feature | Keypair exists | Generated | text/plain | PGP public key |",
-		"| `/.well-known/openpgpkey/hu/{hash}` and `/.well-known/openpgpkey/policy` | When defined | PGP key and same-host security contact | Generated | application/octet-stream | WKD direct method |",
-		"| `/.well-known/est/**` | When defined | EST service | Dynamic | per method | EST |",
+		"### API/web pairing examples",
+		"| Web route | API route | Method |",
+		"|-----------|-----------|--------|",
+		"| `GET /server/about` | `/api/v1/server/about` | GET |",
+		"### Methoded inventory",
+		"| Method | Path |",
+		"|--------|------|",
+		"| GET | `/.well-known/security.txt` |",
+		"",
+		"The following illustrative example shows a generic route.",
+		"| Method | Path |",
+		"|--------|------|",
+		"| GET | `/api/v1/{resource}` |",
 	}, "\n")
-	got := parseWellKnownRouteInventory(ai, "No optional integrations are defined.")
-	want := []string{
-		"GET /.well-known/security.txt", "HEAD /.well-known/security.txt",
-		"GET /.well-known/llms.txt", "HEAD /.well-known/llms.txt",
-		"GET /llms.txt", "HEAD /llms.txt",
+	got := parseTemplateRouteInventory(ai, "v1")
+	if len(got.invalid) != 0 {
+		t.Fatalf("descriptive methodless tables produced malformed route errors: %v", got.invalid)
 	}
-	for _, route := range want {
-		if _, ok := got.methods[route]; !ok {
-			t.Errorf("fixed well-known inventory is missing %q", route)
-		}
+	if len(got.methods) != 1 {
+		t.Fatalf("methodless tables contributed routes: got %v", got.methods)
 	}
-	for _, route := range []string{
-		"GET /.well-known/pgp-key.asc", "GET /.well-known/est/cacerts",
-		"GET /.well-known/openpgpkey/hu/{hash}", "GET /.well-known/openpgpkey/policy",
-		"POST /.well-known/est/simpleenroll", "POST /.well-known/est/simplereenroll",
-	} {
-		if _, ok := got.methods[route]; ok {
-			t.Errorf("disabled well-known feature unexpectedly added %q", route)
-		}
-	}
-	enabledPGP := parseWellKnownRouteInventory(ai, "This project has a PGP security key and contact.")
-	for _, route := range []string{
-		"GET /.well-known/pgp-key.asc", "HEAD /.well-known/pgp-key.asc",
-		"GET /.well-known/openpgpkey/hu/{hash}", "HEAD /.well-known/openpgpkey/hu/{hash}",
-		"GET /.well-known/openpgpkey/policy", "HEAD /.well-known/openpgpkey/policy",
-	} {
-		if _, ok := enabledPGP.methods[route]; !ok {
-			t.Errorf("enabled PGP inventory is missing %q", route)
-		}
-	}
-	enabledEST := parseWellKnownRouteInventory(ai, "This project runs an EST service.")
-	for _, route := range []string{
-		"GET /.well-known/est/cacerts", "GET /.well-known/est/{label}/cacerts",
-		"POST /.well-known/est/simpleenroll", "POST /.well-known/est/{label}/simpleenroll",
-		"POST /.well-known/est/simplereenroll", "POST /.well-known/est/{label}/simplereenroll",
-	} {
-		if _, ok := enabledEST.methods[route]; !ok {
-			t.Errorf("enabled EST inventory is missing %q", route)
-		}
+	if _, ok := got.methods["GET /.well-known/security.txt"]; !ok {
+		t.Fatal("methoded inventory row was not parsed")
 	}
 	if !isNonInventoryStaticRoute("/static/*") || !isNonInventoryStaticRoute("/feed.xml") || isNonInventoryStaticRoute("/sitemap.xml") || isNonInventoryStaticRoute("/sitemap-{n}.xml") {
 		t.Error("sitemap routes must remain visible to the project route inventory")
@@ -843,6 +963,52 @@ func TestWellKnownRouteInventoryUsesFixedMethodsAndFeatureConditions(t *testing.
 	for _, path := range []string{"/feed.json", "/feed/{platform}.xml", "/sitemap-pages.xml", "/locales/{lang}.json"} {
 		if isNonInventoryStaticRoute(path) {
 			t.Errorf("unlisted route %q was hidden by a broad static-route exclusion", path)
+		}
+	}
+}
+
+func TestWellKnownSupportMatrixUsesItsExplicitDriftRule(t *testing.T) {
+	ai := strings.Join([]string{
+		"### Well-Known Protocol Exceptions (per-standard route declarations)",
+		"| Standard | Method and path | Auth | Request | Response | Present when |",
+		"|----------|-----------------|------|---------|----------|--------------|",
+		"| RFC 7030 EST | `GET /.well-known/est/cacerts` and `GET /.well-known/est/{label}/cacerts` | None | None | 200 | IDEA.md |",
+		"| RFC 7030 EST | `POST /.well-known/est/simpleenroll`; the same for `simplereenroll` | Client credential | Body | 200 | IDEA.md |",
+		"### Well-Known Support Matrix",
+		"| Path | Present | Required When | Source | Content-Type | Behavior |",
+		"|------|---------|---------------|--------|--------------|----------|",
+		"| `/.well-known/security.txt` | Always | All projects | Generated | text/plain | RFC 9116 |",
+		"| `/.well-known/llms.txt` | Always | All projects | Generated | text/plain | AI discovery file (also served at `/llms.txt`) |",
+		"| `/.well-known/pgp-key.asc` | With feature | Keypair exists | Generated | text/plain | PGP public key |",
+		"| `/.well-known/openpgpkey/hu/{hash}` and `/.well-known/openpgpkey/policy` | When defined | PGP key and contact | Generated | application/octet-stream | WKD direct method |",
+	}, "\n")
+	got := parseWellKnownRouteInventory(ai, "No optional integrations are defined.")
+	for _, route := range []string{
+		"GET /.well-known/security.txt", "HEAD /.well-known/security.txt",
+		"GET /.well-known/llms.txt", "HEAD /.well-known/llms.txt",
+		"GET /llms.txt", "HEAD /llms.txt",
+	} {
+		if _, exists := got.methods[route]; !exists {
+			t.Errorf("well-known matrix inventory is missing %q", route)
+		}
+	}
+	for _, route := range []string{
+		"GET /.well-known/pgp-key.asc", "GET /.well-known/openpgpkey/hu/{hash}",
+		"GET /.well-known/est/cacerts", "POST /.well-known/est/simpleenroll",
+	} {
+		if _, exists := got.methods[route]; exists {
+			t.Errorf("disabled well-known feature unexpectedly added %q", route)
+		}
+	}
+	enabled := parseWellKnownRouteInventory(ai, "This project has a PGP key and security contact and runs an EST service.")
+	for _, route := range []string{
+		"GET /.well-known/pgp-key.asc", "HEAD /.well-known/pgp-key.asc",
+		"GET /.well-known/openpgpkey/hu/{hash}", "HEAD /.well-known/openpgpkey/policy",
+		"GET /.well-known/est/cacerts", "GET /.well-known/est/{label}/cacerts",
+		"POST /.well-known/est/simpleenroll", "POST /.well-known/est/simplereenroll",
+	} {
+		if _, exists := enabled.methods[route]; !exists {
+			t.Errorf("enabled well-known feature is missing %q", route)
 		}
 	}
 }

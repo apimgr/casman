@@ -488,8 +488,28 @@ func TestServerStatusHealthURLUsesBaseURL(t *testing.T) {
 		{baseURL: "/manuals", want: "http://127.0.0.1:64580/manuals/healthz"},
 		{baseURL: "/manuals/", want: "http://127.0.0.1:64580/manuals/healthz"},
 	} {
-		if got := serverStatusHealthURL(test.baseURL, "127.0.0.1", "64580"); got != test.want {
+		if got := serverStatusHealthURL("http", test.baseURL, "127.0.0.1", "64580"); got != test.want {
 			t.Errorf("serverStatusHealthURL(%q) = %q, want %q", test.baseURL, got, test.want)
+		}
+	}
+}
+
+func TestServerHealthListener(t *testing.T) {
+	for _, test := range []struct {
+		port       string
+		ssl        bool
+		wantScheme string
+		wantPort   string
+	}{
+		{port: "8090", wantScheme: "http", wantPort: "8090"},
+		{port: "443", wantScheme: "https", wantPort: "443"},
+		{port: "8090", ssl: true, wantScheme: "https", wantPort: "8090"},
+		{port: "80,8443", wantScheme: "http", wantPort: "80"},
+		{port: "none:8443", wantScheme: "https", wantPort: "8443"},
+	} {
+		gotScheme, gotPort := serverHealthListener(test.port, test.ssl)
+		if gotScheme != test.wantScheme || gotPort != test.wantPort {
+			t.Errorf("serverHealthListener(%q, %t) = (%q, %q), want (%q, %q)", test.port, test.ssl, gotScheme, gotPort, test.wantScheme, test.wantPort)
 		}
 	}
 }
@@ -741,6 +761,7 @@ func TestResolveStartupPortPrecedence(t *testing.T) {
 		{name: "flag", flagPort: "8081", envPort: "8082", configPort: "8083", want: "8081"},
 		{name: "environment", envPort: "8082", configPort: "8083", want: "8082"},
 		{name: "zero environment selects random fallback", envPort: "0", configPort: "8083", want: "0"},
+		{name: "HTTPS-only falsey environment", envPort: "none:8443", configPort: "8083", want: "none:8443"},
 		{name: "invalid environment falls back to config", envPort: "invalid", configPort: "8083", want: "8083"},
 		{name: "config", configPort: "8083", want: "8083"},
 		{name: "application container default", container: true, want: "80"},
@@ -764,6 +785,9 @@ func TestCompleteStartupPortSelectsHostDefaultAndReplacesZero(t *testing.T) {
 	}{
 		{name: "application container default", container: true, want: "80"},
 		{name: "explicit port", portSpec: "8080", want: "8080"},
+		{name: "colon dual port", portSpec: "8080:8443", want: "8080,8443"},
+		{name: "HTTPS only zero", portSpec: "0:8443", want: "0,8443"},
+		{name: "HTTPS only falsey word", portSpec: "none:8443", want: "0,8443"},
 		{name: "zero port", portSpec: "0"},
 		{name: "empty host default"},
 	} {

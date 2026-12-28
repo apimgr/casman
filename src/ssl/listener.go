@@ -1,5 +1,5 @@
 // HTTP and HTTPS listener that serves TLS using Provisioner.GetCertificate
-// and binds a port-80 helper that 301-redirects everything to its HTTPS peer.
+// and redirects eligible cleartext requests to the HTTPS peer.
 // Used by src/server/server.go when SSL is enabled. See AI.md PART 15.
 
 package ssl
@@ -27,6 +27,13 @@ type HTTPTimeouts struct {
 	Read  time.Duration
 	Write time.Duration
 	Idle  time.Duration
+}
+
+// HTTPRedirectOptions configures the safe destination and plain HTTP exceptions.
+type HTTPRedirectOptions struct {
+	HTTPSPort   string
+	ResolveHost func(*http.Request) string
+	ServePlain  func(*http.Request) bool
 }
 
 type reloadListenerBroker struct {
@@ -162,6 +169,11 @@ func ServeBothWithTimeoutUpdates(ctx context.Context, httpAddr, httpsAddr string
 // ServeBothOnListenersWithTimeoutUpdates serves on sockets bound by the caller,
 // allowing privileged listeners to be opened before the process drops root.
 func ServeBothOnListenersWithTimeoutUpdates(ctx context.Context, httpAddr, httpsAddr string, httpListener, httpsListener net.Listener, handler http.Handler, prov *Provisioner, initial HTTPTimeouts, updates <-chan HTTPTimeouts, ready chan<- struct{}) error {
+	return ServeBothOnListenersWithRedirectOptions(ctx, httpAddr, httpsAddr, httpListener, httpsListener, handler, prov, initial, updates, ready, HTTPRedirectOptions{HTTPSPort: portFromAddr(httpsAddr)})
+}
+
+// ServeBothOnListenersWithRedirectOptions serves HTTP challenge/redirect routes and HTTPS.
+func ServeBothOnListenersWithRedirectOptions(ctx context.Context, httpAddr, httpsAddr string, httpListener, httpsListener net.Listener, handler http.Handler, prov *Provisioner, initial HTTPTimeouts, updates <-chan HTTPTimeouts, ready chan<- struct{}, redirectOptions HTTPRedirectOptions) error {
 	if prov == nil {
 		return errors.New("ssl: ServeBoth requires a Provisioner")
 	}
@@ -181,7 +193,7 @@ func ServeBothOnListenersWithTimeoutUpdates(ctx context.Context, httpAddr, https
 	tlsCfg.NextProtos = append(tlsCfg.NextProtos, "h2", "http/1.1", "acme-tls/1")
 	mux := http.NewServeMux()
 	mux.Handle(challengePathPrefix, prov.HTTPChallengeHandler())
-	mux.Handle("/", redirectHandler(hostFromAddr(httpsAddr)))
+	mux.Handle("/", redirectHandlerWithOptions(hostFromAddr(httpsAddr), prov.HTTPChallengeHandler(), handler, redirectOptions))
 
 	errCh := make(chan error, 4)
 	makeServers := func(timeouts HTTPTimeouts) []*http.Server {
@@ -340,25 +352,53 @@ func shutdown(servers ...*http.Server) {
 	}
 }
 
-// redirectHandler returns an http.Handler that 301-redirects every request to
-// the HTTPS peer using the request's Host (with the configured https port if
-// present). Requests to /.well-known/acme-challenge/* are passed through to a
-// 404 since lego's HTTP-01 provider binds its own listener on this same
-// address; in our model that listener is started transiently during cert
-// obtain and shadows this redirect handler for the duration.
+// redirectHandler creates the basic HTTPS redirect used by direct unit tests.
 func redirectHandler(httpsHost string) http.Handler {
+	return redirectHandlerWithOptions(httpsHost, http.NotFoundHandler(), http.NotFoundHandler(), HTTPRedirectOptions{})
+}
+
+func redirectHandlerWithOptions(httpsHost string, challengeHandler, plainHandler http.Handler, options HTTPRedirectOptions) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		host := r.Host
-		if i := strings.IndexByte(host, ':'); i >= 0 {
-			host = host[:i]
+		if strings.HasPrefix(r.URL.Path, challengePathPrefix) {
+			challengeHandler.ServeHTTP(w, r)
+			return
+		}
+		if remoteHost, _, err := net.SplitHostPort(r.RemoteAddr); err == nil {
+			if ip := net.ParseIP(remoteHost); ip != nil && ip.IsLoopback() {
+				plainHandler.ServeHTTP(w, r)
+				return
+			}
+		}
+		if options.ServePlain != nil && options.ServePlain(r) {
+			plainHandler.ServeHTTP(w, r)
+			return
+		}
+		host := ""
+		if options.ResolveHost != nil {
+			host = options.ResolveHost(r)
 		}
 		if host == "" {
 			host = httpsHost
 		}
-		target := "https://" + host
-		target += r.URL.RequestURI()
-		http.Redirect(w, r, target, http.StatusMovedPermanently)
+		parsedHost := net.ParseIP(strings.Trim(host, "[]"))
+		if host == "" || (parsedHost != nil && (parsedHost.IsUnspecified() || parsedHost.IsLoopback())) {
+			http.Error(w, "HTTPS host is unavailable", http.StatusServiceUnavailable)
+			return
+		}
+		if options.HTTPSPort != "" && options.HTTPSPort != "443" {
+			host = net.JoinHostPort(strings.Trim(host, "[]"), options.HTTPSPort)
+		}
+		location := "https://" + host + r.URL.RequestURI()
+		http.Redirect(w, r, location, http.StatusPermanentRedirect)
 	})
+}
+
+func portFromAddr(address string) string {
+	_, port, err := net.SplitHostPort(address)
+	if err != nil {
+		return ""
+	}
+	return port
 }
 
 func hostFromAddr(addr string) string {

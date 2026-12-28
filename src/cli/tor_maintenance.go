@@ -171,9 +171,23 @@ func requestTorEndpoint(cfg *CLIConfig, appCfg *config.Config, method, endpoint 
 	if err != nil {
 		return nil, 0, err
 	}
-	client := &http.Client{Timeout: 20 * time.Minute}
+	var data json.RawMessage
+	var status int
+	for _, address := range []string{"127.0.0.1", "::1"} {
+		loopbackURL := *baseURL
+		loopbackURL.Host = net.JoinHostPort(address, baseURL.Port())
+		data, status, err = requestTorEndpointAtURL(cfg, appCfg, loopbackURL, method, endpoint, body)
+		if !errors.Is(err, errNoRunningServer) {
+			return data, status, err
+		}
+	}
+	return nil, 0, errNoRunningServer
+}
+
+func requestTorEndpointAtURL(cfg *CLIConfig, appCfg *config.Config, baseURL url.URL, method, endpoint string, body map[string]any) (json.RawMessage, int, error) {
+	client := loopbackHTTPClient(baseURL.Scheme, 20*time.Minute)
 	requestPath := strings.TrimSuffix(baseURL.Path, "/") + endpoint
-	healthURL := *baseURL
+	healthURL := baseURL
 	healthURL.Path = strings.TrimSuffix(baseURL.Path, "/") + "/server/healthz"
 	healthRequest, err := http.NewRequest(http.MethodGet, healthURL.String(), nil)
 	if err != nil {
@@ -192,7 +206,7 @@ func requestTorEndpoint(cfg *CLIConfig, appCfg *config.Config, method, endpoint 
 		}
 		requestBody = bytes.NewReader(encoded)
 	}
-	target := *baseURL
+	target := baseURL
 	target.Path = requestPath
 	request, err := http.NewRequest(method, target.String(), requestBody)
 	if err != nil {
@@ -225,25 +239,16 @@ func torControlBaseURL(cfg *CLIConfig, appCfg *config.Config) (*url.URL, error) 
 	if appCfg == nil {
 		return nil, errors.New("server configuration is unavailable")
 	}
-	address := strings.TrimSpace(cfg.Address)
-	if address == "" {
-		address = strings.TrimSpace(appCfg.Server.Address)
-	}
-	if address == "" || address == "0.0.0.0" || address == "[::]" || address == "::" {
-		address = "127.0.0.1"
-	}
-	port := strings.TrimSpace(cfg.Port)
-	if port == "" {
-		port = strings.TrimSpace(appCfg.Server.Port)
-	}
+	port := statusPortSpec(strings.TrimSpace(cfg.Port), strings.TrimSpace(os.Getenv("PORT")), strings.TrimSpace(appCfg.Server.Port))
 	if port == "" {
 		port = "64580"
 	}
 	if port == "0" {
 		return nil, errors.New("cannot find the server's selected port")
 	}
-	if ports, err := config.ParsePortSpec(port); err == nil {
-		port = fmt.Sprint(ports[0])
+	scheme, port := serverHealthListener(port, appCfg.Server.SSL.Enabled)
+	if port == "" || port == "0" {
+		return nil, errors.New("cannot find the server's selected port")
 	}
 	basePath := appCfg.Server.BaseURL
 	if cfg.BaseURL != "" {
@@ -253,7 +258,7 @@ func torControlBaseURL(cfg *CLIConfig, appCfg *config.Config) (*url.URL, error) 
 	if err != nil {
 		return nil, err
 	}
-	return &url.URL{Scheme: "http", Host: net.JoinHostPort(strings.Trim(address, "[]"), port), Path: strings.TrimSuffix(prefix, "/")}, nil
+	return &url.URL{Scheme: scheme, Host: net.JoinHostPort("127.0.0.1", port), Path: strings.TrimSuffix(prefix, "/")}, nil
 }
 
 func localTorStatus(cfg *CLIConfig, appCfg *config.Config) (json.RawMessage, error) {

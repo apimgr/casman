@@ -34,6 +34,17 @@ COMMIT_ID := $(shell git rev-parse --short=7 HEAD 2>/dev/null || echo "N/A")
 # NEVER infer from project name, domain, or any other source
 OFFICIAL_SITE := $(shell [ -f site.txt ] && cat site.txt || echo "${OFFICIAL_SITE:-}")
 
+# Binary and image metadata follow AI.md PART 2 and PART 26.
+DISTRIBUTION_LICENSE := $(shell sed -n 's/^distribution_license:[[:space:]]*//p' IDEA.md 2>/dev/null | head -n1 | tr -d '[:space:]')
+ifeq ($(DISTRIBUTION_LICENSE),)
+DISTRIBUTION_LICENSE := GPL-3.0-or-later
+endif
+PLATFORM_REPO_URL := $(shell git remote get-url origin 2>/dev/null | sed -E 's#^ssh://git@#https://#; s#^git@([^:]+):#https://\1/#; s#\.git$$##')
+DOCS_URL := $(shell sed -n 's/^site_url:[[:space:]]*//p' mkdocs.yml 2>/dev/null | head -n1)
+ifeq ($(DOCS_URL),)
+DOCS_URL := $(PLATFORM_REPO_URL)/tree/main/docs
+endif
+
 # Linker flags to embed build info
 # BuildDate is NOT embedded - it is derived from BuildEpoch at process start
 LDFLAGS := -s -w \
@@ -208,6 +219,23 @@ docker:
 		--build-arg BUILD_EPOCH="$(BUILD_EPOCH)" \
 		--build-arg COMMIT_ID="$(COMMIT_ID)" \
 		--build-arg OFFICIAL_SITE="$(OFFICIAL_SITE)" \
+		--label "maintainer=$(PROJECT_ORG)" \
+		--label "org.opencontainers.image.vendor=$(PROJECT_ORG)" \
+		--label "org.opencontainers.image.authors=$(PROJECT_ORG)" \
+		--label "org.opencontainers.image.title=$(PROJECT_NAME)" \
+		--label "org.opencontainers.image.base.name=$(PROJECT_NAME)" \
+		--label "org.opencontainers.image.description=$(PROJECT_NAME) - self-contained man page catalog" \
+		--label "org.opencontainers.image.licenses=$(DISTRIBUTION_LICENSE)" \
+		--label "org.opencontainers.image.created=$(BUILD_DATE)" \
+		--label "org.opencontainers.image.version=$(VERSION)" \
+		--label "org.opencontainers.image.schema-version=$(VERSION)" \
+		--label "org.opencontainers.image.revision=$(COMMIT_ID)" \
+		--label "org.opencontainers.image.url=$(PLATFORM_REPO_URL)" \
+		--label "org.opencontainers.image.source=$(PLATFORM_REPO_URL)" \
+		--label "org.opencontainers.image.documentation=$(DOCS_URL)" \
+		--label "org.opencontainers.image.vcs-type=Git" \
+		--label "com.github.containers.toolbox=false" \
+		--annotation "manifest:org.opencontainers.image.licenses=$(DISTRIBUTION_LICENSE)" \
 		-t $(REGISTRY):$(VERSION) \
 		-t $(REGISTRY):latest \
 		.

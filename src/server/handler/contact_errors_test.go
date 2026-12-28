@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestContactAPIErrorsKeepRetryDataInsideCanonicalEnvelope(t *testing.T) {
@@ -134,7 +135,9 @@ func TestContactAPIReviewErrorKeepsReviewTokenInDetails(t *testing.T) {
 		Name: "Example Visitor", Email: "visitor@example.test", Type: "privacy",
 		Subject: "Export request", Message: "Please export my data.", RequestKind: "export",
 	}
-	submission.ReviewToken = h.contact.reviewToken(submission)
+	now := time.Now()
+	submission.FormToken = h.contact.formToken(now.Add(-contactMinFillSeconds * time.Second))
+	submission.ReviewToken = h.contact.reviewTokenAt(submission, now.Add(-contactReviewMinSeconds*time.Second))
 	r := httptest.NewRequest(http.MethodPost, "/api/v1/server/contact", nil)
 	r.Header.Set("Accept", "application/json")
 	w := httptest.NewRecorder()

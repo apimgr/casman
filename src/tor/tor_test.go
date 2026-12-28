@@ -6,10 +6,12 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/base32"
+	"errors"
 	"net"
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -61,6 +63,118 @@ func TestNewAppliesDefaults(t *testing.T) {
 	s := New(Config{})
 	if s.cfg.VirtualPort != 80 || s.cfg.BootstrapTimeout == 0 || s.cfg.StartupTimeout == 0 {
 		t.Errorf("required defaults were not applied: %+v", s.cfg)
+	}
+}
+
+func TestTorRestartBackoffsAreBounded(t *testing.T) {
+	want := [...]time.Duration{5 * time.Second, 15 * time.Second, 45 * time.Second}
+	if len(torRestartBackoffs) != len(want) {
+		t.Fatalf("restart attempts = %d, want %d", len(torRestartBackoffs), len(want))
+	}
+	for index, delay := range want {
+		if torRestartBackoffs[index] != delay {
+			t.Errorf("restart backoff %d = %s, want %s", index+1, torRestartBackoffs[index], delay)
+		}
+	}
+}
+
+func TestStartupRecoveryRetriesEachFailureOnce(t *testing.T) {
+	service := New(Config{})
+	service.mu.Lock()
+	if !service.claimStartupRecoveryLocked(torAuthRecovery) {
+		t.Fatal("first authentication recovery was rejected")
+	}
+	if service.claimStartupRecoveryLocked(torAuthRecovery) {
+		t.Fatal("authentication recovery was allowed more than once")
+	}
+	if !service.claimStartupRecoveryLocked(torLockRecovery) {
+		t.Fatal("first data-directory lock recovery was rejected")
+	}
+	if service.claimStartupRecoveryLocked(torLockRecovery) {
+		t.Fatal("data-directory lock recovery was allowed more than once")
+	}
+	service.mu.Unlock()
+}
+
+func TestTorStartupRecoveryFailureDetection(t *testing.T) {
+	for _, test := range []struct {
+		name string
+		text string
+		want bool
+	}{
+		{name: "authentication response", text: "515 Authentication failed: Cookie authentication failed", want: true},
+		{name: "unrelated control error", text: "515 Unrecognized command", want: false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			if got := isTorAuthenticationFailure(errors.New(test.text)); got != test.want {
+				t.Fatalf("authentication failure detection = %v, want %v", got, test.want)
+			}
+		})
+	}
+	for _, test := range []struct {
+		name string
+		text string
+		want bool
+	}{
+		{name: "cannot bind", text: "Could not bind to 127.0.0.1", want: true},
+		{name: "already running", text: "Tor is already running", want: true},
+		{name: "ordinary startup failure", text: "permission denied", want: false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			if got := isTorDataDirectoryLock(test.text); got != test.want {
+				t.Fatalf("data-directory lock detection = %v, want %v", got, test.want)
+			}
+		})
+	}
+}
+
+func TestAuthenticationRecoveryRemovesOnlyTorControlCookie(t *testing.T) {
+	dataDir := t.TempDir()
+	cookiePath := filepath.Join(dataDir, "control_auth_cookie")
+	otherPath := filepath.Join(dataDir, "other")
+	if err := os.WriteFile(cookiePath, []byte("stale cookie"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(otherPath, []byte("keep"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := removeTorAuthCookie(dataDir); err != nil {
+		t.Fatalf("remove Tor cookie: %v", err)
+	}
+	if _, err := os.Stat(cookiePath); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("Tor cookie still exists or stat failed unexpectedly: %v", err)
+	}
+	if data, err := os.ReadFile(otherPath); err != nil || string(data) != "keep" {
+		t.Fatalf("unrelated file changed: data=%q err=%v", data, err)
+	}
+}
+
+func TestDataDirectoryRecoveryRefusesUnverifiedPID(t *testing.T) {
+	dataDir := t.TempDir()
+	pidFile := filepath.Join(dataDir, "tor.pid")
+	if err := os.WriteFile(pidFile, []byte(strconv.Itoa(os.Getpid())), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	owned, err := terminateRecordedTor(pidFile, filepath.Join(dataDir, "tor"), filepath.Join(dataDir, "torrc"), os.Getpid()+1)
+	if err != nil {
+		t.Fatalf("terminateRecordedTor returned an error for an unverified PID: %v", err)
+	}
+	if owned {
+		t.Fatal("the test process was accepted as an app-owned Tor process")
+	}
+}
+
+func TestTorProcessIdentityRequiresConfiguredTorrc(t *testing.T) {
+	binary := filepath.Join(string(filepath.Separator), "usr", "bin", "tor")
+	torrc := filepath.Join(string(filepath.Separator), "etc", "casman", "tor", "torrc")
+	if !torCommandUsesConfig([]string{binary, "--defaults-torrc", os.DevNull, "-f", torrc}, torrc) {
+		t.Fatal("the application Tor command was not recognized")
+	}
+	if torCommandUsesConfig([]string{binary, "-f", filepath.Join(string(filepath.Separator), "etc", "tor", "torrc")}, torrc) {
+		t.Fatal("a different Tor configuration was accepted")
+	}
+	if got := splitWindowsCommandLine(`"C:\Program Files\Tor\tor.exe" -f "C:\ProgramData\casman\tor\torrc"`); len(got) != 3 || got[0] != `C:\Program Files\Tor\tor.exe` || got[2] != `C:\ProgramData\casman\tor\torrc` {
+		t.Fatalf("Windows command-line arguments = %#v", got)
 	}
 }
 

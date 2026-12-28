@@ -2692,6 +2692,22 @@
         },
         "request_body": "Aktualisierte Einstellungen"
       },
+      "postServerPreferencesBookmarksImport": {
+        "summary": "Browser-Lesezeichendokument normalisieren",
+        "description": "Validiert und normalisiert nur das übermittelte, browser-eigene Lesezeichendokument. Der Server speichert keine Lesezeichendatensätze.",
+        "message": "Lesezeichendokument normalisiert",
+        "graphql_excluded_reason": "Lesezeichenübertragungen verarbeiten browser-eigene Arbeitskopien und ändern den Zustand.",
+        "request_body": "Browser-eigenes Lesezeichendokument",
+        "responses": {"200": "Normalisierte Lesezeichen-Arbeitskopie", "400": "Ungültiges Lesezeichendokument", "413": "Lesezeichendokument überschreitet die Übertragungsgrenze"}
+      },
+      "postServerPreferencesBookmarksManage": {
+        "summary": "Browser-Lesezeichen-Arbeitskopie verwalten",
+        "description": "Wendet Hinzufügen, Entfernen, Leeren, Hochladen oder Exportieren nur auf die übermittelte browser-eigene Arbeitskopie an. Der Server speichert keine Lesezeichen.",
+        "message": "Lesezeichen-Arbeitskopie aktualisiert",
+        "graphql_excluded_reason": "Lesezeichenübertragungen verarbeiten browser-eigene Arbeitskopien und ändern den Zustand.",
+        "request_body": "Lesezeichenaktion und browser-eigene Arbeitskopie",
+        "responses": {"200": "Aktualisierte Lesezeichen-Arbeitskopie", "400": "Ungültige Lesezeichenaktion oder Arbeitskopie", "413": "Lesezeichen-Arbeitskopie überschreitet die Übertragungsgrenze"}
+      },
       "getServerPreferencesBookmarks": {
         "summary": "Beschreibt die browserlokale Lesezeichenverwaltung",
         "description": "Gibt lokalisierte Lesezeichenseitenbezeichnungen, die Browser-lokale Speicherrichtlinie und den nativen mehrteiligen Importpfad zurück, ohne gespeicherte Browserdatensätze zu lesen. Der Export wird lokal vom Browser nach einer Benutzeraktion generiert und nicht an den Server gesendet.",
@@ -3237,6 +3253,10 @@
       "503": "Der Dienst ist vorübergehend nicht verfügbar."
     },
     "schema_fields": {
+      "action": "Aktion",
+      "added": "Hinzugefügt",
+      "bookmarks": "Lesezeichen",
+      "key": "Lesezeichenschlüssel",
       "name": "Name",
       "source": "Quelle",
       "email": "E-Mail",

@@ -14,7 +14,9 @@ import (
 	"time"
 
 	"github.com/apimgr/casman/src/config"
+	"github.com/apimgr/casman/src/i2p"
 	serverlogging "github.com/apimgr/casman/src/server/logging"
+	"github.com/apimgr/casman/src/server/model"
 	"github.com/apimgr/casman/src/server/requestinfo"
 	"github.com/apimgr/casman/src/server/securityreport"
 	"github.com/apimgr/casman/src/server/store"
@@ -28,10 +30,7 @@ func newContactTestHandlers(t *testing.T) *Handlers {
 		t.Fatalf("open contact security store: %v", err)
 	}
 	t.Cleanup(func() { _ = reports.Close() })
-	contact := config.PageContactConfig{Enabled: true, Antispam: config.ContactAntispamConfig{
-		MinFillSeconds: 0, MaxAgeSeconds: 900, ReviewMinSeconds: 0, ReviewMaxSeconds: 900,
-		Window: "1h", Strikes: 1, BanHours: 1,
-	}}
+	contact := config.PageContactConfig{Enabled: true}
 	if err := h.Database().SetAuditLog(filepath.Join(t.TempDir(), "logs", "audit.log")); err != nil {
 		t.Fatalf("initialize authoritative audit log: %v", err)
 	}
@@ -189,7 +188,7 @@ func TestContactTokenCaptchaAndSecurityIDLifecycles(t *testing.T) {
 	}
 
 	token := e.formToken(now)
-	if !e.verifyFormToken(token, now) || e.verifyFormToken(token, now) || !e.nonceUsed(token) {
+	if !e.verifyFormToken(token, now.Add(contactMinFillSeconds*time.Second)) || e.verifyFormToken(token, now.Add(contactMinFillSeconds*time.Second)) || !e.nonceUsed(token) {
 		t.Fatal("form token was not accepted once and then rejected as a replay")
 	}
 	if e.verifyFormToken("malformed", now) {
@@ -230,10 +229,10 @@ func TestInstallationSecretGraceAcceptsInFlightContactTokens(t *testing.T) {
 	if got, ok := e.validSecurityID(oldID, now); !ok || got != window {
 		t.Fatalf("previous-key security ID = (%d,%t)", got, ok)
 	}
-	if !e.verifyFormToken(oldForm, now) {
+	if !e.verifyFormToken(oldForm, now.Add(contactMinFillSeconds*time.Second)) {
 		t.Fatal("previous-key form token was rejected")
 	}
-	if _, ok := e.verifyReviewToken(oldReview, submission, now.Add(time.Second)); !ok {
+	if _, ok := e.verifyReviewToken(oldReview, submission, now.Add(contactReviewMinSeconds*time.Second)); !ok {
 		t.Fatal("previous-key review token was rejected")
 	}
 	e.SetPreviousInstallationSecret(oldSecret, now.Add(-time.Second))
@@ -319,38 +318,32 @@ func TestContactReviewAndAntispamState(t *testing.T) {
 	h := newContactTestHandlers(t)
 	e := h.contact
 	submission := contactSubmission{Type: "privacy", Email: "a@example.test", Subject: "Export", Message: "Please export my data"}
-	token := e.reviewToken(submission)
+	now := time.Now()
+	token := e.reviewTokenAt(submission, now)
 	if token == "" {
 		t.Fatal("review token generation failed")
 	}
-	flags, ok := e.verifyReviewToken(token, submission, time.Now().Add(time.Second))
+	flags, ok := e.verifyReviewToken(token, submission, now.Add(contactReviewMinSeconds*time.Second))
 	if !ok || flags != "" {
 		t.Fatalf("verifyReviewToken() = (%q, %t)", flags, ok)
 	}
-	if _, ok := e.verifyReviewToken(token, submission, time.Now().Add(time.Second)); ok {
+	if _, ok := e.verifyReviewToken(token, submission, now.Add(contactReviewMinSeconds*time.Second)); ok {
 		t.Fatal("accepted a review token twice")
 	}
-	if _, ok := e.verifyReviewToken(token, contactSubmission{Subject: "changed"}, time.Now().Add(time.Second)); ok {
+	if _, ok := e.verifyReviewToken(token, contactSubmission{Subject: "changed"}, now.Add(contactReviewMinSeconds*time.Second)); ok {
 		t.Fatal("accepted a review token for changed fields")
 	}
 
-	if got := e.blockedEmailDomain("person@blocked.example"); got {
-		t.Fatal("blocked an email domain that is not configured")
+	for attempt := 1; attempt <= contactPerEmailLimit; attempt++ {
+		if got := e.checkLimits(httptest.NewRequest(http.MethodPost, "/server/contact", nil), "a@example.test", true); got != "" {
+			t.Fatalf("request %d limit result = %q", attempt, got)
+		}
 	}
-	e.config.Antispam.BlockedEmailDomains = []string{"blocked.example"}
-	if !e.blockedEmailDomain("person@mail.blocked.example") {
-		t.Fatal("did not block a configured email subdomain")
-	}
-	if got := e.checkLimits(httptest.NewRequest(http.MethodPost, "/server/contact", nil), "a@example.test", true); got != "" {
-		t.Fatalf("first request limit result = %q", got)
-	}
-	e.config.Antispam.PerEmail = 1
 	if got := e.checkLimits(httptest.NewRequest(http.MethodPost, "/server/contact", nil), "a@example.test", false); got != "rate_email" {
-		t.Fatalf("second email limit result = %q", got)
+		t.Fatalf("request over fixed email limit result = %q", got)
 	}
 	r := httptest.NewRequest(http.MethodPost, "/server/contact", nil)
 	r.RemoteAddr = "192.0.2.5:1234"
-	e.config.Antispam.Strikes = 3
 	for strike := 1; strike < 3; strike++ {
 		e.addStrike(r, time.Now())
 		if e.isBanned(r, time.Now()) {
@@ -367,7 +360,6 @@ func TestContactContentRulesMatchDocumentedAcceptanceCases(t *testing.T) {
 	h := newContactTestHandlers(t)
 	h.routes = []string{"/server/healthz", "/man/{platform}/{name}/{section}"}
 	e := h.contact
-	e.config.Antispam.RejectMarkup = true
 	r := httptest.NewRequest(http.MethodPost, "https://example.com/server/contact", nil)
 	base := contactSubmission{Type: "privacy", Name: "Reporter", Email: "reporter@example.test", Subject: "Privacy request", Message: "Please export my data"}
 	cases := []struct {
@@ -448,19 +440,46 @@ func TestContactContentRulesMatchDocumentedAcceptanceCases(t *testing.T) {
 	}
 }
 
+func TestContactLinkRuleAcceptsCurrentI2PHost(t *testing.T) {
+	h := newContactTestHandlers(t)
+	h.SetI2PHealthBackend(testI2PHealthBackend{info: model.I2PInfo{Hostname: "project.b32.i2p"}})
+	r := i2p.WithI2PRequest(httptest.NewRequest(http.MethodPost, "http://project.b32.i2p/server/contact", nil))
+	if !h.contact.contactLinkAllowed(h, r, "http://project.b32.i2p/server/privacy") {
+		t.Fatal("contact link rule rejected the I2P host serving the request")
+	}
+}
+
+func TestReportedManPageMustExistInCatalog(t *testing.T) {
+	h := newContactTestHandlers(t)
+	h.routes = []string{"/man/{os}/{section}/{name}"}
+	page := &model.ManPage{
+		Name: "ls", Section: "1", Title: "ls", Platform: "linux", SourceFormat: "groff",
+		SourceRaw: ".TH ls", ContentHTML: "<p>ls</p>", ContentText: "ls", ContentMarkdown: "# ls",
+		Synopsis: "ls", Description: "List directory contents", SearchText: "ls",
+	}
+	if err := h.Database().InsertManPage(page); err != nil {
+		t.Fatalf("insert catalog page for reported URL: %v", err)
+	}
+	r := httptest.NewRequest(http.MethodPost, "https://example.com/server/contact", nil)
+	if !h.contact.reportedRouteExists(h, r, "https://example.com/man/linux/1/ls") {
+		t.Fatal("reported catalog page was rejected")
+	}
+	if h.contact.reportedRouteExists(h, r, "https://example.com/man/linux/1/missing") {
+		t.Fatal("reported URL for a missing catalog page was accepted")
+	}
+}
+
 func TestContactTokenAgeLimitsShapeAndRateAcceptanceCases(t *testing.T) {
 	h := newContactTestHandlers(t)
 	e := h.contact
-	e.config.Antispam.MinFillSeconds = 5
-	e.config.Antispam.MaxAgeSeconds = 10
 	now := time.Now().UTC().Truncate(time.Second)
-	if e.verifyFormToken(e.formToken(now), now.Add(4*time.Second)) {
+	if e.verifyFormToken(e.formToken(now), now.Add(2*time.Second)) {
 		t.Fatal("accepted a form token younger than min_fill_seconds")
 	}
-	if !e.verifyFormToken(e.formToken(now), now.Add(5*time.Second)) {
+	if !e.verifyFormToken(e.formToken(now), now.Add(3*time.Second)) {
 		t.Fatal("rejected a form token at min_fill_seconds")
 	}
-	if e.verifyFormToken(e.formToken(now), now.Add(11*time.Second)) {
+	if e.verifyFormToken(e.formToken(now), now.Add(contactFormTokenMaxAge+time.Second)) {
 		t.Fatal("accepted an expired form token")
 	}
 	forged := e.formToken(now)
@@ -470,7 +489,7 @@ func TestContactTokenAgeLimitsShapeAndRateAcceptanceCases(t *testing.T) {
 	} else {
 		forged = forged[:len(forged)-1] + "0"
 	}
-	if e.verifyFormToken(forged, now.Add(5*time.Second)) {
+	if e.verifyFormToken(forged, now.Add(3*time.Second)) {
 		t.Fatal("accepted a forged form token")
 	}
 
@@ -500,12 +519,10 @@ func TestContactTokenAgeLimitsShapeAndRateAcceptanceCases(t *testing.T) {
 		t.Fatalf("CR/LF subject reason = %q, want shape", reason)
 	}
 
-	e.config.Antispam.Window = "1h"
-	e.config.Antispam.Global, e.config.Antispam.PerEmail, e.config.Antispam.PerIP = 0, 0, 5
 	request := httptest.NewRequest(http.MethodPost, "/server/contact", nil)
 	request.RemoteAddr = "192.0.2.44:1234"
-	for attempt := 1; attempt <= 5; attempt++ {
-		if reason := e.checkLimits(request, "visitor@example.test", true); reason != "" {
+	for attempt := 1; attempt <= contactPerIPLimit; attempt++ {
+		if reason := e.checkLimits(request, "visitor"+strconv.Itoa(attempt)+"@example.test", true); reason != "" {
 			t.Fatalf("submission %d rate limit reason = %q", attempt, reason)
 		}
 	}

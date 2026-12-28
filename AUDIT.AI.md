@@ -66,7 +66,9 @@ when related unit tests or builds pass.
 - **Server pages and API references:** A 28-route browser review matrix passes
   across themes, directions, viewports, and axe checks. Remaining work includes
   page-by-page form and feature interaction acceptance and full route/schema
-  reconciliation across OpenAPI, GraphQL, and documentation.
+  reconciliation across OpenAPI, GraphQL, and documentation. On 2026-12-28,
+  the full E2E suite passed, including the 28-route matrix after explicitly
+  resetting its shared browser target to online state before CLS measurements.
 - **Overlay networking:** Tor and I2P implementations exist. The documented
   host/container/VM defaults, runtime health, Docker/Incus lifecycle, and
   authenticated CLI/operator-token acceptance remain to be verified.
@@ -77,7 +79,8 @@ when related unit tests or builds pass.
   RTL layouts, and error responses. The remaining work is a complete audit for
   missed human-facing strings and language propagation, plus manual
   screen-reader acceptance and full accessibility conformance. See the
-  PART 30 backlog in TODO.AI.md.
+  PART 30 backlog in TODO.AI.md. The 2026-12-28 full E2E run passed both the
+  Part 16 responsive review matrix and Part 30 all-locale public-page checks.
 
 ## Corrected in this alignment run
 

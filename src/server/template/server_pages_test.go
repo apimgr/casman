@@ -242,6 +242,21 @@ func TestContactValidationErrorsAreLinkedToFields(t *testing.T) {
 	}
 }
 
+func TestSecurityContactFormKeepsSecurityPolicyPointer(t *testing.T) {
+	templates, err := New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var output bytes.Buffer
+	data := ContactData{Lang: "en", Title: "Security report", SecurityMode: true, Values: map[string]string{}}
+	if err := templates.Render(&output, "contact.html", data); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(output.String(), `href="/server/security">/server/security</a>`) {
+		t.Fatalf("security report form omitted the security policy pointer: %s", output.String())
+	}
+}
+
 func TestServerPageEmptyStatesIncludeNextActions(t *testing.T) {
 	templates, err := New()
 	if err != nil {

@@ -451,22 +451,28 @@ func TestShouldPageOutput(t *testing.T) {
 		name        string
 		mode        string
 		content     string
-		interactive bool
-		dumb        bool
-		height      int
-		want        bool
+		stdinTerminal  bool
+		stdoutTerminal bool
+		dumb           bool
+		height         int
+		format         string
+		want           bool
 	}{
-		{name: "always pages short output", mode: "always", content: "short", want: true},
-		{name: "never does not page long output", mode: "never", content: "one\ntwo\nthree", interactive: true, height: 2},
-		{name: "auto does not page short output", mode: "auto", content: "one\ntwo", interactive: true, height: 2},
-		{name: "auto pages output taller than terminal", mode: "auto", content: "one\ntwo\nthree", interactive: true, height: 2, want: true},
-		{name: "auto does not page redirected output", mode: "auto", content: "one\ntwo\nthree", height: 2},
-		{name: "auto does not page dumb terminal", mode: "auto", content: "one\ntwo\nthree", interactive: true, dumb: true, height: 2},
-		{name: "auto does not page without terminal height", mode: "auto", content: "one\ntwo\nthree", interactive: true},
+		{name: "always pages short terminal output", mode: "always", content: "short", stdoutTerminal: true, want: true},
+		{name: "always does not page redirected output", mode: "always", content: "short"},
+		{name: "never does not page long output", mode: "never", content: "one\ntwo\nthree", stdinTerminal: true, stdoutTerminal: true, height: 2},
+		{name: "auto does not page short output", mode: "auto", content: "one\ntwo", stdinTerminal: true, stdoutTerminal: true, height: 2},
+		{name: "auto pages tall table output", mode: "auto", content: "one\ntwo\nthree", stdinTerminal: true, stdoutTerminal: true, height: 2, format: "table", want: true},
+		{name: "auto pages tall plain output", mode: "auto", content: "one\ntwo\nthree", stdinTerminal: true, stdoutTerminal: true, height: 2, format: "plain", want: true},
+		{name: "auto does not page redirected output", mode: "auto", content: "one\ntwo\nthree", stdinTerminal: true, height: 2, format: "table"},
+		{name: "auto does not page without terminal stdin", mode: "auto", content: "one\ntwo\nthree", stdoutTerminal: true, height: 2, format: "table"},
+		{name: "auto does not page dumb terminal", mode: "auto", content: "one\ntwo\nthree", stdinTerminal: true, stdoutTerminal: true, dumb: true, height: 2, format: "table"},
+		{name: "auto does not page json output", mode: "auto", content: "one\ntwo\nthree", stdinTerminal: true, stdoutTerminal: true, height: 2, format: "json"},
+		{name: "auto does not page without terminal height", mode: "auto", content: "one\ntwo\nthree", stdinTerminal: true, stdoutTerminal: true, format: "table"},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			if got := shouldPageOutput(test.mode, test.content, test.interactive, test.dumb, test.height); got != test.want {
+			if got := shouldPageOutput(test.mode, test.content, test.stdinTerminal, test.stdoutTerminal, test.dumb, test.height, test.format); got != test.want {
 				t.Fatalf("shouldPageOutput() = %t, want %t", got, test.want)
 			}
 		})

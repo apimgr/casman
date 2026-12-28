@@ -2,7 +2,7 @@
 
 [![Build](https://github.com/apimgr/casman/actions/workflows/ci.yml/badge.svg)](https://github.com/apimgr/casman/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/apimgr/casman)](https://github.com/apimgr/casman/releases)
-[![License](https://img.shields.io/github/license/apimgr/casman)](LICENSE.md)
+[![License](https://img.shields.io/badge/license-MIT%20source%20%7C%20GPL--3.0%20binaries-blue.svg)](LICENSE.md)
 [![Docs](https://img.shields.io/badge/docs-repository-blue)](https://github.com/apimgr/casman/tree/main/docs)
 
 ## About

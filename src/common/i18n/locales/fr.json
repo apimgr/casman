@@ -2692,6 +2692,22 @@
         },
         "request_body": "Préférences mises à jour"
       },
+      "postServerPreferencesBookmarksImport": {
+        "summary": "Normaliser un document de favoris du navigateur",
+        "description": "Valide et normalise uniquement le document de favoris envoyé par le navigateur. Le serveur ne stocke aucun favori.",
+        "message": "Document de favoris normalisé",
+        "graphql_excluded_reason": "Les routes de transfert traitent des copies de travail du navigateur et modifient l’état.",
+        "request_body": "Document de favoris du navigateur",
+        "responses": {"200": "Copie de travail des favoris normalisée", "400": "Document de favoris invalide", "413": "Le document dépasse la limite de transfert"}
+      },
+      "postServerPreferencesBookmarksManage": {
+        "summary": "Gérer une copie de travail des favoris",
+        "description": "Applique l’ajout, la suppression, l’effacement, l’importation ou l’exportation uniquement à la copie envoyée. Le serveur ne stocke aucun favori.",
+        "message": "Copie de travail des favoris mise à jour",
+        "graphql_excluded_reason": "Les routes de transfert traitent des copies de travail du navigateur et modifient l’état.",
+        "request_body": "Action et copie de travail des favoris",
+        "responses": {"200": "Copie de travail des favoris mise à jour", "400": "Action ou copie de travail invalide", "413": "La copie de travail dépasse la limite de transfert"}
+      },
       "getServerPreferencesBookmarks": {
         "summary": "Décrire la gestion des favoris locaux du navigateur",
         "description": "Renvoie les étiquettes de page de signets localisées, la politique de stockage locale du navigateur et le chemin d'importation natif en plusieurs parties sans lire les enregistrements enregistrés du navigateur. L'export est généré localement par le navigateur après une action utilisateur et n'est pas envoyé au serveur.",
@@ -3237,6 +3253,10 @@
       "503": "Le service est temporairement indisponible."
     },
     "schema_fields": {
+      "action": "Action",
+      "added": "Ajouté",
+      "bookmarks": "Favoris",
+      "key": "Clé du favori",
       "name": "Nom",
       "source": "Source",
       "email": "E-mail",

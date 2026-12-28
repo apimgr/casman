@@ -85,7 +85,7 @@ markdown_extensions:
   - pymdownx.magiclink:
       repo_url_shorthand: true
       user: apimgr
-      repo: man
+      repo: casman
   - pymdownx.mark
   - pymdownx.smartsymbols
   - pymdownx.superfences:

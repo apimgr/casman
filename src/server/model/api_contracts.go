@@ -1,5 +1,7 @@
 package model
 
+import "encoding/json"
+
 // APIEmptyRequest describes a request with no path, query, or body fields.
 type APIEmptyRequest struct{}
 
@@ -324,7 +326,44 @@ type APIBookmarksData struct {
 	Lead             string `json:"lead"`
 	Storage          string `json:"storage"`
 	ImportPath       string `json:"import_path"`
+	ManagePath       string `json:"manage_path"`
 	MaxTransferBytes int    `json:"max_transfer_bytes"`
+}
+
+// APIBookmarkImportRequest carries one browser-owned bookmark document.
+type APIBookmarkImportRequest struct {
+	Bookmarks json.RawMessage `json:"bookmarks"`
+}
+
+// APIBookmarkManageRequest carries one browser-owned working copy and action.
+type APIBookmarkManageRequest struct {
+	Action    string          `json:"action"`
+	Bookmarks json.RawMessage `json:"bookmarks"`
+	Key       string          `json:"key,omitempty"`
+	Name      string          `json:"name,omitempty"`
+	Section   string          `json:"section,omitempty"`
+	Platform  string          `json:"platform,omitempty"`
+}
+
+// APIBookmarkTransferResponse returns a normalized browser-owned working copy.
+type APIBookmarkTransferResponse struct {
+	OK   bool                    `json:"ok"`
+	Data APIBookmarkTransferData `json:"data"`
+}
+
+// APIBookmarkTransferData contains the action result without server persistence.
+type APIBookmarkTransferData struct {
+	Action    string        `json:"action"`
+	Bookmarks []APIBookmark `json:"bookmarks"`
+}
+
+// APIBookmark is a normalized browser bookmark.
+type APIBookmark struct {
+	Name     string   `json:"name"`
+	Section  string   `json:"section"`
+	Platform string   `json:"platform"`
+	Added    string   `json:"added"`
+	Tags     []string `json:"tags,omitempty"`
 }
 
 // APIServerPageData contains the page-specific public content fields.

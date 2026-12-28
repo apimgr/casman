@@ -7,6 +7,7 @@ import (
 	cryptorand "crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -107,6 +108,7 @@ type Server struct {
 	httpMu                        sync.Mutex
 	httpServer                    *http.Server
 	httpListeners                 *listenerBroker
+	internalHTTPServers           []*http.Server
 	sslTimeoutUpdates             chan ssl.HTTPTimeouts
 	httpStopping                  bool
 	startup                       *StartupPlan
@@ -999,19 +1001,33 @@ func normalizeListenerPorts(cfg *config.Config) {
 	}
 	if len(ports) == 2 {
 		cfg.Server.SSL.Enabled = true
-		cfg.Server.HTTPRedirectPort = fmt.Sprint(ports[0])
+		cfg.Server.HTTPRedirectPort = ""
+		if ports[0] > 0 {
+			cfg.Server.HTTPRedirectPort = fmt.Sprint(ports[0])
+		}
 		cfg.Server.HTTPSPort = fmt.Sprint(ports[1])
+		if ports[0] == 0 && cfg.Server.SSL.LetsEncrypt.Challenge == string(ssl.HTTP01) {
+			if cfg.Sources["ssl.letsencrypt.challenge"] != "" {
+				log.Print("WARN: HTTP-01 requires an HTTP listener; using TLS-ALPN-01 for HTTPS-only mode")
+			}
+			cfg.Server.SSL.LetsEncrypt.Challenge = string(ssl.TLSALPN01)
+		}
 		return
 	}
 	if ports[0] == 443 {
 		cfg.Server.SSL.Enabled = true
-		if cfg.Sources["ssl.letsencrypt.challenge"] == "" {
-			cfg.Server.SSL.LetsEncrypt.Challenge = string(ssl.TLSALPN01)
-		}
 	}
 	if cfg.Server.SSL.Enabled {
 		cfg.Server.HTTPRedirectPort = ""
 		cfg.Server.HTTPSPort = fmt.Sprint(ports[0])
+		if cfg.Server.SSL.LetsEncrypt.Challenge == string(ssl.HTTP01) {
+			if cfg.Sources["ssl.letsencrypt.challenge"] != "" {
+				log.Print("WARN: HTTP-01 requires an HTTP listener; using TLS-ALPN-01 for HTTPS-only mode")
+			}
+			cfg.Server.SSL.LetsEncrypt.Challenge = string(ssl.TLSALPN01)
+		} else if ports[0] == 443 && cfg.Sources["ssl.letsencrypt.challenge"] == "" {
+			cfg.Server.SSL.LetsEncrypt.Challenge = string(ssl.TLSALPN01)
+		}
 	}
 }
 
@@ -2611,23 +2627,7 @@ func (s *Server) registerScheduledTasks() {
 
 	// Self health check - every 5 minutes
 	s.scheduler.AddTask("healthcheck_self", "@every 5m", true, func(ctx context.Context) error {
-		// Verify core components are responding
-		var issues []string
-
-		// Check database connectivity
-		// Check if users DB is accessible
-		if s.usersDB != nil {
-			if err := s.usersDB.PingContext(ctx); err != nil {
-				issues = append(issues, fmt.Sprintf("users DB: %v", err))
-			}
-		}
-
-		// Report issues
-		if len(issues) > 0 {
-			log.Printf("Health check: found %d issues: %v", len(issues), issues)
-			return fmt.Errorf("health check failed: %v", issues)
-		}
-		return nil
+		return s.healthcheckSelf(ctx)
 	})
 
 	// Daily backup - at 02:00. Backup admins via PART 17 notifier on both
@@ -2960,6 +2960,7 @@ func logSizeLimit(value string) (int64, bool) {
 func (s *Server) Close() error {
 	s.recordServerStopped("closed")
 	s.stopDebugProfiling()
+	s.shutdownInternalHTTPServer()
 	if s.startup != nil {
 		s.startup.Close()
 	}
@@ -3826,7 +3827,10 @@ func (s *Server) setupRouter() *chi.Mux {
 		"getServerHelpMcp": h.APIServerPage, "getServerTerms": h.APIServerPage,
 		"getServerSecurity": h.APISecurityOverview, "getServerSecurityThanks": h.APISecurityThanks,
 		"getServerPreferences": h.APIPreferences, "postServerPreferences": h.APIPreferences,
-		"getServerPreferencesBookmarks": h.APIBookmarks, "getServerPreferencesTokens": h.APIOwnerTokens,
+		"getServerPreferencesBookmarks":            h.APIBookmarks,
+		"postServerPreferencesBookmarksImport":     h.APIImportBookmarks,
+		"postServerPreferencesBookmarksManage":     h.APIManageBookmarks,
+		"getServerPreferencesTokens":               h.APIOwnerTokens,
 		"getServerPreferencesSync":                 h.APIPreferencesSync,
 		"getServerPreferencesSyncImport":           h.PreferencesSyncImport,
 		"postServerPreferencesTokensPrimary":       h.APICreateOwnerToken,
@@ -4168,6 +4172,12 @@ func (s *Server) RunContextReady(ctx context.Context, listener net.Listener, rea
 		_ = listener.Close()
 		return fmt.Errorf("read selected server port: %w", err)
 	}
+	internalListener, internalAddr, err := s.bindInternalLoopbackListener(addr, selectedPort)
+	if err != nil {
+		_ = listener.Close()
+		_ = s.Close()
+		return err
+	}
 	persistPort := generatedPort || port == "0"
 	if selectedPort != s.cfg.Server.Port {
 		s.cfg.Server.Port = selectedPort
@@ -4207,7 +4217,8 @@ func (s *Server) RunContextReady(ctx context.Context, listener net.Listener, rea
 	s.httpServer, s.httpListeners, s.httpStopping = srv, broker, false
 	s.httpMu.Unlock()
 
-	serveErr := make(chan error, 1)
+	serveErr := make(chan error, 2)
+	s.serveInternalLoopback(ctx, internalListener, internalAddr, false, serveErr)
 	go func() {
 		if err := srv.Serve(activeListener); err != nil && err != http.ErrServerClosed {
 			serveErr <- err
@@ -4520,6 +4531,181 @@ func listenHost(address string) string {
 	return address
 }
 
+func loopbackHostForBind(address string) string {
+	ip := net.ParseIP(listenHost(address))
+	if ip == nil || ip.IsUnspecified() || ip.IsLoopback() {
+		return ""
+	}
+	if ip.To4() != nil {
+		return "127.0.0.1"
+	}
+	return "::1"
+}
+
+func loopbackListenerKey(host, port string) string {
+	return "loopback:" + net.JoinHostPort(host, port)
+}
+
+func internalHealthPort(portSpec string) string {
+	ports, err := config.ParsePortSpec(portSpec)
+	if err != nil || len(ports) == 0 {
+		return ""
+	}
+	if len(ports) == 2 && ports[0] == 0 {
+		return strconv.Itoa(ports[1])
+	}
+	return strconv.Itoa(ports[0])
+}
+
+func (s *Server) healthcheckSelf(parent context.Context) error {
+	if s == nil || s.cfg == nil {
+		return errors.New("health check: server configuration is unavailable")
+	}
+	port := s.cfg.Server.Port
+	useTLS := s.cfg.Server.SSL.Enabled
+	if useTLS && s.cfg.Server.HTTPSPort != "" {
+		port = s.cfg.Server.HTTPSPort
+	}
+	port = internalHealthPort(port)
+	if port == "" {
+		return errors.New("health check: bound listener port is unavailable")
+	}
+	bindAddress := strings.TrimSpace(s.cfg.Server.Address)
+	loopbackHost := loopbackHostForBind(bindAddress)
+	if loopbackHost == "" {
+		if strings.Contains(bindAddress, ":") {
+			loopbackHost = "::1"
+		} else {
+			loopbackHost = "127.0.0.1"
+		}
+	}
+	baseURL, err := config.NormalizeBaseURL(s.cfg.Server.BaseURL)
+	if err != nil {
+		return fmt.Errorf("health check: invalid base URL: %w", err)
+	}
+	if parent == nil {
+		parent = context.Background()
+	}
+	ctx, cancel := context.WithTimeout(parent, 10*time.Second)
+	defer cancel()
+	scheme := "http"
+	if useTLS {
+		scheme = "https"
+	}
+	endpoint := scheme + "://" + net.JoinHostPort(loopbackHost, port) + strings.TrimSuffix(baseURL, "/") + "/api/" + serverAPIVersion(s.cfg) + "/server/healthz"
+	transport := &http.Transport{Proxy: nil}
+	// #nosec G402 -- certificate verification is disabled only for this loopback request.
+	transport.TLSClientConfig = &tls.Config{MinVersion: tls.VersionTLS12, InsecureSkipVerify: useTLS}
+	defer transport.CloseIdleConnections()
+	client := &http.Client{Transport: transport, Timeout: 10 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+	if err != nil {
+		return fmt.Errorf("health check: build request: %w", err)
+	}
+	response, err := client.Do(request)
+	if err != nil {
+		return fmt.Errorf("health check: request failed: %w", err)
+	}
+	defer func() { _ = response.Body.Close() }()
+	if response.StatusCode != http.StatusOK && response.StatusCode != http.StatusServiceUnavailable {
+		return fmt.Errorf("health check: unexpected status %d", response.StatusCode)
+	}
+	return nil
+}
+
+func internalRoutesOnly(handler http.Handler, baseURL, apiVersion string) http.Handler {
+	prefix, err := config.NormalizeBaseURL(baseURL)
+	if err != nil {
+		prefix = "/"
+	}
+	root := strings.TrimSuffix(prefix, "/")
+	healthPaths := map[string]struct{}{
+		root + "/healthz":        {},
+		root + "/server/healthz": {},
+		root + "/api/" + serverAPIVersion(&config.Config{Server: config.ServerConfig{APIVersion: apiVersion}}) + "/server/healthz": {},
+	}
+	torPrefix := root + "/server/tor"
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if _, allowed := healthPaths[r.URL.Path]; allowed || r.URL.Path == torPrefix || strings.HasPrefix(r.URL.Path, torPrefix+"/") {
+			handler.ServeHTTP(w, r)
+			return
+		}
+		http.NotFound(w, r)
+	})
+}
+
+func (s *Server) bindInternalLoopbackListener(publicAddress, port string) (net.Listener, string, error) {
+	host := loopbackHostForBind(publicAddress)
+	if host == "" {
+		return nil, "", nil
+	}
+	address := net.JoinHostPort(host, port)
+	if s.startup != nil {
+		if listener := s.startup.TakeLoopback(publicAddress, port); listener != nil {
+			return listener, address, nil
+		}
+	}
+	listener, err := listenTCPWithIPv6Fallback(address, net.Listen)
+	if err != nil {
+		return nil, "", fmt.Errorf("bind internal loopback listener %s: %w", address, err)
+	}
+	return listener, address, nil
+}
+
+func (s *Server) serveInternalLoopback(ctx context.Context, listener net.Listener, address string, useTLS bool, serveErrors chan<- error) {
+	if listener == nil {
+		return
+	}
+	server := httpServerForConfig(s.cfg, internalRoutesOnly(s.router, s.cfg.Server.BaseURL, s.cfg.Server.APIVersion), address)
+	serveListener := listener
+	if useTLS {
+		tlsConfig := ssl.DefaultTLSConfig()
+		tlsConfig.GetCertificate = s.provisioner.GetCertificate
+		tlsConfig.NextProtos = append(tlsConfig.NextProtos, "h2", "http/1.1", "acme-tls/1")
+		server.TLSConfig = tlsConfig
+		serveListener = tls.NewListener(listener, tlsConfig)
+	}
+	s.httpMu.Lock()
+	s.internalHTTPServers = append(s.internalHTTPServers, server)
+	s.httpMu.Unlock()
+	finished := make(chan struct{})
+	go func() {
+		select {
+		case <-ctx.Done():
+			shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			_ = server.Shutdown(shutdownCtx)
+		case <-finished:
+		}
+	}()
+	go func() {
+		defer close(finished)
+		if err := server.Serve(serveListener); err != nil && err != http.ErrServerClosed {
+			select {
+			case serveErrors <- fmt.Errorf("internal loopback server: %w", err):
+			default:
+			}
+		}
+	}()
+}
+
+func (s *Server) shutdownInternalHTTPServer() {
+	s.httpMu.Lock()
+	servers := s.internalHTTPServers
+	s.internalHTTPServers = nil
+	s.httpMu.Unlock()
+	if len(servers) == 0 {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	for _, server := range servers {
+		if err := server.Shutdown(ctx); err != nil {
+			log.Printf("WARN: internal loopback server shutdown: %v", err)
+		}
+	}
+}
+
 var unsupportedIPv6ListenWarning sync.Once
 
 func listenTCPWithIPv6Fallback(address string, listen func(string, string) (net.Listener, error)) (net.Listener, error) {
@@ -4657,6 +4843,43 @@ func (s *Server) runHTTPSContext(ctx context.Context, addr string, ready chan<- 
 			return err
 		}
 	}
+	internalPort := httpPort
+	internalTLS := false
+	if internalPort == "" {
+		internalPort = httpsPort
+		internalTLS = true
+	}
+	internalListeners := make([]struct {
+		listener net.Listener
+		address  string
+		useTLS   bool
+	}, 0, 2)
+	seenInternalPorts := make(map[string]struct{}, 2)
+	for _, internal := range []struct {
+		port   string
+		useTLS bool
+	}{{port: internalPort, useTLS: internalTLS}, {port: httpsPort, useTLS: true}} {
+		if _, exists := seenInternalPorts[internal.port]; exists {
+			continue
+		}
+		seenInternalPorts[internal.port] = struct{}{}
+		listener, address, bindErr := s.bindInternalLoopbackListener(addr, internal.port)
+		if bindErr != nil {
+			for _, opened := range internalListeners {
+				_ = opened.listener.Close()
+			}
+			closeListeners()
+			_ = s.Close()
+			return bindErr
+		}
+		if listener != nil {
+			internalListeners = append(internalListeners, struct {
+				listener net.Listener
+				address  string
+				useTLS   bool
+			}{listener: listener, address: address, useTLS: internal.useTLS})
+		}
+	}
 	serverConfigPath := filepath.Join(s.cfg.Paths.ConfigDir, "server.yml")
 	_, statErr := os.Stat(serverConfigPath)
 	if generatedPort || os.IsNotExist(statErr) {
@@ -4670,13 +4893,20 @@ func (s *Server) runHTTPSContext(ctx context.Context, addr string, ready chan<- 
 	s.sslTimeoutUpdates = updates
 	s.httpStopping = false
 	s.httpMu.Unlock()
-	errCh := make(chan error, 1)
+	serveContext, cancelServe := context.WithCancel(ctx)
+	defer cancelServe()
+	errCh := make(chan error, len(internalListeners)+1)
+	for _, internal := range internalListeners {
+		s.serveInternalLoopback(serveContext, internal.listener, internal.address, internal.useTLS, errCh)
+	}
 	go func() {
 		if httpListener == nil {
-			errCh <- ssl.ServeTLSOnListenerWithTimeoutUpdates(ctx, httpsAddr, httpsListener, s.router, s.provisioner, httpTimeoutsForConfig(s.cfg), updates, ready)
+			errCh <- ssl.ServeTLSOnListenerWithTimeoutUpdates(serveContext, httpsAddr, httpsListener, s.router, s.provisioner, httpTimeoutsForConfig(s.cfg), updates, ready)
 			return
 		}
-		errCh <- ssl.ServeBothOnListenersWithTimeoutUpdates(ctx, httpAddr, httpsAddr, httpListener, httpsListener, s.router, s.provisioner, httpTimeoutsForConfig(s.cfg), updates, ready)
+		errCh <- ssl.ServeBothOnListenersWithRedirectOptions(serveContext, httpAddr, httpsAddr, httpListener, httpsListener, s.router, s.provisioner, httpTimeoutsForConfig(s.cfg), updates, ready, ssl.HTTPRedirectOptions{
+			HTTPSPort: httpsPort, ResolveHost: s.httpRedirectHost, ServePlain: s.httpRedirectOverlay,
+		})
 	}()
 	s.httpMu.Lock()
 	s.runStartedAt = time.Now().UTC()
@@ -4716,6 +4946,8 @@ func (s *Server) runHTTPSContext(ctx context.Context, addr string, ready chan<- 
 			serveErr = err
 		}
 	}
+	cancelServe()
+	s.shutdownInternalHTTPServer()
 	if serveErr != nil {
 		s.recordServerStopped("serve_error")
 	} else {
@@ -4744,6 +4976,20 @@ func (s *Server) runHTTPSContext(ctx context.Context, addr string, ready chan<- 
 		return ErrUpdateRestart
 	}
 	return serveErr
+}
+
+func (s *Server) httpRedirectHost(r *http.Request) string {
+	if s != nil && s.handlers != nil && r != nil {
+		if resolved, err := url.Parse(s.handlers.BuildURL(r, "/")); err == nil && resolved.Hostname() != "" {
+			return resolved.Hostname()
+		}
+	}
+	development := s != nil && s.cfg != nil && strings.EqualFold(s.cfg.Server.Mode, "development")
+	return ssl.GetFQDN(config.ProjectName, development)
+}
+
+func (s *Server) httpRedirectOverlay(r *http.Request) bool {
+	return r != nil && (requestinfo.IsTorRequest(r.Context()) || i2p.IsI2PRequest(r))
 }
 
 // getRandomPort returns a random available port in the 64000-64999 range.

@@ -120,12 +120,10 @@
         <button class="btn btn-primary" type="submit">{{t .Lang "server_ui.review_report_button"}}</button>
     </form>
     </section>
-    {{if not .SecurityMode}}
     <section class="section-card" aria-labelledby="security-issues-form-heading">
         <h2 id="security-issues-form-heading">{{t .Lang "server_ui.security_issues"}}</h2>
         <p>{{t .Lang "server_ui.security_policy_intro"}} <a href="{{path "/server/security"}}">/server/security</a>.</p>
     </section>
-    {{end}}
     {{end}}
     {{end}}
 </div>

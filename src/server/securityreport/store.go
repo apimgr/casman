@@ -1586,6 +1586,15 @@ func (s *Store) SaveWithOutbox(report Report, outbox []store.WebhookOutboxEntry)
 
 // ReadStatus verifies and consumes a report status token at most once per UTC day.
 func (s *Store) ReadStatus(trackingID, token string, now time.Time) (PublicStatus, error) {
+	return s.status(trackingID, token, now, true)
+}
+
+// CheckStatus validates a report status token without consuming its daily use.
+func (s *Store) CheckStatus(trackingID, token string, now time.Time) (PublicStatus, error) {
+	return s.status(trackingID, token, now, false)
+}
+
+func (s *Store) status(trackingID, token string, now time.Time, consume bool) (PublicStatus, error) {
 	var status PublicStatus
 	err := s.db.Write(context.Background(), func(tx *sql.Tx) error {
 		var tokenHash, lastUsed, closedAt sql.NullString
@@ -1614,6 +1623,9 @@ func (s *Store) ReadStatus(trackingID, token string, now time.Time) (PublicStatu
 		today := now.UTC().Format("2006-01-02")
 		if lastUsed.Valid && lastUsed.String == today {
 			return sql.ErrNoRows
+		}
+		if !consume {
+			return nil
 		}
 		result, err := tx.Exec(`UPDATE security_reports SET token_last_used=? WHERE tracking_id=? AND token_hash=? AND (token_last_used IS NULL OR token_last_used < ?)`, today, trackingID, tokenHash.String, today)
 		if err != nil {

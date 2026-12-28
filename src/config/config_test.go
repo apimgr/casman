@@ -410,10 +410,19 @@ func TestSaveLoad_RoundTrip(t *testing.T) {
 }
 
 func TestResolvePathsUsesPlatformContract(t *testing.T) {
+	t.Setenv("BACKUP_DIR", "")
 	paths := resolvePaths(PathConfig{})
 	if isApplicationContainer() {
-		if paths.ConfigDir != "/config" || paths.DataDir != "/data" || paths.CacheDir != "/data/cache" || paths.LogDir != "/data/logs" || paths.BackupDir != "/data/backups" || paths.DatabaseDir != "/data/db/sqlite" || paths.PIDFile != "" {
-			t.Fatalf("application-container paths = %+v", paths)
+		want := PathConfig{
+			ConfigDir:   filepath.Join("/config", ProjectName),
+			DataDir:     filepath.Join("/data", ProjectName),
+			DatabaseDir: "/data/db/sqlite",
+			CacheDir:    filepath.Join("/data", ProjectName, "cache"),
+			LogDir:      filepath.Join("/data/log", ProjectName),
+			BackupDir:   filepath.Join("/data/backups", ProjectName),
+		}
+		if paths != want {
+			t.Fatalf("application-container paths = %+v, want %+v", paths, want)
 		}
 		return
 	}
@@ -2392,11 +2401,20 @@ func TestParsePortSpec(t *testing.T) {
 	}{
 		{input: "8080", want: []int{8080}, valid: true},
 		{input: "80, 443", want: []int{80, 443}, valid: true},
+		{input: "80:443", want: []int{80, 443}, valid: true},
+		{input: "0:8443", want: []int{0, 8443}, valid: true},
+		{input: "none:8443", want: []int{0, 8443}, valid: true},
+		{input: "NEVER:8443", want: []int{0, 8443}, valid: true},
 		{input: "0"},
+		{input: "none"},
 		{input: "65536"},
 		{input: "abc"},
 		{input: "80,"},
 		{input: "80,443,8443"},
+		{input: "80:443:8443"},
+		{input: "80,443:8443"},
+		{input: "80:true"},
+		{input: "none:0"},
 	}
 	for _, test := range tests {
 		got, err := ParsePortSpec(test.input)

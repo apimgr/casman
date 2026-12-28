@@ -38062,6 +38062,8 @@ This allows any port configuration without service file changes.
 
 **Installation path:** `/etc/systemd/system/{internal_name}.service`
 
+The generated systemd unit sets `HOME` to the resolved `{data_dir}` for the service account. The same value is retained when the process drops privileges, and the service account owns that directory.
+
 ```ini
 [Unit]
 Description={project_name} service
@@ -38076,6 +38078,7 @@ Restart=on-failure
 RestartSec=5
 StandardOutput=journal
 StandardError=journal
+Environment="HOME={data_dir}"
 
 # Security hardening (binary drops privileges after port binding)
 # true: /usr and /boot are read-only; /etc stays writable so the binary can rewrite its config and run groupadd/useradd (they write /etc/passwd, group, shadow, gshadow and their locks)
@@ -38107,6 +38110,8 @@ WantedBy=multi-user.target
 
 **Installation path:** `/etc/init.d/{internal_name}` (executable shell script)
 
+The generated OpenRC script sets `HOME` to the resolved `{data_dir}` for the service account. The same value is retained when the process drops privileges, and the service account owns that directory.
+
 **Detection:** `/sbin/openrc-run` exists AND OpenRC is the running init (`/run/openrc` exists). This is checked BEFORE SysVinit, so an Alpine, Gentoo or Devuan host gets the OpenRC script, never the SysV one.
 
 ```sh
@@ -38119,6 +38124,7 @@ description="{app_name}"
 # actual binary (may differ from {internal_name} after rename)
 command="/usr/local/bin/{project_name}"
 command_args=""
+export HOME="{data_dir}"
 # No command_user: the service starts as root so the binary can bind privileged ports, then drops to
 # {internal_name}:{internal_name} in-process (PART 8). start_pre creates the pid and log directories for that user.
 # OpenRC's own supervisor pid file. It must NOT be the server's own PID file (/var/run/{internal_org}/{internal_name}/{internal_name}.pid): OpenRC would write its supervisor PID there and the server would find it and exit "already running"

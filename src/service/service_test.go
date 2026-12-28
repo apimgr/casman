@@ -15,6 +15,7 @@ func TestSystemdUnitUsesPrivilegedStartupAndPaths(t *testing.T) {
 	unit := service.systemdUnit("/usr/local/bin/casman")
 	for _, expected := range []string{
 		"WorkingDirectory=/var/lib/apimgr/casman",
+		"Environment=HOME=/var/lib/apimgr/casman",
 		"Environment=CONFIG_DIR=/etc/apimgr/casman",
 		"Environment=DATA_DIR=/var/lib/apimgr/casman",
 		"RuntimeDirectory=apimgr/casman",
@@ -29,6 +30,14 @@ func TestSystemdUnitUsesPrivilegedStartupAndPaths(t *testing.T) {
 	}
 	if strings.Contains(unit, "%!") {
 		t.Fatalf("systemd unit contains a formatting error:\n%s", unit)
+	}
+}
+
+func TestOpenRCInitScriptSetsServiceHomeToDataDirectory(t *testing.T) {
+	service := New("casman", "apimgr")
+	script := service.openRCInitScript("/usr/local/bin/casman")
+	if !strings.Contains(script, "export HOME=\"/var/lib/apimgr/casman\"") {
+		t.Fatalf("OpenRC script does not set HOME to the data directory:\n%s", script)
 	}
 }
 

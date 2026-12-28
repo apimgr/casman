@@ -135,7 +135,9 @@ MCP returns a JSON-RPC error with the same details in its `data` field.
 | `/api/v1/server/security/policy` | GET | Public security disclosure policy |
 | `/api/v1/server/security/thanks` | GET | Public researcher acknowledgments |
 | `/api/v1/server/preferences` | GET, POST | Read or update guest theme, language, and validated `casman_pref_{key}` cookies |
-| `/api/v1/server/preferences/bookmarks` | GET | Describe browser-local bookmark storage, native import, and browser-generated export |
+| `/api/v1/server/preferences/bookmarks` | GET | Describe browser-local bookmark storage and import/manage paths |
+| `/api/v1/server/preferences/bookmarks/import` | POST | Validate and normalize a submitted bookmark document as a browser-owned working copy |
+| `/api/v1/server/preferences/bookmarks/manage` | POST | Add, remove, clear, upload, or export a submitted browser-owned working copy |
 | `/api/v1/server/preferences/sync` | GET | Export guest preferences as a URL and short code |
 | `/api/v1/server/preferences/sync/import` | GET | Import guest preferences from query parameters or a short code |
 | `/api/v1/server/preferences/tokens` | GET | List masked owner and linked token metadata; requires the primary bearer token |
@@ -348,8 +350,9 @@ token routes require a Bearer header and ignore cookies.
 | POST | `/server/consent` | Save cookie-consent choices |
 | POST | `/server/contact` | Submit and confirm a contact or abuse report |
 | POST | `/server/preferences` | Save display preferences and reset optional cookies |
-| POST | `/server/preferences/bookmarks/import` | Import a bookmark file |
-| POST | `/server/preferences/bookmarks/manage` | Edit an explicitly uploaded bookmark JSON working copy without retaining it |
+| POST | `/server/announcements/dismiss` | Dismiss a configured announcement by its `id` and redirect to the same-site `return_to` path |
+| POST | `/server/preferences/bookmarks/import` | Import a bookmark file; `Accept: application/json` uses `/api/v1/server/preferences/bookmarks/import` |
+| POST | `/server/preferences/bookmarks/manage` | Edit a submitted working copy; `Accept: application/json` uses `/api/v1/server/preferences/bookmarks/manage` |
 | POST | `/server/preferences/sync` | Import preferences from a URL or short code |
 | GET | `/server/preferences/sync/import` | Open the preference import confirmation |
 | POST | `/server/preferences/token/reveal` | Reveal the primary owner token |
@@ -463,7 +466,9 @@ JavaScript, a selected file is validated and merged into localStorage. Without
 JavaScript, a visitor can select a JSON file for a stateless working copy and
 use server-rendered add, remove, clear, and export forms. The server processes
 the explicit upload in memory, returns the updated file, and retains no
-bookmark data. A man page also offers a no-JavaScript form to add that page to
+bookmark data. The JSON API accepts only the document and action working copy
+submitted by the caller and returns its normalized result; it does not read or
+store browser bookmark records. A man page also offers a no-JavaScript form to add that page to
 a new file or an explicitly selected existing file. Transfer responses are
 not cached and set `Referrer-Policy: no-referrer` and
 `X-Content-Type-Options: nosniff`.

@@ -232,7 +232,7 @@ func TestMain(m *testing.M) {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(2)
 	}
-	if err := os.WriteFile(filepath.Join(privacyConfigDir, "90-e2e-privacy.yml"), []byte("server:\n  healthz:\n    root:\n      enabled: true\n  privacy:\n    data:\n      sold: true\n      stored_on_server: true\n  pages:\n    contact:\n      enabled: true\n      antispam:\n        per_ip: 100\n        per_email: 100\n        global: 1000\n  rate_limit:\n    read:\n      requests: 50000\n      window: 60\n    write:\n      requests: 50000\n      window: 60\n    strict:\n      requests: 50000\n      window: 60\n    auth_failures:\n      requests: 50000\n      window: 60\n    global_burst: 50000\n"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(privacyConfigDir, "90-e2e-privacy.yml"), []byte("server:\n  healthz:\n    root:\n      enabled: true\n  privacy:\n    data:\n      sold: true\n      stored_on_server: true\n  pages:\n    contact:\n      enabled: true\n  rate_limit:\n    read:\n      requests: 50000\n      window: 60\n    write:\n      requests: 50000\n      window: 60\n    strict:\n      requests: 50000\n      window: 60\n    auth_failures:\n      requests: 50000\n      window: 60\n    global_burst: 50000\n"), 0o600); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(2)
 	}
@@ -4529,6 +4529,22 @@ func TestPart16BrowserReviewMatrix(t *testing.T) {
 		t.Fatalf("set operator credentials for error-page review: %v", err)
 	}
 	target := chromedp.FromContext(ctx).Target
+	online := false
+	if err := browserCDPCall(ctx, network.Enable, network.EnableParams{}); err != nil {
+		t.Fatalf("enable network controls for layout-shift review: %v", err)
+	}
+	if err := browserCDPCall(ctx, network.EmulateNetworkConditionsByRule, network.EmulateNetworkConditionsByRuleParams{
+		EmulateOfflineServiceWorker: &online,
+		MatchedNetworkConditions:    []*network.Conditions{{URLPattern: "*://*:*/*", DownloadThroughput: -1, UploadThroughput: -1}},
+	}); err != nil {
+		t.Fatalf("reset service-worker network conditions for layout-shift review: %v", err)
+	}
+	if err := browserCDPCall(ctx, network.OverrideNetworkState, network.OverrideNetworkStateParams{Offline: false, DownloadThroughput: -1, UploadThroughput: -1}); err != nil {
+		t.Fatalf("reset browser network state for layout-shift review: %v", err)
+	}
+	if err := browserCDPCall(ctx, network.SetBlockedURLs, network.SetBlockedURLsParams{}); err != nil {
+		t.Fatalf("clear blocked URLs for layout-shift review: %v", err)
+	}
 	if err := browserCDPCall(ctx, cdppage.Enable, cdppage.EnableParams{}); err != nil {
 		t.Fatalf("enable page events for layout-shift review: %v", err)
 	}
@@ -4682,6 +4698,7 @@ func TestPart16BrowserReviewMatrix(t *testing.T) {
 						ThemeCookie        string   `json:"themeCookie"`
 						LayoutShift        float64  `json:"layoutShift"`
 						LayoutShiftDetails []string `json:"layoutShiftDetails"`
+						NavigatorOnline    bool     `json:"navigatorOnline"`
 					}
 					if err := json.Unmarshal([]byte(report), &audit); err != nil {
 						t.Fatalf("decode layout report %q: %v", report, err)
@@ -4694,7 +4711,7 @@ func TestPart16BrowserReviewMatrix(t *testing.T) {
 						audit.Failures = append(audit.Failures, fmt.Sprintf("document state is %dx%d theme=%s class=%s tag=%s raw=%s path=%s cookie=%s direction=%s", audit.Width, audit.Height, audit.Theme, audit.RootClass, audit.RootTag, rawDocument, audit.PagePath, audit.ThemeCookie, audit.Direction))
 					}
 					if audit.LayoutShift >= 0.1 {
-						audit.Failures = append(audit.Failures, fmt.Sprintf("cumulative layout shift is %.3f: %v", audit.LayoutShift, audit.LayoutShiftDetails))
+						audit.Failures = append(audit.Failures, fmt.Sprintf("cumulative layout shift is %.3f (navigator.onLine=%t): %v", audit.LayoutShift, audit.NavigatorOnline, audit.LayoutShiftDetails))
 					}
 					for _, failure := range audit.Failures {
 						if failures < 50 {
@@ -5086,5 +5103,5 @@ const part16LayoutAuditScript = `(() => {
 	}
 	const theme = Array.from(document.documentElement.classList).find(className => /^theme-(dark|light|auto)$/.test(className))?.slice(6) || '';
 	const themeCookie = (document.cookie.match(/(?:^|;\s*)theme=([^;]*)/) || [])[1] || '';
-	return JSON.stringify({failures: Array.from(new Set(failures)).slice(0, 20), width: innerWidth, height: innerHeight, direction: document.documentElement.dir, theme, rootClass: document.documentElement.className, rootTag: (document.documentElement.outerHTML.match(/^<html[^>]*>/i) || [])[0] || '', pagePath: location.pathname, themeCookie, layoutShift: window.__casmanCLS || 0, layoutShiftDetails: window.__casmanCLSDetails || []});
+	return JSON.stringify({failures: Array.from(new Set(failures)).slice(0, 20), width: innerWidth, height: innerHeight, direction: document.documentElement.dir, theme, rootClass: document.documentElement.className, rootTag: (document.documentElement.outerHTML.match(/^<html[^>]*>/i) || [])[0] || '', pagePath: location.pathname, themeCookie, navigatorOnline: navigator.onLine, layoutShift: window.__casmanCLS || 0, layoutShiftDetails: window.__casmanCLSDetails || []});
 })()`

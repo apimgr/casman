@@ -13,6 +13,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
+	"crypto/tls"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -476,18 +477,32 @@ func completeStartupPort(portSpec string, applicationContainer bool) (string, er
 		}
 		portSpec = "0"
 	}
-	ports := strings.Split(portSpec, ",")
+	if portSpec == "0" {
+		selected := server.SelectAvailablePort()
+		if selected == "" {
+			return "", fmt.Errorf("no available port in 64000-64999")
+		}
+		return selected, nil
+	}
+	ports, err := config.ParsePortSpec(portSpec)
+	if err != nil {
+		return "", err
+	}
 	for index, port := range ports {
-		if port != "0" {
+		if port != 0 || len(ports) == 2 && index == 0 {
 			continue
 		}
 		selected := server.SelectAvailablePort()
 		if selected == "" {
 			return "", fmt.Errorf("no available port in 64000-64999")
 		}
-		ports[index] = selected
+		ports[index], _ = strconv.Atoi(selected)
 	}
-	return strings.Join(ports, ","), nil
+	parts := make([]string, len(ports))
+	for index, port := range ports {
+		parts[index] = strconv.Itoa(port)
+	}
+	return strings.Join(parts, ","), nil
 }
 
 func initializeStartupLog(logDir, version, language string) (func(), error) {
@@ -1080,19 +1095,10 @@ func showStatus(cfg *CLIConfig) int {
 	}
 	language := resolveOutputLanguage(cfg.Language, appCfg)
 
-	// Determine port to check
-	port := cfg.Port
-	if port == "" {
-		port = appCfg.Server.Port
-	}
-	if port == "" {
-		port = "64580"
-	}
-
-	// Determine address
-	address := cfg.Address
-	if address == "" || address == "0.0.0.0" || address == "[::]" {
-		address = "127.0.0.1"
+	portSpec := statusPortSpec(cfg.Port, os.Getenv("PORT"), appCfg.Server.Port)
+	scheme, port := serverHealthListener(portSpec, appCfg.Server.SSL.Enabled)
+	if port == "" || port == "0" {
+		scheme, port = "http", "64580"
 	}
 
 	// Try to connect to the health endpoint
@@ -1100,10 +1106,15 @@ func showStatus(cfg *CLIConfig) int {
 	if cfg.BaseURL != "" {
 		baseURL = cfg.BaseURL
 	}
-	url := serverStatusHealthURL(baseURL, address, port)
-	client := &http.Client{Timeout: 5 * time.Second}
-
-	resp, err := client.Get(url)
+	var resp *http.Response
+	var err error
+	for _, address := range []string{"127.0.0.1", "::1"} {
+		client := loopbackHTTPClient(scheme, 5*time.Second)
+		resp, err = client.Get(serverStatusHealthURL(scheme, baseURL, address, port))
+		if err == nil {
+			break
+		}
+	}
 	if err != nil {
 		// Server not running or not responding
 		fmt.Println()
@@ -1290,13 +1301,54 @@ func cliStatusValue(language, value string) string {
 	}
 }
 
-func serverStatusHealthURL(baseURL, address, port string) string {
+func serverHealthListener(portSpec string, sslEnabled bool) (string, string) {
+	ports, err := config.ParsePortSpec(portSpec)
+	if err != nil || len(ports) == 0 {
+		return "http", ""
+	}
+	if len(ports) == 2 {
+		if ports[0] == 0 {
+			return "https", strconv.Itoa(ports[1])
+		}
+		return "http", strconv.Itoa(ports[0])
+	}
+	if sslEnabled || ports[0] == 443 {
+		return "https", strconv.Itoa(ports[0])
+	}
+	return "http", strconv.Itoa(ports[0])
+}
+
+func statusPortSpec(flagPort, environmentPort, configPort string) string {
+	if flagPort != "" && flagPort != "0" {
+		if _, err := config.ParsePortSpec(flagPort); err == nil {
+			return flagPort
+		}
+	}
+	if environmentPort != "" && environmentPort != "0" {
+		if _, err := config.ParsePortSpec(environmentPort); err == nil {
+			return environmentPort
+		}
+	}
+	return configPort
+}
+
+func loopbackHTTPClient(scheme string, timeout time.Duration) *http.Client {
+	transport := &http.Transport{Proxy: nil}
+	if scheme == "https" {
+		// This client serves loopback status and control requests only.
+		// #nosec G402
+		transport.TLSClientConfig = &tls.Config{MinVersion: tls.VersionTLS12, InsecureSkipVerify: true}
+	}
+	return &http.Client{Transport: transport, Timeout: timeout}
+}
+
+func serverStatusHealthURL(scheme, baseURL, address, port string) string {
 	prefix, err := config.NormalizeBaseURL(baseURL)
 	if err != nil {
 		prefix = "/"
 	}
 	path := strings.TrimSuffix(prefix, "/") + "/healthz"
-	return (&url.URL{Scheme: "http", Host: net.JoinHostPort(address, port), Path: path}).String()
+	return (&url.URL{Scheme: scheme, Host: net.JoinHostPort(address, port), Path: path}).String()
 }
 
 func printPersistedUpdateStatus(appCfg *config.Config, language string) {

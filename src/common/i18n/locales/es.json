@@ -2692,6 +2692,22 @@
         },
         "request_body": "Preferencias actualizadas"
       },
+      "postServerPreferencesBookmarksImport": {
+        "summary": "Normalizar un documento de marcadores del navegador",
+        "description": "Valida y normaliza solo el documento de marcadores enviado por el navegador. El servidor no almacena marcadores.",
+        "message": "Documento de marcadores normalizado",
+        "graphql_excluded_reason": "Las rutas de transferencia procesan copias de trabajo del navegador y cambian el estado.",
+        "request_body": "Documento de marcadores del navegador",
+        "responses": {"200": "Copia de trabajo de marcadores normalizada", "400": "Documento de marcadores no válido", "413": "El documento supera el límite de transferencia"}
+      },
+      "postServerPreferencesBookmarksManage": {
+        "summary": "Gestionar una copia de trabajo de marcadores",
+        "description": "Aplica añadir, quitar, borrar, cargar o exportar solo a la copia de trabajo enviada. El servidor no almacena marcadores.",
+        "message": "Copia de trabajo de marcadores actualizada",
+        "graphql_excluded_reason": "Las rutas de transferencia procesan copias de trabajo del navegador y cambian el estado.",
+        "request_body": "Acción y copia de trabajo de marcadores",
+        "responses": {"200": "Copia de trabajo de marcadores actualizada", "400": "Acción o copia de trabajo no válida", "413": "La copia de trabajo supera el límite de transferencia"}
+      },
       "getServerPreferencesBookmarks": {
         "summary": "Describir la gestión de marcadores locales del navegador",
         "description": "Devuelve etiquetas de páginas de marcadores localizadas, la política de almacenamiento local del navegador y la ruta de importación nativa de varias partes sin leer los registros guardados del navegador. La exportación la genera localmente el navegador después de una acción del usuario y no se envía al servidor.",
@@ -3237,6 +3253,10 @@
       "503": "El servicio no está disponible temporalmente."
     },
     "schema_fields": {
+      "action": "Acción",
+      "added": "Añadido",
+      "bookmarks": "Marcadores",
+      "key": "Clave del marcador",
       "name": "Nombre",
       "source": "Fuente",
       "email": "Correo electrónico",

@@ -3,7 +3,6 @@
 # scripts/verify-licenses.sh
 #
 # License compliance check for casman dependencies.
-# Fails build if any GPL/AGPL/LGPL dependency is detected.
 # See AI.md PART 2 for license policy.
 
 set -Eeuo pipefail
@@ -44,22 +43,85 @@ licenses=$(go-licenses csv ./src/... "${IGNORE_ARGS[@]}")
 for row in "${OVERRIDE_ROWS[@]}"; do
   licenses+=$'\n'"$row"
 done
-if grep -iE -- '(^|,)(unknown|noassertion)(,|$)' <<<"$licenses"; then
-  printf 'ERROR: dependency license is unknown; review its exact license or replace the dependency\n' >&2
-  exit 1
-fi
-if grep -iE -- 'GPL|AGPL|LGPL' <<<"$licenses"; then
-  printf 'ERROR: copyleft license detected in shipped dependencies\n' >&2
-  printf 'Remove the dependency or obtain and document an approved exception.\n' >&2
-  exit 1
+EXCEPTION_FILE=.github/license-exceptions.txt
+declare -A LICENSE_EXCEPTIONS=()
+declare -A USED_LICENSE_EXCEPTIONS=()
+declare -A ACCEPTED_LICENSES=()
+if [[ -f "$EXCEPTION_FILE" ]]; then
+  while IFS= read -r module || [[ -n "$module" ]]; do
+    [[ "$module" =~ ^[[:space:]]*(#|$) ]] && continue
+    if [[ "$module" =~ [[:space:],] ]]; then
+      printf 'ERROR: invalid module path in %s\n' "$EXCEPTION_FILE" >&2
+      exit 65
+    fi
+    LICENSE_EXCEPTIONS["$module"]=1
+  done <"$EXCEPTION_FILE"
 fi
 
+__single_license_allowed() {
+  local module="$1" license="$2"
+  case "$license" in
+    MIT | BSD-2-Clause | BSD-3-Clause | Apache-2.0 | "Apache-2.0 WITH LLVM-exception" | ISC | MPL-2.0 | Zlib | BSL-1.0 | Unicode-DFS-2016 | Unicode-3.0 | CC0-1.0 | Unlicense | GPL-2.0-or-later | GPL-3.0-* | LGPL-2.1-* | LGPL-3.0-*)
+      SELECTED_LICENSE="$license"
+      return 0
+      ;;
+    GPL-2.0)
+      if [[ -n "${LICENSE_EXCEPTIONS[$module]+present}" ]]; then
+        USED_LICENSE_EXCEPTIONS["$module"]=1
+        SELECTED_LICENSE="$license"
+        return 0
+      fi
+      ;;
+    AGPL-3.0-*)
+      if [[ -n "${LICENSE_EXCEPTIONS[$module]+present}" ]] && grep -Fq -- "$module" IDEA.md; then
+        USED_LICENSE_EXCEPTIONS["$module"]=1
+        SELECTED_LICENSE="$license"
+        return 0
+      fi
+      ;;
+  esac
+  return 1
+}
+
+__license_allowed() {
+  local module="$1" expression="$2" alternative
+  if [[ "$expression" == *' OR '* ]]; then
+    while IFS= read -r alternative; do
+      if __single_license_allowed "$module" "$alternative"; then
+        return 0
+      fi
+    done <<<"${expression// OR /$'\n'}"
+    return 1
+  fi
+  __single_license_allowed "$module" "$expression"
+}
+
+while IFS=, read -r module source_url license _; do
+  [[ -n "$module" ]] || continue
+  if [[ -z "$license" ]]; then
+    license="$source_url"
+    source_url=""
+  fi
+  if ! __license_allowed "$module" "$license"; then
+    printf 'ERROR: dependency %s has a license not allowed by AI.md: %s (%s)\n' "$module" "$license" "$source_url" >&2
+    exit 1
+  fi
+  ACCEPTED_LICENSES["$module"]="$SELECTED_LICENSE"
+done <<<"$licenses"
+
+for module in "${!LICENSE_EXCEPTIONS[@]}"; do
+  if [[ -z "${USED_LICENSE_EXCEPTIONS[$module]+present}" ]]; then
+    printf 'ERROR: license exception for %s does not match an allowed exception case\n' "$module" >&2
+    exit 1
+  fi
+done
 echo "All shipped dependency licenses are compatible"
 
 __verify_license_attribution() {
-  local report="$1" line package license source_url scanned_license table_license
+  local report="$1" line package library_name library_source license source_url scanned_license table_license accepted_license license_title license_version
   local in_table=false project_module
   local -A license_table=()
+  local -A license_source=()
 
   project_module=$(sed -n 's/^module[[:space:]]\+//p' "$PROJECT_DIR/go.mod" | head -n1)
   if [[ -z "$project_module" ]]; then
@@ -79,10 +141,19 @@ __verify_license_attribution() {
     IFS='|' read -r _ package _ license _ _ <<<"$line"
     package=${package#"${package%%[![:space:]]*}"}
     package=${package%"${package##*[![:space:]]}"}
+    library_name="$package"
+    library_source=""
+    if [[ "$package" == \[*\]\(https://*\) ]]; then
+      library_name="${package#\[}"
+      library_name="${library_name%%]*}"
+      library_source="${package#*\(}"
+      library_source="${library_source%\)}"
+    fi
     license=${license#"${license%%[![:space:]]*}"}
     license=${license%"${license##*[![:space:]]}"}
-    [[ -n "$package" && -n "$license" ]] || continue
-    license_table["$package"]=$license
+    [[ -n "$library_name" && -n "$license" ]] || continue
+    license_table["$library_name"]=$license
+    license_source["$library_name"]=$library_source
   done <"$PROJECT_DIR/LICENSE.md"
 
   while IFS=, read -r package source_url scanned_license _; do
@@ -92,6 +163,7 @@ __verify_license_attribution() {
     if [[ -z "$scanned_license" ]]; then
       scanned_license=$source_url
     fi
+    scanned_license=${scanned_license//[[:space:]]/}
     [[ "$package" == "$project_module" || "$package" == "$project_module/"* ]] && continue
 
     table_license=${license_table["$package"]-}
@@ -108,6 +180,42 @@ __verify_license_attribution() {
         return 1
         ;;
     esac
+
+    accepted_license=${ACCEPTED_LICENSES[$package]-$scanned_license}
+    license_title=""
+    license_version=""
+    case "$accepted_license" in
+      GPL-2.0 | GPL-2.0-or-later)
+        license_title='GNU GENERAL PUBLIC LICENSE'
+        license_version='Version 2'
+        ;;
+      GPL-3.0-*)
+        license_title='GNU GENERAL PUBLIC LICENSE'
+        license_version='Version 3'
+        ;;
+      LGPL-2.1-*)
+        license_title='GNU LESSER GENERAL PUBLIC LICENSE'
+        license_version='Version 2.1'
+        ;;
+      LGPL-3.0-*)
+        license_title='GNU LESSER GENERAL PUBLIC LICENSE'
+        license_version='Version 3'
+        ;;
+      AGPL-3.0-*)
+        license_title='GNU AFFERO GENERAL PUBLIC LICENSE'
+        license_version='Version 3'
+        ;;
+    esac
+    if [[ -n "$license_title" ]]; then
+      if [[ -z "${license_source[$package]-}" ]]; then
+        printf 'ERROR: copyleft dependency %s must link to its source in LICENSE.md\n' "$package" >&2
+        return 1
+      fi
+      if ! grep -Fq -- "$license_title" "$PROJECT_DIR/LICENSE.md" || ! grep -Fq -- "$license_version" "$PROJECT_DIR/LICENSE.md"; then
+        printf 'ERROR: LICENSE.md is missing the full %s text required by %s\n' "$license_version" "$package" >&2
+        return 1
+      fi
+    fi
   done <"$report"
 
   printf 'All shipped packages have matching LICENSE.md attribution rows\n'

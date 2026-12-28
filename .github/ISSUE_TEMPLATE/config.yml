@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Documentation and operator guidance
+    url: https://github.com/apimgr/casman/tree/main/docs
+    about: Check the installation, configuration, API, and operations guides first.
+  - name: Report a source-code vulnerability privately
+    url: https://github.com/apimgr/casman/security/advisories/new
+    about: Do not disclose unpatched source-code vulnerabilities in public issues.

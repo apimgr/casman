@@ -9,8 +9,10 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -1015,9 +1017,13 @@ func TestNormalizeListenerPorts(t *testing.T) {
 		wantACME   string
 	}{
 		{name: "dual", port: "80,443", wantHTTP: "80", wantHTTPS: "443", wantSSL: true},
+		{name: "colon dual", port: "80:443", wantHTTP: "80", wantHTTPS: "443", wantSSL: true},
+		{name: "HTTPS only zero", port: "0:8443", challenge: string(ssl.HTTP01), wantHTTPS: "8443", wantSSL: true, wantACME: string(ssl.TLSALPN01)},
+		{name: "HTTPS only falsey word", port: "none:8443", challenge: string(ssl.HTTP01), wantHTTPS: "8443", wantSSL: true, wantACME: string(ssl.TLSALPN01)},
 		{name: "single TLS override", port: "8443", sslEnabled: true, wantHTTPS: "8443", wantSSL: true},
+		{name: "single TLS override replaces HTTP challenge", port: "8443", sslEnabled: true, challenge: string(ssl.HTTP01), source: "server.yml", wantHTTPS: "8443", wantSSL: true, wantACME: string(ssl.TLSALPN01)},
 		{name: "single 443 enables TLS-ALPN", port: "443", wantHTTPS: "443", wantSSL: true, wantACME: string(ssl.TLSALPN01)},
-		{name: "explicit challenge kept", port: "443", challenge: string(ssl.HTTP01), source: "server.yml", wantHTTPS: "443", wantSSL: true, wantACME: string(ssl.HTTP01)},
+		{name: "HTTPS-only replaces explicit HTTP challenge", port: "443", challenge: string(ssl.HTTP01), source: "server.yml", wantHTTPS: "443", wantSSL: true, wantACME: string(ssl.TLSALPN01)},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
@@ -1036,6 +1042,129 @@ func TestNormalizeListenerPorts(t *testing.T) {
 				t.Fatalf("challenge = %q, want %q", cfg.Server.SSL.LetsEncrypt.Challenge, test.wantACME)
 			}
 		})
+	}
+}
+
+func TestLoopbackHostForBind(t *testing.T) {
+	for _, test := range []struct {
+		address string
+		want    string
+	}{
+		{address: "192.0.2.10", want: "127.0.0.1"},
+		{address: "2001:db8::10", want: "::1"},
+		{address: "0.0.0.0"},
+		{address: "[::]"},
+		{address: "127.0.0.1"},
+		{address: "::1"},
+	} {
+		if got := loopbackHostForBind(test.address); got != test.want {
+			t.Errorf("loopbackHostForBind(%q) = %q, want %q", test.address, got, test.want)
+		}
+	}
+}
+
+func TestInternalHealthPort(t *testing.T) {
+	for _, test := range []struct {
+		port string
+		want string
+	}{
+		{port: "8090", want: "8090"},
+		{port: "80,443", want: "80"},
+		{port: "none:8443", want: "8443"},
+		{port: "invalid"},
+	} {
+		if got := internalHealthPort(test.port); got != test.want {
+			t.Errorf("internalHealthPort(%q) = %q, want %q", test.port, got, test.want)
+		}
+	}
+}
+
+func TestHealthcheckSelfAcceptsHealthyAndMaintenanceResponses(t *testing.T) {
+	for _, status := range []int{http.StatusOK, http.StatusServiceUnavailable} {
+		listener, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		port := strconv.Itoa(listener.Addr().(*net.TCPAddr).Port)
+		server := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Method != http.MethodGet || r.URL.Path != "/man/api/v1/server/healthz" {
+				http.NotFound(w, r)
+				return
+			}
+			w.WriteHeader(status)
+		})}
+		go func() { _ = server.Serve(listener) }()
+		app := &Server{cfg: &config.Config{Server: config.ServerConfig{Port: port, BaseURL: "/man", APIVersion: "v1", Address: "127.0.0.1"}}}
+		if err := app.healthcheckSelf(context.Background()); err != nil {
+			t.Errorf("healthcheckSelf() for status %d: %v", status, err)
+		}
+		_ = server.Close()
+	}
+}
+
+func TestHealthcheckSelfRejectsUnexpectedResponse(t *testing.T) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	port := strconv.Itoa(listener.Addr().(*net.TCPAddr).Port)
+	server := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusNotFound)
+	})}
+	go func() { _ = server.Serve(listener) }()
+	defer func() { _ = server.Close() }()
+	app := &Server{cfg: &config.Config{Server: config.ServerConfig{Port: port, APIVersion: "v1", Address: "127.0.0.1"}}}
+	if err := app.healthcheckSelf(context.Background()); err == nil {
+		t.Fatal("healthcheckSelf() accepted an unexpected status")
+	}
+}
+
+func TestHealthcheckSelfUsesHTTPSListenerWhenEnabled(t *testing.T) {
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/v1/server/healthz" {
+			http.NotFound(w, r)
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer server.Close()
+	parsed, err := url.Parse(server.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, port, err := net.SplitHostPort(parsed.Host)
+	if err != nil {
+		t.Fatal(err)
+	}
+	app := &Server{cfg: &config.Config{Server: config.ServerConfig{
+		Port: port, HTTPSPort: port, APIVersion: "v1", Address: "127.0.0.1",
+		SSL: config.SSLConfig{Enabled: true},
+	}}}
+	if err := app.healthcheckSelf(context.Background()); err != nil {
+		t.Fatalf("healthcheckSelf() over HTTPS: %v", err)
+	}
+}
+
+func TestInternalRoutesOnly(t *testing.T) {
+	called := ""
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		called = r.URL.Path
+		w.WriteHeader(http.StatusNoContent)
+	})
+	internal := internalRoutesOnly(handler, "/man", "v1")
+	for _, path := range []string{"/man/server/healthz", "/man/api/v1/server/healthz", "/man/server/tor/status"} {
+		called = ""
+		response := httptest.NewRecorder()
+		internal.ServeHTTP(response, httptest.NewRequest(http.MethodGet, path, nil))
+		if response.Code != http.StatusNoContent || called != path {
+			t.Errorf("internal request %q returned %d and reached %q", path, response.Code, called)
+		}
+	}
+	called = ""
+	response := httptest.NewRecorder()
+	internal.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/man/server/about", nil))
+	if response.Code != http.StatusNotFound || called != "" {
+		t.Fatalf("non-internal path returned %d and reached %q", response.Code, called)
 	}
 }
 

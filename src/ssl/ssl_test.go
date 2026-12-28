@@ -329,14 +329,14 @@ func TestServeBothTimeoutReloadKeepsListenersAvailable(t *testing.T) {
 	deadline := time.Now().Add(5 * time.Second)
 	for {
 		response, err = client.Get("http://" + httpAddr + "/reload-check")
-		if err != nil && response != nil && response.StatusCode == http.StatusMovedPermanently {
+		if err == nil && response != nil && response.StatusCode == http.StatusNoContent {
 			break
 		}
 		if response != nil && response.Body != nil {
 			_ = response.Body.Close()
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("HTTP redirect after timeout update = response %v, error %v", response, err)
+			t.Fatalf("loopback HTTP request after timeout update = response %v, error %v", response, err)
 		}
 		time.Sleep(10 * time.Millisecond)
 	}

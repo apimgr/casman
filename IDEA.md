@@ -85,7 +85,13 @@ All catalog reads are public and return JSON on `/api/` routes. The browser pref
 | GET | `/api/v1/apropos?q={term}` | Public | Search page descriptions. | `apropos` |
 | GET | `/api/v1/tldr/{name}` | Public | Short page summary and examples. | `tldrName` |
 | GET | `/api/v1/export/formats` | Public | Supported page export formats. | `exportFormats` |
-| GET | `/api/v1/server/preferences/bookmarks` | Public | Describe browser-local bookmark storage and its native import/export controls; normal-use saved records remain in the browser. | `serverPreferencesBookmarks` |
+| GET | `/export/section/{section}` | Public | Download all pages in a section; the section path value ends in the requested format suffix (`.pdf`, `.epub`, `.mobi`, or `.html`), and the response is an attachment. | N/A — binary document downloads are not representable in GraphQL. |
+| HEAD | `/export/section/{section}` | Public | Return the headers for a section download; the section path value ends in the requested format suffix. | N/A — binary document downloads are not representable in GraphQL. |
+| GET | `/export/platform/{platform}` | Public | Download all pages for a platform; the platform path value ends in the requested format suffix (`.pdf`, `.epub`, `.mobi`, or `.html`), and the response is an attachment. | N/A — binary document downloads are not representable in GraphQL. |
+| HEAD | `/export/platform/{platform}` | Public | Return the headers for a platform download; the platform path value ends in the requested format suffix. | N/A — binary document downloads are not representable in GraphQL. |
+| GET | `/api/v1/server/preferences/bookmarks` | Public | Describe browser-local bookmark storage and its import/manage API paths; saved records remain in the browser. | `serverPreferencesBookmarks` |
+| POST | `/api/v1/server/preferences/bookmarks/import` | Public | Validate and normalize a submitted bookmark document as a browser-owned working copy without storing it. | `postServerPreferencesBookmarksImport` |
+| POST | `/api/v1/server/preferences/bookmarks/manage` | Public | Apply add, remove, clear, upload, or export to a submitted browser-owned working copy without storing it. | `postServerPreferencesBookmarksManage` |
 ### Page routes
 
 The public catalog pages and browser-owned bookmark actions are the
@@ -107,8 +113,8 @@ forms are inventoried in AI.md.
 | `/whatis/{name}` | GET | What is | Public | Show a one-line manual page description. | N/A | N/A |
 | `/apropos` | GET | Apropos | Public | Search manual page descriptions. | N/A | N/A |
 | `/server/preferences/bookmarks` | GET | Bookmarks | Public | Explain browser-local bookmarks and import/export controls. | N/A | N/A |
-| `/server/preferences/bookmarks/import` | POST | Import bookmark document | Public | Validate and return the submitted browser-owned working-copy document as a normalized download without storing it. | `csrf_token`, `file` | N/A |
-| `/server/preferences/bookmarks/manage` | POST | Manage bookmark working copy | Public | Apply an action to only the submitted browser-owned working copy. | `csrf_token`, `action`, `bookmarks`, optional `file`, `key`, `name`, `section`, `platform` | N/A |
+| `/server/preferences/bookmarks/import` | POST | Import bookmark document | Public | Validate and return the submitted browser-owned working-copy document as a normalized download without storing it. | `csrf_token`, `file` | `/api/v1/server/preferences/bookmarks/import` |
+| `/server/preferences/bookmarks/manage` | POST | Manage bookmark working copy | Public | Apply an action to only the submitted browser-owned working copy. | `csrf_token`, `action`, `bookmarks`, optional `file`, `key`, `name`, `section`, `platform` | `/api/v1/server/preferences/bookmarks/manage` |
 
 ### Well-known routes
 

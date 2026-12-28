@@ -706,7 +706,7 @@ func ContentNegotiationMiddlewareWithRegistry(registry *swagger.RouteRegistry) f
 			}
 			ctx := context.WithValue(r.Context(), responseFormatKey, format)
 			r = r.WithContext(ctx)
-			if !isAPI && !isMCP && !isBrowserReport && format == FormatJSON && (r.Method == http.MethodGet || r.Method == http.MethodHead) {
+			if !isAPI && !isMCP && !isBrowserReport && format == FormatJSON {
 				if r.URL.Path == "/server/preferences/tokens" {
 					writeFrontendJSONNotAcceptable(w, r, r.Method)
 					return
@@ -718,6 +718,10 @@ func ContentNegotiationMiddlewareWithRegistry(registry *swagger.RouteRegistry) f
 					request := r.Clone(r.Context())
 					request.URL = &requestURL
 					next.ServeHTTP(w, request)
+					return
+				}
+				if r.Method != http.MethodGet && r.Method != http.MethodHead {
+					writeFrontendJSONNotAcceptable(w, r, r.Method)
 					return
 				}
 				buffer := &frontendJSONResponseWriter{underlying: w, request: r}
