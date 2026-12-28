@@ -3249,6 +3249,8 @@ Getting code correct on the first try is much harder than iterating with feedbac
 
 ## Definition of Done
 
+A project built from this template is incomplete until every applicable requirement in this AI.md is implemented, every specified test and validation gate passes, and every applicable final checklist item is complete. A failed test or gate blocks commit. Never delete, skip, weaken, or bypass a test or gate just to make it pass; fix the implementation or a demonstrated defect in the test/spec while preserving the intended coverage. Commit only after all required checks and checklist items pass.
+
 **A unit of work is done only when it is committed and pushed. Edited files are not done, and neither is a clean diff left in the working tree.**
 
 | Step | Requirement |
@@ -7964,6 +7966,17 @@ db:
 | `scheduler_tasks` / `srv_scheduler_tasks` | Scheduled task definitions |
 | `scheduler_history` / `srv_scheduler_history` | Task execution history |
 | `backups` / `srv_backups` | Backup metadata |
+| `captcha_challenges` / `srv_captcha_challenges` | Single-use anti-abuse challenge hashes and expiries |
+| `security_pgp_key_metadata` / `srv_security_pgp_key_metadata` | Project PGP key lifecycle metadata |
+| `security_thanks` / `srv_security_thanks` | Public acknowledgements for disclosed reports |
+| `security_reports` / `srv_security_reports` | Encrypted disclosure reports and triage state |
+| `health_request_buckets` / `srv_health_request_buckets` | Persisted per-hour request counts used by the health window |
+| `health_request_totals` / `srv_health_request_totals` | Persisted lifetime HTTP request count |
+| `api_tokens` / `srv_api_tokens` | Owner primary and linked API tokens |
+| `owners` / `srv_owners` | Anonymous resource owners |
+| `update_check_state` / `srv_update_check_state` | Last successful release-channel check |
+| `learned_origins` / `srv_learned_origins` | Trusted-proxy origins used by CORS and CSP |
+| `app_secrets` / `srv_app_secrets` | Generated secrets and their rotation rows |
 | `server_state` / `srv_server_state` | Persistent non-secret server state, including bounded owner-cookie name migration deadlines |
 
 ## Boolean Handling
@@ -8265,7 +8278,7 @@ func (req *CreateResourceRequest) Parse() (*Resource, error) {
 | **Old layout (`yaml.d/`)** | Earlier versions used `{config_dir}/yaml.d/`. At start, when `server.d/` does not exist and `yaml.d/` does, the directory is renamed to `server.d/` once (one rename; the files and their contents are unchanged, and the area files an earlier version wrote, such as `branding.yml`, keep working as ordinary drop-ins). When both exist, `server.d/` is used and `yaml.d/` is ignored with ONE warning per start. A read-only configuration directory keeps `yaml.d/` and reads it as `server.d/`, with ONE warning per start |
 | **Reload** | The file watcher watches `server.yml`, `server.d/`, `secrets.yml` and `{data_dir}/assets/`. A change, add or remove re-merges everything under the rules above |
 | **Permissions** | `server.yml`, `secrets.yml` and every drop-in are ALWAYS `0600`, and `server.d/` is `0700` (PART 8 → "Directory Validation Rules": private paths); a wrong mode is fixed at every start, before the first read ("Private path enforcement"). When the mode cannot be changed at all (a read-only mount such as a ConfigMap, or a file the process does not own), a file that group and others cannot access (already `0600`) is used as it is with ONE warning per start naming the path; a file that group or others can read or write and that cannot be fixed (for example a read-only `0644` mount) is not private and stops startup with the error and exit `78` of "Private path enforcement", for `server.yml`, `secrets.yml` and every drop-in alike. A deployment mounts such a file with mode `0600`. At hot reload the same check applies, but the running server never exits for it: the file is rejected as a whole like an unparseable edit (`config.reload_rejected`) and the last good configuration stays |
-| **Early read** | The pre-bind peek opens `server.yml` only after the mode check of startup step 7 (`enforcePrivate`, "Private path enforcement") and reads only `data.dir`, `log.dir`, `cache.dir` and `backup.dir` (the file layer of the directory precedence, needed at startup step 7 before the staged-update check of step 7b), `update.branch` (read only for the version-format check of step 7b: an absent or invalid value means `stable`), `server.port`, `server.address`, `server.daemonize` and `server.pid` plus each raw-protocol listener's `{proto}.enabled`, `{proto}.address` and `{proto}.port`; `ssl.enabled` is read only during the full config load. `log.audit.group` and `log.audit.file` (solely for audit-log permissions, PART 8 startup step 8d2) and the path `ssl.letsencrypt.dns_credentials.DNSUPDATE_TSIG_FILE` (solely for the DNS key file import, step 8d4) are the only separate pre-drop reads, in system mode only; none affects binding or authorizes reading any other setting. User mode loads them with the rest of configuration, ignores a nonempty group with one warning and does not change user-mode permissions. The peek uses the merged `server.yml`/`server.d/` view under the rules above, and changing a bind setting still requires restart (PART 12) |
+| **Early read** | The pre-bind peek opens `server.yml` only after the mode check of startup step 7 (`enforcePrivate`, "Private path enforcement") and reads only `data.dir`, `log.dir`, `cache.dir` and `backup.dir` (the file layer of the directory precedence, needed at startup step 7 before the staged-update check of step 7b), `update.branch` (read only for the version-format check of step 7b: an absent or invalid value means `stable`), `server.port`, `server.address`, `server.daemonize` and `server.pid` plus each raw-protocol listener's `{proto}.enabled`, `{proto}.address` and `{proto}.port`; `ssl.enabled` is read only during the full config load. `log.audit.group` (solely for audit-log permissions, PART 8 startup step 8d2) and `log.audit.file` (also checked for safe append during update recovery in startup step 7b; accepted only as the plain filename specified by step 8d2) and the path `ssl.letsencrypt.dns_credentials.DNSUPDATE_TSIG_FILE` (solely for the DNS key file import, step 8d4) are the only separate pre-drop reads, in system mode only; none affects binding or authorizes reading any other setting. User mode loads them with the rest of configuration, ignores a nonempty group with one warning and does not change user-mode permissions. The peek uses the merged `server.yml`/`server.d/` view under the rules above, and changing a bind setting still requires restart (PART 12) |
 | **Backup** | `server.yml`, `server.d/` and `secrets.yml` are included in backups whenever they exist (PART 21 → "Backup Contents") |
 | **Visibility** | The startup log lists each loaded drop-in in order (info level) and names the file that won for every overridden key (debug level). `--maintenance config show` prints the merged configuration with the layer that supplied each key; secret values are always masked |
 
@@ -11971,7 +11984,7 @@ PHASE 5: Server startup (actual server start)
    ├─ Container vs local (/.dockerenv exists? container env var?)
    └─ Detect service manager (systemd, launchd, runit, etc.)
 
-7. Resolve ALL paths ONCE and cache them (CLI flags → env vars → the `data.dir`, `log.dir`, `cache.dir` and `backup.dir` keys of the merged `server.yml`/`server.d/` view, read by the early peek, which opens the file only after `enforcePrivate` has run on `{config_dir}/server.yml`, `{config_dir}/server.d/` and every drop-in in it (`{config_dir}` comes from the flags, the environment and the context defaults, never from the file; a wrong mode is fixed, and a path that is neither private nor fixable stops the start with exit `78`, "Private path enforcement"), and nothing else of the file → context-based defaults):
+7. Resolve ALL paths ONCE and cache them (CLI flags → env vars → the `data.dir`, `log.dir`, `cache.dir` and `backup.dir` keys of the merged `server.yml`/`server.d/` view, read by the early peek, which opens the file only after `enforcePrivate` has run on `{config_dir}/server.yml`, `{config_dir}/server.d/` and every drop-in in it (`{config_dir}` comes from the flags, the environment and the context defaults, never from the file; a wrong mode is fixed, and a path that is neither private nor fixable stops the start with exit `78`, "Private path enforcement"), and, solely for update recovery in step 7b, the `log.audit.file` key using step 8d2's plain-filename validation (missing or invalid means `audit.log`) → context-based defaults):
    ├─ Mode (system vs user) = EUID at start; locked for process lifetime
    ├─ {config_dir}  (/etc/... or ~/.config/...)
    ├─ {data_dir}    (/var/lib/... or ~/.local/share/...)
@@ -11981,6 +11994,9 @@ PHASE 5: Server startup (actual server start)
    └─ Never resolve ~/$HOME again after step 8h — the service account's HOME is {data_dir}
 
 7b. IF ROOT (Unix; on Windows the service is never elevated, so its step 7b only consumes the attempt marker and the elevated `--update yes` process performs recovery, "Windows recovery"; a per-user install runs this step as its own UID, "Per-user installs"): unless this start carries the matching update attempt (the environment marker, or the `.attempt` file it consumes, "Rollback After an Unhealthy Update"), first finalize or roll back `{current_binary}.update-pending.json`; then, if `{data_dir}/update/` holds a staged update, verify and apply it NOW before any other root-phase work (the mode check of the configuration files in step 7 is the only earlier action: it opens no file and runs first, so the `update.branch` read of this step never reads an unsafe file), then re-execute the new binary (see "Update Privileges" and "Rollback After an Unhealthy Update")
+
+**Audit prerequisite for update recovery:** before finalizing or rolling back an update, verify that the configured audit file already exists and can be safely opened for append without following symlinks. If it is missing or cannot be opened safely, fail startup before changing the pending record, staged files or binaries; preserve all recovery inputs and do not create or reset an audit chain before step 8d2–8d3 establishes its ownership and mode. The operator repairs or restores the audit file and retries startup.
+
 
 8. IF RUNNING AS ROOT - the root phase, on EVERY start, in this order (the "Start Checklist"). Every step is idempotent and checks and repairs the real state each time, so nothing a previous start, an update, a restore or an operator left behind stays stale; dropping privileges (8h) is always the LAST root step, so no later step can hit a permission or bind problem:
    a. Check/create system user and group (every start):
@@ -12669,7 +12685,7 @@ Use --service --install for Windows Service (it also enables and starts it)
 |-------|---------|-------------------|
 | In-flight requests | 30s | Force close connections |
 | Child processes | 10s | SIGKILL children |
-| Database flush | 5s | Log warning, continue |
+| Database flush, including the counter flush and SQLite WAL checkpoint | 5s | Use the shutdown-specific `WriteWithTimeout` timeout for the whole phase, overriding the ordinary write deadline; on expiry log a warning, continue closing connections, and exit |
 | Log flush | 2s | Skip, exit anyway |
 
 **Implementation (Platform-Dependent with Build Tags):**
@@ -13025,7 +13041,7 @@ CREATE TABLE IF NOT EXISTS app_secrets (
 );
 ```
 
-`name` is the secret name used in PART 11 (`installation_secret`, `cookie_signing_key`, `csrf_token_secret`, and the `{name}_previous` and `{name}_previous_until` rotation rows); `value` is base64 text (or a UTC ISO 8601 timestamp for `*_until` and `*_at` rows); In the primary database `value` is stored as written here, not encrypted, except where a row's own rule wraps it (`encryption_key_previous`, `pgp_priv_enc`); only the local mirror wraps every value. A read base64-decodes it, unwrapping first where its rule says so. `updated_at` is UTC ISO 8601. Every timestamp of this table is written by the application as RFC 3339 UTC with a `Z` suffix and read by the one shared timestamp parser of "Scheduled rotation of `cookie_signing_key`", never by a SQL default or a driver-specific time type. **Startup initialization:** after the schema step, in ONE transaction, every generated secret whose row is missing is created from `crypto/rand` and inserted with `INSERT ... ON CONFLICT DO NOTHING`, so an existing row is never replaced and two processes starting together end with the same values. The values are never logged, never returned by an API, and are restored with the database from a backup.
+`name` is the secret name used in PART 11 (`installation_secret`, `cookie_signing_key`, `csrf_token_secret`, and the `{name}_previous` and `{name}_previous_until` rotation rows); `value` is base64 text (or a UTC ISO 8601 timestamp for `*_until` and `*_at` rows); In the primary database `value` is stored as written here, not encrypted, except where a row's own rule wraps it (`encryption_key_previous`, `pgp_priv_enc`); only the local mirror wraps every value. A read base64-decodes it, unwrapping first where its rule says so. `updated_at` is an explicitly schema-declared UTC ISO 8601 text timestamp, written by the application as RFC 3339 UTC with a `Z` suffix and read by the one shared timestamp parser of "Scheduled rotation of `cookie_signing_key`", never by a SQL default or a driver-specific time type. **Startup initialization:** after the schema step, in ONE transaction, every generated secret whose row is missing is created from `crypto/rand` and inserted with `INSERT ... ON CONFLICT DO NOTHING`, so an existing row is never replaced and two processes starting together end with the same values. The values are never logged, never returned by an API, and are restored with the database from a backup.
 
 **A missing `server.db` is recreated EMPTY at startup (schema, defaults and newly generated secrets only).** Nothing beyond the schema is reconstructible from the configuration files: owner tokens, audit, security and resource state, and the generated secrets live only in the database and come back only by restoring a backup. Configuration never lives in the database, so the files stay the sole source of truth.
 
@@ -13122,9 +13138,9 @@ See **PART 10: DATABASE** for full database configuration.
 **MSSQL equivalents:** timestamps `DATEDIFF_BIG(SECOND, '1970-01-01', SYSUTCDATETIME())`, auto-increment `IDENTITY(1,1)`, upsert `MERGE … WHEN MATCHED THEN UPDATE WHEN NOT MATCHED THEN INSERT`, boolean `BIT`.
 
 
-**Year 2038 regression coverage.** Every timestamp or Unix-time database value uses a signed 64-bit integer, and no column, variable, API value, or wire field narrows epoch seconds to 32 bits. The ordinary unit-test suite checks conversion, parsing, and serialization at Unix seconds `2147483647` (`2038-01-19T03:14:07Z`), `2147483648` (one second later), `2208988800` (`2040-01-01T00:00:00Z`), and `253402300799` (`9999-12-31T23:59:59Z`). These cases run with the normal unit-test gate and need no database.
+**Year 2038 regression coverage.** Numeric Unix-seconds values use signed 64-bit representations; SQL date/time columns use the driver-specific type in the schema mapping. A schema may explicitly declare an RFC 3339 UTC text timestamp, written with a `Z` suffix and parsed by the shared timestamp parser; no timestamp column, variable, API value or wire field narrows epoch seconds to 32 bits. The ordinary unit-test suite checks conversion, parsing and serialization at Unix seconds `2147483647` (`2038-01-19T03:14:07Z`), `2147483648` (one second later), `2208988800` (`2040-01-01T00:00:00Z`) and `253402300799` (`9999-12-31T23:59:59Z`), including round-trips through every schema-declared text timestamp. These cases run with the normal unit-test gate and need no database.
 
-The separate `./tests/database_compatibility.sh` suite is a manual test target and runs at least quarterly through each provider's scheduled CI trigger where supported. It also runs when a database driver, schema, or date/time mapping changes; it is never part of `make test` or ordinary push/pull-request gates. It exercises every SQL driver supported by this template: bind and read back the signed 64-bit epoch values `2147483647`, `2147483648`, `2208988800`, and `253402300799`, and round-trip the matching UTC date/time values `2038-01-19T03:14:07Z`, `2038-01-19T03:14:08Z`, `2040-01-01T00:00:00Z`, and `9999-12-31T23:59:59Z` using each driver's mapped types. It asserts that schema types match the mapping table and fails on truncation, overflow, mapping mismatch, or changed values. MySQL and MariaDB must use `DATETIME`, never `TIMESTAMP`, so range behavior does not depend on server version or platform. The test binds values directly and does not depend on database-side Unix-time conversion functions. See [MySQL date and time types](https://dev.mysql.com/doc/refman/8.4/en/datetime.html) and [MariaDB `TIMESTAMP`](https://mariadb.com/docs/server/reference/data-types/date-and-time-data-types/timestamp).
+The separate `./tests/database_compatibility.sh` suite is a manual test target and runs at least quarterly through each provider's scheduled CI trigger where supported. It also runs when a database driver, schema, or date/time mapping changes; it is never part of `make test` or ordinary push/pull-request gates. It exercises every SQL driver supported by this template: bind and read back the signed 64-bit epoch values `2147483647`, `2147483648`, `2208988800`, and `253402300799`, and round-trip the matching UTC date/time values `2038-01-19T03:14:07Z`, `2038-01-19T03:14:08Z`, `2040-01-01T00:00:00Z`, and `9999-12-31T23:59:59Z` using each driver's mapped types. For each schema-declared text timestamp, assert the column remains textual and round-trip the same RFC 3339 UTC values through the application parser. It asserts that schema types match the mapping table and fails on truncation, overflow, mapping mismatch, or changed values. MySQL and MariaDB must use `DATETIME`, never `TIMESTAMP`, so range behavior does not depend on server version or platform. The test binds values directly and does not depend on database-side Unix-time conversion functions. See [MySQL date and time types](https://dev.mysql.com/doc/refman/8.4/en/datetime.html) and [MariaDB `TIMESTAMP`](https://mariadb.com/docs/server/reference/data-types/date-and-time-data-types/timestamp).
 
 **Automatic Detection:**
 
@@ -14867,7 +14883,7 @@ In doubt, do not delete: report the wrong type. The reverse never applies: a dir
 | **Permissions (user)** | Directories: `0700`, Files: `0600`, PID: `0600` |
 | **Backup archives** | Created `0600`, owned by the service identity `{internal_name}:{internal_name}`. A root-run `--maintenance backup` (and any other root write into `{backup_dir}`) chowns every file and directory it creates to the service identity, so the service can later read, verify and prune them. A retention sweep that cannot delete a file logs a WARN with the path and mode, continues, and never fails the backup |
 | **Private paths (root AND user mode)** | Directories `0700` and files `0600`, whoever runs the server, on: `{config_dir}/server.yml`, `{config_dir}/secrets.yml`, `{config_dir}/server.d/` and its drop-ins, `{data_dir}/assets/`, `{config_dir}/ssl/`, `{config_dir}/tor/`, `{config_dir}/i2p/`, `{data_dir}/security/` and `{data_dir}/tor/` INCLUDING `tor/site/`, each with EVERYTHING below it. `secrets.yml` holds `server.token`, the encryption key and every other credential, and an operator may hand-write a secret into `server.yml` or a drop-in until the next start moves it, so those files are private too. Files and directories are CREATED with these modes (never created `0644`/`0755` and fixed later) |
-| **Private path enforcement** | `enforcePrivate` runs on every private path at every start, BEFORE the first read of `server.yml` and BEFORE any child process (tor, i2pd) is spawned. A wrong mode is FIXED, never reported as a config load failure; only a path that is neither private nor fixable stops the start, with an error naming the path and its mode (never any content). The unit test builds the tree at `0755`/`0644` and asserts every private path ends `0700`/`0600`, `tor/site` and `server.yml` included |
+| **Private path enforcement** | `enforcePrivate` runs at every start in two phases. Before the early read of `server.yml`, it enforces every private path whose complete location is resolvable without reading that file, including configuration files and drop-ins and any setup-token file defined by the template; `{config_dir}` is resolved from flags, environment and context defaults. After that protected read resolves file-configured paths, it enforces all remaining private paths before starting service-managed child processes. A wrong mode is FIXED, never reported as a config load failure; only a path that is neither private nor fixable stops the start, with an error naming the path and its mode (never any content). The unit test verifies each private path reaches `0700`/`0600` at the phase when its location becomes known.
 | **Windows private ACL (system mode)** | Under `%ProgramData%` the inherited ACL lets `BUILTIN\Users` read, so every private path gets a PROTECTED ACL (inheritance removed) granting Full Control only to `NT SERVICE\{internal_name}` (the service identity), `NT AUTHORITY\SYSTEM` and `BUILTIN\Administrators`, applied to the directory with inheritance to its children (`icacls "{path}" /inheritance:r /grant:r "NT SERVICE\{internal_name}:(OI)(CI)F" "NT AUTHORITY\SYSTEM:(OI)(CI)F" "BUILTIN\Administrators:(OI)(CI)F"`, or the equivalent `SetNamedSecurityInfo` call). User mode keeps the ACL inherited from `%APPDATA%` and `%LOCALAPPDATA%`, which already is user-only. `enforcePrivate` applies it at every start like the Unix modes |
 | **PID directory (root)** | `/var/run/{internal_org}/{internal_name}/`, one directory per service, `0755`, owned by `{internal_name}:{internal_name}`, created in the root phase (PART 8 startup step 8b) or by the init script before the start. Never a directory shared between services of one org: a service account can then remove only its own PID file on shutdown and can never touch another service's |
 | **Validate writable** | Not being able to read and write an app directory is a major bug: fail fast. The one exception is `{backup_dir}`, which may be remote: the server starts and backups go to `{data_dir}/backup/` until it is back ("Backup Directory Fallback", PART 21) |
@@ -15847,7 +15863,7 @@ SQLite allows ONE writer at a time. Without the rules below, concurrent requests
 | Busy wait | `busy_timeout=10000` (10 s) on EVERY connection, set through the DSN so the pool applies it to each new connection |
 | Two handles | `writeDB`: `SetMaxOpenConns(1)`, `SetMaxIdleConns(1)`, no connection lifetime, `_txlock=immediate` (every transaction starts with `BEGIN IMMEDIATE`, so the write lock is taken up front and a busy wait is honored). `readDB`: `SetMaxOpenConns(pool.max_open)`, `query_only(1)`. Only the store layer sees the handles; it exposes `Write(ctx, fn)` and `Read(ctx)`, so a handler cannot pick the wrong one |
 | Writes only through `Write` | Every INSERT, UPDATE, DELETE, DDL and every transaction that may write goes through `Write`. A read-then-write flow runs entirely inside ONE `Write` transaction; it never reads on `readDB` and then writes |
-| Short transactions | A write transaction holds no network call, email send, file I/O, sleep or user callback. Target under 100 ms; `Write` has a 10 s context deadline. The two operations the specification requires to be ONE atomic transaction, owner privacy deletion and PGP key rotation re-encryption (PART 11), are explicit exceptions to this target and to the batch limit below: each runs as one transaction under a dedicated 5-minute deadline, bounded by the owner's own rows or the stored reports, and keeps its crash-recovery marker inside the same transaction |
+| Short transactions | A write transaction holds no network call, email send, file I/O, sleep or user callback. Target under 100 ms; `Write` defaults to a 10 s context deadline; only schema migrations and the other explicitly documented 5-minute atomic operations call `WriteWithTimeout(ctx, 5*time.Minute, fn)`, which uses the same writer and retry path. The two operations the specification requires to be ONE atomic transaction, owner privacy deletion and PGP key rotation re-encryption (PART 11), are explicit exceptions to this target and to the batch limit below: each runs as one transaction under a dedicated 5-minute deadline, bounded by the owner's own rows or the stored reports, and keeps its crash-recovery marker inside the same transaction |
 | Rows are closed first | Rows from a query are fully read and closed before a write in the same flow: collect the ids, close, then write. A cursor held open across a write is a defect |
 | Batches | Cleanup, retention, audit purge and import work in batches of at most 500 rows per transaction, with a short yield between batches (the scheduler tasks of PART 19). `VACUUM` runs only from a maintenance task on the write handle, never inside a transaction and never during a request |
 | Hot counters | With the default SQLite `server.db` backend, rate-limit counters and request metrics are updated in memory and flushed in one transaction every 30 s and on shutdown; this bounds write load but may lose at most the unflushed interval on abrupt process loss. With configured Valkey/Redis, rate-limit counters use atomic per-request updates in that shared backend so concurrent workers enforce one window. On cache outage they fall back to process memory seeded from the latest SQLite flush and keep enforcing limits locally; that fallback is temporary and can lose only its unflushed interval on abrupt loss. Token/session `last_used` is coalesced to at most one database write per minute. |
@@ -15886,7 +15902,13 @@ func OpenSQLite(path string, readers int) (*Store, error) {
 
 // Write runs fn in one write transaction and retries busy errors with backoff and jitter.
 func (s *Store) Write(ctx context.Context, fn func(*sql.Tx) error) error {
-    ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+    return s.WriteWithTimeout(ctx, 10*time.Second, fn)
+}
+
+// WriteWithTimeout uses the same serialized writer and busy retry path with an explicit deadline.
+// Only schema migrations and the other documented long atomic operations use the five-minute value.
+func (s *Store) WriteWithTimeout(ctx context.Context, timeout time.Duration, fn func(*sql.Tx) error) error {
+    ctx, cancel := context.WithTimeout(ctx, timeout)
     defer cancel()
     var err error
     for attempt := 0; attempt < 5; attempt++ {
@@ -15936,9 +15958,9 @@ func isBusy(err error) bool {
 | Simple SELECT | 5 seconds | Fast reads |
 | Complex SELECT (JOIN) | 15 seconds | More processing |
 | INSERT/UPDATE/DELETE | 10 seconds | Write operations |
-| Transactions (multi-statement) | 30 seconds | Bounds the whole `BeginTx`...`Commit`/`Rollback` span, not per-statement. On SQLite the `Write` helper's 10-second deadline bounds the whole write transaction instead ("SQLite Concurrency Contract"), so the 30 seconds apply to remote drivers only |
+| Transactions (multi-statement) | 30 seconds | Bounds the whole `BeginTx`...`Commit`/`Rollback` span, not per-statement. On SQLite, ordinary writes use the 10-second default; schema migrations and other explicitly documented long atomic operations use `WriteWithTimeout` with a 5-minute deadline. The 30-second value applies to other remote-driver transactions |
 | Bulk operations | 60 seconds | Large data sets |
-| Migrations | 5 minutes | Schema changes |
+| Migrations | 5 minutes | Schema changes; on SQLite, call `WriteWithTimeout` with the 5-minute duration, overriding the ordinary 10-second write default while keeping the same serialized writer, retry, and transaction behavior |
 | Reports | 2 minutes | Aggregations |
 
 ### Implementation
@@ -20899,7 +20921,7 @@ Same underlying health response as `/server/healthz`, but formatted using the st
 | `checks.*` | Service health (ok, degraded, error), including dataset checks (`geoip_*`, `blocklist_*`, `data_*`) |
 | `stats.requests_total` | Total requests served |
 | `stats.requests_24h` | Requests in last 24 hours |
-| `stats.active_connections` | Current active connections |
+| `stats.active_connections` | Connections sampled with the shared health snapshot |
 ### Health Status Values & HTTP Codes
 
 **Applies to every health route (`/server/healthz`, `/healthz` alias, `/api/{api_version}/server/healthz`, `/api/healthz`) and every format (HTML/JSON/text). The body renders normally in all states — only the HTTP status code changes.**
@@ -20917,11 +20939,24 @@ Same underlying health response as `/server/healthz`, but formatted using the st
 
 **`stats` is the public-safe aggregate view of the server's own activity: a fixed core, then the project's own counters.** The same set appears in every format (HTML, text, JSON), in the same order.
 
+**Request-counter persistence:** `health_request_totals` and `health_request_buckets` are core server tables in `server.db` (SQLite) or the mapped remote server database (`srv_` prefix). `health_request_totals` has one row (`id = 1`) with the lifetime count. `health_request_buckets` has one row per UTC hour (`hour_start` is the signed 64-bit Unix-second value at that hour's start) and its request count. The current hour and the preceding 23 hours form `requests_24h`. At schema initialization, ensure the `id = 1` totals row exists at zero with a driver-safe idempotent insert. Persist the lifetime count and affected hour bucket in one transaction at most every 60 seconds and at shutdown.
+
+```sql
+CREATE TABLE IF NOT EXISTS health_request_totals (
+    id            INTEGER PRIMARY KEY CHECK (id = 1),
+    requests_total BIGINT NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS health_request_buckets (
+    hour_start    BIGINT PRIMARY KEY,
+    request_count BIGINT NOT NULL DEFAULT 0
+);
+```
+
 | Key | Meaning | Rule |
 |-----|---------|------|
 | `requests_total` | HTTP requests served since the database was created | Counted by the outermost middleware for EVERY response (HTML, API, static files, errors). Health probes (`/server/healthz`, `/healthz`, `/api/**/healthz`) and the `/server/metrics` scrape are NOT counted. The value is kept in the database (written in batches, at most every 60 seconds and at shutdown) so a restart does not reset it |
-| `requests_24h` | Requests in the last 24 hours | A rolling window of 24 hourly buckets (the current partial hour counts), same counting rule |
-| `active_connections` | In-flight request count sampled while building this response | The health request itself counts, so the minimum is `1`; this field is volatile and excluded from the byte-identical snapshot guarantee |
+| `requests_24h` | Requests in the current UTC hour and the preceding 23 hourly buckets | Sum those 24 buckets under the same counting rule; the current partial hour counts |
+| `active_connections` | In-flight requests sampled once when the shared health snapshot is collected | The cached sample remains unchanged for every response in that snapshot window. It may be zero; serving a cached response does not count that health request in the sample |
 
 | Rule | Detail |
 |------|--------|
@@ -25489,7 +25524,7 @@ The `.btn-sm`, `.btn-lg`, `.btn-xl` sizes, the busy state and the print and forc
 - Theme cycling and language choice: a form POST sets the cookie and the server renders the class. JavaScript never writes the cookie or `localStorage` and never reads `matchMedia`; its only part is the optional in-place enhancement of that same POST, which also recomputes the next mode from the live class (the "Theme switch without a reload" row).
 - Loading translations: strings reach the page rendered, or as `data-*` attributes of the element that needs them.
 - Building markup with `innerHTML`, template literals or string concatenation: render on the server, or clone a `<template>` element and set `textContent`.
-- Client-side routing, polling a page that the server can render, and `localStorage` as the source of truth for anything the server already knows. A declared feature that updates live (a chat, a job log) is no exception: it receives server pushes over an EventSource and its no-JavaScript path is the page itself, reloaded by `<meta http-equiv="refresh">`; a row of IDEA.md `### JavaScript features` never makes a loop that refetches rendered content acceptable. The one timer the rule allows is the service-worker update check (`registration.update()` at load, on `visibilitychange`, on `online` and hourly, "Service Worker Registration"): it asks the browser to revalidate `/sw.js` and fetches no page data and renders nothing, so it is not a polling loop.
+- Client-side routing, polling a page that the server can render, and `localStorage` as the source of truth for anything the server already knows are prohibited. A declared feature that updates live (for example, chat or a job log) uses server pushes over EventSource or its documented WebSocket and falls back to the server-rendered page with a manual refresh action; it never uses `<meta http-equiv="refresh">`. The `/server/healthz` page is the sole timed page-refresh exception: its accessible, pausable 30-second refresh is defined by PART 15 → "Refresh contract", and without JavaScript it exposes the manual `Refresh` link. The service-worker update check is the other allowed timer; it revalidates `/sw.js` and does not fetch or render page data.
 - Form validation that HTML does (`required`, `pattern`, `min`, `max`, `type`, `:user-invalid`), accordions (`<details name>`), tabs (`:target`), tooltips and menus (`popover`, `:focus-within`), sticky and scroll effects (`position: sticky`, `scroll-snap`), counters (`counter-reset`), smooth scrolling, dark mode (`prefers-color-scheme`, `light-dark()`), parent styling from a child state (`:has()`).
 
 **Budget.** The shared features above total at most 600 lines; the whole `app.js` is at most 1,500 non-blank, non-comment lines. The lint counts them and fails above that. Each scoped file has its own budget of at most 300 non-blank, non-comment lines ("Scoped JavaScript files"). Over a budget means a feature on the "Never" list is in the file: move it, do not raise the number. The "Never in JavaScript" list applies to every JavaScript file of the project, scoped files included.
@@ -27466,7 +27501,7 @@ async function removeServiceWorkers() {
 > - **Offline copies are for public pages only** — the server adds the internal header `X-Offline-Cache: public` to a navigation response ONLY when the page is identical for every visitor: the request carries no session or owner cookie, and the body holds no signed-in state, owner token or per-visitor value. The CSRF value of the shared header theme form and the consent forms does not count against eligibility: it is only used online, a form submitted from an offline copy fails, and nothing is queued. Theme, language and consent are rendering inputs. Every eligible response MUST include `Vary: Cookie, Accept-Language` (for HTTP caches) and the internal header `X-Offline-Variant: {theme}.{lang}.{consent}`, an opaque key built only from the theme, language and consent values the page was rendered with (never a credential or an identifier); the page also carries it as `<meta name="offline-variant" content="…">`. A service worker cannot see the browser-added `Cookie` header, so the Cache API `Vary` match cannot tell the cookie variants apart and is not relied on (`ignoreVary` is not used either): the worker stores each eligible response under the synthetic cache key `/__offline/{variant}{path}{query}` (never requested over the network) and, offline, looks a navigation up under the variant key that the page's script last posted to the worker (it reads the meta tag and posts `{ type: 'OFFLINE_VARIANT', variant }` on every online load). A variant miss falls through to the synthesized offline page. `Cache-Control` stays `no-store`; the header is only a signal to the worker. The worker puts a navigation response in the cache only when it also has that header; any other navigation response is not cached, and the worker deletes an existing entry for that URL, so a page that becomes private leaves no old copy. Authenticated pages, token pages, the admin area and every page with a form of its own (the shared header theme and consent forms do not count) never carry the header, and on offline they show the synthesized offline page.
 > - **Every `respondWith()` branch ends in a guaranteed `Response`** — a terminal `.catch()` returning a real `Response` (a synthesized 503 offline page for navigations, a 504 for subresources). Never end a chain on `cached || caches.match('/offline…')`: that link can itself miss and resolve `undefined`.
 > - **Only intercept same-origin GET.** Let API calls, cross-origin requests, and non-GET methods fall through untouched — never call `respondWith()` for them.
-> - **A failure is retried once, and only real offline is called offline** — a navigation that FAILS (a refused or reset connection, which a restart causes) is fetched again ONCE with the time left of the one network budget below; a navigation that TIMES OUT has used that budget and goes straight to the fallback, so the fallback appears within the budget, never later; the synthesized page says "You are offline" only when `navigator.onLine` is `false`, and otherwise says the site did not respond; it carries `color-scheme: dark light`, a link back to the page, and a `<meta http-equiv="refresh" content="10">` so it retries by itself until the page loads.
+> - **A failure is retried once, and only real offline is called offline** — a navigation that FAILS (a refused or reset connection, which a restart causes) is fetched again ONCE with the time left of the one network budget below; a navigation that TIMES OUT has used that budget and goes straight to the fallback, so the fallback appears within the budget, never later; the synthesized page says "You are offline" only when `navigator.onLine` is `false`, and otherwise says the site did not respond; it carries `color-scheme: dark light`, a link back to the page, and a translated link to the same URL that lets the visitor retry manually; it never reloads on a timer.
 > - **The wait for the network is bounded** — a navigation `fetch` races an 8 s timer (`NAV_TIMEOUT_MS`); on timeout the worker falls back to the cached public page, then the synthesized offline page. A server that is restarting, updating or hung never leaves a tab on a blank page with a stuck load bar.
 > - **Never cache or replay a redirect or an error** — only `response.ok && !response.redirected` (and, for a page, `X-Offline-Cache: public`) is put in the cache, and a URL that redirects (the age gate, a login redirect, `/` behind a redirect) is never precached. A live redirect from the network is returned to the navigation unchanged and the browser follows it; a cached or rebuilt `redirected` response handed to a navigation is a network error (blank page), which is why none is ever cached.
 > - **A user never has to clear cache, cookies or local storage to recover.** Every state the worker or the page can reach after an update must self-heal: bounded waits, a build-stamped cache name, old caches deleted in `activate`, and the update prompt below that always ends in a reload. Telling a user to clear site data is a defect in the template or the app, never a fix.
@@ -27672,7 +27707,7 @@ const DEFAULT_STRINGS = {
   lang: 'en', dir: 'ltr', title: 'Offline', heading: 'You are offline',
   message: 'This page could not be loaded and no cached copy is available. Check your connection and try again.',
   unavailable_title: 'Unavailable', unavailable_heading: 'This page could not be loaded',
-  unavailable_message: 'The site did not respond. It may be restarting; this page tries again automatically.',
+  unavailable_message: 'The site did not respond. It may be restarting; use the link below to retry.',
   reload: 'Reload'
 };
 function escapeHtml(text) {
@@ -27697,8 +27732,7 @@ async function offlineFallbackResponse(url) {
     '<!doctype html><html lang="' + escapeHtml(s.lang) + '" dir="' + escapeHtml(s.dir) + '"><head><meta charset="utf-8">'
       + '<meta name="viewport" content="width=device-width,initial-scale=1">'
       + '<meta name="color-scheme" content="dark light">'
-      // Retries by itself every 10 s, without JavaScript, until the page loads
-      + '<meta http-equiv="refresh" content="10">'
+      // The link below lets the visitor retry without a timed page reload
       + '<title>' + escapeHtml(title) + '</title></head><body><main>'
       + '<h1>' + escapeHtml(heading) + '</h1><p>' + escapeHtml(message) + '</p>'
       + '<p><a href="' + escapeHtml(target) + '">' + escapeHtml(s.reload) + '</a></p>'
@@ -41402,6 +41436,7 @@ jobs:
           # ghcr.io requires a lowercase image path
           echo "IMAGE_NAME=$(echo "${CONTEXT_REPOSITORY}" | tr '[:upper:]' '[:lower:]')" >> $GITHUB_ENV
           echo "COMMIT_ID=$(git rev-parse --short=7 HEAD)" >> $GITHUB_ENV
+          echo "VERSION=devel-$(git rev-parse --short=7 HEAD)" >> $GITHUB_ENV
           # OFFICIAL_SITE (optional): site.txt wins; otherwise use repository secrets or leave empty
           if [ -f site.txt ]; then SITE="$(head -n 1 site.txt)"; else SITE="${SECRET_OFFICIAL_SITE}"; fi
           # One line, empty or an http(s) URL without quotes, spaces or shell characters: it is data for -ldflags and the environment file, never shell source
@@ -42564,6 +42599,7 @@ jobs:
           # ghcr.io requires a lowercase image path
           echo "IMAGE_NAME=$(echo "${CONTEXT_REPOSITORY}" | tr '[:upper:]' '[:lower:]')" >> $GITHUB_ENV
           echo "COMMIT_ID=$(git rev-parse --short=7 HEAD)" >> $GITHUB_ENV
+          echo "VERSION=devel-$(git rev-parse --short=7 HEAD)" >> $GITHUB_ENV
           # OFFICIAL_SITE (optional): site.txt wins; otherwise use repository secrets or leave empty
           if [ -f site.txt ]; then SITE="$(head -n 1 site.txt)"; else SITE="${SECRET_OFFICIAL_SITE}"; fi
           # One line, empty or an http(s) URL without quotes, spaces or shell characters: it is data for -ldflags and the environment file, never shell source
@@ -43253,7 +43289,7 @@ sbom:release:
     - export VERSION="${CI_COMMIT_TAG#[vV]}"
   script:
     - mkdir -p binaries
-    - cyclonedx-gomod mod -json -output "${PROJECT_NAME}-${VERSION}-sbom.cdx.json"
+    - cyclonedx-gomod mod -json -output "binaries/${PROJECT_NAME}-${VERSION}-sbom.cdx.json"
   artifacts:
     paths:
       - binaries/${PROJECT_NAME}-*-sbom.cdx.json
@@ -43270,7 +43306,7 @@ sbom:beta:
     - build:beta
   script:
     - mkdir -p binaries
-    - cyclonedx-gomod mod -json -output "${PROJECT_NAME}-${RELEASE_VERSION}-sbom.cdx.json"
+    - cyclonedx-gomod mod -json -output "binaries/${PROJECT_NAME}-${RELEASE_VERSION}-sbom.cdx.json"
   artifacts:
     paths:
       - binaries/${PROJECT_NAME}-*-sbom.cdx.json
@@ -43288,7 +43324,7 @@ sbom:devel:
     - export VERSION="${CI_COMMIT_SHA:0:7}"
   script:
     - mkdir -p binaries
-    - cyclonedx-gomod mod -json -output "${PROJECT_NAME}-${VERSION}-sbom.cdx.json"
+    - cyclonedx-gomod mod -json -output "binaries/${PROJECT_NAME}-${VERSION}-sbom.cdx.json"
   artifacts:
     paths:
       - binaries/${PROJECT_NAME}-*-sbom.cdx.json
@@ -44705,7 +44741,7 @@ When a test or debug step requires `reboot`, `systemctl`, `iptables`, `mount`, p
 | Volume mounts | `$PROJECT_TMP_DIR/runs/{run-id}/volumes/` |
 | Test databases | In temp directory, never project |
 
-**The project directory is for SOURCE CODE ONLY. All runtime/test data goes to the OS temp directory.**
+**The project directory is for SOURCE CODE ONLY. All runtime/test data goes to the OS temp directory.** A toolchain container may mount the checkout read-only to read and compile source. Commands that produce build/test output or runtime data write only under the project temp directory; a command that must modify source operates on a temporary source copy there. Never use a writable checkout bind mount for testing.
 
 **The checkout contains source and explicitly declared generated source snapshots, never disposable build/test output.** Local Make targets write build binaries and release outputs to the single stable language output paths under `$PROJECT_TMP_DIR` (`go/bin` and `go/release`, or `rust/bin` and `rust/release`). Test coverage, logs, runtime data, and disposable output use a run directory under `$PROJECT_TMP_DIR/runs/`. Bind-mount these paths into build containers; do not write generated candidates into the checkout. Build, test, and provider checks generate candidates under the run directory and compare them with declared snapshots without rewriting tracked files. Only an intentional maintainer update may promote reviewed candidates to the documented source paths. CI may stage final artifacts in its ephemeral job workspace only when the provider's artifact uploader requires workspace-relative paths.
 
@@ -45589,7 +45625,7 @@ PROJECT_TMP_DIR="${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}"
 GO_CACHE="${GO_CACHE:-$PROJECT_TMP_DIR/go/mod}"
 GO_BUILD="${GO_BUILD:-$PROJECT_TMP_DIR/go/build}"
 mkdir -p "$GO_CACHE" "$GO_BUILD" "$PROJECT_TMP_DIR/go/bin"
-docker run --rm --name "${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)" -v $PWD:/app -v "$PROJECT_TMP_DIR:/project-tmp" -w /app \
+docker run --rm --name "${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)" -v "$PWD:/app:ro" -v "$PROJECT_TMP_DIR:/project-tmp" -w /app \
   -e CGO_ENABLED=0 -e GOFLAGS=-buildvcs=false \
   casjaysdev/go:latest go build -buildvcs=false -trimpath -ldflags "-s -w" -o "/project-tmp/go/bin/{project_name}" ./src
 
@@ -45661,7 +45697,7 @@ fi
 
 #### Testing Operator-Token Routes
 
-**Every operator route (`server.token`, `adm_`) is tested with five requests, in `docker.sh` and `incus.sh` alike:** no `Authorization` header → `401`; a wrong token → `401`; an owner or linked token (`own_`) → `403` (only where the project has an owner-token model, API and HYBRID; a SERVER project has no `own_` token, so that request is simply the wrong-token case); the real `server.token` read from `secrets.yml` inside the test container → `200`, meaning authentication succeeds (a route that deliberately answers with another status keeps its own documented status, for example `/debug/error500` answers `500` after authenticating, and the suite asserts that status for it); and the same route with the token in a query string → `401` (a URL is never a credential). The token value is never echoed: scripts pass it through a variable and print only the route and the status.
+**Every operator route (`server.token`, `adm_`) is tested with five requests, in `docker.sh` and `incus.sh` alike:** no `Authorization` header → `401`; a wrong token → `401`; an owner or linked token (`own_`) → `403` (only where the project has an owner-token model, API and HYBRID; a SERVER project has no `own_` token, so that request is simply the wrong-token case); the real `server.token` read from `secrets.yml` inside the test container → `200`, meaning authentication succeeds (a route that deliberately answers with another status keeps its own documented status, for example `/debug/error500` answers `500` after authenticating, and the suite asserts that status for it); and the same route with the token in a query string → `401` (a URL is never a credential). The token value is never echoed: scripts pass it through a variable and print only the route and the status. An internal route that explicitly hides itself with `404` on source or authentication failure is tested against that documented `404` for those failure cases instead of the generic `401`; a valid operator token still checks the route's documented success status.
 
 **CLI full functionality:** the built client runs against the running server with a linked API token (not just `--help`): `--version`, a status or health command, one read command and one write command, each checked for exit code `0` and expected output, plus one failure case (bad token → non-zero exit and a clear message). A project with no owner-writable resource and no authenticated CLI call (read-only data) runs the checks that exist: a second read command replaces the write command, and an unknown-resource failure case (non-zero exit and a clear message) replaces the bad-token case.
 
@@ -45688,7 +45724,7 @@ mkdir -p "$GO_CACHE" "$GO_BUILD" "$BIN_DIR"
 docker run --rm --no-healthcheck \
   --name "${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)" \
   --memory=4g --cpus=2 --cpu-shares=256 \
-  -v "$PWD:/app" \
+  -v "$PWD:/app:ro" \
   -v "$BIN_DIR:/project-tmp/go/bin" \
   -v "$GO_CACHE:/usr/local/share/go/pkg/mod" \
   -v "$GO_BUILD:/usr/local/share/go/cache" \
@@ -45887,7 +45923,7 @@ mkdir -p "$GO_CACHE" "$GO_BUILD" "$BIN_DIR"
 docker run --rm --no-healthcheck \
   --name "${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)" \
   --memory=4g --cpus=2 --cpu-shares=256 \
-  -v "$PWD:/app" \
+  -v "$PWD:/app:ro" \
   -v "$BIN_DIR:/project-tmp/go/bin" \
   -v "$GO_CACHE:/usr/local/share/go/pkg/mod" \
   -v "$GO_BUILD:/usr/local/share/go/cache" \
@@ -46362,7 +46398,7 @@ GO_CACHE="${GO_CACHE:-$PROJECT_TMP_DIR/go/mod}"
 GO_BUILD="${GO_BUILD:-$PROJECT_TMP_DIR/go/build}"
 mkdir -p "$GO_CACHE" "$GO_BUILD" "$PROJECT_TMP_DIR/go/bin" "$BIN_DIR"
 docker run --rm --name "${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)" \
-  -v "$PWD:/app" -v "$PROJECT_TMP_DIR:/project-tmp" -v "$GO_CACHE:/usr/local/share/go/pkg/mod" -v "$GO_BUILD:/usr/local/share/go/cache" \
+  -v "$PWD:/app:ro" -v "$PROJECT_TMP_DIR:/project-tmp" -v "$GO_CACHE:/usr/local/share/go/pkg/mod" -v "$GO_BUILD:/usr/local/share/go/cache" \
   -w /app -e CGO_ENABLED=0 -e GOFLAGS=-buildvcs=false \
   casjaysdev/go:latest go build -buildvcs=false -gcflags "all=-N -l" -o "/project-tmp/go/bin/${PROJECT_NAME}" ./src
 VM_PREFIX="${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)"
@@ -46782,7 +46818,7 @@ mkdir -p "$GO_CACHE" "$GO_BUILD" "$PROJECT_TMP_DIR/go/bin"
 docker run --rm \
   -v "$PROJECT_TMP_DIR:/project-tmp" \
   --name "${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)" \
-  -v "$PWD:/app" \
+  -v "$PWD:/app:ro" \
   -v "$PROJECT_TMP_DIR:/project-tmp" \
   -v "$GO_CACHE:/usr/local/share/go/pkg/mod" \
   -v "$GO_BUILD:/usr/local/share/go/cache" \
@@ -46822,7 +46858,7 @@ make build
 # If no Makefile exists yet (bootstrap or manual equivalent)
 # GO_CACHE="${GO_CACHE:-${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/go/mod}"; GO_BUILD="${GO_BUILD:-${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}/go/build}"
 # mkdir -p "$GO_CACHE" "$GO_BUILD" "$PROJECT_TMP_DIR/go/bin"
-# docker run --rm --name "${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)" -v $PWD:/app -v $GO_CACHE:/usr/local/share/go/pkg/mod \
+# docker run --rm --name "${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)" -v "$PWD:/app:ro" -v $GO_CACHE:/usr/local/share/go/pkg/mod \
 #   -v $GO_BUILD:/usr/local/share/go/cache -w /app -e CGO_ENABLED=0 -e GOFLAGS=-buildvcs=false \
 #   casjaysdev/go:latest go build -buildvcs=false -trimpath -ldflags "-s -w" -o "/project-tmp/go/bin/{project_name}" ./src
 
@@ -46868,7 +46904,7 @@ mkdir -p $TEST_DIR/{config,data,logs}
 # → $PROJECT_TMP_DIR/go/bin/{project_name}
 make build
 # If no Makefile exists yet:
-# docker run --rm --name "${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)" -v $PWD:/app -v "$PROJECT_TMP_DIR:/project-tmp" -w /app -e CGO_ENABLED=0 -e GOFLAGS=-buildvcs=false \
+# docker run --rm --name "${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)" -v "$PWD:/app:ro" -v "$PROJECT_TMP_DIR:/project-tmp" -w /app -e CGO_ENABLED=0 -e GOFLAGS=-buildvcs=false \
 #   casjaysdev/go:latest go build -buildvcs=false -trimpath -ldflags "-s -w" -o "/project-tmp/go/bin/{project_name}" ./src
 
 # Launch Incus container (use latest Debian stable)
@@ -55834,7 +55870,7 @@ make docker
 - [ ] Redirect HTTP to HTTPS option
 
 **PART 16: Web Frontend**
-- [ ] JavaScript is `static/js/app.js` plus declared scoped files only; a live-updating feature uses an EventSource (or the notification WebSocket), never a polling loop (the hourly service-worker update check of "Service Worker Registration" is the one allowed timer: it revalidates `/sw.js` only)
+- [ ] JavaScript is `static/js/app.js` plus declared scoped files only; live-updating features use EventSource or their documented WebSocket instead of polling. The sole timed page-refresh exception is `/server/healthz` under PART 15 → "Refresh contract"; without JavaScript it has a manual `Refresh` link. The service-worker update check only revalidates `/sw.js`.
 - [ ] Labels and tile captions are at least `min(8rem, 100%)` wide and never break inside a word
 - [ ] On Tor and I2P hosts an external clearnet link in an operator body renders as plain text; relative and same-overlay links stay links
 - [ ] Homepage at `/`
