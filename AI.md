@@ -3334,7 +3334,7 @@ Logout cleared the cookie in the browser but kept the session row valid, so a co
 | Human-owned tasks | `TODO.md` | Never emptied or deleted by AI; mark items done in place |
 | Defects found while doing other work, including the exploratory pass | Fixed immediately, otherwise `TODO.AI.md` | Never left only in conversation |
 | Findings from an explicit audit (the user said "audit") with more than 5 issues | Temporary `AUDIT.AI.md` | Not `TODO.AI.md`; deleted when every issue is resolved. Five or fewer are fixed directly with no tracking file |
-| Defects or contradictions in `AI.md` itself | The local decision (follow `AI.md` as written when the project has no `SPEC.md`; record it in `SPEC.md` only when the project must deviate), plus a report appended as one bullet under `## {project_name} AI.md issues` in the ONE template-maintainers' inbox, `~/Projects/github/claudemgr/TODO.TEMPLATES.md` (the per-org files `TODO.API.md` and `TODO.SERVER.md` in the project's parent directory are symlinks to it, so writing to either lands in the same file; never replace a symlink with a regular file). The bullet starts with the project name and the date, names the template section by its heading or its text (never by a line number alone), says what contradicts what, and suggests the fix; it does not have to name the template, because the maintainers infer it from the subject (an admin web UI is SERVER, an anonymous API surface is API, a rule every template shares applies to all of them). The report applies only while the directory `~/Projects/github/claudemgr/` exists (a project on a machine without it keeps the local decision and states the defect in its final report). Before appending, search the inbox and `AI.md` for the same issue and add nothing that is already there. The inbox holds defects of `AI.md` itself only (a line or section that contradicts another, or is undefined), never project work, test, build or CI failures, or findings about the code, docs, `AUDIT.*` or `TODO.*`, which follow the project's own rules | `AI.md` is read-only: never edit it, and never log its defects in `TODO.AI.md`. Maintainers clear the inbox once the template is fixed |
+| Defects or contradictions in `AI.md` itself | The local decision (follow `AI.md` as written when the project has no `SPEC.md`; record it in `SPEC.md` only when the project must deviate), plus a report appended as one bullet under `## {project_name} AI.md issues` in the ONE template-maintainers' inbox, `~/Projects/github/claudemgr/TODO.TEMPLATES.md` (the per-org files `TODO.API.md` and `TODO.SERVER.md` in the project's parent directory are symlinks to it, so writing to either lands in the same file; never replace a symlink with a regular file). The bullet starts with the project name and the date, names the template section by its heading or its text (never by a line number alone), says what contradicts what, and suggests the fix; it does not have to name the template, because the maintainers infer it from the subject (an admin web UI belongs to the server type, an anonymous API surface belongs to the API type, and a shared rule applies to every template that owns it). The report applies only while the directory `~/Projects/github/claudemgr/` exists (a project on a machine without it keeps the local decision and states the defect in its final report). Before appending, search the inbox and `AI.md` for the same issue and add nothing that is already there. The inbox holds defects of `AI.md` itself only (a line or section that contradicts another, or is undefined), never project work, test, build or CI failures, or findings about the code, docs, `AUDIT.*` or `TODO.*`, which follow the project's own rules | `AI.md` is read-only: never edit it, and never log its defects in `TODO.AI.md`. Maintainers clear the inbox once the template is fixed |
 
 **`TODO.AI.md` holds THIS project's implementation work only.** A defect or contradiction in the template (`AI.md`) is never an item in it: it follows the `AI.md` row of the table above, so it never blocks, delays or reopens a `TODO.AI.md` completion.
 
@@ -7328,7 +7328,7 @@ func normalizePath(input string) string {
     return cleaned
 }
 
-// validatePathSegment checks a single path segment (e.g., "admin" in "/server/admin/dashboard")
+// validatePathSegment checks a single path segment (e.g., "section" in "/server/section/dashboard")
 func validatePathSegment(segment string) error {
     if segment == "" {
         return ErrInvalidPath
@@ -7419,11 +7419,11 @@ func SafeResourcePath(input string) (string, error) {
 | `/my//admin` | `my/admin` | ✓ |
 | `///a//b///` | `a/b` | ✓ |
 | `/../admin` | ✗ rejected | Path traversal |
-| `/server/admin/../secret` | ✗ rejected | Path traversal |
-| `/server/admin/..` | ✗ rejected | Path traversal |
+| `/server/section/../secret` | ✗ rejected | Path traversal |
+| `/server/section/..` | ✗ rejected | Path traversal |
 | `....` | ✗ rejected | Path traversal (any `..` in an identifier path is rejected) |
 | `/Admin` | ✗ rejected | Uppercase not allowed |
-| `/server/admin/<script>` | ✗ rejected | Invalid chars |
+| `/server/section/<script>` | ✗ rejected | Invalid chars |
 
 ### Apply Everywhere
 
@@ -7531,12 +7531,12 @@ func PathSecurityMiddleware(next http.Handler) http.Handler {
 
 | Request | Result | Status |
 |---------|--------|--------|
-| `GET /server/admin//config//settings` | `/server/admin/config/settings` | 200 |
-| `GET //api///v1//items` | `/api/{api_version}/items` | 200 |
+| `GET /server/section//config//settings` | `/server/section/config/settings` | 200 |
+| `GET //api///{api_version}//items` | `/api/{api_version}/items` | 200 |
 | `GET ///` | `/` | 200 |
-| `GET /static/../server/admin` | Blocked | 400 |
+| `GET /static/../server/section` | Blocked | 400 |
 | `GET /api/{api_version}/files/..%2F..%2Fetc/passwd` | Blocked | 400 |
-| `GET /server/admin/....//secret` | Blocked | 400 |
+| `GET /server/section/....//secret` | Blocked | 400 |
 
 Repeated slashes are collapsed BEFORE any trailing-slash redirect, so `///` normalizes straight to `/` (no `//` intermediate redirect).
 
@@ -8282,7 +8282,7 @@ Wherever this specification says a setting is set "in `server.yml`", it means th
 |------|---------|
 | `dir` | A directory: `config.dir`, `data.dir`, `cache.dir`, `log.dir`, `backup.dir` (the `--config`, `--data`, `--cache`, `--log` and `--backup` flags set them; flag, then environment, then key, then the platform default; `config.dir` can only come from the flag or the environment, because it locates the file itself) |
 | `file` | A file name inside its directory: `log.access.file`, `log.error.file` (default `{kind}.log`) |
-| `type` | A kind or layout choice: `log.access.type` (`apache`, `nginx`, `json`, `custom`), `cache.type`, `db.driver` |
+| `type` | A kind or layout choice: `log.access.type` (`apache`, `apache_common`, `nginx`, `json`, `custom`), `cache.type`, `db.driver` |
 | `enabled` | A switch, any truthy or falsy form of "Boolean Handling" (`true`, `yes`, `on`, `1`; `false`, `no`, `off`, `0`): `tor.enabled`, `i2p.enabled` |
 | `token`, `password` | A secret, kept in `secrets.yml`: `metrics.loki.token.push`, `db.password` |
 
@@ -8328,7 +8328,7 @@ metrics:
 | `server.fqdn` | `{hostname}` | Host name detected at first run, informational: `DOMAIN` fixes the public host (PART 8) |
 | `config.dir` | `{config_dir}` | The configuration directory |
 | `log.dir` | `{log_dir}` | The log directory |
-| `log.access.type` | `apache`, `nginx`, `json`, `custom` | The access log layout |
+| `log.access.type` | `apache`, `apache_common`, `nginx`, `json`, `custom` | The access log layout |
 | `log.error.file` | `error.log` | The error log file name |
 | `tor.enabled` | `true` or `false` | Start the hidden service (needs the `tor` binary) |
 | `i2p.enabled` | `true` or `false` | Start the I2P eepsite (default on only in an application container) |
@@ -8431,7 +8431,7 @@ metrics:
 |-----|---------|-------------|
 | `log.dir` | `{log_dir}` | Log directory (`--log`, then `LOG_DIR`, then this key) |
 | `log.level` | `""` | `debug`, `info`, `warn` or `error`; empty follows the mode |
-| `log.access.type` | `apache` | Access log layout: `apache`, `nginx`, `json` or `custom` |
+| `log.access.type` | `apache` | Access log layout: `apache` (Combined), `apache_common`, `nginx`, `json` or `custom` |
 | `log.access.file` | `access.log` | Access log file name inside `log.dir` |
 | `log.error.file` | `error.log` | Error log file name inside `log.dir` |
 | `log.custom` | `""` | Format string of the ACCESS log when `log.access.type` is `custom` (`custom` is accepted for the access log only; every other kind keeps the formats of its own row in "Log Files", and a `type: custom` set on another kind is invalid and ignored with one warning, the kind keeping its default). `log.access.custom` wins over this key. When the type is `custom` and both are empty, the access log uses its default layout, `apache`, with ONE warning; a configuration is never rejected for it ("Startup Never Fails") |
@@ -8449,6 +8449,8 @@ metrics:
 | `log.security.type` | `fail2ban` | Security log format |
 | `log.debug.enabled` | `false` | Debug log has an enabled flag since it's for troubleshooting only |
 | `log.debug.type` | `text` | Debug log format |
+| `log.protocol.{service_id}.{log_id}.file` | service-conventional filename | Unique safe basename inside `log.dir` for the declared service and stream identified by `{service_id}` and `{log_id}`; no path separators or traversal |
+| `log.protocol.{service_id}.{log_id}.type` | service format default | The declared service-stream format; accepted values are the formats documented for that stream in "Protocol Service Logs" |
 | `log.syslog.enabled` | `false` | requires a valid address when enabled |
 | `log.syslog.forward_debug` | `false` | true also forwards the debug stream to this sink only |
 | `log.syslog.address` | `""` | Syslog target: `host`, `host:port` (an IPv6 literal in brackets, `[::1]:514`) or an absolute Unix socket path; a missing port takes the default of `log.syslog.transport` (UDP and TCP 514, TLS 6514); empty = no syslog |
@@ -17516,14 +17518,20 @@ CREATE TABLE IF NOT EXISTS security_pgp_key_metadata (
 
 | Log | Purpose | Default Format | Available Formats |
 |-----|---------|----------------|-------------------|
-| `access.log` | HTTP requests | `apache` | `apache`, `nginx`, `json`, `custom` (the format string and variables below) |
+| `access.log` | HTTP requests | `apache` (Combined) | `apache` (Combined), `apache_common`, `nginx`, `json`, `custom` (the format string and variables below) |
 | `server.log` | Application events | `text` | `text`, `json` |
 | `error.log` | Error messages | `text` | `text`, `json` |
 | `audit.log` | Security events | `json` | `json` only (must be machine-parseable) |
 | `security.log` | Security/auth events | `fail2ban` | `fail2ban`, `syslog`, `cef`, `json`, `text` |
 | `debug.log` | Debug (dev mode) | `text` | `text`, `json` |
 
-**All log files (every log listed above) are text files in their configured format:**
+### Protocol Service Logs
+
+`access.log` contains HTTP requests. The general `server.log`, `error.log`, audit, security and debug records remain process-wide as defined above. Additional service logs supplement those general records and never mislabel another protocol's transaction as an HTTP access record. When this project also implements another listener or protocol, it MUST define protocol-specific records for the service's transaction/access outcomes and errors; one service's events never get mislabeled as another service's access records. Follow the expected file layout: records may share a conventional log (for example a mail service's `maillog`), while distinct DNS query and transfer categories use separate declared streams. Apply this only to services declared by the project. Follow the protocol's RFC or other authoritative standard for record fields and wire behavior wherever it defines them. Use the established service and target-platform filename and format conventions where no standard defines them; do not claim an RFC mandates a filename or log format when it does not. For example, HTTP uses access and error logs with an explicitly selected Apache Common, Apache Combined, Nginx-compatible, JSON or documented custom access layout; DNS logging distinguishes query, query-error and zone-transfer activity (for example, BIND categories `queries`, `query-errors`, `xfer-in` and `xfer-out`), with log channels and filenames following the target resolver and platform conventions; mail services use the platform's conventional mail log name (such as `maillog` or `mail.log`) and record queue, connection and delivery outcomes there. Keep each declared stream under `{log_dir}` with a unique configurable safe basename (no path separators or traversal), the common rotation/retention and permission rules, and a documented format default. If a stream supports multiple formats, expose an operator setting that selects among its documented formats and validate it against that stream's own allowed list.
+
+Additional non-HTTP protocol service settings use `log.protocol.{service_id}.{log_id}.file` and `log.protocol.{service_id}.{log_id}.type`; `{service_id}` is the stable identifier of an implemented service declared by the project; `{log_id}` is the stable identifier of one log stream declared for that service (for example `queries`, `query-errors`, `xfer-in`, `xfer-out`, `access` or `error`). Both are lowercase slugs using `[a-z0-9_-]+`, with no dots or slashes, so `protocol.{service_id}.{log_id}` is an unambiguous log type. A service may declare separate transaction, error, query, transfer or delivery streams as its implemented protocols require. Each declared stream has its own documented conventional filename and format default, and its accepted formats are listed beside that stream. These settings do not enable or invent a service. Protocol transaction failures, rejected requests and remote-peer connection or delivery failures are recorded in the corresponding service log stream at the appropriate severity and follow the protocol's response/retry contract. When a standard specifies record framing or structure that conflicts with the generic one-event-per-line rule below, the standard controls; otherwise use one event per line.
+
+**All log files, including protocol service logs, are text files in their configured format:**
 - No ANSI escape codes, emojis, terminal colors or cursor codes
 - No control characters except the `\n` line separator
 - Text format is plain ASCII; structured formats (including JSON Lines) keep required syntax and escape values according to that format
@@ -17554,10 +17562,11 @@ Successful health-check requests are excluded from EVERY request log output (`ac
 | Format | Description | Example |
 |--------|-------------|---------|
 | `apache` | Apache Combined Log Format (default) plus the request ID as a final quoted field | `127.0.0.1 - - [10/Oct/2024:13:55:36 -0700] "GET /api/{api_version}/server/healthz HTTP/1.1" 200 2326 "-" "curl/7.64.1" "7b0c5a1e-2f4d-4c8a-9a51-3d6f1e8b2c47"` |
-| `nginx` | Nginx Common Log Format plus the request ID as a final quoted field | `127.0.0.1 - - [10/Oct/2024:13:55:36 -0700] "GET /api/{api_version}/server/healthz HTTP/1.1" 200 2326 "7b0c5a1e-2f4d-4c8a-9a51-3d6f1e8b2c47"` |
+| `apache_common` | Apache Common Log Format plus the request ID as a final quoted field | `127.0.0.1 - - [10/Oct/2024:13:55:36 -0700] "GET /api/{api_version}/server/healthz HTTP/1.1" 200 2326 "7b0c5a1e-2f4d-4c8a-9a51-3d6f1e8b2c47"` |
+| `nginx` | Nginx Combined-style access format plus the request ID as a final quoted field | `127.0.0.1 - - [10/Oct/2024:13:55:36 -0700] "GET /api/{api_version}/server/healthz HTTP/1.1" 200 2326 "-" "curl/7.64.1" "7b0c5a1e-2f4d-4c8a-9a51-3d6f1e8b2c47"` |
 | `json` | Structured JSON | `{"ip":"127.0.0.1","time":"2024-10-10T13:55:36Z","method":"GET","path":"/api/{api_version}/server/healthz","status":200,"size":2326,"ua":"curl/7.64.1","request_id":"7b0c5a1e-2f4d-4c8a-9a51-3d6f1e8b2c47"}` |
 
-**Request ID in every access entry.** Every access format carries the request ID of "Request ID Handling" (the `X-Request-ID` value): the `apache` and `nginx` formats append it as one final double-quoted field (a parser of the standard format that ignores trailing fields keeps working), `json` has the key `request_id`, and `custom` has `{request_id}`; a `custom` format that does not contain `{request_id}` has ` request_id={request_id}` appended by the server, so no access entry is ever without it.
+**Request ID in every access entry.** Every access format carries the request ID of "Request ID Handling" (the `X-Request-ID` value): the `apache`, `apache_common` and `nginx` formats append it as one final double-quoted field (a parser of the standard format that ignores trailing fields keeps working), `json` has the key `request_id`, and `custom` has `{request_id}`; a `custom` format that does not contain `{request_id}` has ` request_id={request_id}` appended by the server, so no access entry is ever without it.
 
 **Security Log Formats:**
 | Format | Description | Use Case |
@@ -17672,7 +17681,7 @@ log:
 
   # Each kind lists only what differs from the defaults
   access:
-    # Format: apache, nginx, json, custom
+    # Format: apache (Combined), apache_common, nginx, json, custom
     type: apache
     rotate: monthly
 
@@ -17701,6 +17710,11 @@ log:
     enabled: false
     # Format: text, json
     type: text
+  protocol:
+    "{service_id}":
+      "{log_id}":
+        file: "{service_conventional_filename}"
+        type: "{service_format}"
 ```
 
 ### Remote Log Delivery
@@ -18630,7 +18644,7 @@ labels:
 ```
 
 **Behavior:**
-- All routes prefixed with baseurl (e.g., `/myproject/server/healthz`, `/myproject/api/v1/...`)
+- All routes prefixed with baseurl (e.g., `/myproject/server/healthz`, `/myproject/api/{api_version}/...`)
 - Static assets served from `{baseurl}/static/`
 - Server administration is via config file (no admin web panel)
 - Generated URLs (redirects, links) use detected baseurl
@@ -28089,7 +28103,7 @@ Set-Cookie: lang=fr; Path=/; Max-Age=31536000; SameSite=Lax; HttpOnly
 Preferences aren't tied to identity — any two guests who set the same `theme`/`lang` produce the same code/URL, because the code/URL *is* the preference values, not a lookup key. This lets a preference be carried to a new browser/device without an account and without the server ever storing anything.
 
 - `theme`, `lang`, and every app-specific `{project_name}_pref_*` cookie are exportable — export/import round-trips the full guest preference set, not just theme/lang. Owner-scoped resource defaults are domain state and are NEVER included or modified by guest preference export/import. `cookie_consent` and `ccpa_opt_out` are NEVER included — consent is a per-browser legal acknowledgment that must be re-affirmed on each device, not a portable preference. `{project_name}_build` is NEVER included — it is a device-local cache-purge stamp. Credential cookies (session, CSRF, and any owner/linked token cookie) are NEVER exportable — tokens are credentials, not preferences.
-- Guest preferences live at `/server/preferences`, API-mirrored at `/api/{api_version}/server/preferences` — the sync page and its import action live under `/server/preferences/sync`, never the standalone `/prefs/*` path, nor bare `/preferences` without the `/server` prefix. API projects have no admin panel or admin WebUI (the public frontend that PART 16 requires — landing page, `/server/*` pages, guest `/server/preferences` and its `/server/preferences/tokens` and `/server/preferences/sync` sub-pages — still exists) — administration is done entirely via `server.yml`/CLI (see "Account Types": `Server` and `Operator` are the only administrative roles; an owner is a credential-only identity with no account) — so there is no `/server/admin` route and no `{admin_path}`/`{admin_username}` segment to collide with, and the `{admin_path}` reserved-word-list rule (SERVER.md/HYBRID.md) does not apply here. If an old/non-canonical route (e.g. a bare `/preferences` or `/prefs/*`) exists in already-written code, delete it outright and update all callers to `/server/preferences` — never keep it as a redirect or alias "for backward compatibility" (see "Canonical Terms Only").
+- Guest preferences live at `/server/preferences`, API-mirrored at `/api/{api_version}/server/preferences` — the sync page and its import action live under `/server/preferences/sync`, never the standalone `/prefs/*` path, nor bare `/preferences` without the `/server` prefix. API projects have no admin panel or admin WebUI (the public frontend that PART 16 requires — landing page, `/server/*` pages, guest `/server/preferences` and its `/server/preferences/tokens` and `/server/preferences/sync` sub-pages — still exists) — administration is done entirely via `server.yml`/CLI (see "Account Types": `Server` and `Operator` are the only administrative roles; an owner is a credential-only identity with no account) — so there is no administrative route or `{admin_path}`/`{admin_username}` segment to collide with, and no `{admin_path}` reserved-word rule applies because this template defines no admin panel or admin path. If an old/non-canonical route (e.g. a bare `/preferences` or `/prefs/*`) exists in already-written code, delete it outright and update all callers to `/server/preferences` — never keep it as a redirect or alias "for backward compatibility" (see "Canonical Terms Only").
 - **Export** (`GET /server/preferences/sync`, API-mirrored at `GET /api/{api_version}/server/preferences/sync`, rendered inline on the sync page per rule 13), **Import** (`GET /server/preferences/sync/import`, API-mirrored at `GET /api/{api_version}/server/preferences/sync/import`, via the sync page's `code` field per rule 14), **Save** (`POST /server/preferences`, API-mirrored at `POST /api/{api_version}/server/preferences`) and the sync form (`POST /server/preferences/sync`) follow the exact contract below. Every value, name, status and field in it is fixed — implement it as written; never invent alternative parameter names, JSON fields, routes (`/server/preferences/save`, `/prefs/*`) or formats.
 - No account, no DB row, no user-preferences table is needed for this flow — decode → validate → set cookie → respond happens in the one request; nothing is written or looked up server-side.
 
@@ -32766,7 +32780,7 @@ All thresholds named below (`per_ip`, `per_email`, `global`, `window`, `reject_m
   <section id="getting-started">
     <h2>Getting Started</h2>
     <p>Get a random joke with a single request:</p>
-    <pre><code>curl https://jokes.example.com/api/v1/joke</code></pre>
+    <pre><code>curl https://jokes.example.com/api/{api_version}/joke</code></pre>
 
     <p>Response:</p>
     <pre><code>{
@@ -32782,17 +32796,17 @@ All thresholds named below (`per_ip`, `per_email`, `global`, `window`, `reject_m
 
     <h3>Categories</h3>
     <p>Filter jokes by category:</p>
-    <pre><code>curl https://jokes.example.com/api/v1/joke?category=programming</code></pre>
+    <pre><code>curl https://jokes.example.com/api/{api_version}/joke?category=programming</code></pre>
     <p>Available categories: <code>programming</code>, <code>misc</code>, <code>dark</code>, <code>pun</code></p>
 
     <h3>Safe Mode</h3>
     <p>Filter out NSFW content:</p>
-    <pre><code>curl https://jokes.example.com/api/v1/joke?safe=true</code></pre>
+    <pre><code>curl https://jokes.example.com/api/{api_version}/joke?safe=true</code></pre>
 
     <h3>Response Formats</h3>
     <p>Get jokes in different formats:</p>
-    <pre><code>curl -H "Accept: text/plain" https://jokes.example.com/api/v1/joke
-curl -H "Accept: application/xml" https://jokes.example.com/api/v1/joke</code></pre>
+    <pre><code>curl -H "Accept: text/plain" https://jokes.example.com/api/{api_version}/joke
+curl -H "Accept: application/xml" https://jokes.example.com/api/{api_version}/joke</code></pre>
   </section>
 
   <section id="faq">
@@ -32805,7 +32819,7 @@ curl -H "Accept: application/xml" https://jokes.example.com/api/v1/joke</code></
     <p>Yes, 100 requests per minute per IP address.</p>
 
     <h3>Can I submit jokes?</h3>
-    <p>Yes, use the <code>POST /api/v1/joke/submit</code> endpoint.</p>
+    <p>Yes, use the <code>POST /api/{api_version}/joke/submit</code> endpoint.</p>
   </section>
 
   <section id="troubleshooting">
@@ -32919,7 +32933,7 @@ curl -H "Accept: application/xml" https://jokes.example.com/api/v1/joke</code></
 ```json
 {
   "enabled": true,
-  "url": "https://host/api/v1/server/mcp",
+  "url": "https://host/api/{api_version}/server/mcp",
   "aliases": ["https://host/api/mcp", "https://host/mcp"],
   "auth": { "scheme": "Bearer" },
   "tools": [ { "name": "operationId", "description": "..." } ],
@@ -33623,6 +33637,8 @@ Every row of this table is a BLOCKING error: the template is not loaded (the emb
 ## Notification Systems
 
 **Three notification channels. The public WebUI serves visitors; operators are reached via logs and email — API projects have no admin UI, so operator events NEVER render in the WebUI.**
+
+**Protocol notification boundary:** record routine transaction outcomes and failures in the relevant protocol logs and follow the protocol's response/retry contract. Do not send an operator email, webhook or notification-center alert for each ordinary request or individual DNS query (including a failed lookup), mail delivery outcome, or failed peer connection. A failed lookup or a mail relay's inability to connect to another relay is not by itself an application-wide incident. Alert only for an independent product or security event defined by IDEA.md or this template, or for a sustained service-level state change with a defined threshold, deduplication and recovery rule; routine protocol transaction outcomes are never such alerts. This rule does not suppress the response returned to the requesting client.
 
 | System | Audience | Availability | Use When |
 |--------|----------|--------------|----------|
@@ -45089,15 +45105,15 @@ curl -q -LSsf -H "Accept: text/plain" /users/john
 ```bash
 # Every API route MUST be tested with BOTH:
 # Returns JSON
-curl -q -LSsf -H "Accept: application/json" /api/v1/resource
+curl -q -LSsf -H "Accept: application/json" /api/{api_version}/resource
 # Returns plain text
-curl -q -LSsf -H "Accept: text/plain" /api/v1/resource
+curl -q -LSsf -H "Accept: text/plain" /api/{api_version}/resource
 
 # Example: Test jokes API
 # JSON response
-curl -q -LSsf -H "Accept: application/json" /api/v1/jokes/random
+curl -q -LSsf -H "Accept: application/json" /api/{api_version}/jokes/random
 # Plain text response
-curl -q -LSsf -H "Accept: text/plain" /api/v1/jokes/random
+curl -q -LSsf -H "Accept: text/plain" /api/{api_version}/jokes/random
 ```
 
 **Backend .txt Endpoint Testing (ALL endpoints):**
@@ -45108,13 +45124,13 @@ curl -q -LSsf /robots.txt
 # Security policy (well-known)
 curl -q -LSsf /.well-known/security.txt
 # API .txt extension
-curl -q -LSsf /api/v1/jokes/random.txt
+curl -q -LSsf /api/{api_version}/jokes/random.txt
 
 # ALL API endpoints that support .txt MUST be tested with .txt
 # User profile as text
-curl -q -LSsf /api/v1/items/john.txt
+curl -q -LSsf /api/{api_version}/items/john.txt
 # Weather as text
-curl -q -LSsf /api/v1/weather/Chicago.txt
+curl -q -LSsf /api/{api_version}/weather/Chicago.txt
 ```
 
 **Test Matrix Template:**
@@ -48773,7 +48789,7 @@ func handleError(w http.ResponseWriter, r *http.Request, code string) {
 }
 ```
 
-Response to `GET /api/v1/items/999?lang=es`:
+Response to `GET /api/{api_version}/items/999?lang=es`:
 
 ```json
 {
@@ -48919,7 +48935,7 @@ func (c *Client) newRequest(method, path string, body io.Reader) (*http.Request,
 
 | Priority | Source | Example |
 |----------|--------|---------|
-| 1 | `?lang=` query param | `/api/v1/endpoint?lang=es` |
+| 1 | `?lang=` query param | `/api/{api_version}/endpoint?lang=es` |
 | 2 | `lang` cookie | Set by previous `?lang=` visit |
 | 3 | `Accept-Language` header | Sent by CLI/browser |
 | 4 | `i18n.default_language` | `en` unless configured |
@@ -52625,7 +52641,7 @@ func EnsureConfigured() error {
 | **Linux** | `github.com/gogpu/ui` + `github.com/gogpu/gogpu` | Pure Go, zero CGO — `goffi` `dlopen`s `libX11`/`libwayland-client` at runtime, no link-time C dependency; native Wayland, not XWayland compat. The binary still needs the system loader, so it is the separate `gui` build only |
 | **macOS** | `github.com/gogpu/ui` + `github.com/gogpu/gogpu` | Pure Go, no cgo — Metal access via the Objective-C runtime through `goffi` |
 | **Windows** | `github.com/gogpu/ui` + `github.com/gogpu/gogpu` | Pure Go, no cgo — DX12 via `goffi` |
-| **BSD** | none | `gogpu/gogpu`'s windowing layer does not implement BSD yet (stubbed via build tags). Compile GUI support out on `freebsd`/`netbsd`/`openbsd` (`caps.GUISupported == false`); automatic mode falls back to TUI, or CLI if no TTY (see APPLICATION.md's Smart Detect Rules); a forced `gui` mode fails with `gui_unavailable` |
+| **BSD** | none | `gogpu/gogpu`'s windowing layer does not implement BSD yet (stubbed via build tags). Compile GUI support out on `freebsd`/`netbsd`/`openbsd` (`caps.GUISupported == false`); automatic mode falls back to TUI, or CLI if no TTY; a forced `gui` mode fails with `gui_unavailable` |
 
 **GUI build separation (REQUIRED).** `gogpu` loads the platform's graphics libraries through `goffi`, so a binary that contains it depends on the system dynamic loader even with `CGO_ENABLED=0` (built in the Alpine toolchain on Linux, that is the musl loader): it is NOT a static, cross-distribution binary and it would not even start in a Debian test container. The GUI is therefore compiled out of every default build. The default client `{project_name}-cli-{os}-{arch}` (and the server and the TUI) is built WITHOUT the `gui` build tag: fully static, runs on every distribution, and `caps.GUISupported` is `false`, so automatic mode resolves to the TUI; an explicitly forced `display.mode: gui` still fails with `gui_unavailable` and never degrades. The GUI is a separate, OPTIONAL artifact `{project_name}-cli-gui-{os}-{arch}`, built with `-tags gui` for Linux, macOS and Windows only; it is documented as dynamically linked (on Linux it needs the loader of the toolchain that built it) and desktop-only, and the update flow of the static client never replaces it.
 
