@@ -1075,8 +1075,13 @@ of full source-family coverage or freshness. On 2026-12-24, the committed
   invalid contact form; both passed. Every PART 16 browser-review route also
   passed axe WCAG 2.1 A/AA checks at a 390px mobile viewport in all six
   registered languages, with matching document language and direction, on
-  2026-12-22. Manual WAVE, Lighthouse, NVDA/VoiceOver, and remaining
-  page-state acceptance remain open.
+  2026-12-22. On 2026-12-28, the full PART 16 matrix found CLS above 0.1 on
+  `/server/help` at 375px and `/server/dpo` at 320px, attributed to the fixed
+  banner dock. `components.css` now applies AI.md's dock reserve rule; both
+  targeted route matrices and the complete wrapped browser E2E suite pass.
+  The full wrapped `make test` gate also passes, including the Docker remote
+  database startup, offline mirror and recovery checks. Manual WAVE,
+  Lighthouse, NVDA/VoiceOver, and remaining page-state acceptance remain open.
   Section and platform catalogue names/descriptions now resolve through the
   request language for REST metadata, browse/search pages, GraphQL queries, and
   visible-catalogue metadata. Client configuration diagnostics for invalid

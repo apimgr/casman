@@ -661,6 +661,8 @@
 }
 .banner-dock > * { pointer-events: auto; }
 
+body:has(.banner-dock > *) { padding-block-end: var(--size-dock-reserve); }
+
 .cookie-banner {
     container-type: inline-size;
     inline-size: 100%;

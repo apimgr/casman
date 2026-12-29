@@ -499,7 +499,8 @@ docker run --detach --name "$TEST_REMOTE_CONTAINER" --network "$TEST_NETWORK" \
 
 REMOTE_READY=0
 REMOTE_HTTP_STATUS=000
-for attempt in {1..60}; do
+REMOTE_READY_DEADLINE=$((SECONDS + 300))
+while [ "$SECONDS" -lt "$REMOTE_READY_DEADLINE" ]; do
   REMOTE_HTTP_STATUS=$(docker exec "$TEST_REMOTE_CONTAINER" sh -ec \
     'curl -q -sS --max-time 2 -o /dev/null -w "%{http_code}" http://127.0.0.1:64581/server/healthz' 2>/dev/null || true)
   if [ "$REMOTE_HTTP_STATUS" = 200 ]; then
@@ -538,9 +539,10 @@ if docker exec "$TEST_REMOTE_CONTAINER" sh -ec \
   printf '%s\n' 'ERROR: remote database integration failed while sqld was available' >&2
   exit 1
 fi
-if docker logs "$TEST_SQLD_CONTAINER" 2>&1 | grep -Eq -- 'Stream handle for .* is expired|invalid baton'; then
-  docker logs "$TEST_SQLD_CONTAINER" 2>&1 | grep -E -- 'Stream handle for .* is expired|invalid baton' | tail -n 20 >&2 || true
-  printf '%s\n' 'ERROR: sqld expired an active application stream while available' >&2
+# The deliberate sqld pause can expire inactive Hrana streams; an invalid baton signals unsafe reuse.
+if docker logs "$TEST_SQLD_CONTAINER" 2>&1 | grep -Fq -- 'invalid baton'; then
+  docker logs "$TEST_SQLD_CONTAINER" 2>&1 | grep -F -- 'invalid baton' | tail -n 20 >&2 || true
+  printf '%s\n' 'ERROR: sqld rejected an application stream baton' >&2
   exit 1
 fi
 

@@ -559,6 +559,7 @@ navigation.
 
 ### Mobile Responsive
 - Hamburger menu for navigation
+- Fixed consent and update banners preserve footer clearance
 - Full-width search
 - Collapsible TOC
 - Swipe gestures for navigation
