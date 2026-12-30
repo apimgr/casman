@@ -39590,8 +39590,10 @@ ARG LICENSE=GPL-3.0-or-later
 # See dockerfile_conventions.md → OCI Annotations.
 
 # Install required packages
+# apk upgrade takes security fixes published after the base image was built (the image scan fails on them);
+# BUILD_EPOCH above changes every build, so this layer is never served stale from the cache
 # NOTE: Tor binary installed but NOT configured here - binary handles all Tor setup (see PART 31)
-RUN apk add --no-cache \
+RUN apk upgrade --no-cache && apk add --no-cache \
     git \
     curl \
     bash \
