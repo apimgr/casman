@@ -15,10 +15,7 @@
 - [ ] Complete PART 32 client and updater acceptance on supported native
   platforms. FreeBSD CLI config/profile behavior, interactive CLI/TUI/GUI
   behavior, Windows updater ACLs and SCM lifecycle, and native desktop
-  accessibility remain unverified. Hosted CI previously failed because its Go
-  test processes could not see `PROJECT_TMP_DIR`; the GitHub, Gitea, Forgejo,
-  and Jenkins test environments now export it, and focused container snapshot
-  tests pass. Full hosted rerun is pending this CI fix.
+  accessibility remain unverified.
 
 - [ ] Complete the PART 8 contact and security-report delivery acceptance
   matrix for every configured provider and delivery path. Provider validation,
