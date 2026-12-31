@@ -52,13 +52,12 @@ func PeekStartupSettings(overrides PathConfig, systemMode ...bool) StartupSettin
 		if err != nil {
 			continue
 		}
-		moveConfigPath(values, "server.pidfile", "server.pid", nil)
 		keys := []string{
-			"server.port", "server.address", "server.daemonize", "server.pid",
+			"server.port", "server.address", "server.daemonize", "server.pid_file",
 			"update.branch", "server.update.branch",
 		}
 		if isSystemMode {
-			keys = append(keys, "log.audit.group", "log.audit.file")
+			keys = append(keys, "logging.audit_log.group", "logging.audit_log.file")
 		}
 		for _, key := range keys {
 			value, exists := getConfigPath(values, key)
@@ -70,7 +69,7 @@ func PeekStartupSettings(overrides PathConfig, systemMode ...bool) StartupSettin
 				if text, ok := value.(string); ok {
 					setConfigPath(merged, "update.branch", text)
 				}
-			} else if key == "log.audit.group" || key == "log.audit.file" {
+			} else if key == "logging.audit_log.group" || key == "logging.audit_log.file" {
 				if text, ok := value.(string); ok {
 					setConfigPath(merged, key, text)
 				}
@@ -84,10 +83,10 @@ func PeekStartupSettings(overrides PathConfig, systemMode ...bool) StartupSettin
 		}
 		for _, item := range invalid {
 			switch item.key {
-			case "server.port", "server.address", "server.daemonize", "server.pid",
+			case "server.port", "server.address", "server.daemonize", "server.pid_file",
 				"server.update.branch", "update.branch":
 				resetConfigPath(merged, defaultMap, item.key)
-			case "log.audit.group", "log.audit.file":
+			case "logging.audit_log.group", "logging.audit_log.file":
 				if isSystemMode {
 					resetConfigPath(merged, defaultMap, item.key)
 				}
@@ -97,7 +96,7 @@ func PeekStartupSettings(overrides PathConfig, systemMode ...bool) StartupSettin
 	port, _ := getConfigPath(merged, "server.port")
 	address, _ := getConfigPath(merged, "server.address")
 	daemonize, _ := getConfigPath(merged, "server.daemonize")
-	pidfile, _ := getConfigPath(merged, "server.pid")
+	pidfile, _ := getConfigPath(merged, "server.pid_file")
 	if value, ok := port.(string); ok {
 		settings.Port = value
 	} else if isIntegerConfigValue(port) {
@@ -120,8 +119,8 @@ func PeekStartupSettings(overrides PathConfig, systemMode ...bool) StartupSettin
 		}
 	}
 	if isSystemMode {
-		auditGroup, _ := getConfigPath(merged, "log.audit.group")
-		auditFilename, _ := getConfigPath(merged, "log.audit.file")
+		auditGroup, _ := getConfigPath(merged, "logging.audit_log.group")
+		auditFilename, _ := getConfigPath(merged, "logging.audit_log.file")
 		settings.AuditGroup, _ = auditGroup.(string)
 		settings.AuditFilename, _ = auditFilename.(string)
 		settings.AuditFilename = strings.TrimSpace(settings.AuditFilename)
@@ -151,7 +150,7 @@ func readStartupDirectoryValues(configDir string) map[string]string {
 			continue
 		}
 		expandConfigEnvironment(parsed)
-		for _, key := range []string{"data.dir", "log.dir", "cache.dir", "backup.dir"} {
+		for _, key := range []string{"data.dir", "logging.dir", "cache.dir", "backup.dir"} {
 			value, exists := getConfigPath(parsed, key)
 			if !exists {
 				continue

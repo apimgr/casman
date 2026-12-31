@@ -82,7 +82,7 @@ func TestPersistValidatedTokenFlag(t *testing.T) {
 
 func TestPersistValidatedTokenFlagDoesNotWriteExternalConfig(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "external.yml")
-	contents := []byte("server:\n  primary: https://configured.example\nauth:\n  token: existing-token\n")
+	contents := []byte("server:\n  url: https://configured.example\nauth:\n  token: existing-token\n")
 	if err := os.WriteFile(path, contents, 0o600); err != nil {
 		t.Fatal(err)
 	}

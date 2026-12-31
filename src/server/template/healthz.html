@@ -241,8 +241,12 @@
                     {{end}}
                     {{range $name, $status := .Health.Checks.Additional}}
                     <tr>
-                        <td>{{$name}}</td>
-                        <td>{{if eq $status "ok"}}<span class="status status-ok">{{t $.Lang "health.status.ok"}}</span>{{else}}<span class="status status-warning">{{t $.Lang "health.status.degraded"}}</span>{{end}}</td>
+                        <td>{{healthCheckLabel $.Lang $name}}</td>
+                        <td>
+                            {{if eq $status "ok"}}<span class="status status-ok">✅ {{t $.Lang "health.status.ok"}}</span>
+                            {{else if eq $status "degraded"}}<span class="status status-warning">⚠️ {{t $.Lang "health.status.degraded"}}</span>
+                            {{else}}<span class="status status-error">❌ {{t $.Lang "health.status.error"}}</span>{{end}}
+                        </td>
                     </tr>
                     {{end}}
                     {{if .Health.Cluster.Enabled}}

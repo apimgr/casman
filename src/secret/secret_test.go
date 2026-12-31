@@ -31,7 +31,7 @@ func TestLoadOrCreate_GeneratesAndReusesKey(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(contents), "encryption_key:") || !strings.Contains(string(contents), "token: adm_") {
+	if !strings.Contains(string(contents), "encryption_key:") || !strings.Contains(string(contents), "operator_token: adm_") {
 		t.Fatal("secrets file is missing generated credentials")
 	}
 
@@ -204,7 +204,7 @@ func TestLoadOrCreateWithOperatorReusesToken(t *testing.T) {
 func TestLoadOrCreateWithOperatorRejectsMalformedTokenWithoutChangingIt(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, secretsFileName)
-	contents := []byte("server:\n  security:\n    encryption_key: " + strings.Repeat("0", 64) + "\n  token: adm_invalid\n")
+	contents := []byte("server:\n  operator_token: adm_invalid\nsecurity:\n  encryption_key: " + strings.Repeat("0", 64) + "\n  encryption_key_version: 1\n")
 	if err := os.WriteFile(path, contents, 0o600); err != nil {
 		t.Fatal(err)
 	}

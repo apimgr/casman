@@ -3,6 +3,7 @@ package main
 import (
 	"crypto/sha256"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -41,6 +42,25 @@ func TestCompareClientVersions(t *testing.T) {
 				t.Fatalf("compareClientVersions(%q, %q) = (%d, %t), want (%d, %t)", tc.current, tc.published, got, valid, tc.want, tc.valid)
 			}
 		})
+	}
+}
+
+func TestStalledResponseBodyClosesAfterStallInterval(t *testing.T) {
+	reader, writer := io.Pipe()
+	defer writer.Close()
+	body := &stalledResponseBody{body: reader, stall: 10 * time.Millisecond}
+	result := make(chan error, 1)
+	go func() {
+		_, err := body.Read(make([]byte, 1))
+		result <- err
+	}()
+	select {
+	case err := <-result:
+		if err == nil {
+			t.Fatal("stalled response read succeeded")
+		}
+	case <-time.After(time.Second):
+		t.Fatal("stalled response body was not closed")
 	}
 }
 

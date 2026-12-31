@@ -64,6 +64,13 @@ func TestValidateRequestLimitUsesCPUDefaultAndRejectsInvalidOverride(t *testing.
 	}
 }
 
+func TestTransferLimitIsFixedAtEight(t *testing.T) {
+	limits := RequestLimitConfig{}
+	if got := limits.TransferLimit(); got != 8 {
+		t.Fatalf("default transfer limit = %d, want 8", got)
+	}
+}
+
 func TestConfigChangeClassifiesBodyLimitAsHotAndTimeoutsAsGraceful(t *testing.T) {
 	if got := configChangeClass("limit.max_body_size"); got != "graceful" {
 		t.Fatalf("body-size change class = %q, want graceful", got)
@@ -71,8 +78,11 @@ func TestConfigChangeClassifiesBodyLimitAsHotAndTimeoutsAsGraceful(t *testing.T)
 	if got := configChangeClass("limit.max_active_requests"); got != "graceful" {
 		t.Fatalf("active request change class = %q, want graceful", got)
 	}
-	if got := configChangeClass("limit.read_timeout"); got != "graceful" {
+	if got := configChangeClass("limit.timeout.read"); got != "graceful" {
 		t.Fatalf("timeout change class = %q, want graceful", got)
+	}
+	if got := configChangeClass("limit.timeout.write"); got != "graceful" {
+		t.Fatalf("write timeout change class = %q, want graceful", got)
 	}
 }
 

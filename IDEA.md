@@ -16,7 +16,7 @@ project_org: apimgr
 internal_name: casman
 internal_org: apimgr
 app_name: casman
-owner_token: casman_owner_token_htozfnmg
+owner_token: "generated at runtime"
 resource_label_plural: man pages
 
 ## Business logic
@@ -560,6 +560,10 @@ navigation.
 ### Mobile Responsive
 - Hamburger menu for navigation
 - Fixed consent and update banners preserve footer clearance
+- The server renders `.has-dock-reserve` on every `<body>` before first paint,
+  and adds `.has-consent-banner` when consent UI is present. JavaScript only
+  toggles offline and installed-app update banner visibility, so neither can
+  shift page content.
 - Full-width search
 - Collapsible TOC
 - Swipe gestures for navigation

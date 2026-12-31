@@ -76,10 +76,10 @@ func TestResolveFQDN_SkipsLocalhostDomainAndContinues(t *testing.T) {
 
 func TestResolveFQDNNormalizesHostnameCandidates(t *testing.T) {
 	for _, test := range []struct {
-		name      string
-		hostname  string
-		envHost   string
-		want      string
+		name     string
+		hostname string
+		envHost  string
+		want     string
 	}{
 		{name: "system hostname", hostname: "HTTPS://MyApp.com:8443/path", want: "myapp.com"},
 		{name: "environment hostname", envHost: "https://MyApp.com:8443/path", want: "myapp.com"},

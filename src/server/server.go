@@ -57,7 +57,6 @@ import (
 	"github.com/apimgr/casman/src/tor"
 	"github.com/go-acme/lego/v4/lego"
 	"github.com/go-chi/chi/v5"
-	"github.com/go-chi/chi/v5/middleware"
 	"github.com/shirou/gopsutil/v4/disk"
 
 	_ "modernc.org/sqlite"
@@ -399,6 +398,11 @@ func NewWithStartup(cfg *config.Config, version, commitID, buildDate string, sta
 			startup.Close()
 		}
 		return nil, fmt.Errorf("configuration is required")
+	}
+	contactFQDN := serverbanner.ResolveFQDN(cfg.Server.Mode)
+	cfg.Server.Contact = config.ResolveContactDefaults(cfg.Server.Contact, contactFQDN)
+	if contactFQDN == "" && cfg.Server.Contact.Admin.Email == "" {
+		log.Printf("INFO: contact.admin.email has no FQDN default; operator email delivery is skipped")
 	}
 	initialized := false
 	defer func() {
@@ -892,6 +896,10 @@ func NewWithStartup(cfg *config.Config, version, commitID, buildDate string, sta
 				log.Printf("security reports: could not remove imported legacy app secrets from config: %v", err)
 			}
 			if s.secret != nil {
+				cfg.Server.Contact = config.ResolveContactDefaults(
+					cfg.Server.Contact,
+					serverbanner.ResolveFQDN(cfg.Server.Mode),
+				)
 				s.handlers.ConfigureContact(cfg.Server.Pages.Contact, cfg.Server.Contact, cfg.Web.Security, reports, installationSecret, s.secret, s.smtp, cfg.Paths.ConfigDir)
 				s.handlers.ConfigureContactLanguages(cfg.Server.I18N.DefaultLanguage, cfg.Server.I18N.AvailableLanguages)
 				_, previousInstallation, previousUntil, stateErr := reports.InstallationSecretState(time.Now().UTC())
@@ -1740,7 +1748,7 @@ func (s *Server) torAvailable() bool {
 
 func hasLogConfigChange(keys []string) bool {
 	for _, key := range keys {
-		if strings.HasPrefix(key, "log.") {
+		if strings.HasPrefix(key, "logging.") || strings.HasPrefix(key, "metric.") {
 			return true
 		}
 	}
@@ -1803,7 +1811,7 @@ func (s *Server) applyACMEConfig(cfg *config.Config) error {
 func hasHTTPTimeoutChange(keys []string) bool {
 	for _, key := range keys {
 		switch key {
-		case "limit.max_body_size", "limit.max_active_requests", "limit.read_timeout", "limit.write_timeout", "limit.idle_timeout":
+		case "limit.max_body_size", "limit.max_active_requests", "limit.timeout.read", "limit.timeout.write":
 			return true
 		}
 	}
@@ -1821,23 +1829,20 @@ func hasTorConfigChange(keys []string) bool {
 
 func httpServerForConfig(cfg *config.Config, handler http.Handler, addr string) *http.Server {
 	timeouts := httpTimeoutsForConfig(cfg)
-	return &http.Server{Addr: addr, Handler: handler, ReadTimeout: timeouts.Read, WriteTimeout: timeouts.Write, IdleTimeout: timeouts.Idle}
+	return &http.Server{Addr: addr, Handler: handler, ReadHeaderTimeout: timeouts.ReadHeader, IdleTimeout: timeouts.Idle}
 }
 
 func httpTimeoutsForConfig(cfg *config.Config) ssl.HTTPTimeouts {
-	timeouts := ssl.HTTPTimeouts{Read: 30 * time.Second, Write: 30 * time.Second, Idle: 120 * time.Second}
+	timeouts := ssl.HTTPTimeouts{Read: 30 * time.Second, Write: 30 * time.Second, Idle: 120 * time.Second, ReadHeader: 10 * time.Second, Stall: 60 * time.Second}
 	if cfg == nil {
 		return timeouts
 	}
 	limits := cfg.Limit
-	if value, err := time.ParseDuration(limits.ReadTimeout); err == nil && value > 0 {
+	if value, err := time.ParseDuration(limits.Timeout.Read); err == nil && value > 0 {
 		timeouts.Read = value
 	}
-	if value, err := time.ParseDuration(limits.WriteTimeout); err == nil && value > 0 {
+	if value, err := time.ParseDuration(limits.Timeout.Write); err == nil && value > 0 {
 		timeouts.Write = value
-	}
-	if value, err := time.ParseDuration(limits.IdleTimeout); err == nil && value > 0 {
-		timeouts.Idle = value
 	}
 	return timeouts
 }
@@ -2105,7 +2110,7 @@ func (s *Server) initSSL() error {
 		s.handlers.ConfigureOperatorToken(operatorToken)
 	}
 	for _, key := range generated {
-		if key == "server.token" {
+		if key == "server.operator_token" {
 			s.startupSetupToken = operatorToken
 		}
 		if s.handlers != nil {
@@ -3486,8 +3491,19 @@ func (s *Server) setupRouter() *chi.Mux {
 		r.Use(s.debugMiddleware)
 	}
 	r.Use(AccessLogMiddleware(s.logManager))
-	r.Use(middleware.Timeout(60 * time.Second))
 	r.Use(IPAccessMiddlewareWithBlockManager(h.ConfigSnapshot, s.ipBlocks, s.logSecurityEvent))
+	r.Use(RequestClassTimeoutMiddlewareProvider(s.swagger.Registry(), func() config.RequestLimitConfig {
+		if current := h.ConfigSnapshot(); current != nil {
+			return current.Limit
+		}
+		return config.RequestLimitConfig{}
+	}))
+	r.Use(TransferLimitMiddlewareProvider(s.swagger.Registry(), func() config.RequestLimitConfig {
+		if current := h.ConfigSnapshot(); current != nil {
+			return current.Limit
+		}
+		return config.RequestLimitConfig{}
+	}, h.RateLimitOwnerID))
 	r.Use(BlocklistMiddleware(s.blocklists, h.ConfigSnapshot, s.logSecurityEvent))
 	r.Use(RateLimitMiddleware(s.rateLimiter))
 	var geoIPMiddlewareSource geoIPSource
@@ -3595,7 +3611,7 @@ func (s *Server) setupRouter() *chi.Mux {
 	}
 
 	// Health endpoints
-	if s.cfg.Server.Healthz.Root.Enabled {
+	if s.cfg.Server.Healthz.RootAlias {
 		r.Get("/healthz", h.Healthz)
 		r.Head("/healthz", h.Healthz)
 	}
@@ -4442,11 +4458,10 @@ func (s *Server) startTorBackendLocked() {
 		return
 	}
 	torServer := &http.Server{
-		Handler:      s.router,
-		ReadTimeout:  15 * time.Second,
-		WriteTimeout: 15 * time.Second,
-		IdleTimeout:  60 * time.Second,
-		ConnContext:  torConnectionContext,
+		Handler:           s.router,
+		ReadHeaderTimeout: 15 * time.Second,
+		IdleTimeout:       60 * time.Second,
+		ConnContext:       torConnectionContext,
 	}
 	s.torHTTPServer = torServer
 	go func() {

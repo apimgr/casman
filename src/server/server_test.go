@@ -589,7 +589,7 @@ func TestSecurityAuditConfigurationChangesReachSecurityLog(t *testing.T) {
 func TestConfigReloadAuditContainsKeysButNoValues(t *testing.T) {
 	events := configReloadAuditEvents(config.ConfigChange{
 		Changed:  []string{"server.port"},
-		Rejected: []config.ConfigRejection{{SourceFile: "server.yml", Keys: []string{"server.token"}}},
+		Rejected: []config.ConfigRejection{{SourceFile: "server.yml", Keys: []string{"server.operator_token"}}},
 	})
 	if len(events) != 2 {
 		t.Fatalf("config reload audit event count = %d, want 2", len(events))

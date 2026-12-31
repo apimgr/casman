@@ -292,7 +292,7 @@
     "client_error_network": "Error: cannot connect to server at {server}\n  Check your network connection and server address.\n  Use --server to specify a different server.\n",
     "client_error_auth": "Error: authentication failed\n  Your API token is invalid, expired, or lacks permission.\n  Update auth.token in cli.yml or use the --token flag.\n",
     "client_error_generic": "Error: {error}\n",
-    "client_no_server_no_command": "Error: no server configured\n\nSet server.primary in {config} or run:\n  {binary} --server https://your-server.example.com <command>\n\nTried: {tried}\n",
+    "client_no_server_no_command": "Error: no server configured\n\nSet server.url in {config} or run:\n  {binary} --server https://your-server.example.com <command>\n\nTried: {tried}\n",
     "client_no_server_command": "Error: no server configured\n\nTo configure a server, run:\n  {binary} --server https://your-server.example.com <command>\n\nThis saves the server address for future commands. You can also edit the CLI config file.\nTried: {tried}\n",
     "client_output": {
       "no_content": "No content available for {name}\n",
@@ -1059,18 +1059,25 @@
       "unavailable": "Unavailable"
     },
     "check": {
-      "database": "Database",
-      "cache": "Cache",
-      "disk": "Disk",
-      "scheduler": "Scheduler",
-      "cluster": "Cluster",
-      "tor": "Tor",
-      "i2p": "I2P",
+      "database": "🗄️ Database",
+      "cache": "🧠 Cache",
+      "disk": "💾 Disk",
+      "scheduler": "⏱️ Scheduler",
+      "cluster": "👥 Cluster",
+      "tor": "🧅 Tor",
+      "i2p": "🌐 I2P",
       "unknown": "Check: {key}",
-      "geoip_asn": "GeoIP ASN",
-      "geoip_country": "GeoIP country",
-      "geoip_city_ipv4": "GeoIP city (IPv4)",
-      "geoip_city_ipv6": "GeoIP city (IPv6)"
+      "geoip_asn": "🌍 GeoIP ASN",
+      "geoip_country": "🌍 GeoIP country",
+      "geoip_city_ipv4": "🌍 GeoIP city (IPv4)",
+      "geoip_city_ipv6": "🌍 GeoIP city (IPv6)",
+      "cve_nvd": "🛡️ NVD vulnerability data",
+      "trivy_db": "🛡️ Trivy vulnerability database",
+      "data_man": "📄 Manual pages"
+    },
+    "check_kind": {
+      "blocklist": "🛡️ Blocklist: {id}",
+      "data": "📄 Data: {id}"
     }
   },
   "nav": {

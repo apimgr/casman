@@ -60,6 +60,19 @@ type testGeoIPHealthBackend map[string]string
 
 func (backend testGeoIPHealthBackend) HealthStatus() map[string]string { return backend }
 
+type testCriticalDatasetHealthBackend struct {
+	statuses map[string]string
+	critical map[string]bool
+}
+
+func (backend testCriticalDatasetHealthBackend) HealthStatus() map[string]string {
+	return backend.statuses
+}
+
+func (backend testCriticalDatasetHealthBackend) CriticalHealthChecks() map[string]bool {
+	return backend.critical
+}
+
 func TestAssetStampChangesWithRuntimeAssetRevision(t *testing.T) {
 	h := newTestHandlersWithDB(t)
 	initial := h.assetStamp()
@@ -960,6 +973,27 @@ func TestBuildHealthResponseIncludesVulnerabilityDatasetChecks(t *testing.T) {
 	checks, ok := decoded["checks"].(map[string]any)
 	if !ok || checks["cve_nvd"] != "error" || checks["trivy_db"] != "degraded" {
 		t.Fatalf("serialized vulnerability checks = %#v", decoded["checks"])
+	}
+}
+
+func TestBuildHealthResponseUsesDatasetRegistryCriticality(t *testing.T) {
+	h := newTestHandlers(t)
+	h.SetDatasetHealthBackend(testCriticalDatasetHealthBackend{
+		statuses: map[string]string{"data_custom": "error", "cve_nvd": "error"},
+		critical: map[string]bool{"data_custom": true},
+	})
+	health := h.buildHealthResponse()
+	if health.Status != "unhealthy" || health.Checks.Additional["data_custom"] != "error" || health.Checks.Additional["cve_nvd"] != "error" {
+		t.Fatalf("critical registry result = status %q checks %#v", health.Status, health.Checks.Additional)
+	}
+
+	h.SetDatasetHealthBackend(testCriticalDatasetHealthBackend{
+		statuses: map[string]string{"data_custom": "error"},
+		critical: map[string]bool{"data_custom": false},
+	})
+	health = h.buildHealthResponse()
+	if health.Status != "degraded" {
+		t.Fatalf("non-critical dataset error status = %q, want degraded", health.Status)
 	}
 }
 

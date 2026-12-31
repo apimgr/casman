@@ -1,6 +1,6 @@
 # CASMAN
 
-6,955 license-reviewed Linux, GNU coreutils, systemd, FreeBSD, OpenBSD, NetBSD, and DragonFly manual pages embedded in a single binary. Additional source families remain under review.
+7,123 license-reviewed Linux, GNU coreutils, systemd, FreeBSD, OpenBSD, NetBSD, DragonFly, and macOS manual pages embedded in a single binary. Additional source families remain under review.
 
 ## Quick Start
 

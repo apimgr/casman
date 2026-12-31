@@ -43,7 +43,7 @@ container start does not print the token; it remains in the private
 
 - `/server/healthz` is canonical and serves HTML to browsers and supports JSON
   or plain text through content negotiation. `/healthz` is a direct alias when
-  `server.healthz.root.enabled` is true.
+  `healthz.root_alias` is true.
 - HTML and plain-text health labels and maintenance guidance use the request
   language. JSON status and check values remain stable identifiers, while
   maintenance messages use the request language.
@@ -63,7 +63,7 @@ container start does not print the token; it remains in the private
 
 ### Application logs
 
-`log.level` defaults to `info` in production and `debug` in development
+`logging.level` defaults to `info` in production and `debug` in development
 or debug mode; an explicit value overrides that mode default. Application and
 error records use text or JSON in `server.log` and `error.log`. HTTP requests
 use Apache combined, Nginx common, JSON, or the configured custom template in

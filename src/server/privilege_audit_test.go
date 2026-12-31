@@ -21,7 +21,7 @@ func TestWarnIgnoredUserAuditGroup(t *testing.T) {
 	})
 
 	warnIgnoredUserAuditGroup(true)
-	if !strings.Contains(output.String(), "log.audit.group is ignored in user mode") {
+	if !strings.Contains(output.String(), "logging.audit_log.group is ignored in user mode") {
 		t.Fatalf("user-mode warning = %q", output.String())
 	}
 	output.Reset()
@@ -48,7 +48,7 @@ func TestEnforceAuditGroupMode(t *testing.T) {
 	if userConfig.Server.Logs.Audit.Group != "" {
 		t.Fatalf("user-mode audit group = %q, want empty", userConfig.Server.Logs.Audit.Group)
 	}
-	if strings.Count(output.String(), "log.audit.group is ignored in user mode") != 1 {
+	if strings.Count(output.String(), "logging.audit_log.group is ignored in user mode") != 1 {
 		t.Fatalf("user-mode audit warning = %q", output.String())
 	}
 

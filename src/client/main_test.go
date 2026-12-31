@@ -350,7 +350,7 @@ func TestSaveClientSetupConfigReplacesValuesFromSetup(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := configValue(config, "server", "primary"); got != "https://first.example" {
+	if got := configValue(config, "server", "url"); got != "https://first.example" {
 		t.Fatalf("saved server = %q", got)
 	}
 	if got := configValue(config, "auth", "token"); got != "first-token" {
@@ -363,7 +363,7 @@ func TestSaveClientSetupConfigReplacesValuesFromSetup(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := configValue(config, "server", "primary"); got != "https://second.example" {
+	if got := configValue(config, "server", "url"); got != "https://second.example" {
 		t.Fatalf("setup server = %q, want https://second.example", got)
 	}
 	if got := configValue(config, "auth", "token"); got != "second-token" {
@@ -393,7 +393,7 @@ func TestSaveClientSetupConfigDefaultReplacesServerAndToken(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := configValue(config, "server", "primary"); got != "https://default.example" {
+	if got := configValue(config, "server", "url"); got != "https://default.example" {
 		t.Fatalf("default server = %q", got)
 	}
 	if got := configValue(config, "auth", "token"); got != "default-token" {
@@ -424,8 +424,8 @@ func TestSaveClientSetupChoicesHonorsPersistenceOptions(t *testing.T) {
 		if err != nil {
 			t.Fatalf("load setup config %q: %v", path, err)
 		}
-		if got := configValue(config, "server", "primary"); got != "https://profile.example" {
-			t.Errorf("server.primary in %q = %q", path, got)
+		if got := configValue(config, "server", "url"); got != "https://profile.example" {
+			t.Errorf("server.url in %q = %q", path, got)
 		}
 		if got := configValue(config, "auth", "token"); got != "profile-token" {
 			t.Errorf("auth.token in %q = %q", path, got)
@@ -435,7 +435,7 @@ func TestSaveClientSetupChoicesHonorsPersistenceOptions(t *testing.T) {
 
 func TestSaveClientSetupChoicesLeavesExternalConfigUnchanged(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "external.yml")
-	contents := []byte("server:\n  primary: https://existing.example\nauth:\n  token: existing-token\n")
+	contents := []byte("server:\n  url: https://existing.example\nauth:\n  token: existing-token\n")
 	if err := os.WriteFile(path, contents, 0o640); err != nil {
 		t.Fatal(err)
 	}

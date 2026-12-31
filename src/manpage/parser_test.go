@@ -155,6 +155,61 @@ func TestParse_Mdoc(t *testing.T) {
 	}
 }
 
+func TestParse_RendersUnlistedSectionsInStableOrder(t *testing.T) {
+	raw := `.TH TEST 1
+.SH NAME
+test \- section ordering
+.SH ZULU
+custom content
+.SH DELTA
+custom content
+.SH ALPHA
+custom content
+.SH FOXTROT
+custom content
+.SH BRAVO
+custom content
+.SH ECHO
+custom content
+.SH CHARLIE
+custom content
+`
+	want := []string{"ALPHA", "BRAVO", "CHARLIE", "DELTA", "ECHO", "FOXTROT", "ZULU"}
+	p := NewParser()
+
+	for iteration := 0; iteration < 32; iteration++ {
+		page, err := p.Parse(raw)
+		if err != nil {
+			t.Fatalf("Parse iteration %d: %v", iteration, err)
+		}
+		formats := []struct {
+			name    string
+			content string
+			marker  func(string) string
+		}{
+			{name: "HTML", content: page.ContentHTML, marker: func(section string) string {
+				return "<h2 id=\"" + strings.ToLower(section) + "\">" + section + "</h2>"
+			}},
+			{name: "text", content: page.ContentText, marker: func(section string) string {
+				return section + "\n" + strings.Repeat("-", len(section)) + "\n"
+			}},
+			{name: "Markdown", content: page.ContentMarkdown, marker: func(section string) string {
+				return "## " + section + "\n\n"
+			}},
+		}
+		for _, format := range formats {
+			previous := -1
+			for _, section := range want {
+				current := strings.Index(format.content, format.marker(section))
+				if current <= previous {
+					t.Fatalf("%s section %s at %d after %d on iteration %d", format.name, section, current, previous, iteration)
+				}
+				previous = current
+			}
+		}
+	}
+}
+
 func TestParse_ResetsBetweenCalls(t *testing.T) {
 	p := NewParser()
 	if _, err := p.Parse(groffSample); err != nil {

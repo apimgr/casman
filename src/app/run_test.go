@@ -21,7 +21,7 @@ func TestRunWithListenerServesAndStopsOnContextCancel(t *testing.T) {
 	configDir := t.TempDir()
 	dataDir := t.TempDir()
 	secrets := fmt.Sprintf(`server:
-  token: adm_%s
+  operator_token: adm_%s
   security:
     encryption_key: %064d
     encryption_key_version: 1

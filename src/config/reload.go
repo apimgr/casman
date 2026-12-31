@@ -419,25 +419,22 @@ func flattenConfig(values map[string]interface{}) map[string]interface{} {
 }
 
 func configChangeClass(key string) string {
-	if key == "server.port" || key == "server.address" || key == "server.daemonize" || key == "server.pid" || key == "server.mode" || key == "healthz.root.enabled" || strings.HasPrefix(key, "db.") || strings.HasPrefix(key, "ssl.") && !strings.HasPrefix(key, "ssl.letsencrypt.") {
+	if key == "server.port" || key == "server.address" || key == "server.daemonize" || key == "server.pid_file" || key == "server.mode" || strings.HasPrefix(key, "db.") || strings.HasPrefix(key, "ssl.") && !strings.HasPrefix(key, "ssl.letsencrypt.") {
 		return "restart"
 	}
-	if key == "config.dir" || key == "data.dir" || key == "cache.dir" || key == "log.dir" || key == "backup.dir" || key == "log.audit.group" || key == "log.audit.file" {
+	if key == "config.dir" || key == "data.dir" || key == "cache.dir" || key == "logging.dir" || key == "backup.dir" || key == "logging.audit_log.group" || key == "logging.audit_log.file" {
 		return "restart"
 	}
-	if strings.HasPrefix(key, "tor.") || strings.HasPrefix(key, "i2p.") || key == "limit.max_active_requests" || key == "limit.max_body_size" || key == "limit.read_timeout" || key == "limit.write_timeout" || key == "limit.idle_timeout" {
+	if strings.HasPrefix(key, "tor.") || strings.HasPrefix(key, "i2p.") || key == "limit.max_active_requests" || key == "limit.max_body_size" || key == "limit.timeout.read" || key == "limit.timeout.write" {
 		return "graceful"
 	}
-	if key == "server.baseurl" || key == "log.level" || strings.HasPrefix(key, "ssl.letsencrypt.") {
+	if key == "server.base_path" || key == "logging.level" || strings.HasPrefix(key, "ssl.letsencrypt.") {
 		return "hot"
 	}
 	for _, prefix := range []string{"limit.", "web.cors", "web.csrf.", "security.", "branding.", "contact.", "seo.", "i18n.", "notify.", "proxy.", "web."} {
 		if strings.HasPrefix(key, prefix) {
 			return "hot"
 		}
-	}
-	if strings.HasPrefix(key, "log.") {
-		return "graceful"
 	}
 	return "hot"
 }

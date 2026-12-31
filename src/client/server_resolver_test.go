@@ -69,7 +69,7 @@ func TestResolveServerAddressSkipsUnverifiedConfiguredServer(t *testing.T) {
 	configured := newAutodiscoverServer(t, `{"ok":true,"data":{"name":"somewhere-else"}}`, http.StatusOK)
 	official := newAutodiscoverServer(t, fmt.Sprintf(`{"ok":true,"data":{"name":%q}}`, paths.ProjectName), http.StatusOK)
 	configPath := filepath.Join(t.TempDir(), "cli.yml")
-	if err := os.WriteFile(configPath, []byte("server:\n  primary: "+configured.URL+"\n"), 0o600); err != nil {
+	if err := os.WriteFile(configPath, []byte("server:\n  url: "+configured.URL+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("CASMAN_SERVER_PRIMARY", "")
@@ -94,7 +94,7 @@ func TestResolveServerAddressSkipsUnverifiedConfiguredServer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := configValue(stored, "server", "primary"); got != configured.URL {
+	if got := configValue(stored, "server", "url"); got != configured.URL {
 		t.Fatalf("configured server was changed after a skipped candidate: %q", got)
 	}
 }
@@ -103,7 +103,7 @@ func TestResolveServerAddressExplicitEnvironmentFailureStopsFallback(t *testing.
 	explicit := newAutodiscoverServer(t, `{"ok":true,"data":{"name":"other"}}`, http.StatusOK)
 	validFallback := newAutodiscoverServer(t, fmt.Sprintf(`{"ok":true,"data":{"name":%q}}`, paths.ProjectName), http.StatusOK)
 	configPath := filepath.Join(t.TempDir(), "cli.yml")
-	if err := os.WriteFile(configPath, []byte("server:\n  primary: "+validFallback.URL+"\n"), 0o600); err != nil {
+	if err := os.WriteFile(configPath, []byte("server:\n  url: "+validFallback.URL+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("CASMAN_SERVER_PRIMARY", explicit.URL)
@@ -138,7 +138,7 @@ func TestResolveServerAddressInvalidExplicitURLUsesResolvedLanguage(t *testing.T
 func TestResolveServerAddressValidatesThenPersistsServerFlag(t *testing.T) {
 	server := newAutodiscoverServer(t, fmt.Sprintf(`{"ok":true,"data":{"name":%q}}`, paths.ProjectName), http.StatusOK)
 	configPath := testClientConfigProfile(t, "selected")
-	if err := os.WriteFile(configPath, []byte("server:\n  primary: \"\"\noutput:\n  format: json\n"), 0o600); err != nil {
+	if err := os.WriteFile(configPath, []byte("server:\n  url: \"\"\noutput:\n  format: json\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("CASMAN_SERVER_PRIMARY", "")
@@ -157,7 +157,7 @@ func TestResolveServerAddressValidatesThenPersistsServerFlag(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := configValue(stored, "server", "primary"); got != server.URL {
+	if got := configValue(stored, "server", "url"); got != server.URL {
 		t.Fatalf("validated server flag was not saved: %q", got)
 	}
 	if got := configValue(stored, "output", "format"); got != "json" {
@@ -169,7 +169,7 @@ func TestResolveServerAddressDoesNotOverwriteValidSavedServer(t *testing.T) {
 	flagServer := newAutodiscoverServer(t, fmt.Sprintf(`{"ok":true,"data":{"name":%q}}`, paths.ProjectName), http.StatusOK)
 	savedServer := "https://saved.example"
 	configPath := testClientConfigProfile(t, "selected")
-	if err := os.WriteFile(configPath, []byte("server:\n  primary: "+savedServer+"\n"), 0o600); err != nil {
+	if err := os.WriteFile(configPath, []byte("server:\n  url: "+savedServer+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("CASMAN_SERVER_PRIMARY", "")
@@ -182,7 +182,7 @@ func TestResolveServerAddressDoesNotOverwriteValidSavedServer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := configValue(stored, "server", "primary"); got != savedServer {
+	if got := configValue(stored, "server", "url"); got != savedServer {
 		t.Fatalf("valid saved server was replaced: %q", got)
 	}
 }
@@ -193,7 +193,7 @@ func TestResolveServerAddressDoesNotPersistToExternalConfig(t *testing.T) {
 	}
 	server := newAutodiscoverServer(t, fmt.Sprintf(`{"ok":true,"data":{"name":%q}}`, paths.ProjectName), http.StatusOK)
 	path := filepath.Join(t.TempDir(), "external.yml")
-	contents := []byte("server:\n  primary: \"\"\n")
+	contents := []byte("server:\n  url: \"\"\n")
 	if err := os.WriteFile(path, contents, 0o640); err != nil {
 		t.Fatal(err)
 	}

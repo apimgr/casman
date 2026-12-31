@@ -1,0 +1,13 @@
+{
+  "source_id": "macos_xnu",
+  "source_notice_id": "macos_xnu:BSD-3-Clause",
+  "source_publisher": "Apple OSS distributions",
+  "source_url": "https://github.com/apple-oss-distributions/xnu/blob/ac9718fb1af618d5ce8678d0dc6e8a58f252216f/bsd/man/man4/ipsec.4",
+  "source_version": "xnu-12377.121.6",
+  "source_revision": "ac9718fb1af618d5ce8678d0dc6e8a58f252216f",
+  "source_license": "BSD-3-Clause",
+  "source_license_url": "https://spdx.org/licenses/BSD-3-Clause.html",
+  "source_license_basis": "canonical-license-text",
+  "source_retrieved_at": "2026-12-31T03:15:15Z",
+  "source_modifications": "Rendered from the pinned upstream manual source for catalog display; original source and upstream notices are retained."
+}

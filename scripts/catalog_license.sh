@@ -110,6 +110,33 @@ __is_manual_source_path() {
   return 0
 }
 
+__portable_catalog_path() {
+  local root=$1 relative=$2 parent component existing mapped=
+  local LC_ALL=C
+  case "/${relative#/}/" in
+    *"/../"* | *"/./"*) return 1 ;;
+  esac
+  [[ "$relative" != /* ]] || return 1
+  local -a components
+  IFS=/ read -r -a components <<<"$relative"
+  for component in "${components[@]}"; do
+    [[ -n "$component" && "$component" != . && "$component" != .. ]] || return 1
+    component=${component//:/-}
+    parent=${mapped:-.}
+    if [ -d "$root/$parent" ]; then
+      while IFS= read -r -d '' existing; do
+        existing=${existing##*/}
+        if [[ "$existing" != "$component" && "${existing,,}" == "${component,,}" ]]; then
+          component="$component.casevariant"
+          break
+        fi
+      done < <(find "$root/$parent" -mindepth 1 -maxdepth 1 -print0)
+    fi
+    mapped=${mapped:+$mapped/}$component
+  done
+  printf '%s\n' "$mapped"
+}
+
 __verify_roff_component_licenses() {
   local source_file=$1 expected_license=$2 source_root=$3
   # shellcheck disable=SC2034 # Recursive checks update this map through a nameref.

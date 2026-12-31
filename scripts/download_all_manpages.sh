@@ -36,13 +36,19 @@ case "$SOURCE_FAMILY" in
   freebsd) SOURCE_ID=freebsd_src ;;
   openbsd) SOURCE_ID=openbsd_man ;;
   netbsd) SOURCE_ID=netbsd_man ;;
-  debian | ubuntu | alpine | macos)
+  macos)
+    if [[ -n "$OUTPUT_DIR" ]]; then
+      exec "$SCRIPT_DIR/download_macos_manpages.sh" "$OUTPUT_DIR"
+    fi
+    exec "$SCRIPT_DIR/download_macos_manpages.sh"
+    ;;
+  debian | ubuntu | alpine)
     printf 'ERROR: %s imports are not yet supported by the provenance and license-gated importer; no pages were written.\n' "$SOURCE_FAMILY" >&2
     exit 69
     ;;
   *)
     printf 'ERROR: unsupported catalog source family: %s\n' "$SOURCE_FAMILY" >&2
-    printf 'Usage: %s [output-dir] [linux|gnu_coreutils|util_linux|systemd|dragonfly_bsd|freebsd|openbsd|netbsd]\n' "${0##*/}" >&2
+    printf 'Usage: %s [output-dir] [linux|gnu_coreutils|util_linux|systemd|dragonfly_bsd|freebsd|openbsd|netbsd|macos]\n' "${0##*/}" >&2
     exit 2
     ;;
 esac

@@ -24,9 +24,11 @@ import (
 // until ctx is cancelled or either listener returns a fatal error.
 // HTTPTimeouts configures the HTTP and HTTPS listener servers.
 type HTTPTimeouts struct {
-	Read  time.Duration
-	Write time.Duration
-	Idle  time.Duration
+	Read       time.Duration
+	Write      time.Duration
+	Idle       time.Duration
+	ReadHeader time.Duration
+	Stall      time.Duration
 }
 
 // HTTPRedirectOptions configures the safe destination and plain HTTP exceptions.
@@ -186,6 +188,12 @@ func ServeBothOnListenersWithRedirectOptions(ctx context.Context, httpAddr, http
 	if initial.Read <= 0 || initial.Write <= 0 || initial.Idle <= 0 {
 		initial = HTTPTimeouts{Read: 30 * time.Second, Write: 30 * time.Second, Idle: 120 * time.Second}
 	}
+	if initial.ReadHeader <= 0 {
+		initial.ReadHeader = 10 * time.Second
+	}
+	if initial.Stall <= 0 {
+		initial.Stall = 60 * time.Second
+	}
 	httpBroker := newReloadListener(httpListener)
 	httpsBroker := newReloadListener(httpsListener)
 	tlsCfg := DefaultTLSConfig()
@@ -201,13 +209,11 @@ func ServeBothOnListenersWithRedirectOptions(ctx context.Context, httpAddr, http
 		httpsVirtual := httpsBroker.NewListener()
 		httpServer := &http.Server{
 			Addr: httpAddr, Handler: mux,
-			ReadHeaderTimeout: timeouts.Read, ReadTimeout: timeouts.Read,
-			WriteTimeout: timeouts.Write, IdleTimeout: timeouts.Idle,
+			ReadHeaderTimeout: timeouts.ReadHeader, IdleTimeout: timeouts.Idle,
 		}
 		httpsServer := &http.Server{
 			Addr: httpsAddr, Handler: handler, TLSConfig: tlsCfg,
-			ReadHeaderTimeout: timeouts.Read, ReadTimeout: timeouts.Read,
-			WriteTimeout: timeouts.Write, IdleTimeout: timeouts.Idle,
+			ReadHeaderTimeout: timeouts.ReadHeader, IdleTimeout: timeouts.Idle,
 		}
 		go serveOn(httpServer, httpVirtual, nil, errCh)
 		go serveOn(httpsServer, httpsVirtual, tls.NewListener(httpsVirtual, tlsCfg), errCh)
@@ -287,6 +293,12 @@ func ServeTLSOnListenerWithTimeoutUpdates(ctx context.Context, addr string, list
 	if initial.Read <= 0 || initial.Write <= 0 || initial.Idle <= 0 {
 		initial = HTTPTimeouts{Read: 30 * time.Second, Write: 30 * time.Second, Idle: 120 * time.Second}
 	}
+	if initial.ReadHeader <= 0 {
+		initial.ReadHeader = 10 * time.Second
+	}
+	if initial.Stall <= 0 {
+		initial.Stall = 60 * time.Second
+	}
 	broker := newReloadListener(listener)
 	tlsConfig := DefaultTLSConfig()
 	tlsConfig.GetCertificate = prov.GetCertificate
@@ -296,8 +308,7 @@ func ServeTLSOnListenerWithTimeoutUpdates(ctx context.Context, addr string, list
 		virtual := broker.NewListener()
 		server := &http.Server{
 			Addr: addr, Handler: handler, TLSConfig: tlsConfig,
-			ReadHeaderTimeout: timeouts.Read, ReadTimeout: timeouts.Read,
-			WriteTimeout: timeouts.Write, IdleTimeout: timeouts.Idle,
+			ReadHeaderTimeout: timeouts.ReadHeader, IdleTimeout: timeouts.Idle,
 		}
 		go serveOn(server, virtual, tls.NewListener(virtual, tlsConfig), errCh)
 		broker.Switch(virtual)

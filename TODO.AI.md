@@ -6,6 +6,27 @@ coverage before synchronizing the sitemap and user documentation.
 
 ## High (P1)
 
+- [ ] Reconcile configuration and database compatibility with the current
+  AI.md. The server now uses its canonical `server.base_path`,
+  `server.operator_token`, `server.pid_file`, `logging.*`, singular `metric.*`,
+  and `healthz.root_alias` keys; the client uses `server.url`, `terminal.*`,
+  `logging.*`, `cache.response_expiry`, and `update.auto_install`. PART 5 “No
+  Migrations” conflicts with PART 10's additive schema and data migration
+  procedure. The template issue is logged in
+  `~/Projects/github/claudemgr/TODO.TEMPLATES.md`; finish the reset and legacy
+  upgrade behavior after the template contract is reconciled. Server operator
+  credentials now use `server.operator_token` consistently in `secrets.yml`,
+  including generation, lookup, replacement, CLI readers, and API acceptance.
+  The wrapped full `make test` passes at 66.4% coverage, including the Docker
+  operator-route matrix, binary/API checks, and remote database checks. The
+  eight-platform debug and production release matrices pass, and both release
+  checksum manifests verify. Strict MkDocs and ShellCheck pass. PART 25
+  explicitly excludes a Makefile `lint` target; `make test` ran `go vet`,
+  `staticcheck`, and `govulncheck`. The lint wrapper rejected direct
+  `golangci-lint` as an unsupported command, so no current golangci result is
+  claimed. The remaining configuration/database compatibility decision is
+  blocked on the logged AI.md template contradiction.
+
 - [ ] Finish PART 8 startup sequencing across every entry path. The CLI now
   freezes paths, prepares root-owned directories and private modes before the
   early config peek, daemonizes before binding, binds privileged HTTP sockets,
@@ -14,18 +35,17 @@ coverage before synchronizing the sitemap and user documentation.
   listeners and resolved paths are carried into server construction. Root
   startup through `app.RunWithReady` and `Server.RunContextReady` now fails
   early without a prepared plan; post-load privilege setup fallbacks have been
-  removed. The canonical PID toggle is now `server.pid`; legacy
-  `server.pidfile` values migrate to it, and the pre-load peek honors either
-  spelling with canonical-key precedence. PID detection matches the exact
+  removed. The canonical PID toggle is `server.pid_file`; the pre-load peek
+  reads that key, and old spellings are rejected. PID detection matches the exact
   project executable name on Unix and
   Windows; tests start a project-named child process and the Windows package
   cross-compiles. The full Docker test gate and compiled server/client binary
-  checks pass. After full config load, `log.level` now follows the
+  checks pass. After full config load, `logging.level` follows the
   selected mode unless explicitly configured, and typed per-kind settings
   apply to application, error, access, security, and optional debug files.
   Application records use text or JSON formats; recognized warning/error/debug
   records are routed by severity, writes enforce size/time rotation with
-  count and age retention, optional compression, and `log.*` changes
+  count and age retention, optional compression, and `logging.*` changes
   apply on reload. Unix runtime signals now ignore SIGHUP, reopen logs on
   SIGUSR1, dump safe status on SIGUSR2, and gracefully stop on SIGQUIT and the
   Linux container stop signal. The former seven-day deletion task
@@ -129,7 +149,7 @@ coverage before synchronizing the sitemap and user documentation.
   BSD backup-probe failures now capture path, owner, mode, and cause for the
   startup diagnostic. Focused Docker CLI/server tests pass; BSD runtime
   behavior still requires native platform execution. The pre-bind path
-  resolver now honors merged `data.dir`, `log.dir`, `cache.dir`, and
+  resolver now honors merged `data.dir`, `logging.dir`, `cache.dir`, and
   `backup.dir` values after flags and environment variables. Existing systemd,
   OpenRC, and launchd service definitions now refresh during root startup;
   unchanged definitions are left in place, systemd reloads only after a change,
@@ -376,111 +396,6 @@ coverage before synchronizing the sitemap and user documentation.
   gates remain required. The SCM dispatcher
   reports pending/running/stopping states, uses a cancellable server context,
   and signals Running after listener readiness; runtime acceptance is pending.
-- [ ] Complete validation and parity review of the required five-provider CI/CD
-  set. GitHub, GitLab, Gitea, Forgejo, and Jenkins configurations now exist;
-  a local parity review found and fixed two gaps: GitLab coverage tests now run
-  on merge-request pipelines, and Jenkins secret scans now use the AI.md
-  range/full-history result policy for ordinary, scheduled, and manual runs.
-  CI coverage output now uses the `{project_org}/{internal_name}` temp path on
-  every provider, `tests/e2e.sh` uses the same canonical mod/build cache paths
-  as the other test tiers, Jenkins runs the coverage test once, and the GitHub GUI
-  compile uses a cleaned project-scoped temp directory. Actionlint v1.7.12
-  validates the GitHub workflows with its outdated runner-label warning for
-  the AI.md-required `ubuntu-26.04` ignored; YAML parsing passes for all 16
-  GitHub/GitLab/Gitea/Forgejo workflow files, and the workflow pin policy
-  passes locally. Manual stable and beta release runs now require an existing
-  correctly formatted tag; devel dispatch is limited to `main`, and Docker
-  dispatch cannot publish from an arbitrary branch and validates release tags.
-  Standard and `:devel` Docker pipelines across all five providers now load a
-  host-platform candidate and run `tests/check-image.sh` before publishing the
-  multi-platform image. After these edits, actionlint passes with the
-  AI.md-required `ubuntu-26.04` runner label warning ignored, all 16 provider
-  workflow YAML files parse, and the workflow pin policy passes. Local
-  production and `:devel` image builds both pass the required command and Tor
-  health check. The policy checks now match ordinary `- uses:` entries across
-  all providers; GitLab policy errors use `ERROR:` and Gitea/Forgejo restored
-  the GUI CLI compile gate with project-scoped temp output. The updated
-  workflows pass YAML parsing, actionlint with only the required
-  `ubuntu-26.04` label warning ignored, and the workflow pin policy. Unsafe
-  `pull_request_target` trigger detection now runs from GitLab and
-  Jenkins policy stages as well as the GitHub, Gitea, and Forgejo stages.
-  Parsing the edited Jenkinsfile in Groovy exposed an invalid interpolation in
-  its policy shell block; the block now uses a literal Groovy string and the
-  Jenkinsfile parses successfully. All 16 provider YAML files parse as well.
-  The first hosted GitHub run on 2026-12-05 exposed a Go-container
-  `safe.directory` failure and a normalized 0BSD license-text hash mismatch.
-  The job-scoped Git config fixed the ownership failure. A follow-up hosted run
-  confirmed that the generic byte-preserving attribute still checked out the
-  0BSD text with LF endings, so the file now explicitly uses CRLF checkout
-  behavior. The next hosted run passed test, secret scan, vulnerability scan,
-  workflow policy, and image scan, confirming the 0BSD checkout fix. Hosted
-  lint then found missing `LICENSE.md` attribution rows for shipped Go
-  packages; the ANTLR, coder/websocket, libSQL, x/exp, and x/mod rows are now
-  present, and the wrapped local license verifier passes. Await hosted
-  confirmation for this correction. The first commit's secret scan had also
-  found unverified URI/FTP examples in imported manuals and the embedded
-  catalog; current hosted secret scans pass.
-  Review each provider's full build/test, security, release, and coverage
-  behavior, then confirm on the
-  respective hosted/self-hosted runners. Keep provider-specific limitations
-  documented and resolve any drift. On 2026-12-18, the CI static review also
-  corrected GitLab and Jenkins truffleHog exclusions, aligned Jenkins stage
-  order with AI.md, and aligned the GitHub beta release action pin with the
-  AI.md v3.0.3 pin used by the other release workflows. `act --list --strict`
-  parses all GitHub workflows; the full wrapped Docker `make test` gate passed
-  at 65.3% coverage on 2026-12-19, Go lint passed with zero issues, and the
-  full browser E2E suite passed, including the PART 16 matrix. Hosted acceptance
-  remains open for GitLab and Jenkins because this checkout has only a GitHub
-  origin; GitLab binary and image schedules (`SCHEDULE_TARGET=binary` and
-  `image`) have not been run. On 2026-12-20, GitLab CI removed workspace-local
-  cache overrides and its cache declaration, resolves Go caches under the
-  canonical project temp path, and reads only the first `site.txt` line before
-  validating and passing `OFFICIAL_SITE`. Ruby YAML parsing and
-  `git diff --check` pass; the full wrapped Docker test and lint gates pass.
-  GitLab hosted-pipeline acceptance remains open. GitHub CI, Devel Build, and
-  Docker Build passed for commit `2adb51b91b28` on 2026-12-21.
-  On 2026-12-21, Jenkins release staging was moved from the forbidden
-  workspace `.ci-tmp` tree to disposable `binaries/`, with cleanup after
-  archival, and GitLab's main/MR build gate gained the Linux amd64 GUI-tag
-  compile. Ruby parsing of all provider workflow YAML, `act --list --strict`,
-  Groovy parsing of the Jenkinsfile, and `git diff --check` pass for these
-  edits. Hosted acceptance remains open where runner access is unavailable.
-  A further review found GitLab's daily devel schedules also selected the
-  generic security/image-scan jobs and the main-branch compile gate, and a
-  schedule without a target could start those jobs. The pipeline now admits
-  only `binary` or `image` targets; general CI/security and image-scan jobs
-  skip scheduled runs, leaving binary-only and devel-image-only schedules.
-  On 2026-12-21, Ruby parsed all 16 GitHub/Gitea/Forgejo workflow files and
-  `.gitlab-ci.yml`, and `act --list --strict` parsed the GitHub workflow graph.
-  The wrapped full `make test` and Docker Go lint gates pass after these
-  workflow and webhook test changes. GitLab hosted pipeline acceptance remains
-  open.
-  On 2026-12-25, the wrapped full `make test` gate passes at 66.6% coverage,
-  including the `/server` 301 redirect regression. The eight-target debug and
-  release builds, repository-wide Go lint, strict MkDocs build, and complete
-  browser E2E suite pass; the browser suite includes the PART 16 review matrix
-  and PART 30 locale/accessibility checks. Hosted acceptance remains open for
-  providers without configured runners or credentials.
-  The first GitHub CI run for commit `3403a9d3eff2` found one unverified
-  credential-shaped URI in the embedded database's imported Linux `uri(7)`
-  example, which targets the reserved `example.org` domain. The shared
-  TruffleHog exclusion list now names only the embedded database path for this
-  reviewed imported-content false positive, and GitHub, Gitea, and Forgejo CI
-  pass that list to the scanner, matching GitLab and Jenkins. The local range
-  scan reports zero verified or unverified findings. On 2026-12-26, GitHub CI,
-  Devel Build, Docker Build, and License Verification all completed
-  successfully for commit `20854407a484`, including the updated secret scan
-  and both standard and devel multi-platform image publication. Hosted
-  acceptance remains open for providers without configured runners or
-  credentials.
-  On 2026-12-28, the PART 27 parity review confirmed that all 15 GitHub, Gitea,
-  and Forgejo artifact/image build-info steps, the Jenkins build-info stage,
-  and GitLab's five build-info steps already validate `OFFICIAL_SITE` before
-  environment-file, build-argument, or linker use. They read the first
-  `site.txt` line when present, otherwise the provider value, and reject
-  values outside the HTTP(S) URL character contract. Workflow syntax and
-  provider-hosted acceptance still need primary-session verification; hosted
-  runner availability remains provider-specific.
 - [ ] Finish verification of the AI.md contact and security-report flows.
   `/server/contact` now renders configured abuse, DMCA, privacy, and security
   forms with field descriptors, CAPTCHA/form tokens, validation, antispam,
@@ -710,13 +625,19 @@ coverage before synchronizing the sitemap and user documentation.
   curation; rows carrying `NOASSERTION` must not enter the new database. A
   `scripts/loader --verify-only` now rejects rows without complete provenance,
   preserved source, or bundled license text; passing that check is not evidence
-of full source-family coverage or freshness. On 2026-12-24, the committed
-  6,955-row database passed `catalog-loader --verify-only` after the GNU
-  coreutils 9.13 import.
+  of full source-family coverage or freshness. The catalog now also imports
+  168 per-file licensed pages from nine pinned Apple OSS repositories for
+  macOS. Their source pages, metadata, and notices are preserved; 400
+  candidates without eligible per-file terms were excluded. The current
+  database contains 7,123 verified rows. This catalog item remains open
+  because several inventoried families are partial or lack established
+  redistribution terms.
   Legacy BSD download entry points now route to the pinned, page-level
   provenance importer; the old FreeBSD binary-archive manifest row is removed.
-  Legacy Debian, Ubuntu, Alpine, and macOS download paths fail closed until
-  their source-package snapshots and page-level licensing are implemented.
+  Legacy Debian, Ubuntu, and Alpine download paths fail closed until their
+  source-package snapshots and page-level licensing are implemented. The
+  macOS paths now route through the pinned Apple source importer and its
+  page-level license checks.
   The legacy loader `--download` mode also fails closed: it previously fetched
   rendered HTML from man7.org and stored it as trusted catalog HTML when raw
   source lookup failed. That path bypassed the pinned-source provenance gate
@@ -823,9 +744,13 @@ of full source-family coverage or freshness. On 2026-12-24, the committed
     established terms and 1 with unsupported terms; no included-component
     license mismatches were found. NetBSD source coverage remains partial.
   * Apple OSS packages use immutable commits, but their repositories lack a
-    family-wide SPDX license; per-file terms and notices are unresolved, and
-    package commits do not identify one macOS point release. `developer_cmds` now has its latest upstream tag pinned, but per-file
-    license and notice review remains unresolved, so it stays excluded.
+    family-wide SPDX license; only pages with supported per-file terms are
+    imported. Nine pinned repositories now contribute 168 BSD-2-Clause or
+    BSD-3-Clause pages with their source notices and metadata preserved; 400
+    candidates without eligible terms are excluded. These package commits do
+    not identify one macOS point release. `developer_cmds` contributes four
+    eligible pages; remaining files stay excluded until per-file terms are
+    established.
   * Ubuntu 26.10, Debian 13.8, and Alpine 3.25.0 are the latest stable
     release inputs confirmed by their upstream release pages. Their package
     sets still require immutable snapshots, exact package versions,
@@ -859,8 +784,9 @@ of full source-family coverage or freshness. On 2026-12-24, the committed
 
   No source family has yet been verified as end-to-end complete with eligible
   page counts, preserved notices, and active database rows. The active
-  verified database has 6,955 rows across Linux man-pages, GNU coreutils,
-  systemd, FreeBSD, DragonFly, OpenBSD, and NetBSD.
+  verified database has 7,123 rows across Linux man-pages, GNU coreutils,
+  systemd, FreeBSD, DragonFly, OpenBSD, NetBSD, and the eligible pages from
+  pinned Apple OSS repositories.
   Latest stable release
   evidence, immutable refs/checksums, licensing scope,
   and implementation status must remain in `scripts/catalog-sources.tsv`.
@@ -1079,9 +1005,14 @@ of full source-family coverage or freshness. On 2026-12-24, the committed
   `/server/help` at 375px and `/server/dpo` at 320px, attributed to the fixed
   banner dock. `components.css` now applies AI.md's dock reserve rule; both
   targeted route matrices and the complete wrapped browser E2E suite pass.
-  The full wrapped `make test` gate also passes, including the Docker remote
-  database startup, offline mirror and recovery checks. Manual WAVE,
-  Lighthouse, NVDA/VoiceOver, and remaining page-state acceptance remain open.
+  On 2026-12-31, the full matrix exposed CLS 0.125 on the homepage at 1279px
+  in Arabic/light mode. The server now renders dock reserve space on every
+  page before first paint; JavaScript only toggles dock-banner visibility.
+  Regressions assert the initial reserve and that it remains after connectivity
+  returns online. The wrapped `make test` and complete E2E suites both pass on
+  2026-12-31; the E2E matrix, all-locale accessibility checks, and filesystem
+  maintenance checks pass. Manual WAVE, Lighthouse, NVDA/VoiceOver, and
+  remaining page-state acceptance remain open.
   Section and platform catalogue names/descriptions now resolve through the
   request language for REST metadata, browse/search pages, GraphQL queries, and
   visible-catalogue metadata. Client configuration diagnostics for invalid

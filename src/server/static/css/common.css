@@ -124,6 +124,7 @@
         --size-md: 2.75rem;
         --size-lg: 3.25rem;
         --size-xl: 3.75rem;
+        --size-dock-reserve: 12rem;
         --icon-sm: 1rem;
         --icon-md: 1.25rem;
         --icon-lg: 1.5rem;
@@ -145,6 +146,13 @@
         --warning-color: var(--color-warning);
         --error-color: var(--color-error);
         --target-size: var(--tap-target);
+    }
+
+    /* md */
+    @media (min-width: 768px) {
+        :root {
+            --size-dock-reserve: 6rem;
+        }
     }
 
     html.theme-light {

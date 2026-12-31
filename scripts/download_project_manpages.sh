@@ -6,10 +6,12 @@ set -eo pipefail
 SOURCE_ID=${1:-}
 OUTPUT_DIR=${2:-}
 case "$SOURCE_ID" in
-  linux_manpages | gnu_coreutils | util_linux | systemd | dragonfly_bsd | freebsd_src | openbsd_man | netbsd_man) ;;
+  linux_manpages | gnu_coreutils | util_linux | systemd | dragonfly_bsd | freebsd_src | openbsd_man | netbsd_man | \
+    macos_shell_cmds | macos_file_cmds | macos_text_cmds | macos_system_cmds | \
+    macos_basic_cmds | macos_network_cmds | macos_adv_cmds | macos_xnu | macos_developer_cmds) ;;
   *)
     printf 'ERROR: unsupported catalog source family: %s\n' "$SOURCE_ID" >&2
-    printf 'Usage: %s <linux_manpages|gnu_coreutils|util_linux|systemd|dragonfly_bsd|freebsd_src|openbsd_man|netbsd_man> [output-dir]\n' "${0##*/}" >&2
+    printf 'Usage: %s <linux_manpages|gnu_coreutils|util_linux|systemd|dragonfly_bsd|freebsd_src|openbsd_man|netbsd_man|macos_*> [output-dir]\n' "${0##*/}" >&2
     exit 2
     ;;
 esac
@@ -129,7 +131,7 @@ __resolve_source_license() {
         SOURCE_LICENSE_BASIS=page-license-statement
       fi
       ;;
-    freebsd_src:* | openbsd_man:* | netbsd_man:*)
+    freebsd_src:* | openbsd_man:* | netbsd_man:* | macos_*:*)
       if [ -z "$SOURCE_LICENSE" ]; then
         SOURCE_LICENSE=$(__extract_page_license "$file") || return 1
         [ -n "$SOURCE_LICENSE" ] && SOURCE_LICENSE_BASIS=canonical-license-text
@@ -166,6 +168,7 @@ __render_roff() {
     freebsd_src) source_url="https://github.com/freebsd/freebsd-src/blob/$PIN/$upstream_path" ;;
     openbsd_man) source_url=$URL ;;
     netbsd_man) source_url="$URL#$upstream_path" ;;
+    macos_*) source_url="$LICENSE_SOURCE/blob/$PIN/$upstream_path" ;;
   esac
   case "$SOURCE_ID" in
     linux_manpages) publisher='Linux man-pages project' ;;
@@ -176,6 +179,7 @@ __render_roff() {
     freebsd_src) publisher='FreeBSD project' ;;
     openbsd_man) publisher='OpenBSD project' ;;
     netbsd_man) publisher='NetBSD project' ;;
+    macos_*) publisher='Apple OSS distributions' ;;
   esac
   __resolve_source_license "$origin" || return 1
   source_license=$SOURCE_LICENSE
@@ -242,15 +246,14 @@ __render_roff() {
   name=$(printf '%s' "$base" | sed -E 's/\.(gz|bz2|xz)$//; s/\.[1-9][[:alpha:]]*$//')
   output_name=$(printf '%s' "$base" | sed -E 's/\.(gz|bz2|xz)$//')
   [ -n "$name" ] || return 1
+  source_relative="_catalog_sources/$SOURCE_ID/$section/$output_name"
   if [ "$SOURCE_ID" = netbsd_man ]; then
-    target="$OUTPUT_DIR/$OS_NAME/_catalog_sources/$SOURCE_ID/$upstream_path"
-    metadata_path="$OUTPUT_DIR/$OS_NAME/_metadata/_catalog_sources/$SOURCE_ID/$upstream_path.json"
-    metadata_dir=${metadata_path%/*}
-  else
-    target="$OUTPUT_DIR/$OS_NAME/_catalog_sources/$SOURCE_ID/$section/$output_name"
-    metadata_dir="$OUTPUT_DIR/$OS_NAME/_metadata/_catalog_sources/$SOURCE_ID/$section"
-    metadata_path="$metadata_dir/$output_name.json"
+    source_relative="_catalog_sources/$SOURCE_ID/$upstream_path"
   fi
+  source_relative=$(__portable_catalog_path "$OUTPUT_DIR/$OS_NAME" "$source_relative") || return 1
+  target="$OUTPUT_DIR/$OS_NAME/$source_relative"
+  metadata_path="$OUTPUT_DIR/$OS_NAME/_metadata/$source_relative.json"
+  metadata_dir=${metadata_path%/*}
   if [ -e "$target" ]; then
     previous_url=
     previous_license=
@@ -403,6 +406,7 @@ case "$SOURCE_ID" in
   freebsd_src) OS_NAME=freebsd ;;
   openbsd_man) OS_NAME=openbsd ;;
   netbsd_man) OS_NAME=netbsd ;;
+  macos_*) OS_NAME=macos ;;
 esac
 printf '\n'
 

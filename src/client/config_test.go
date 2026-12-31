@@ -119,7 +119,7 @@ func TestClientConfigGroupWritableErrorUsesSelectedLanguage(t *testing.T) {
 		t.Skip("Unix config permission checks do not apply on Windows")
 	}
 	path := filepath.Join(t.TempDir(), "config.yml")
-	if err := os.WriteFile(path, []byte("server:\n  primary: https://configured.example\n"), 0o664); err != nil {
+	if err := os.WriteFile(path, []byte("server:\n  url: https://configured.example\n"), 0o664); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.Chmod(path, 0o664); err != nil {
@@ -157,7 +157,7 @@ func TestClientConfigSaveSymlinkErrorUsesSelectedLanguage(t *testing.T) {
 	dir := t.TempDir()
 	target := filepath.Join(dir, "target.yml")
 	path := filepath.Join(dir, "config.yml")
-	if err := os.WriteFile(target, []byte("server:\n  primary: https://configured.example\n"), 0o600); err != nil {
+	if err := os.WriteFile(target, []byte("server:\n  url: https://configured.example\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.Symlink(target, path); err != nil {
@@ -235,7 +235,7 @@ func TestMissingSelectedProfileInDefaultConfigDirectoryDoesNotFallBack(t *testin
 
 func TestResolveCLIConfigPrecedenceAndPersistence(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "cli.yml")
-	if err := os.WriteFile(path, []byte("server:\n  primary: https://configured.example\nauth:\n  token: configured-token\noutput:\n  format: json\n"), 0o600); err != nil {
+	if err := os.WriteFile(path, []byte("server:\n  url: https://configured.example\nauth:\n  token: configured-token\noutput:\n  format: json\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("CASMAN_SERVER_PRIMARY", "https://environment.example")
@@ -255,7 +255,7 @@ func TestResolveCLIConfigPrecedenceAndPersistence(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if configValue(stored, "server", "primary") != "https://configured.example" || configValue(stored, "auth", "token") != "configured-token" {
+	if configValue(stored, "server", "url") != "https://configured.example" || configValue(stored, "auth", "token") != "configured-token" {
 		t.Fatalf("valid settings were overwritten: %#v", stored)
 	}
 	if format, ok := configSection(stored, "output")["format"]; !ok || format != "json" {
@@ -265,7 +265,7 @@ func TestResolveCLIConfigPrecedenceAndPersistence(t *testing.T) {
 
 func TestResolveCLIConfigRejectsInvalidServerFlag(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "cli.yml")
-	if err := os.WriteFile(path, []byte("server:\n  primary: https://configured.example\n"), 0o600); err != nil {
+	if err := os.WriteFile(path, []byte("server:\n  url: https://configured.example\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("CASMAN_SERVER_PRIMARY", "")
@@ -276,7 +276,7 @@ func TestResolveCLIConfigRejectsInvalidServerFlag(t *testing.T) {
 
 func TestResolveCLIConfigDefersOfficialSiteUntilVerification(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "cli.yml")
-	if err := os.WriteFile(path, []byte("server:\n  primary: \"\"\n"), 0o600); err != nil {
+	if err := os.WriteFile(path, []byte("server:\n  url: \"\"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("CASMAN_SERVER_PRIMARY", "")
@@ -311,7 +311,7 @@ func TestResolveCLIConfigEnvironmentAndUnsetValues(t *testing.T) {
 	if err != nil {
 		t.Fatalf("load created default config: %v", err)
 	}
-	if configValue(stored, "server", "primary") != "" || configValue(stored, "auth", "token") != "" {
+	if configValue(stored, "server", "url") != "" || configValue(stored, "auth", "token") != "" {
 		t.Fatalf("environment-only values were persisted into default config: %#v", stored)
 	}
 }
@@ -322,7 +322,7 @@ func TestResolveCLIConfigConnectionSettingsAndTokenFile(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "token.txt"), []byte("file-token\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	data := "server:\n  primary: https://configured.example\n  api_version: v2\n  timeout: 5s\n  retry: 2\n  retry_delay: 10ms\nauth:\n  token_file: token.txt\n"
+	data := "server:\n  url: https://configured.example\n  api_version: v2\n  timeout: 5s\n  retry: 2\n  retry_delay: 10ms\nauth:\n  token_file: token.txt\n"
 	if err := os.WriteFile(configPath, []byte(data), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -391,7 +391,7 @@ func TestResolveCLIConfigTokenFileFlagPrecedence(t *testing.T) {
 	if err := os.WriteFile(tokenPath, []byte("file-token\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(configPath, []byte("server:\n  primary: https://configured.example\nauth:\n  token: config-token\n"), 0o600); err != nil {
+	if err := os.WriteFile(configPath, []byte("server:\n  url: https://configured.example\nauth:\n  token: config-token\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("CASMAN_TOKEN", "environment-token")
@@ -415,7 +415,7 @@ func TestResolveCLIConfigTokenFileFlagPrecedence(t *testing.T) {
 
 func TestResolveCLIConfigOutputPreferencesAndPrecedence(t *testing.T) {
 	configPath := filepath.Join(t.TempDir(), "cli.yml")
-	if err := os.WriteFile(configPath, []byte("server:\n  primary: https://configured.example\noutput:\n  format: json\n  pager: always\n"), 0o600); err != nil {
+	if err := os.WriteFile(configPath, []byte("server:\n  url: https://configured.example\noutput:\n  format: json\nterminal:\n  pager: always\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("CASMAN_OUTPUT_FORMAT", "plain")
@@ -449,7 +449,7 @@ func TestResolveCLIConfigPagerModes(t *testing.T) {
 	}{{"auto", "auto"}, {"always", "always"}, {"never", "never"}, {"yes", "always"}, {"no", "never"}} {
 		t.Run(test.configured, func(t *testing.T) {
 			configPath := filepath.Join(t.TempDir(), "cli.yml")
-			content := "server:\n  primary: https://configured.example\noutput:\n  pager: " + test.configured + "\n"
+			content := "server:\n  url: https://configured.example\nterminal:\n  pager: " + test.configured + "\n"
 			if err := os.WriteFile(configPath, []byte(content), 0o600); err != nil {
 				t.Fatal(err)
 			}
@@ -466,7 +466,7 @@ func TestResolveCLIConfigPagerModes(t *testing.T) {
 
 func TestResolveCLIConfigIgnoresOutputUnderDefaults(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "cli.yml")
-	if err := os.WriteFile(path, []byte("server:\n  primary: https://configured.example\ndefaults:\n  output: plain\n"), 0o600); err != nil {
+	if err := os.WriteFile(path, []byte("server:\n  url: https://configured.example\ndefaults:\n  output: plain\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("CASMAN_OUTPUT_FORMAT", "")
@@ -481,7 +481,7 @@ func TestResolveCLIConfigIgnoresOutputUnderDefaults(t *testing.T) {
 
 func TestResolveCLIConfigSearchLimitPrecedence(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "cli.yml")
-	if err := os.WriteFile(path, []byte("server:\n  primary: https://configured.example\ndefaults:\n  limit: 15\n"), 0o600); err != nil {
+	if err := os.WriteFile(path, []byte("server:\n  url: https://configured.example\ndefaults:\n  limit: 15\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("CASMAN_LIMIT", "10")
@@ -515,7 +515,7 @@ func TestResolveCLIConfigSearchLimitPrecedence(t *testing.T) {
 
 func TestResolveCLIConfigColorQuietAndVerbosePrecedence(t *testing.T) {
 	configPath := filepath.Join(t.TempDir(), "cli.yml")
-	if err := os.WriteFile(configPath, []byte("server:\n  primary: https://configured.example\noutput:\n  color: no\n  quiet: false\n  verbose: false\n"), 0o600); err != nil {
+	if err := os.WriteFile(configPath, []byte("server:\n  url: https://configured.example\noutput:\n  quiet: false\n  verbose: false\nterminal:\n  color: no\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("CASMAN_OUTPUT_COLOR", "no")
@@ -539,7 +539,7 @@ func TestResolveCLIConfigColorQuietAndVerbosePrecedence(t *testing.T) {
 
 func TestResolveCLIConfigColorEnvironmentPrecedence(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "cli.yml")
-	if err := os.WriteFile(path, []byte("server:\n  primary: https://configured.example\noutput:\n  color: no\n"), 0o600); err != nil {
+	if err := os.WriteFile(path, []byte("server:\n  url: https://configured.example\nterminal:\n  color: no\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("CASMAN_OUTPUT_COLOR", "yes")
@@ -566,7 +566,7 @@ func TestResolveCLIConfigColorEnvironmentPrecedence(t *testing.T) {
 
 func TestResolveCLIConfigEmojiPreference(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "cli.yml")
-	if err := os.WriteFile(path, []byte("server:\n  primary: https://configured.example\noutput:\n  emoji: false\n"), 0o600); err != nil {
+	if err := os.WriteFile(path, []byte("server:\n  url: https://configured.example\nterminal:\n  emoji: false\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("CASMAN_OUTPUT_EMOJI", "true")
@@ -589,7 +589,7 @@ func TestResolveCLIConfigEmojiPreference(t *testing.T) {
 
 func TestResolveCLIConfigTUIOptions(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "cli.yml")
-	if err := os.WriteFile(path, []byte("server:\n  primary: https://configured.example\ntui:\n  enabled: false\n  theme: light\n  mouse: false\n  unicode: false\n"), 0o600); err != nil {
+	if err := os.WriteFile(path, []byte("server:\n  url: https://configured.example\ntui:\n  enabled: false\n  theme: light\n  mouse: false\n  unicode: false\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("CASMAN_TUI_ENABLED", "yes")
@@ -611,7 +611,7 @@ func TestResolveCLIConfigTUIOptions(t *testing.T) {
 
 func TestResolveCLIConfigCacheSettings(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "cli.yml")
-	if err := os.WriteFile(path, []byte("server:\n  primary: https://configured.example\ncache:\n  enabled: false\n  ttl: 2m\n  max_size: 2MB\n"), 0o600); err != nil {
+	if err := os.WriteFile(path, []byte("server:\n  url: https://configured.example\ncache:\n  response_expiry: 2m\n  max_size: 2MB\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("CASMAN_CACHE_ENABLED", "yes")
@@ -621,11 +621,31 @@ func TestResolveCLIConfigCacheSettings(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.CacheEnabled || cfg.CacheTTL != 2*time.Minute || cfg.CacheMaxBytes != 2<<20 {
+	if !cfg.CacheEnabled || cfg.CacheTTL != 2*time.Minute || cfg.CacheMaxBytes != 2<<20 {
 		t.Fatalf("resolved cache settings = enabled %v, TTL %s, max %d", cfg.CacheEnabled, cfg.CacheTTL, cfg.CacheMaxBytes)
 	}
 	if cfg.CacheDir == "" {
 		t.Fatal("resolved cache directory is empty")
+	}
+}
+
+func TestResolveCLIConfigCacheExpiryZeroDisablesCache(t *testing.T) {
+	for _, test := range []struct {
+		value string
+		want  time.Duration
+	}{{"0", 0}, {"0s", 0}, {"5", 5 * time.Minute}} {
+		path := filepath.Join(t.TempDir(), "cli.yml")
+		body := "server:\n  url: https://configured.example\ncache:\n  response_expiry: " + test.value + "\n"
+		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		cfg, _, err := resolveCLIConfig([]string{"--config", path})
+		if err != nil {
+			t.Fatalf("resolve cache expiry %q: %v", test.value, err)
+		}
+		if cfg.CacheEnabled != (test.want > 0) || cfg.CacheTTL != test.want {
+			t.Fatalf("cache expiry %q produced enabled=%v TTL=%s, want enabled=%v TTL=%s", test.value, cfg.CacheEnabled, cfg.CacheTTL, test.want > 0, test.want)
+		}
 	}
 }
 
@@ -654,7 +674,7 @@ func TestClientConfigDurationAndSizeErrorsUseSelectedLanguage(t *testing.T) {
 		body string
 		want string
 	}{
-		{name: "duration", body: "cache:\n  ttl: not-a-duration\n", want: "cache.ttl debe ser una duración positiva"},
+		{name: "duration", body: "cache:\n  response_expiry: not-a-duration\n", want: "cache.response_expiry debe ser una duración positiva"},
 		{name: "size", body: "cache:\n  max_size: not-a-size\n", want: "cache.max_size debe ser un tamaño positivo"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -679,22 +699,21 @@ func TestClientBooleanConfigErrorsUseSelectedLanguage(t *testing.T) {
 		setting string
 		value   string
 	}{
-		{setting: "output.emoji", value: "output:\n  emoji: not-a-bool\n"},
+		{setting: "terminal.emoji", value: "terminal:\n  emoji: not-a-bool\n"},
 		{setting: "output.quiet", value: "output:\n  quiet: not-a-bool\n"},
 		{setting: "output.verbose", value: "output:\n  verbose: not-a-bool\n"},
 		{setting: "tui.enabled", value: "tui:\n  enabled: not-a-bool\n"},
 		{setting: "tui.mouse", value: "tui:\n  mouse: not-a-bool\n"},
 		{setting: "tui.unicode", value: "tui:\n  unicode: not-a-bool\n"},
 		{setting: "debug", value: "debug: not-a-bool\n"},
-		{setting: "cache.enabled", value: "cache:\n  enabled: not-a-bool\n"},
-		{setting: "update.auto", value: "update:\n  auto: not-a-bool\n"},
+		{setting: "update.auto_install", value: "update:\n  auto_install: not-a-bool\n"},
 	} {
 		t.Run(test.setting, func(t *testing.T) {
 			t.Setenv("CASMAN_OUTPUT_EMOJI", "")
 			t.Setenv("CASMAN_DEBUG", "")
 			t.Setenv("CASMAN_SERVER_PRIMARY", "")
 			path := filepath.Join(t.TempDir(), "cli.yml")
-			body := "server:\n  primary: https://configured.example\n" + test.value
+			body := "server:\n  url: https://configured.example\n" + test.value
 			if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
 				t.Fatal(err)
 			}
@@ -709,7 +728,7 @@ func TestClientBooleanConfigErrorsUseSelectedLanguage(t *testing.T) {
 
 func TestResolveCLIConfigLoggingSettings(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "cli.yml")
-	if err := os.WriteFile(path, []byte("server:\n  primary: https://configured.example\nlog:\n  level: debug\n  file: logs/cli.log\n  rotate: daily,2MB\n  keep: 3\n"), 0o600); err != nil {
+	if err := os.WriteFile(path, []byte("server:\n  url: https://configured.example\nlogging:\n  level: debug\n  file: logs/cli.log\n  rotate: daily,2MB\n  retention: 3\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("CASMAN_LOGGING_LEVEL", "info")
@@ -729,7 +748,7 @@ func TestResolveCLIConfigLoggingSettings(t *testing.T) {
 
 func TestResolveCLIConfigLanguageAndDebug(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "cli.yml")
-	if err := os.WriteFile(path, []byte("server:\n  primary: https://configured.example\ndebug: false\ndefaults:\n  lang: de\nlog:\n  level: warn\n"), 0o600); err != nil {
+	if err := os.WriteFile(path, []byte("server:\n  url: https://configured.example\ndebug: false\ndefaults:\n  lang: de\nlogging:\n  level: warn\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("LANG", "fr_FR.UTF-8")
@@ -797,7 +816,7 @@ func TestInsecureCredentialConfigWarningUsesResolvedLanguage(t *testing.T) {
 func TestResolveCLIConfigUpdateAutoUsesSharedBooleanValues(t *testing.T) {
 	t.Setenv("CASMAN_UPDATE_AUTO", "")
 	path := filepath.Join(t.TempDir(), "cli.yml")
-	if err := os.WriteFile(path, []byte("server:\n  primary: https://configured.example\nupdate:\n  auto: yep\n"), 0o600); err != nil {
+	if err := os.WriteFile(path, []byte("server:\n  url: https://configured.example\nupdate:\n  auto_install: yep\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	cfg, _, err := resolveCLIConfig([]string{"--config", path})
@@ -805,7 +824,7 @@ func TestResolveCLIConfigUpdateAutoUsesSharedBooleanValues(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !cfg.AutoUpdate {
-		t.Fatal("truthy update.auto value was not enabled")
+		t.Fatal("truthy update.auto_install value was not enabled")
 	}
 	t.Setenv("CASMAN_UPDATE_AUTO", "disabled")
 	cfg, _, err = resolveCLIConfig([]string{"--config", path})
@@ -846,7 +865,7 @@ func TestResolveCLIConfigLocaleFallbacks(t *testing.T) {
 
 func TestResolveCLIConfigRejectsInvalidOutputFormat(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "cli.yml")
-	if err := os.WriteFile(path, []byte("server:\n  primary: https://configured.example\n"), 0o600); err != nil {
+	if err := os.WriteFile(path, []byte("server:\n  url: https://configured.example\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if _, _, err := resolveCLIConfig([]string{"--config", path, "--lang", "es", "--format", "xml", "health"}); err == nil {
@@ -873,7 +892,7 @@ func TestLoadClientConfigRejectsSymlink(t *testing.T) {
 	dir := t.TempDir()
 	target := filepath.Join(dir, "target.yml")
 	link := filepath.Join(dir, "cli.yml")
-	if err := os.WriteFile(target, []byte("server:\n  primary: https://example.com\n"), 0o644); err != nil {
+	if err := os.WriteFile(target, []byte("server:\n  url: https://example.com\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.Symlink(target, link); err != nil {
@@ -902,7 +921,7 @@ func TestExternalClientConfigIsReadOnly(t *testing.T) {
 	t.Setenv("HOME", home)
 	externalDir := t.TempDir()
 	path := filepath.Join(externalDir, "external.yml")
-	contents := []byte("server:\n  primary: https://configured.example\nauth:\n  token: existing-token\n")
+	contents := []byte("server:\n  url: https://configured.example\nauth:\n  token: existing-token\n")
 	if err := os.WriteFile(path, contents, 0o640); err != nil {
 		t.Fatal(err)
 	}
@@ -937,7 +956,7 @@ func TestExternalClientConfigIsReadOnly(t *testing.T) {
 
 func TestExternalClientConfigIsNeverPersistedByFlagsOrSetup(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "external.yml")
-	contents := []byte("server:\n  primary: https://configured.example\nauth:\n  token: existing-token\n")
+	contents := []byte("server:\n  url: https://configured.example\nauth:\n  token: existing-token\n")
 	if err := os.WriteFile(path, contents, 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -986,8 +1005,14 @@ func TestExternalClientConfigMustExist(t *testing.T) {
 
 func TestDefaultClientConfigUsesOnlyCanonicalKeys(t *testing.T) {
 	config := defaultClientConfig()
-	if configSection(config, "log") == nil || configSection(config, "logging") != nil {
+	if configSection(config, "logging") == nil || configSection(config, "log") != nil {
 		t.Fatalf("default logging sections = %#v", config)
+	}
+	if configValue(config, "server", "url") != "" || configValue(config, "server", "primary") != "" {
+		t.Fatalf("default server keys = %#v", configSection(config, "server"))
+	}
+	if configSection(config, "terminal") == nil || configSection(config, "cache")["response_expiry"] != "5m" {
+		t.Fatalf("default terminal/cache keys = %#v", config)
 	}
 	if _, exists := configSection(config, "tui")["accessible"]; exists {
 		t.Fatal("default config contains unsupported tui.accessible")
@@ -997,11 +1022,53 @@ func TestDefaultClientConfigUsesOnlyCanonicalKeys(t *testing.T) {
 	}
 }
 
+func TestLoadClientConfigRemovesUnknownKeysWithBackupAndComments(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "cli.yml")
+	original := []byte("# retained comment\nserver:\n  url: https://configured.example\n  primary: https://legacy.example\n  retry_count: 8\noutput:\n  format: table\n  color: no\n")
+	if err := os.WriteFile(path, original, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	config, err := loadClientConfig(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := configValue(config, "server", "url"); got != "https://configured.example" {
+		t.Fatalf("server.url = %q", got)
+	}
+	if got := configValue(config, "server", "primary"); got != "" {
+		t.Fatalf("legacy server.primary survived normalization: %q", got)
+	}
+	backup, err := os.ReadFile(path + ".bak")
+	if err != nil || !reflect.DeepEqual(backup, original) {
+		t.Fatalf("unknown-key backup = %q, %v", backup, err)
+	}
+	updated, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, expected := range []string{"# retained comment", "url: https://configured.example", "format: table"} {
+		if !strings.Contains(string(updated), expected) {
+			t.Errorf("normalized config does not retain %q: %s", expected, updated)
+		}
+	}
+	for _, removed := range []string{"primary:", "retry_count:", "color:"} {
+		if strings.Contains(string(updated), removed) {
+			t.Errorf("normalized config retains unknown %q: %s", removed, updated)
+		}
+	}
+	if runtime.GOOS != "windows" {
+		info, err := os.Stat(path + ".bak")
+		if err != nil || info.Mode().Perm() != 0o600 {
+			t.Fatalf("backup permissions = %v, %v; want 0600", info, err)
+		}
+	}
+}
+
 func TestSaveClientConfigReplacesExistingFile(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "cli.yml")
 	for _, server := range []string{"https://first.example", "https://second.example"} {
 		config := clientConfigFile{}
-		setConfigValue(config, "server", "primary", server)
+		setConfigValue(config, "server", "url", server)
 		if err := saveClientConfig(path, config); err != nil {
 			t.Fatal(err)
 		}
@@ -1010,8 +1077,8 @@ func TestSaveClientConfigReplacesExistingFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := configValue(config, "server", "primary"); got != "https://second.example" {
-		t.Fatalf("server.primary = %q", got)
+	if got := configValue(config, "server", "url"); got != "https://second.example" {
+		t.Fatalf("server.url = %q", got)
 	}
 }
 

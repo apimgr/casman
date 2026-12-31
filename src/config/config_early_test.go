@@ -54,10 +54,10 @@ func TestPeekStartupSettingsReadsOnlyAuditGroupForEarlyPermissions(t *testing.T)
 	if err := os.Mkdir(areaDir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "server.yml"), []byte("log:\n  audit:\n    group: operators\nserver:\n  logs:\n    server:\n      format: invalid\n"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "server.yml"), []byte("logging:\n  audit_log:\n    group: operators\nserver:\n  logs:\n    server:\n      format: invalid\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(areaDir, "logs.yml"), []byte("log:\n  audit:\n    group: auditors\nserver:\n  logs:\n    server:\n      format: also-invalid\n"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(areaDir, "logs.yml"), []byte("logging:\n  audit_log:\n    group: auditors\nserver:\n  logs:\n    server:\n      format: also-invalid\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	settings := PeekStartupSettings(PathConfig{ConfigDir: dir, DataDir: dir}, true)
@@ -68,7 +68,7 @@ func TestPeekStartupSettingsReadsOnlyAuditGroupForEarlyPermissions(t *testing.T)
 
 func TestPeekStartupSettingsAuditSettingsAreSystemModeOnly(t *testing.T) {
 	dir := t.TempDir()
-	content := "log:\n  audit:\n    group: operators\n    file: system-audit.jsonl\n"
+	content := "logging:\n  audit_log:\n    group: operators\n    file: system-audit.jsonl\n"
 	if err := os.WriteFile(filepath.Join(dir, "server.yml"), []byte(content), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -92,7 +92,7 @@ func TestPeekStartupSettingsAuditSettingsAreSystemModeOnly(t *testing.T) {
 
 func TestPeekStartupSettingsRejectsMalformedAuditGroupType(t *testing.T) {
 	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "server.yml"), []byte("log:\n  audit:\n    group: 123\n"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "server.yml"), []byte("logging:\n  audit_log:\n    group: 123\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	settings := PeekStartupSettings(PathConfig{ConfigDir: dir, DataDir: dir}, true)
@@ -103,14 +103,14 @@ func TestPeekStartupSettingsRejectsMalformedAuditGroupType(t *testing.T) {
 
 func TestPeekStartupSettingsReadsSafeAuditFilename(t *testing.T) {
 	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "server.yml"), []byte("log:\n  audit:\n    file: security-events.jsonl\n"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "server.yml"), []byte("logging:\n  audit_log:\n    file: security-events.jsonl\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	settings := PeekStartupSettings(PathConfig{ConfigDir: dir, DataDir: dir}, true)
 	if settings.AuditFilename != "security-events.jsonl" {
 		t.Fatalf("audit filename = %q, want security-events.jsonl", settings.AuditFilename)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "server.yml"), []byte("log:\n  audit:\n    file: ../outside.log\n"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "server.yml"), []byte("logging:\n  audit_log:\n    file: ../outside.log\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	settings = PeekStartupSettings(PathConfig{ConfigDir: dir, DataDir: dir}, true)
@@ -127,11 +127,11 @@ func TestResolvePathsUsesMergedDirectoryFileValues(t *testing.T) {
 	if err := os.Mkdir(filepath.Join(dir, "server.d"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	base := "config:\n  dir: /ignored/config\ndata:\n  dir: /file/data\nlog:\n  dir: /file/log\ncache:\n  dir: /file/cache\nbackup:\n  dir: /file/backup\n"
+	base := "config:\n  dir: /ignored/config\ndata:\n  dir: /file/data\nlogging:\n  dir: /file/log\ncache:\n  dir: /file/cache\nbackup:\n  dir: /file/backup\n"
 	if err := os.WriteFile(filepath.Join(dir, "server.yml"), []byte(base), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "server.d", "10-paths.yml"), []byte("data:\n  dir: /dropin/data\nlog:\n  dir: /dropin/log\n"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "server.d", "10-paths.yml"), []byte("data:\n  dir: /dropin/data\nlogging:\n  dir: /dropin/log\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(dir, "server.d", "20-paths.yml"), []byte("data:\n  dir: /last/data\n"), 0o600); err != nil {

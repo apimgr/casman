@@ -2,9 +2,12 @@
 // See AI.md for details.
 package swagger
 
+//go:generate go run ./internal/openapi-snapshot
+
 import (
 	"bytes"
 	"crypto/sha256"
+	"embed"
 	"encoding/hex"
 	"encoding/json"
 	"html/template"
@@ -18,6 +21,9 @@ import (
 	"github.com/apimgr/casman/src/server/model"
 	servertemplate "github.com/apimgr/casman/src/server/template"
 )
+
+//go:embed openapi.json
+var openAPISnapshot embed.FS
 
 // Spec holds the OpenAPI specification.
 type Spec struct {
@@ -264,8 +270,34 @@ func NewWithAPIVersion(version, fqdn, apiVersion string) *Handler {
 			panic("invalid canonical API route: " + err.Error())
 		}
 	}
-	h.spec = h.generateSpec()
+	h.spec = loadOpenAPISnapshot()
+	h.spec.Info.Version = version
+	h.spec.Servers = []Server{{URL: fqdn, Description: "Production server"}}
 	return h
+}
+
+func loadOpenAPISnapshot() *Spec {
+	data, err := openAPISnapshot.ReadFile("openapi.json")
+	if err != nil {
+		panic("embedded OpenAPI snapshot is unavailable: " + err.Error())
+	}
+	var spec Spec
+	if err := json.Unmarshal(data, &spec); err != nil {
+		panic("embedded OpenAPI snapshot is invalid: " + err.Error())
+	}
+	return &spec
+}
+
+// EmbeddedOpenAPISnapshot returns the committed base OpenAPI document.
+func EmbeddedOpenAPISnapshot() ([]byte, error) {
+	return openAPISnapshot.ReadFile("openapi.json")
+}
+
+// GenerateOpenAPISnapshot returns the canonical base document built from the
+// registered route contracts for candidate comparison.
+func GenerateOpenAPISnapshot() ([]byte, error) {
+	handler := New("development", "")
+	return json.MarshalIndent(handler.generateSpec(), "", "  ")
 }
 
 func deriveGraphQLField(route Route) string {
@@ -329,7 +361,6 @@ func (h *Handler) ReconcileMountedRoutes(mounted []MountedOperation) {
 			})
 		}
 	}
-	h.spec = h.generateSpec()
 }
 
 func mountedRouteIsActive(active map[string]struct{}, method, path string) bool {
@@ -583,7 +614,6 @@ func (h *Handler) SyncRoutes(routes []string) {
 			})
 		}
 	}
-	h.spec = h.generateSpec()
 }
 
 func routePathAndQueryParameters(route Route) []Parameter {
@@ -1298,7 +1328,7 @@ func canonicalRouteDefinitions() []Route {
 			Tags: []string{"Man Pages"}, GraphQLField: "tldr", Message: "Manual-page summary retrieved.",
 			Responses: map[string]Response{"200": {Description: "Short summary and examples"}, "404": {Description: "Manual page not found"}},
 		}},
-		{Method: http.MethodGet, Path: "/api/v1/cli/binaries/{filename}", Request: model.APIClientBinaryRequest{}, Response: model.APIClientBinaryResponse{}, Operation: Operation{
+		{Method: http.MethodGet, Path: "/api/v1/cli/binaries/{filename}", Class: "download", Request: model.APIClientBinaryRequest{}, Response: model.APIClientBinaryResponse{}, Operation: Operation{
 			OperationID: "getClientBinary", Auth: "none", Visibility: "public", Listed: false, MCPAllowed: false,
 			Summary: "Download a verified CLI binary", Description: "Stream an operator-provisioned CLI release binary after validating its filename and published SHA-256 checksum. Bearer authentication is required only when cli.binary_download.require_auth is enabled.",
 			RequestModel: "APIClientBinaryRequest", ResponseModel: "APIClientBinaryResponse", Binary: "application/octet-stream",
@@ -1718,8 +1748,20 @@ func (h *Handler) DocumentAtLanguage(serverURL, language string) Spec {
 		if route.Internal || !h.isAPIRoute(route.Path) {
 			continue
 		}
+		snapshotPath := route.Path
+		if h.apiVersion != "v1" {
+			snapshotPath = strings.Replace(snapshotPath, "/api/"+h.apiVersion, "/api/v1", 1)
+		}
+		snapshotItem, exists := h.spec.Paths[snapshotPath]
+		if !exists {
+			continue
+		}
+		snapshotOperation := pathItemOperation(snapshotItem, route.Method)
+		if snapshotOperation == nil {
+			continue
+		}
 		parameters := routePathAndQueryParameters(route)
-		localized := cloneOperation(route.Operation)
+		localized := cloneOperation(*snapshotOperation)
 		localized.Parameters = parameters
 		localized.Summary = swaggerText(language, swaggerOperationKey(route.OperationID, "summary"), localized.Summary)
 		localized.Description = swaggerText(language, swaggerOperationKey(route.OperationID, "description"), localized.Description)
@@ -1769,6 +1811,23 @@ func (h *Handler) DocumentAtLanguage(serverURL, language string) Spec {
 	serverDescription := swaggerText(language, "swagger.server.current_request_origin", "Current request origin")
 	spec.Servers = []Server{{URL: serverURL, Description: serverDescription, XDescription: serverDescription}}
 	return spec
+}
+
+func pathItemOperation(item PathItem, method string) *Operation {
+	switch strings.ToUpper(method) {
+	case http.MethodGet:
+		return item.Get
+	case http.MethodPost:
+		return item.Post
+	case http.MethodPut:
+		return item.Put
+	case http.MethodPatch:
+		return item.Patch
+	case http.MethodDelete:
+		return item.Delete
+	default:
+		return nil
+	}
 }
 
 func swaggerText(language, key, fallback string) string {

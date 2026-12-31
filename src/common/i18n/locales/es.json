@@ -292,7 +292,7 @@
     "client_error_network": "Error: no se puede conectar al servidor en {server}\n  Comprueba la conexión de red y la dirección del servidor.\n  Usa --server para especificar otro servidor.\n",
     "client_error_auth": "Error: falló la autenticación\n  El token de API no es válido, ha caducado o no tiene permisos.\n  Actualiza auth.token en cli.yml o usa la opción --token.\n",
     "client_error_generic": "Error: {error}\n",
-    "client_no_server_no_command": "Error: no hay ningún servidor configurado\n\nConfigura server.primary en {config} o ejecuta:\n  {binary} --server https://your-server.example.com <comando>\n\nIntentos: {tried}\n",
+    "client_no_server_no_command": "Error: no hay ningún servidor configurado\n\nConfigura server.url en {config} o ejecuta:\n  {binary} --server https://your-server.example.com <comando>\n\nIntentos: {tried}\n",
     "client_no_server_command": "Error: no hay ningún servidor configurado\n\nPara configurar un servidor, ejecuta:\n  {binary} --server https://your-server.example.com <comando>\n\nLa dirección se guardará para futuros comandos. También puedes editar el archivo de configuración de CLI.\nIntentos: {tried}\n",
     "client_output": {
       "no_content": "No hay contenido disponible para {name}\n",
@@ -1059,18 +1059,25 @@
       "unavailable": "No disponible"
     },
     "check": {
-      "database": "Base de datos",
-      "cache": "Caché",
-      "disk": "Disco",
-      "scheduler": "Programador",
-      "cluster": "Clúster",
-      "tor": "Tor",
-      "i2p": "I2P",
+      "database": "🗄️ Base de datos",
+      "cache": "🧠 Caché",
+      "disk": "💾 Disco",
+      "scheduler": "⏱️ Programador",
+      "cluster": "👥 Clúster",
+      "tor": "🧅 Tor",
+      "i2p": "🌐 I2P",
       "unknown": "Comprobación: {key}",
-      "geoip_asn": "ASN de GeoIP",
-      "geoip_country": "País de GeoIP",
-      "geoip_city_ipv4": "Ciudad de GeoIP (IPv4)",
-      "geoip_city_ipv6": "Ciudad de GeoIP (IPv6)"
+      "geoip_asn": "🌍 ASN de GeoIP",
+      "geoip_country": "🌍 País de GeoIP",
+      "geoip_city_ipv4": "🌍 Ciudad de GeoIP (IPv4)",
+      "geoip_city_ipv6": "🌍 Ciudad de GeoIP (IPv6)",
+      "cve_nvd": "🛡️ Datos de vulnerabilidades de NVD",
+      "trivy_db": "🛡️ Base de datos de vulnerabilidades de Trivy",
+      "data_man": "📄 Páginas de manual"
+    },
+    "check_kind": {
+      "blocklist": "🛡️ Lista de bloqueo: {id}",
+      "data": "📄 Datos: {id}"
     }
   },
   "nav": {

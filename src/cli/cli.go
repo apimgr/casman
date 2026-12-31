@@ -335,7 +335,7 @@ func runStartup(binaryName string, cfg *CLIConfig, metadata BuildMetadata, servi
 					}
 					appConfig.RuntimeOverrides["server.port.generated"] = true
 				}
-				if appConfig.Sources["log.level"] == "" {
+				if appConfig.Sources["logging.level"] == "" {
 					if appConfig.Server.Mode == "development" || appConfig.Server.Mode == "debug" {
 						appConfig.Server.Logs.Level = "debug"
 					} else {
@@ -657,7 +657,7 @@ func BuildConfig(cliCfg *CLIConfig, metadata BuildMetadata) (*config.Config, err
 			return nil, fmt.Errorf("invalid --baseurl value: %w", err)
 		}
 		cfg.Server.BaseURL = baseURL
-		cfg.RuntimeOverrides["server.baseurl"] = baseURL
+		cfg.RuntimeOverrides["server.base_path"] = baseURL
 	}
 	if cliCfg.Mode != "" {
 		mode, ok := normalizeApplicationMode(cliCfg.Mode)
@@ -3363,7 +3363,7 @@ func reconcileRestoredOperatorToken(configDir, targetToken string, targetHadToke
 		return "", false, err
 	}
 	for _, name := range generated {
-		if name == "server.token" {
+		if name == "server.operator_token" {
 			return token, true, nil
 		}
 	}

@@ -827,7 +827,7 @@ func TestBuildConfigAppliesOverridesAndMetadata(t *testing.T) {
 	if cfg.Server.Address != "127.0.0.1" || cfg.Server.Port != "8091" || cfg.Server.Mode != "production" {
 		t.Fatalf("server overrides = (%q, %q, %q)", cfg.Server.Address, cfg.Server.Port, cfg.Server.Mode)
 	}
-	if cfg.Server.BaseURL != "/manuals" || cfg.RuntimeOverrides["server.baseurl"] != "/manuals" {
+	if cfg.Server.BaseURL != "/manuals" || cfg.RuntimeOverrides["server.base_path"] != "/manuals" {
 		t.Fatalf("server baseurl = %q; overrides %#v", cfg.Server.BaseURL, cfg.RuntimeOverrides)
 	}
 	if cfg.RuntimeOverrides["server.address"] != "127.0.0.1" || cfg.RuntimeOverrides["server.port"] != "8091" || cfg.RuntimeOverrides["debug.enabled"] != true {

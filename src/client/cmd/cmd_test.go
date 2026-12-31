@@ -448,9 +448,9 @@ func TestDisplayWithPager_NoPagerFallsBackToPrint(t *testing.T) {
 
 func TestShouldPageOutput(t *testing.T) {
 	tests := []struct {
-		name        string
-		mode        string
-		content     string
+		name           string
+		mode           string
+		content        string
 		stdinTerminal  bool
 		stdoutTerminal bool
 		dumb           bool

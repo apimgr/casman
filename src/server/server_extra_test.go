@@ -85,7 +85,7 @@ func newRoutableServer(t *testing.T) *Server {
 	t.Helper()
 	cfg := &config.Config{}
 	cfg.Server.FQDN = "http://localhost"
-	cfg.Server.Healthz.Root.Enabled = true
+	cfg.Server.Healthz.RootAlias = true
 	handlers := handler.New(cfg, "v", "c", "d")
 	swaggerHandler := swagger.New("v", "http://localhost")
 	swaggerHandler.SetSEOResolver(handlers.PageSEO)
@@ -103,11 +103,11 @@ func newRoutableServer(t *testing.T) *Server {
 
 func TestRootHealthzAliasIsOptIn(t *testing.T) {
 	s := newRoutableServer(t)
-	s.cfg.Server.Healthz.Root.Enabled = false
+	s.cfg.Server.Healthz.RootAlias = false
 	if routeRegistered(s.setupRouter(), http.MethodGet, "/healthz") {
 		t.Fatal("root health alias registered while disabled")
 	}
-	s.cfg.Server.Healthz.Root.Enabled = true
+	s.cfg.Server.Healthz.RootAlias = true
 	if !routeRegistered(s.setupRouter(), http.MethodGet, "/healthz") || !routeRegistered(s.setupRouter(), http.MethodHead, "/healthz") {
 		t.Fatal("enabled root health alias did not register GET and HEAD")
 	}
@@ -643,7 +643,7 @@ func TestGracefulTimeoutReloadKeepsHTTPListenerAvailable(t *testing.T) {
 		t.Skip("root listener startup requires a prepared startup plan")
 	}
 	cfg := &config.Config{}
-	cfg.Limit = config.RequestLimitConfig{ReadTimeout: "30s", WriteTimeout: "30s", IdleTimeout: "120s"}
+	cfg.Limit = config.RequestLimitConfig{Timeout: config.RequestTimeoutConfig{Read: "30s", Write: "30s"}}
 	s := &Server{cfg: cfg, router: chi.NewRouter()}
 	s.router.Get("/", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
@@ -669,14 +669,14 @@ func TestGracefulTimeoutReloadKeepsHTTPListenerAvailable(t *testing.T) {
 	}
 	checkAvailable()
 	updated := *cfg
-	updated.Limit = config.RequestLimitConfig{ReadTimeout: "41s", WriteTimeout: "42s", IdleTimeout: "43s"}
-	s.applyConfigReload(config.ConfigChange{Config: &updated, GracefulReload: []string{"limit.read_timeout"}})
+	updated.Limit = config.RequestLimitConfig{Timeout: config.RequestTimeoutConfig{Read: "41s", Write: "42s"}}
+	s.applyConfigReload(config.ConfigChange{Config: &updated, GracefulReload: []string{"limit.timeout.read"}})
 	checkAvailable()
 	s.httpMu.Lock()
-	readTimeout, writeTimeout, idleTimeout := s.httpServer.ReadTimeout, s.httpServer.WriteTimeout, s.httpServer.IdleTimeout
+	readTimeout, writeTimeout, idleTimeout, readHeaderTimeout := s.httpServer.ReadTimeout, s.httpServer.WriteTimeout, s.httpServer.IdleTimeout, s.httpServer.ReadHeaderTimeout
 	s.httpMu.Unlock()
-	if readTimeout != 41*time.Second || writeTimeout != 42*time.Second || idleTimeout != 43*time.Second {
-		t.Errorf("active HTTP timeouts = %s/%s/%s, want 41s/42s/43s", readTimeout, writeTimeout, idleTimeout)
+	if readTimeout != 0 || writeTimeout != 0 || idleTimeout != 120*time.Second || readHeaderTimeout != 10*time.Second {
+		t.Errorf("active HTTP timeouts = %s/%s/%s/%s, want no global read/write timeout, 120s idle, and 10s headers", readTimeout, writeTimeout, idleTimeout, readHeaderTimeout)
 	}
 	cancel()
 	if err := <-done; err != nil {

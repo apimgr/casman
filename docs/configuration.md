@@ -113,14 +113,14 @@ canonical record. Loki and syslog use independent bounded queues, retry
 transient failures, and redact configured credentials before forwarding.
 Queue overflow drops the newest event and increments a drop counter. Debug
 events are excluded unless the individual sink enables its switch:
-`log.syslog.forward_debug` for syslog and `metrics.loki.debug` for Loki. These
+`logging.syslog.forward_debug` for syslog and `metric.loki.debug` for Loki. These
 switches are independent and default to `false`.
 
 ```yaml
 log:
   syslog:
     forward_debug: false
-metrics:
+metric:
   loki:
     debug: false
 ```
@@ -134,7 +134,7 @@ log:
     transport: tls
     tls_verify_peer: true
     tls_ca_file: collector-ca.pem
-metrics:
+metric:
   loki:
     enabled: true
     debug: false
@@ -144,8 +144,8 @@ metrics:
 ```
 
 Store Loki bearer or Basic credentials in `secrets.yml` using
-`metrics.loki.token.push`, or `metrics.loki.username` and
-`metrics.loki.password`. Never put credentials in `metrics.loki.url`. Loki push
+`metric.loki.push_token`, or `metric.loki.user` and
+`metric.loki.password`. Never put credentials in `metric.loki.url`. Loki push
 URLs must end in `/loki/api/v1/push`; labels are restricted to low-cardinality
 service and environment values. HTTPS is recommended for Loki; plain HTTP is
 accepted only for loopback or private-network addresses. A hostname is accepted
@@ -158,7 +158,7 @@ mutual TLS client certificate. TLS files are resolved under
 referenced files at their configured paths. Plain UDP/TCP do not authenticate
 or encrypt the collector connection.
 
-The server generates `metrics.loki.token.pull` in `secrets.yml` for the
+The server generates `metric.loki.status_token` in `secrets.yml` for the
 read-only Loki delivery-status endpoint. It is separate from the push token.
 
 Audit logging is enabled by default. Its categories can be disabled
@@ -523,6 +523,36 @@ Each `events` value controls delivery of that event's email. Operator
 notifications use `contact.admin.email`; an empty address or unavailable
 SMTP relay means no notification email is sent.
 
+## Contact email addresses
+
+Contact addresses use the startup FQDN resolver. The defaults are
+`webmaster@{fqdn}` for operator mail, `security@{fqdn}` for vulnerability
+reports, `abuse@{fqdn}` for abuse reports, and `postmaster@{fqdn}` for
+mail-system problems. Configure them under `contact` in `server.yml` or a
+`server.d` drop-in:
+
+```yaml
+contact:
+  admin:
+    email: webmaster@example.com
+  security:
+    email: security@example.com
+  abuse:
+    email: abuse@example.com
+  general:
+    email: ""
+  postmaster:
+    email: postmaster@example.com
+```
+
+An empty admin address uses the `webmaster@{fqdn}` default. Empty security,
+abuse, or postmaster addresses opt out of that role's direct address and use
+the fallback defined for the role; the admin address is never shown publicly.
+General contact is empty by default. If the startup FQDN cannot be resolved,
+the role-address defaults remain empty and mail to those roles is skipped;
+their configured webhook transports remain available. `contact.postmaster.email`
+is never public and has no webhook settings.
+
 ## Role webhooks
 
 Contact notification roles may each have multiple signed webhook transports.
@@ -703,9 +733,9 @@ after `auth_failures.requests` failures. Windows are seconds.
 limit:
   max_body_size: 10MB
   max_active_requests: 128
-  read_timeout: 30s
-  write_timeout: 30s
-  idle_timeout: 120s
+  timeout:
+    read: 30s
+    write: 30s
 ```
 
 Body-size values use byte units (`B`, `KB`, `MB`, `GB`, or `TB`) with 1024-based
@@ -716,6 +746,13 @@ use `max(32, min(4096, logical CPUs × 64))`; valid overrides range from 1 to
 Unavailable` and `Retry-After: 1` immediately, without waiting in a queue.
 Changes to any `limit.*` setting gracefully replace the active HTTP server on
 its existing listener and drain existing requests without a restart.
+The only configurable timeout keys are `limit.timeout.read` and
+`limit.timeout.write`, used by `standard` routes. The server allows 10 seconds
+for headers, 120 seconds for idle keep-alive connections, and 60 seconds
+without transfer progress; these values are fixed. Upload, download, and
+stream routes have no total deadline. One client may hold up to eight such
+transfers at once, counted by token owner when authenticated or by client IP
+otherwise; allowlisted clients are exempt.
 
 Site-wide announcements are configured in `server.d/web.yml` under
 `web.announcements`. Active messages render above the site header; `start` and
@@ -949,7 +986,7 @@ back to `0.0.0.0`; an explicit IPv4 address remains IPv4-only. See
 ## Secrets
 
 On first startup, the server creates `{config_dir}/secrets.yml` with an
-operator token (`server.token`, `adm_` prefix) and an AES-256 encryption key
+operator token (`server.operator_token`, `adm_` prefix) and an AES-256 encryption key
 (`security.encryption_key`). The file is written atomically with mode
 `0600`; keep it in the deployment's private configuration storage. The
 operator token is printed once to the first-start console output. Later starts
@@ -1193,17 +1230,16 @@ HTTP at its `.b32.i2p` address and does not use TLS or HSTS.
 
 Metrics are served internally at `/server/metrics` and `/server/metrics/{service}`.
 The root `/metrics` aliases are enabled by default and can be disabled with
-`metrics.root.enabled: false`. Prometheus, Grafana, and Loki each use a
+`metric.root_alias: false`. Prometheus, Grafana, and Loki each use a
 separate Bearer token, generated into `{config_dir}/secrets.yml` on startup.
 Keep those credentials private and restrict metrics paths to trusted monitoring
 clients at the firewall or reverse proxy. `auth.allow_unauthenticated` is only
 for firewalled deployments.
 
 ```yaml
-metrics:
+metric:
+  root_alias: true
   enabled: true
-  root:
-    enabled: true
   auth:
     allow_unauthenticated: false
   include_system: true

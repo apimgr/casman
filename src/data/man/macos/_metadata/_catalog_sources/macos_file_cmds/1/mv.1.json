@@ -1,0 +1,13 @@
+{
+  "source_id": "macos_file_cmds",
+  "source_notice_id": "macos_file_cmds:BSD-3-Clause",
+  "source_publisher": "Apple OSS distributions",
+  "source_url": "https://github.com/apple-oss-distributions/file_cmds/blob/659a8a301e2acf0343f8b8673a154a2ca4d07084/mv/mv.1",
+  "source_version": "file_cmds-479",
+  "source_revision": "659a8a301e2acf0343f8b8673a154a2ca4d07084",
+  "source_license": "BSD-3-Clause",
+  "source_license_url": "https://spdx.org/licenses/BSD-3-Clause.html",
+  "source_license_basis": "canonical-license-text",
+  "source_retrieved_at": "2026-12-31T03:14:28Z",
+  "source_modifications": "Rendered from the pinned upstream manual source for catalog display; original source and upstream notices are retained."
+}

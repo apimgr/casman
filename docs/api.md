@@ -373,7 +373,7 @@ Bulk exports are available at
 `/man/{lang}/{os}/{section}/{name}`.
 
 `/server/healthz` negotiates HTML, JSON, or plain text. When
-`server.healthz.root.enabled` is true, `/healthz` is a direct alias with the
+`healthz.root_alias` is true, `/healthz` is a direct alias with the
 same content negotiation. `/feed.xml` is Atom, `/rss.xml` is RSS 2.0, and
 `/feed.json` is JSON Feed; per-platform and per-section Atom feeds are also
 available.

@@ -68,18 +68,19 @@ func clientRequiredEnv(name string) (string, error) {
 
 func defaultClientConfig() clientConfigFile {
 	return clientConfigFile{
-		"server":  map[string]any{"primary": "", "api_version": "v1", "timeout": "30s", "retry": 3, "retry_delay": "1s"},
-		"auth":    map[string]any{"token": "", "token_file": ""},
-		"output":  map[string]any{"format": "table", "color": "auto", "pager": "auto", "quiet": false, "verbose": false},
-		"tui":     map[string]any{"enabled": true, "theme": "dark", "mouse": true, "unicode": true},
-		"display": map[string]any{"mode": "auto"},
-		"log": map[string]any{
-			"level": "warn", "file": "", "rotate": "weekly,50MB", "keep": "none",
+		"server":   map[string]any{"url": "", "api_version": "v1", "timeout": "30s", "retry": 3, "retry_delay": "1s"},
+		"auth":     map[string]any{"token": "", "token_file": ""},
+		"output":   map[string]any{"format": "table", "quiet": false, "verbose": false},
+		"terminal": map[string]any{"color": "auto", "pager": "auto"},
+		"tui":      map[string]any{"enabled": true, "theme": "dark", "mouse": true, "unicode": true},
+		"display":  map[string]any{"mode": "auto"},
+		"logging": map[string]any{
+			"level": "warn", "file": "", "rotate": "weekly,50MB", "retention": "none",
 		},
-		"cache":    map[string]any{"enabled": true, "ttl": "5m", "max_size": "100MB"},
+		"cache":    map[string]any{"response_expiry": "5m", "max_size": "100MB"},
 		"debug":    false,
 		"defaults": map[string]any{"lang": "auto", "limit": 20},
-		"update":   map[string]any{"auto": false},
+		"update":   map[string]any{"auto_install": false},
 	}
 }
 
@@ -284,12 +285,17 @@ func loadClientConfig(path string, languageOverride ...string) (clientConfigFile
 	if err != nil {
 		return clientConfigFile{}, fmt.Errorf("read CLI config %s: %w", path, err)
 	}
-	config := clientConfigFile{}
-	if err := yaml.Unmarshal(data, &config); err != nil {
+	if err := file.Close(); err != nil {
+		return clientConfigFile{}, fmt.Errorf("close CLI config %s: %w", path, err)
+	}
+	config, normalized, changed, err := normalizeClientConfig(data)
+	if err != nil {
 		return clientConfigFile{}, fmt.Errorf("parse CLI config %s: %w", path, err)
 	}
-	if config == nil {
-		config = clientConfigFile{}
+	if changed && (managed || runtime.GOOS == "windows" || info.Mode().Perm()&0o200 != 0) {
+		if err := writeClientConfigBytes(path+".bak", data); err == nil {
+			_ = writeClientConfigBytes(path, normalized)
+		}
 	}
 	if !managed && runtime.GOOS != "windows" && info.Mode().Perm()&0o044 != 0 && containsSensitiveClientConfig(data) {
 		if _, warned := clientConfigWarningPaths.LoadOrStore(path, struct{}{}); !warned {
@@ -303,6 +309,137 @@ func loadClientConfig(path string, languageOverride ...string) (clientConfigFile
 		}
 	}
 	return config, nil
+}
+
+func normalizeClientConfig(data []byte) (clientConfigFile, []byte, bool, error) {
+	var document yaml.Node
+	if err := yaml.Unmarshal(data, &document); err != nil {
+		return nil, nil, false, err
+	}
+	if len(document.Content) == 0 || document.Content[0].Kind != yaml.MappingNode {
+		return clientConfigFile{}, data, false, nil
+	}
+	changed := pruneClientConfigMapping(document.Content[0], "")
+	if !changed {
+		config := clientConfigFile{}
+		if err := yaml.Unmarshal(data, &config); err != nil {
+			return nil, nil, false, err
+		}
+		if config == nil {
+			config = clientConfigFile{}
+		}
+		return config, data, false, nil
+	}
+	normalized, err := yaml.Marshal(&document)
+	if err != nil {
+		return nil, nil, false, err
+	}
+	config := clientConfigFile{}
+	if err := yaml.Unmarshal(normalized, &config); err != nil {
+		return nil, nil, false, err
+	}
+	if config == nil {
+		config = clientConfigFile{}
+	}
+	return config, normalized, true, nil
+}
+
+func pruneClientConfigMapping(mapping *yaml.Node, section string) bool {
+	changed := false
+	for index := 0; index+1 < len(mapping.Content); {
+		key := mapping.Content[index]
+		value := mapping.Content[index+1]
+		if key.Kind != yaml.ScalarNode || !knownClientConfigKey(section, key.Value) {
+			mapping.Content = append(mapping.Content[:index], mapping.Content[index+2:]...)
+			changed = true
+			continue
+		}
+		if value.Kind == yaml.MappingNode && key.Value != "debug" {
+			if pruneClientConfigMapping(value, key.Value) {
+				changed = true
+			}
+		}
+		index += 2
+	}
+	return changed
+}
+
+func knownClientConfigKey(section, key string) bool {
+	if section == "" {
+		switch key {
+		case "server", "auth", "output", "terminal", "tui", "display", "logging", "cache", "update", "debug", "defaults":
+			return true
+		default:
+			return false
+		}
+	}
+	allowed := map[string]string{
+		"server":   "url api_version timeout retry retry_delay",
+		"auth":     "token token_file",
+		"output":   "format quiet verbose",
+		"terminal": "color emoji pager",
+		"tui":      "enabled mouse unicode theme",
+		"display":  "mode",
+		"logging":  "level file rotate retention",
+		"cache":    "response_expiry max_size",
+		"update":   "auto_install",
+		"defaults": "lang limit",
+	}
+	for _, allowedKey := range strings.Fields(allowed[section]) {
+		if key == allowedKey {
+			return true
+		}
+	}
+	return false
+}
+
+func writeClientConfigBytes(path string, data []byte) (result error) {
+	directory := filepath.Dir(path)
+	directoryInfo, err := os.Lstat(directory)
+	if err != nil || !directoryInfo.IsDir() || directoryInfo.Mode()&os.ModeSymlink != 0 {
+		if err == nil {
+			err = errors.New("path is not a real directory")
+		}
+		return fmt.Errorf("inspect CLI config directory: %w", err)
+	}
+	if err := permissions.VerifyOwner(directory); err != nil {
+		return fmt.Errorf("verify CLI config directory owner: %w", err)
+	}
+	if info, err := os.Lstat(path); err == nil {
+		if info.Mode()&os.ModeSymlink != 0 || !info.Mode().IsRegular() {
+			return clientConfigUnsafeFileError(path)
+		}
+		if err := permissions.VerifyOwner(path); err != nil {
+			return fmt.Errorf("verify CLI config owner: %w", err)
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("inspect CLI config: %w", err)
+	}
+	temp, err := os.CreateTemp(directory, ".cli-*.tmp")
+	if err != nil {
+		return fmt.Errorf("create temporary CLI config: %w", err)
+	}
+	tempName := temp.Name()
+	defer func() { _ = os.Remove(tempName) }()
+	if err := temp.Chmod(0o600); err != nil {
+		_ = temp.Close()
+		return fmt.Errorf("secure temporary CLI config: %w", err)
+	}
+	if _, err := temp.Write(data); err != nil {
+		_ = temp.Close()
+		return fmt.Errorf("write CLI config: %w", err)
+	}
+	if err := temp.Sync(); err != nil {
+		_ = temp.Close()
+		return fmt.Errorf("sync CLI config: %w", err)
+	}
+	if err := temp.Close(); err != nil {
+		return fmt.Errorf("close CLI config: %w", err)
+	}
+	if err := replaceClientConfig(tempName, path); err != nil {
+		return fmt.Errorf("replace CLI config: %w", err)
+	}
+	return nil
 }
 
 func containsSensitiveClientConfig(data []byte) bool {

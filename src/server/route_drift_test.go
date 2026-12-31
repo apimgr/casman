@@ -535,7 +535,7 @@ func parseMarkdownRouteTables(markdown, source string, lineOffset int, allowProt
 			defaultEnabled := strings.Contains(lowerDescription, "default on") || strings.Contains(lowerDescription, "default true")
 			conditional := strings.Contains(lowerDescription, "x-mounted-when") || strings.Contains(lowerDescription, "mounted only") || strings.Contains(lowerDescription, "when server.") || strings.Contains(lowerDescription, "when `server.")
 			optional := optionalDepth > 0 || conditional && !defaultEnabled
-			if strings.Contains(lowerDescription, "server.healthz.root.enabled") {
+			if strings.Contains(lowerDescription, "healthz.root_alias") {
 				optional = false
 			}
 			add(pathMatch[1], methods, description, optional)

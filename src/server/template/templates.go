@@ -57,8 +57,9 @@ func New() (*Templates, error) {
 		"markdownToHTML": func(source string) htmltemplate.HTML {
 			return renderPageContent(source, "markdown", "")
 		},
-		"operatorHTML": operatorHTML,
-		"t":            i18n.Translate,
+		"operatorHTML":     operatorHTML,
+		"t":                i18n.Translate,
+		"healthCheckLabel": i18n.HealthCheckLabel,
 		"tf": func(lang, key string, values ...interface{}) string {
 			args := make(map[string]string, len(values)/2)
 			for i := 0; i+1 < len(values); i += 2 {

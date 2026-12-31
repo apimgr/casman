@@ -6,7 +6,7 @@ __run_operator_route_tests() {
   OPERATOR_ROUTES_SERVER_TOKEN=$(awk '
         $1 == "server:" { in_server = 1; next }
         /^[^[:space:]#]/ { in_server = 0 }
-        in_server && /^    token:/ { gsub(/["\047]/, "", $2); print $2; exit }
+        in_server && /^[[:space:]]+operator_token:/ { gsub(/["\047]/, "", $2); print $2; exit }
     ' "$secrets_file")
   if [ -z "$OPERATOR_ROUTES_SERVER_TOKEN" ]; then
     printf 'FAIL: operator token unavailable from secrets file\n' >&2

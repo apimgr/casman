@@ -48,9 +48,9 @@ func resolveServerAddress(cfg *cmd.Config, flags clientFlags) ([]string, error) 
 	} else if domain, ok := domainServerURL(os.Getenv("DOMAIN"), os.Getenv("PORT")); ok {
 		candidates = append(candidates, serverCandidate{source: "DOMAIN", value: domain, explicit: true})
 	}
-	configured := strings.TrimSpace(configValue(config, "server", "primary"))
+	configured := strings.TrimSpace(configValue(config, "server", "url"))
 	if configured != "" {
-		candidates = append(candidates, serverCandidate{source: "server.primary", value: configured})
+		candidates = append(candidates, serverCandidate{source: "server.url", value: configured})
 	}
 	if strings.TrimSpace(OfficialSite) != "" {
 		candidates = append(candidates, serverCandidate{source: "OfficialSite", value: strings.TrimSpace(OfficialSite)})
@@ -163,11 +163,11 @@ func saveServerFlagIfUnset(path, serverURL string) error {
 	if err != nil {
 		return err
 	}
-	current := strings.TrimSpace(configValue(config, "server", "primary"))
+	current := strings.TrimSpace(configValue(config, "server", "url"))
 	if current != "" && validServerURL(current) {
 		return nil
 	}
-	setConfigValue(config, "server", "primary", serverURL)
+	setConfigValue(config, "server", "url", serverURL)
 	return saveClientConfig(path, config)
 }
 

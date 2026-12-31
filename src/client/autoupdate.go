@@ -40,6 +40,50 @@ type cliDiscovery struct {
 	} `json:"data"`
 }
 
+type stalledResponseBody struct {
+	body  io.ReadCloser
+	stall time.Duration
+}
+
+func (body *stalledResponseBody) Read(buffer []byte) (int, error) {
+	timer := time.AfterFunc(body.stall, func() { _ = body.body.Close() })
+	defer timer.Stop()
+	return body.body.Read(buffer)
+}
+
+func (body *stalledResponseBody) Close() error {
+	return body.body.Close()
+}
+
+func clientUpdateTransferRequest(client *http.Client, target, token string) (*http.Response, error) {
+	if client == nil {
+		return nil, errors.New("HTTP client is required")
+	}
+	transferClient := *client
+	headerTimeout := transferClient.Timeout
+	if headerTimeout <= 0 {
+		headerTimeout = 30 * time.Second
+	}
+	transferClient.Timeout = 0
+	transport := transferClient.Transport
+	if transport == nil {
+		transport = http.DefaultTransport
+	}
+	if standard, ok := transport.(*http.Transport); ok {
+		cloned := standard.Clone()
+		if cloned.ResponseHeaderTimeout <= 0 {
+			cloned.ResponseHeaderTimeout = headerTimeout
+		}
+		transferClient.Transport = cloned
+	}
+	response, err := clientUpdateRequest(&transferClient, http.MethodGet, target, token)
+	if err != nil {
+		return nil, err
+	}
+	response.Body = &stalledResponseBody{body: response.Body, stall: 60 * time.Second}
+	return response, nil
+}
+
 var betaVersionPattern = regexp.MustCompile(`^[0-9]{14}-beta$`)
 
 func compareClientVersions(current, published string) (int, bool) {
@@ -239,7 +283,7 @@ func installClientUpdateAt(client *http.Client, base *url.URL, apiVersion, platf
 	}
 	downloadURL := *base
 	downloadURL.Path = strings.TrimRight(base.Path, "/") + "/api/" + apiVersion + "/cli/binaries/" + filename
-	response, err := clientUpdateRequest(client, http.MethodGet, downloadURL.String(), token)
+	response, err := clientUpdateTransferRequest(client, downloadURL.String(), token)
 	if err != nil {
 		return errors.New(clientUpdateText(language, "download_failed", map[string]string{"error": err.Error()}))
 	}

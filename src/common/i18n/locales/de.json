@@ -292,7 +292,7 @@
     "client_error_network": "Fehler: Verbindung zum Server unter {server} nicht möglich\n  Prüfen Sie Ihre Netzwerkverbindung und die Serveradresse.\n  Verwenden Sie --server, um einen anderen Server anzugeben.\n",
     "client_error_auth": "Fehler: Authentifizierung fehlgeschlagen\n  Ihr API-Token ist ungültig, abgelaufen oder nicht ausreichend berechtigt.\n  Ändern Sie auth.token in cli.yml oder verwenden Sie --token.\n",
     "client_error_generic": "Fehler: {error}\n",
-    "client_no_server_no_command": "Fehler: Kein Server konfiguriert\n\nLegen Sie server.primary in {config} fest oder führen Sie Folgendes aus:\n  {binary} --server https://your-server.example.com <Befehl>\n\nVersucht: {tried}\n",
+    "client_no_server_no_command": "Fehler: Kein Server konfiguriert\n\nLegen Sie server.url in {config} fest oder führen Sie Folgendes aus:\n  {binary} --server https://your-server.example.com <Befehl>\n\nVersucht: {tried}\n",
     "client_no_server_command": "Fehler: Kein Server konfiguriert\n\nFühren Sie zum Konfigurieren eines Servers Folgendes aus:\n  {binary} --server https://your-server.example.com <Befehl>\n\nDie Serveradresse wird für zukünftige Befehle gespeichert. Sie können auch die CLI-Konfigurationsdatei bearbeiten.\nVersucht: {tried}\n",
     "client_output": {
       "no_content": "Kein Inhalt für {name} verfügbar\n",
@@ -1059,18 +1059,25 @@
       "unavailable": "Nicht verfügbar"
     },
     "check": {
-      "database": "Datenbank",
-      "cache": "Cache",
-      "disk": "Speicherplatz",
-      "scheduler": "Zeitplaner",
-      "cluster": "Cluster",
-      "tor": "Tor",
-      "i2p": "I2P",
+      "database": "🗄️ Datenbank",
+      "cache": "🧠 Cache",
+      "disk": "💾 Speicherplatz",
+      "scheduler": "⏱️ Zeitplaner",
+      "cluster": "👥 Cluster",
+      "tor": "🧅 Tor",
+      "i2p": "🌐 I2P",
       "unknown": "Prüfung: {key}",
-      "geoip_asn": "GeoIP-ASN",
-      "geoip_country": "GeoIP-Land",
-      "geoip_city_ipv4": "GeoIP-Stadt (IPv4)",
-      "geoip_city_ipv6": "GeoIP-Stadt (IPv6)"
+      "geoip_asn": "🌍 GeoIP-ASN",
+      "geoip_country": "🌍 GeoIP-Land",
+      "geoip_city_ipv4": "🌍 GeoIP-Stadt (IPv4)",
+      "geoip_city_ipv6": "🌍 GeoIP-Stadt (IPv6)",
+      "cve_nvd": "🛡️ NVD-Schwachstellendaten",
+      "trivy_db": "🛡️ Trivy-Schwachstellendatenbank",
+      "data_man": "📄 Manpage-Handbuchseiten"
+    },
+    "check_kind": {
+      "blocklist": "🛡️ Sperrliste: {id}",
+      "data": "📄 Daten: {id}"
     }
   },
   "nav": {

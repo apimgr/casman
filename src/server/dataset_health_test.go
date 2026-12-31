@@ -47,4 +47,10 @@ func TestDatasetHealthOmitsDisabledTrivy(t *testing.T) {
 	if _, ok := health.HealthStatus()["trivy_db"]; ok {
 		t.Fatal("disabled Trivy check should be omitted")
 	}
+	if health.HealthStatus()["data_man"] != "ok" {
+		t.Fatal("embedded man-page dataset should be registered and healthy")
+	}
+	if health.CriticalHealthChecks()["data_man"] {
+		t.Fatal("embedded man-page dataset must not be critical")
+	}
 }

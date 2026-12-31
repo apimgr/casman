@@ -36,7 +36,7 @@
     <link rel="apple-touch-icon" href="{{path "/branding/favicon"}}?size=180&amp;v={{.AssetStamp}}">
     <link rel="manifest" href="{{path "/manifest.json"}}?v={{.AssetStamp}}">
 </head>
-<body>
+<body class="has-dock-reserve{{if .SEO.ConsentBanner}} has-consent-banner{{end}}">
     <a class="skip-link" href="#main-content">{{t .Lang "common.skip_link"}}</a>
     <a class="skip-link" href="#navigation">{{t .Lang "common.skip_navigation"}}</a>
     {{range .SEO.Announcements}}

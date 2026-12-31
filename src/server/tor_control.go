@@ -263,7 +263,7 @@ func (s *Server) startTorControlBackendLocked(ctx context.Context) error {
 	if listener == nil {
 		return errors.New("tor executable is not available")
 	}
-	torServer := &http.Server{Handler: s.router, ReadTimeout: 15 * time.Second, WriteTimeout: 20 * time.Minute, IdleTimeout: 60 * time.Second, ConnContext: torConnectionContext}
+	torServer := &http.Server{Handler: s.router, ReadHeaderTimeout: 15 * time.Second, IdleTimeout: 60 * time.Second, ConnContext: torConnectionContext}
 	s.torHTTPServer = torServer
 	go func() {
 		if err := torServer.Serve(listener); err != nil && err != http.ErrServerClosed {

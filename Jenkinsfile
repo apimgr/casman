@@ -4,7 +4,7 @@ pipeline {
     triggers {
         // Devel build at 3am UTC (matches GitHub Actions devel.yml) and
         // devel devel image rebuild at 4am UTC (matches docker.yml build-devel job)
-        cron('0 3 * * *\n0 4 * * *')
+        cron('0 3 * * *\n0 4 * * *\n0 3 1 */3 *')
     }
 
     environment {
@@ -104,6 +104,7 @@ pipeline {
                     steps {
                         sh '''
                             docker run --rm \
+                                --user "$(id -u):$(id -g)" \
                                 --name "${PROJECT_NAME}-$(tr -dc 'a-z0-9' </dev/urandom | head -c8)" \
                                 -v ${WORKSPACE}:/app \
                                 -v ${PROJECT_TMP_DIR}:${PROJECT_TMP_DIR} \
@@ -125,6 +126,7 @@ pipeline {
                     steps {
                         sh '''
                             docker run --rm \
+                                --user "$(id -u):$(id -g)" \
                                 --name "${PROJECT_NAME}-$(tr -dc 'a-z0-9' </dev/urandom | head -c8)" \
                                 -v ${WORKSPACE}:/app \
                                 -v ${PROJECT_TMP_DIR}:${PROJECT_TMP_DIR} \
@@ -147,6 +149,7 @@ pipeline {
                     steps {
                         sh '''
                             docker run --rm \
+                                --user "$(id -u):$(id -g)" \
                                 --name "${PROJECT_NAME}-$(tr -dc 'a-z0-9' </dev/urandom | head -c8)" \
                                 -v ${WORKSPACE}:/app \
                                 -v ${PROJECT_TMP_DIR}:${PROJECT_TMP_DIR} \
@@ -168,6 +171,7 @@ pipeline {
                     steps {
                         sh '''
                             docker run --rm \
+                                --user "$(id -u):$(id -g)" \
                                 --name "${PROJECT_NAME}-$(tr -dc 'a-z0-9' </dev/urandom | head -c8)" \
                                 -v ${WORKSPACE}:/app \
                                 -v ${PROJECT_TMP_DIR}:${PROJECT_TMP_DIR} \
@@ -190,6 +194,7 @@ pipeline {
                     steps {
                         sh '''
                             docker run --rm \
+                                --user "$(id -u):$(id -g)" \
                                 --name "${PROJECT_NAME}-$(tr -dc 'a-z0-9' </dev/urandom | head -c8)" \
                                 -v ${WORKSPACE}:/app \
                                 -v ${PROJECT_TMP_DIR}:${PROJECT_TMP_DIR} \
@@ -211,6 +216,7 @@ pipeline {
                     steps {
                         sh '''
                             docker run --rm \
+                                --user "$(id -u):$(id -g)" \
                                 --name "${PROJECT_NAME}-$(tr -dc 'a-z0-9' </dev/urandom | head -c8)" \
                                 -v ${WORKSPACE}:/app \
                                 -v ${PROJECT_TMP_DIR}:${PROJECT_TMP_DIR} \
@@ -233,6 +239,7 @@ pipeline {
                     steps {
                         sh '''
                             docker run --rm \
+                                --user "$(id -u):$(id -g)" \
                                 --name "${PROJECT_NAME}-$(tr -dc 'a-z0-9' </dev/urandom | head -c8)" \
                                 -v ${WORKSPACE}:/app \
                                 -v ${PROJECT_TMP_DIR}:${PROJECT_TMP_DIR} \
@@ -254,6 +261,7 @@ pipeline {
                     steps {
                         sh '''
                             docker run --rm \
+                                --user "$(id -u):$(id -g)" \
                                 --name "${PROJECT_NAME}-$(tr -dc 'a-z0-9' </dev/urandom | head -c8)" \
                                 -v ${WORKSPACE}:/app \
                                 -v ${PROJECT_TMP_DIR}:${PROJECT_TMP_DIR} \
@@ -284,6 +292,7 @@ pipeline {
                     steps {
                         sh '''
                             docker run --rm \
+                                --user "$(id -u):$(id -g)" \
                                 --name "${PROJECT_NAME}-$(tr -dc 'a-z0-9' </dev/urandom | head -c8)" \
                                 -v ${WORKSPACE}:/app \
                                 -v ${PROJECT_TMP_DIR}:${PROJECT_TMP_DIR} \
@@ -305,6 +314,7 @@ pipeline {
                     steps {
                         sh '''
                             docker run --rm \
+                                --user "$(id -u):$(id -g)" \
                                 --name "${PROJECT_NAME}-$(tr -dc 'a-z0-9' </dev/urandom | head -c8)" \
                                 -v ${WORKSPACE}:/app \
                                 -v ${PROJECT_TMP_DIR}:${PROJECT_TMP_DIR} \
@@ -326,6 +336,7 @@ pipeline {
                     steps {
                         sh '''
                             docker run --rm \
+                                --user "$(id -u):$(id -g)" \
                                 --name "${PROJECT_NAME}-$(tr -dc 'a-z0-9' </dev/urandom | head -c8)" \
                                 -v ${WORKSPACE}:/app \
                                 -v ${PROJECT_TMP_DIR}:${PROJECT_TMP_DIR} \
@@ -347,6 +358,7 @@ pipeline {
                     steps {
                         sh '''
                             docker run --rm \
+                                --user "$(id -u):$(id -g)" \
                                 --name "${PROJECT_NAME}-$(tr -dc 'a-z0-9' </dev/urandom | head -c8)" \
                                 -v ${WORKSPACE}:/app \
                                 -v ${PROJECT_TMP_DIR}:${PROJECT_TMP_DIR} \
@@ -368,6 +380,7 @@ pipeline {
                     steps {
                         sh '''
                             docker run --rm \
+                                --user "$(id -u):$(id -g)" \
                                 --name "${PROJECT_NAME}-$(tr -dc 'a-z0-9' </dev/urandom | head -c8)" \
                                 -v ${WORKSPACE}:/app \
                                 -v ${PROJECT_TMP_DIR}:${PROJECT_TMP_DIR} \
@@ -389,6 +402,7 @@ pipeline {
                     steps {
                         sh '''
                             docker run --rm \
+                                --user "$(id -u):$(id -g)" \
                                 --name "${PROJECT_NAME}-$(tr -dc 'a-z0-9' </dev/urandom | head -c8)" \
                                 -v ${WORKSPACE}:/app \
                                 -v ${PROJECT_TMP_DIR}:${PROJECT_TMP_DIR} \
@@ -410,6 +424,7 @@ pipeline {
                     steps {
                         sh '''
                             docker run --rm \
+                                --user "$(id -u):$(id -g)" \
                                 --name "${PROJECT_NAME}-$(tr -dc 'a-z0-9' </dev/urandom | head -c8)" \
                                 -v ${WORKSPACE}:/app \
                                 -v ${PROJECT_TMP_DIR}:${PROJECT_TMP_DIR} \
@@ -431,6 +446,7 @@ pipeline {
                     steps {
                         sh '''
                             docker run --rm \
+                                --user "$(id -u):$(id -g)" \
                                 --name "${PROJECT_NAME}-$(tr -dc 'a-z0-9' </dev/urandom | head -c8)" \
                                 -v ${WORKSPACE}:/app \
                                 -v ${PROJECT_TMP_DIR}:${PROJECT_TMP_DIR} \
@@ -458,7 +474,7 @@ pipeline {
                 sh '''
                     for t in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64 windows/arm64; do
                         os=${t%/*}; arch=${t#*/}; ext=""; [ "$os" = windows ] && ext=".exe"
-                        docker run --rm -v ${WORKSPACE}:/app -v ${PROJECT_TMP_DIR}:${PROJECT_TMP_DIR} -v ${GO_CACHE}:/usr/local/share/go/pkg/mod -v ${GO_BUILD}:/usr/local/share/go/cache -e GOMODCACHE=/usr/local/share/go/pkg/mod -e GOCACHE=/usr/local/share/go/cache -w /app -e CGO_ENABLED=0 -e GOOS=$os -e GOARCH=$arch casjaysdev/go:latest \
+                        docker run --rm --user "$(id -u):$(id -g)" -v ${WORKSPACE}:/app -v ${PROJECT_TMP_DIR}:${PROJECT_TMP_DIR} -v ${GO_CACHE}:/usr/local/share/go/pkg/mod -v ${GO_BUILD}:/usr/local/share/go/cache -e GOMODCACHE=/usr/local/share/go/pkg/mod -e GOCACHE=/usr/local/share/go/cache -w /app -e CGO_ENABLED=0 -e GOOS=$os -e GOARCH=$arch casjaysdev/go:latest \
                             go build -buildvcs=false -trimpath -tags gui -ldflags "${LDFLAGS}" -o ${BINDIR}/${PROJECT_NAME}-cli-gui-${os}-${arch}${ext} ./src/client
                     done
                 '''
@@ -470,6 +486,7 @@ pipeline {
             steps {
                 sh '''
                     docker run --rm \
+                        --user "$(id -u):$(id -g)" \
                         --name "${PROJECT_NAME}-$(tr -dc 'a-z0-9' </dev/urandom | head -c8)" \
                         -v ${WORKSPACE}:/app \
                         -v ${PROJECT_TMP_DIR}:${PROJECT_TMP_DIR} \
@@ -493,6 +510,7 @@ pipeline {
                     trap 'rm -rf -- "${RUN_DIR}"' EXIT
                     mkdir -p "${COVDIR}/data"
                     docker run --rm \
+                        --user "$(id -u):$(id -g)" \
                         --name "${PROJECT_NAME}-$(tr -dc 'a-z0-9' </dev/urandom | head -c8)" \
                         -v "${WORKSPACE}:/app" \
                         -v "${PROJECT_TMP_DIR}:${PROJECT_TMP_DIR}" \
@@ -506,6 +524,7 @@ pipeline {
                         casjaysdev/go:latest \
                         sh -c 'go test -v -cover ./... -args -test.gocoverdir="$COVDIR/data" && go tool covdata textfmt -i="$COVDIR/data" -o="$COVDIR/coverage.out"'
                     PCT=$(docker run --rm \
+                        --user "$(id -u):$(id -g)" \
                         --name "${PROJECT_NAME}-$(tr -dc 'a-z0-9' </dev/urandom | head -c8)" \
                         -v "${PROJECT_TMP_DIR}:${PROJECT_TMP_DIR}" \
                         -v ${GO_CACHE}:/usr/local/share/go/pkg/mod \
@@ -534,7 +553,7 @@ pipeline {
                     }
                     steps {
                         sh '''
-                            docker run --rm -v ${WORKSPACE}:/repo -w /repo docker.io/trufflesecurity/trufflehog@sha256:9c7a8325d43a4af2960d3f21d61a08981d8a1bf0542e007efa2e47097e386452 \
+                            docker run --rm -v ${WORKSPACE}:/repo:ro -w /repo docker.io/trufflesecurity/trufflehog@sha256:9c7a8325d43a4af2960d3f21d61a08981d8a1bf0542e007efa2e47097e386452 \
                                 git file://. --results=verified --exclude-paths=.github/trufflehog-exclude.txt --fail
                         '''
                     }
@@ -552,10 +571,10 @@ pipeline {
                     steps {
                         sh '''
                             if git rev-parse --verify HEAD~1 >/dev/null 2>&1; then
-                                docker run --rm -v ${WORKSPACE}:/repo -w /repo docker.io/trufflesecurity/trufflehog@sha256:9c7a8325d43a4af2960d3f21d61a08981d8a1bf0542e007efa2e47097e386452 \
+                                docker run --rm -v ${WORKSPACE}:/repo:ro -w /repo docker.io/trufflesecurity/trufflehog@sha256:9c7a8325d43a4af2960d3f21d61a08981d8a1bf0542e007efa2e47097e386452 \
                                     git file://. --since-commit HEAD~1 --results=verified,unknown --exclude-paths=.github/trufflehog-exclude.txt --fail
                             else
-                                docker run --rm -v ${WORKSPACE}:/repo -w /repo docker.io/trufflesecurity/trufflehog@sha256:9c7a8325d43a4af2960d3f21d61a08981d8a1bf0542e007efa2e47097e386452 \
+                                docker run --rm -v ${WORKSPACE}:/repo:ro -w /repo docker.io/trufflesecurity/trufflehog@sha256:9c7a8325d43a4af2960d3f21d61a08981d8a1bf0542e007efa2e47097e386452 \
                                     git file://. --results=verified --exclude-paths=.github/trufflehog-exclude.txt --fail
                             fi
                         '''
@@ -566,6 +585,7 @@ pipeline {
                     steps {
                         sh '''
                             docker run --rm \
+                                --user "$(id -u):$(id -g)" \
                                 --name "${PROJECT_NAME}-$(tr -dc 'a-z0-9' </dev/urandom | head -c8)" \
                                 -v ${WORKSPACE}:/app \
                                 -v ${PROJECT_TMP_DIR}:${PROJECT_TMP_DIR} \
@@ -608,6 +628,7 @@ pipeline {
                     steps {
                         sh '''
                             docker run --rm \
+                                --user "$(id -u):$(id -g)" \
                                 -v ${WORKSPACE}:/app \
                                 -v ${PROJECT_TMP_DIR}:${PROJECT_TMP_DIR} \
                                 -v ${GO_CACHE}:/usr/local/share/go/pkg/mod \
@@ -625,15 +646,37 @@ pipeline {
                     agent { label 'amd64' }
                     steps {
                         sh '''
-                            docker build -t local/scan-target:ci -f docker/Dockerfile .
+                            docker build --pull --no-cache -t local/scan-target:ci -f docker/Dockerfile .
                             docker run --rm -v /var/run/docker.sock:/var/run/docker.sock docker.io/aquasec/trivy@sha256:8f6bb947dbc528902e11f2f5be52f7b519f6a39d5d148f41166f2040499768fb \
                                 image --exit-code 1 --severity CRITICAL,HIGH local/scan-target:ci
                         '''
                     }
                     post {
                         always {
-                            sh 'docker rmi local/scan-target:ci || true'
+                            sh '''
+                                if docker image inspect local/scan-target:ci >/dev/null 2>&1; then
+                                    docker rmi local/scan-target:ci
+                                else
+                                    docker info >/dev/null
+                                fi
+                            '''
                         }
+                    }
+                }
+                stage('Database compatibility') {
+                    when {
+                        expression {
+                            def timerCause = currentBuild.getBuildCauses('hudson.triggers.TimerTrigger$TimerTriggerCause')
+                            def now = new Date()
+                            def day = now.format('d', TimeZone.getTimeZone('UTC'))
+                            def month = now.format('M', TimeZone.getTimeZone('UTC'))
+                            def hour = now.format('H', TimeZone.getTimeZone('UTC'))
+                            return timerCause && day == '1' && hour == '3' && ['1', '4', '7', '10'].contains(month)
+                        }
+                    }
+                    agent { label 'amd64' }
+                    steps {
+                        sh 'bash tests/database_compatibility.sh'
                     }
                 }
             }
@@ -662,6 +705,7 @@ pipeline {
                 // SBOM tooling lives in the build image - never install it on the agent
                 sh '''
                     docker run --rm \
+                        --user "$(id -u):$(id -g)" \
                         --name "${PROJECT_NAME}-$(tr -dc 'a-z0-9' </dev/urandom | head -c8)" \
                         -v ${WORKSPACE}:/app \
                         -v ${PROJECT_TMP_DIR}:${PROJECT_TMP_DIR} \
@@ -714,6 +758,7 @@ pipeline {
                 // SBOM tooling lives in the build image - never install it on the agent
                 sh '''
                     docker run --rm \
+                        --user "$(id -u):$(id -g)" \
                         --name "${PROJECT_NAME}-$(tr -dc 'a-z0-9' </dev/urandom | head -c8)" \
                         -v ${WORKSPACE}:/app \
                         -v ${PROJECT_TMP_DIR}:${PROJECT_TMP_DIR} \
@@ -766,6 +811,7 @@ pipeline {
                 // SBOM tooling lives in the build image - never install it on the agent
                 sh '''
                     docker run --rm \
+                        --user "$(id -u):$(id -g)" \
                         --name "${PROJECT_NAME}-$(tr -dc 'a-z0-9' </dev/urandom | head -c8)" \
                         -v ${WORKSPACE}:/app \
                         -v ${PROJECT_TMP_DIR}:${PROJECT_TMP_DIR} \

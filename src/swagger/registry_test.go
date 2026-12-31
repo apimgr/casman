@@ -25,6 +25,24 @@ func TestRouteRegistryAddsAndMatchesParameterizedRoute(t *testing.T) {
 	}
 }
 
+func TestRouteRegistryDefaultsAndValidatesRequestClass(t *testing.T) {
+	registry := NewRouteRegistry()
+	if err := registry.Add(Route{Method: http.MethodGet, Path: "/api/v1/items"}); err != nil {
+		t.Fatal(err)
+	}
+	if route, ok := registry.Lookup(http.MethodGet, "/api/v1/items"); !ok || route.Class != "standard" {
+		t.Fatalf("default request class = %q, found=%t; want standard", route.Class, ok)
+	}
+	for _, class := range []string{"upload", "download", "stream", "job"} {
+		if err := NewRouteRegistry().Add(Route{Method: http.MethodGet, Path: "/api/v1/items", Class: class}); err != nil {
+			t.Errorf("accepted request class %q: %v", class, err)
+		}
+	}
+	if err := NewRouteRegistry().Add(Route{Method: http.MethodGet, Path: "/api/v1/items", Class: "unbounded"}); err == nil {
+		t.Fatal("accepted unsupported request class")
+	}
+}
+
 func TestRouteRegistryRequiresOneRequiredSchemaPerPathPlaceholder(t *testing.T) {
 	for _, params := range []map[string]Parameter{
 		{},

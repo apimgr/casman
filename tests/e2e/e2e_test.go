@@ -334,7 +334,7 @@ func readOperatorToken(path string) (string, error) {
 	if !ok {
 		return "", fmt.Errorf("server secrets are missing")
 	}
-	token, _ := server["token"].(string)
+	token, _ := server["operator_token"].(string)
 	if token == "" {
 		return "", fmt.Errorf("operator credential is missing")
 	}
@@ -2677,6 +2677,10 @@ func TestOrdinaryTabRemovesOfflineWorkerAndShowsConnectivity(t *testing.T) {
 	if err != nil || !hidden {
 		t.Fatalf("online ordinary-tab indicator hidden=%t err=%v", hidden, err)
 	}
+	reserved, err := chromedp.Run(ctx, chromedp.Evaluate[bool](`document.body.classList.contains('has-dock-reserve')`))
+	if err != nil || !reserved {
+		t.Fatalf("server response did not reserve dock space before connectivity changes: reserved=%t err=%v", reserved, err)
+	}
 	target := chromedp.FromContext(ctx).Target
 	if _, err := cdp.Call(ctx, target, network.Enable, network.EnableParams{}); err != nil {
 		t.Fatalf("enable connectivity simulation: %v", err)
@@ -2689,6 +2693,20 @@ func TestOrdinaryTabRemovesOfflineWorkerAndShowsConnectivity(t *testing.T) {
 	}()
 	if _, err := chromedp.Run(ctx, chromedp.WaitVisible("#offline-indicator")); err != nil {
 		t.Fatalf("ordinary-tab connectivity indicator did not appear: %v", err)
+	}
+	reserved, err = chromedp.Run(ctx, chromedp.Evaluate[bool](`document.body.classList.contains('has-dock-reserve')`))
+	if err != nil || !reserved {
+		t.Fatalf("offline indicator did not reserve dock space before display: reserved=%t err=%v", reserved, err)
+	}
+	if _, err := cdp.Call(ctx, target, network.OverrideNetworkState, network.OverrideNetworkStateParams{Offline: false, DownloadThroughput: -1, UploadThroughput: -1}); err != nil {
+		t.Fatalf("restore online state: %v", err)
+	}
+	if _, err := chromedp.Run(ctx, chromedp.WaitNotVisible("#offline-indicator")); err != nil {
+		t.Fatalf("ordinary-tab connectivity indicator did not clear: %v", err)
+	}
+	reserved, err = chromedp.Run(ctx, chromedp.Evaluate[bool](`document.body.classList.contains('has-dock-reserve')`))
+	if err != nil || !reserved {
+		t.Fatalf("online indicator removed the server-rendered dock reserve: reserved=%t err=%v", reserved, err)
 	}
 }
 

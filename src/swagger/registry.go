@@ -14,6 +14,7 @@ type Route struct {
 	Operation
 	Method               string
 	Path                 string
+	Class                string
 	Internal             bool
 	DebugOnly            bool
 	Request              any
@@ -54,6 +55,12 @@ func (registry *RouteRegistry) Add(route Route) error {
 	if route.Method == "" || route.Path == "" {
 		return fmt.Errorf("route method and path are required")
 	}
+	if route.Class == "" {
+		route.Class = "standard"
+	}
+	if !validRequestClass(route.Class) {
+		return fmt.Errorf("route %s %s has unsupported request class %q", route.Method, route.Path, route.Class)
+	}
 	if route.Visibility == "internal" {
 		route.Internal = true
 	}
@@ -84,6 +91,12 @@ func (registry *RouteRegistry) Update(route Route) error {
 	if route.Method == "" || route.Path == "" {
 		return fmt.Errorf("route method and path are required")
 	}
+	if route.Class == "" {
+		route.Class = "standard"
+	}
+	if !validRequestClass(route.Class) {
+		return fmt.Errorf("route %s %s has unsupported request class %q", route.Method, route.Path, route.Class)
+	}
 	if route.Visibility == "internal" {
 		route.Internal = true
 	}
@@ -93,6 +106,15 @@ func (registry *RouteRegistry) Update(route Route) error {
 	}
 	registry.routes[key] = route
 	return nil
+}
+
+func validRequestClass(class string) bool {
+	switch class {
+	case "standard", "upload", "download", "stream", "job":
+		return true
+	default:
+		return false
+	}
 }
 
 // Remove deletes a route contract by method and path.

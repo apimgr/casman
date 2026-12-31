@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -105,9 +106,9 @@ func TestServeGraphQLLocalizesGeneratedTLDRDescriptions(t *testing.T) {
 	request.Header.Set("Accept-Language", "es")
 	request = request.WithContext(WithPublicReadResolver(request.Context(), "tldrName", func(*http.Request) (interface{}, error) {
 		return map[string]interface{}{
-			"one_liner": "Listar todos los archivos con detalles",
+			"one_liner":       "Listar todos los archivos con detalles",
 			"common_examples": []interface{}{map[string]interface{}{"cmd": "ls -l", "desc": "Formato largo"}},
-			"key_options":    []interface{}{},
+			"key_options":     []interface{}{},
 		}, nil
 	}))
 	response := httptest.NewRecorder()
@@ -393,8 +394,30 @@ func TestCommittedSchemaSnapshotMatchesRouteRegistry(t *testing.T) {
 	if err != nil {
 		t.Fatalf("generate GraphQL schema: %v", err)
 	}
+	projectTmp := os.Getenv("PROJECT_TMP_DIR")
+	if projectTmp == "" {
+		t.Fatal("PROJECT_TMP_DIR is required for GraphQL snapshot comparison")
+	}
+	runsDir := filepath.Join(projectTmp, "runs")
+	if err := os.MkdirAll(runsDir, 0o700); err != nil {
+		t.Fatalf("create snapshot run directory: %v", err)
+	}
+	runDir, err := os.MkdirTemp(runsDir, "casman-graphql-snapshot-")
+	if err != nil {
+		t.Fatalf("create snapshot candidate directory: %v", err)
+	}
+	candidate := filepath.Join(runDir, "generated-api", "schema.graphql")
+	if err := os.MkdirAll(filepath.Dir(candidate), 0o700); err != nil {
+		t.Fatalf("create snapshot candidate parent: %v", err)
+	}
+	if err := os.WriteFile(candidate, []byte(generated), 0o600); err != nil {
+		t.Fatalf("write snapshot candidate: %v", err)
+	}
 	if EmbeddedSchemaSDL() != generated {
-		t.Fatal("committed GraphQL SDL snapshot differs from the route-derived schema; run go generate in src/graphql")
+		t.Fatalf("committed GraphQL SDL snapshot differs; retained candidate at %s (review and manually promote if accepted)", candidate)
+	}
+	if err := os.RemoveAll(runDir); err != nil {
+		t.Fatalf("remove matching snapshot candidate directory: %v", err)
 	}
 }
 

@@ -277,7 +277,10 @@
         const indicator = document.getElementById('offline-indicator');
         if (!indicator) return;
         indicator.textContent = appConfig && appConfig.dataset.offlineIndicator || '';
-        function update() { indicator.hidden = navigator.onLine !== false; }
+        function update() {
+            const offline = navigator.onLine === false;
+            indicator.hidden = !offline;
+        }
         window.addEventListener('online', update);
         window.addEventListener('offline', update);
         update();
@@ -443,7 +446,9 @@
             publishNetworkState(worker);
             function showUpdate() {
                 if (!registration.waiting || !navigator.serviceWorker.controller) return;
-                if (isInstalledApp() && banner) banner.hidden = false;
+                if (isInstalledApp() && banner) {
+                    banner.hidden = false;
+                }
                 else activateWaitingWorker(registration.waiting);
             }
             function activateWaitingWorker(waiting) {

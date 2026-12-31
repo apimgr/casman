@@ -315,6 +315,20 @@ if __is_manual_source_path Documentation/licenses/COPYING.EUPL-1.2; then
   printf 'license document was treated as a manual source\n' >&2
   exit 1
 fi
+mkdir -p "$WORK_DIR/embed/netbsd/man4" "$WORK_DIR/embed/linux/man3"
+printf 'upper-case page\n' >"$WORK_DIR/embed/netbsd/man4/dbCool.4"
+if [ "$(__portable_catalog_path "$WORK_DIR/embed/netbsd" man4/dbcool.4)" != man4/dbcool.4.casevariant ]; then
+  printf 'case-only source filename collision was not mapped to a portable catalog path\n' >&2
+  exit 1
+fi
+if [ "$(__portable_catalog_path "$WORK_DIR/embed/linux" man3/gnu::aligned.3attr)" != man3/gnu--aligned.3attr ]; then
+  printf 'colon in source filename was not mapped to a portable catalog path\n' >&2
+  exit 1
+fi
+if __portable_catalog_path "$WORK_DIR/embed" ../outside.1 >/dev/null; then
+  printf 'catalog path traversal was accepted by the portable path mapper\n' >&2
+  exit 1
+fi
 if ! __verify_roff_component_licenses "$WORK_DIR/roff/main.1" GPL-3.0-or-later "$WORK_DIR"; then
   printf 'same-license .so component was rejected\n' >&2
   exit 1
@@ -380,7 +394,7 @@ for family in freebsd openbsd netbsd; do
     exit 1
   fi
 done
-for family in debian ubuntu alpine macos; do
+for family in debian ubuntu alpine; do
   : >"$CALL_LOG"
   if bash "$WORK_DIR/scripts/download_all_manpages.sh" "$family" 2>"$WORK_DIR/unsupported.log"; then
     printf 'unsupported %s family was accepted for import\n' "$family" >&2
@@ -394,16 +408,20 @@ for family in debian ubuntu alpine macos; do
     fi
   fi
 done
-if sh "$WORK_DIR/scripts/download_macos_manpages.sh" 2>"$WORK_DIR/macos.log"; then
-  printf 'legacy macOS downloader did not fail closed\n' >&2
+expected_macos_sources=$(printf '%s\n' macos_shell_cmds macos_file_cmds macos_text_cmds \
+  macos_system_cmds macos_basic_cmds macos_network_cmds macos_adv_cmds macos_xnu \
+  macos_developer_cmds)
+: >"$CALL_LOG"
+bash "$WORK_DIR/scripts/download_all_manpages.sh" macos
+if [ "$(cat -- "$CALL_LOG")" != "$expected_macos_sources" ]; then
+  printf 'download_all_manpages did not route macOS through each pinned Apple source\n' >&2
   exit 1
-else
-  status=$?
-  if [ "$status" -ne 69 ] ||
-    ! grep -q -- 'per-file redistribution terms' "$WORK_DIR/macos.log"; then
-    printf 'legacy macOS downloader returned an unexpected error (status=%s)\n' "$status" >&2
-    exit 1
-  fi
+fi
+: >"$CALL_LOG"
+bash "$WORK_DIR/scripts/download_macos_manpages.sh"
+if [ "$(cat -- "$CALL_LOG")" != "$expected_macos_sources" ]; then
+  printf 'legacy macOS downloader did not route every source through the safe importer\n' >&2
+  exit 1
 fi
 
 if ! __verify_catalog_source_coverage "$SCRIPT_DIR/catalog-sources.tsv"; then

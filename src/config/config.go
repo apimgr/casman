@@ -23,6 +23,7 @@ import (
 	"github.com/apimgr/casman/src/common/i18n"
 	"github.com/apimgr/casman/src/common/theme"
 	"github.com/apimgr/casman/src/scheduler"
+	"github.com/apimgr/casman/src/ssl"
 	"gopkg.in/yaml.v3"
 )
 
@@ -36,7 +37,7 @@ const (
 type Config struct {
 	ConfigDirectory   DirectoryConfig        `yaml:"config" json:"-"`
 	DataDirectory     DataDirectoryConfig    `yaml:"data" json:"-"`
-	LogDirectory      DirectoryConfig        `yaml:"log" json:"-"`
+	LogDirectory      DirectoryConfig        `yaml:"logging" json:"-"`
 	CacheDirectory    DirectoryConfig        `yaml:"cache" json:"-"`
 	BackupDirectory   DirectoryConfig        `yaml:"backup" json:"-"`
 	Database          DatabaseConfig         `yaml:"db" json:"-"`
@@ -65,8 +66,8 @@ type URLDetectionConfig struct {
 var serverSectionRootNames = map[string]string{
 	"backup": "backup", "branding": "branding", "cache": "cache", "compliance": "compliance",
 	"contact": "contact", "database": "db", "debug": "debug",
-	"geoip": "geoip", "healthz": "healthz", "i18n": "i18n", "i2p": "i2p", "logging": "log", "logs": "log",
-	"maintenance": "maintenance", "metrics": "metrics", "notifications": "notify", "pages": "page",
+	"geoip": "geoip", "healthz": "healthz", "i18n": "i18n", "i2p": "i2p", "logging": "logging", "logs": "logging",
+	"maintenance": "maintenance", "metric": "metric", "metrics": "metric", "notifications": "notify", "pages": "page",
 	"privacy": "privacy", "rate_limit": "limit", "limits": "limit", "restore": "restore",
 	"scheduler": "scheduler", "security": "security", "seo": "seo", "ssl": "ssl", "tokens": "token",
 	"tor": "tor", "trusted_proxies": "proxy", "update": "update", "web": "web",
@@ -157,6 +158,8 @@ func (cfg *Config) UnmarshalYAML(node *yaml.Node) error {
 	if !ok {
 		server = make(map[string]interface{})
 	}
+	delete(server, "logs")
+	delete(server, "metrics")
 	if web, exists := values["web"].(map[string]interface{}); exists {
 		for section := range map[string]struct{}{"cors": {}, "csrf": {}} {
 			if value, found := web[section]; found {
@@ -236,62 +239,80 @@ func moveCanonicalNotifications(values, server map[string]interface{}) {
 
 func canonicalizeLogAndMetrics(values map[string]interface{}) {
 	server, _ := values["server"].(map[string]interface{})
-	logSection, _ := values["log"].(map[string]interface{})
-	metrics, _ := values["metrics"].(map[string]interface{})
-	if audit, ok := logSection["audit"].(map[string]interface{}); ok {
-		if compress, exists := audit["compress"].(string); exists && strings.TrimSpace(compress) == "" {
-			delete(audit, "compress")
-		}
-	}
-	if remote, ok := logSection["remote"].(map[string]interface{}); ok {
-		if syslog, exists := remote["syslog"]; exists {
-			logSection["syslog"] = canonicalSyslogMap(syslog)
-		}
-		if loki, exists := remote["loki"]; exists {
-			if metrics == nil {
-				metrics = make(map[string]interface{})
+	logging, _ := values["logging"].(map[string]interface{})
+	metric, _ := values["metric"].(map[string]interface{})
+	if logging != nil {
+		if defaults, ok := logging["defaults"].(map[string]interface{}); ok {
+			for key, value := range defaults {
+				if key == "keep" {
+					key = "retention"
+				}
+				logging[key] = value
 			}
-			metrics["loki"] = canonicalLokiMap(loki)
+			delete(logging, "defaults")
 		}
-		delete(logSection, "remote")
-	}
-	if defaults, ok := logSection["defaults"].(map[string]interface{}); ok {
-		for key, value := range defaults {
-			logSection[key] = value
-		}
-		delete(logSection, "defaults")
-	}
-	for _, kind := range []string{"access", "server", "error", "audit", "security", "debug"} {
-		if item, ok := logSection[kind].(map[string]interface{}); ok {
-			if value, exists := item["format"]; exists {
-				item["type"] = value
-				delete(item, "format")
+		for _, pair := range []struct{ internal, canonical string }{
+			{"access", "access_log"}, {"server", "server_log"}, {"error", "error_log"},
+			{"audit", "audit_log"}, {"security", "security_log"}, {"debug", "debug_log"},
+		} {
+			if item, ok := logging[pair.internal].(map[string]interface{}); ok {
+				if value, exists := item["filename"]; exists {
+					item["file"] = value
+					delete(item, "filename")
+				}
+				if value, exists := item["keep"]; exists {
+					item["retention"] = value
+					delete(item, "keep")
+				}
+				if pair.internal == "access" {
+					if value, exists := item["custom"]; exists {
+						item["pattern"] = value
+						delete(item, "custom")
+					}
+				}
+				logging[pair.canonical] = item
+				delete(logging, pair.internal)
 			}
-			if value, exists := item["filename"]; exists {
-				item["file"] = value
-				delete(item, "filename")
+		}
+		if remote, ok := logging["remote"].(map[string]interface{}); ok {
+			if syslog, exists := remote["syslog"]; exists {
+				logging["syslog"] = canonicalSyslogMap(syslog)
 			}
+			if loki, exists := remote["loki"]; exists {
+				if metric == nil {
+					metric = make(map[string]interface{})
+				}
+				metric["loki"] = canonicalLokiMap(loki)
+			}
+			delete(logging, "remote")
 		}
 	}
-	if auth, ok := metrics["auth"].(map[string]interface{}); ok {
-		if tokens, ok := auth["tokens"].(map[string]interface{}); ok {
-			for _, name := range []string{"prometheus", "grafana"} {
-				if token, exists := tokens[name]; exists {
-					setConfigPath(metrics, name+".token", token)
+	if metric != nil {
+		if root, exists := getConfigPath(metric, "root.enabled"); exists {
+			setConfigPath(metric, "root_alias", root)
+			deleteConfigPath(metric, "root.enabled")
+		}
+		if auth, ok := metric["auth"].(map[string]interface{}); ok {
+			if allow, exists := auth["allow_unauthenticated"]; exists {
+				metric["allow_unauthenticated"] = allow
+			}
+			if tokens, ok := auth["tokens"].(map[string]interface{}); ok {
+				for _, name := range []string{"prometheus", "grafana"} {
+					if token, exists := tokens[name]; exists {
+						setConfigPath(metric, name+".token", token)
+					}
+				}
+				if token, exists := tokens["loki"]; exists {
+					setConfigPath(metric, "loki.status_token", token)
 				}
 			}
-			if token, exists := tokens["loki"]; exists {
-				setConfigPath(metrics, "loki.token.pull", token)
-			}
+			delete(metric, "auth")
 		}
-		delete(metrics, "auth")
+		values["metric"] = metric
 	}
 	if server != nil {
 		delete(server, "logs")
 		delete(server, "metrics")
-	}
-	if len(metrics) > 0 {
-		values["metrics"] = metrics
 	}
 }
 
@@ -301,16 +322,20 @@ func canonicalSyslogMap(value interface{}) map[string]interface{} {
 	if result == nil {
 		return map[string]interface{}{}
 	}
+	if debug, exists := result["forward_debug"]; exists {
+		result["debug"] = debug
+		delete(result, "forward_debug")
+	}
 	if tls, ok := result["tls"].(map[string]interface{}); ok {
 		for source, target := range map[string]string{
-			"verify_peer": "tls_verify_peer", "ca_file": "tls_ca_file",
-			"client_cert_file": "tls_client_cert_file", "client_key_file": "tls_client_key_file",
+			"verify_peer": "verify", "ca_file": "ca",
+			"client_cert_file": "cert", "client_key_file": "key",
 		} {
 			if value, exists := tls[source]; exists {
-				result[target] = value
+				tls[target] = value
+				delete(tls, source)
 			}
 		}
-		delete(result, "tls")
 	}
 	return result
 }
@@ -331,10 +356,10 @@ func canonicalLokiMap(value interface{}) map[string]interface{} {
 	}
 	if auth, ok := result["auth"].(map[string]interface{}); ok {
 		if value, exists := auth["bearer_token"]; exists {
-			setConfigPath(result, "token.push", value)
+			result["push_token"] = value
 		}
 		if value, exists := auth["username"]; exists {
-			result["username"] = value
+			result["user"] = value
 		}
 		if value, exists := auth["password"]; exists {
 			result["password"] = value
@@ -351,7 +376,7 @@ func canonicalLokiMap(value interface{}) map[string]interface{} {
 }
 
 func moveCanonicalLogAndMetrics(values, server map[string]interface{}) {
-	logSection, _ := values["log"].(map[string]interface{})
+	logSection, _ := values["logging"].(map[string]interface{})
 	if logSection != nil {
 		if audit, ok := logSection["audit"].(map[string]interface{}); ok {
 			if compress, exists := audit["compress"].(string); exists && strings.TrimSpace(compress) == "" {
@@ -359,42 +384,43 @@ func moveCanonicalLogAndMetrics(values, server map[string]interface{}) {
 			}
 		}
 		if directory, exists := logSection["dir"]; exists {
-			values["log"] = map[string]interface{}{"dir": directory}
+			values["logging"] = map[string]interface{}{"dir": directory}
 		}
 		logs, _ := server["logs"].(map[string]interface{})
 		if logs == nil {
 			logs = make(map[string]interface{})
 		}
 		canonical := cloneConfigMap(logSection)
-		if defaults, ok := canonical["defaults"].(map[string]interface{}); ok {
-			for key, value := range defaults {
-				canonical[key] = value
-			}
-			delete(canonical, "defaults")
-		}
 		logDefaults, _ := logs["defaults"].(map[string]interface{})
 		if logDefaults == nil {
 			logDefaults = make(map[string]interface{})
 		}
-		for _, key := range []string{"custom", "rotate", "keep", "compress"} {
-			if value, exists := canonical[key]; exists {
-				logDefaults[key] = value
-				delete(canonical, key)
+		for source, target := range map[string]string{
+			"custom": "custom", "rotate": "rotate", "retention": "keep", "compress": "compress",
+		} {
+			if value, exists := canonical[source]; exists {
+				logDefaults[target] = value
+				delete(canonical, source)
 			}
 		}
 		if len(logDefaults) > 0 {
 			logs["defaults"] = logDefaults
 		}
-		for _, kind := range []string{"access", "server", "error", "audit", "security", "debug"} {
-			if item, ok := canonical[kind].(map[string]interface{}); ok {
-				if value, exists := item["type"]; exists {
-					item["format"] = value
-					delete(item, "type")
-				}
+		for _, pair := range []struct{ canonical, internal string }{
+			{"access_log", "access"}, {"server_log", "server"}, {"error_log", "error"},
+			{"audit_log", "audit"}, {"security_log", "security"}, {"debug_log", "debug"},
+		} {
+			if item, ok := canonical[pair.canonical].(map[string]interface{}); ok {
 				if value, exists := item["file"]; exists {
 					item["filename"] = value
 					delete(item, "file")
 				}
+				if value, exists := item["pattern"]; exists {
+					item["custom"] = value
+					delete(item, "pattern")
+				}
+				canonical[pair.internal] = item
+				delete(canonical, pair.canonical)
 			}
 		}
 		for key, value := range canonical {
@@ -405,18 +431,19 @@ func moveCanonicalLogAndMetrics(values, server map[string]interface{}) {
 		if syslog, exists := logs["syslog"]; exists {
 			syslogConfig, _ := syslog.(map[string]interface{})
 			if syslogConfig != nil {
-				tls := make(map[string]interface{})
-				for source, target := range map[string]string{
-					"tls_verify_peer": "verify_peer", "tls_ca_file": "ca_file",
-					"tls_client_cert_file": "client_cert_file", "tls_client_key_file": "client_key_file",
-				} {
-					if value, exists := syslogConfig[source]; exists {
-						tls[target] = value
-						delete(syslogConfig, source)
-					}
+				if debug, exists := syslogConfig["debug"]; exists {
+					syslogConfig["forward_debug"] = debug
+					delete(syslogConfig, "debug")
 				}
-				if len(tls) > 0 {
-					syslogConfig["tls"] = tls
+				if tls, ok := syslogConfig["tls"].(map[string]interface{}); ok {
+					for source, target := range map[string]string{
+						"verify": "verify_peer", "ca": "ca_file", "cert": "client_cert_file", "key": "client_key_file",
+					} {
+						if value, exists := tls[source]; exists {
+							tls[target] = value
+							delete(tls, source)
+						}
+					}
 				}
 			}
 			remote, _ := logs["remote"].(map[string]interface{})
@@ -429,19 +456,19 @@ func moveCanonicalLogAndMetrics(values, server map[string]interface{}) {
 		}
 		server["logs"] = logs
 	}
-	metrics, _ := values["metrics"].(map[string]interface{})
+	metrics, _ := values["metric"].(map[string]interface{})
 	if metrics == nil {
 		return
 	}
 	internal := make(map[string]interface{})
 	copyConfigPath(metrics, internal, "enabled", "enabled")
-	copyConfigPath(metrics, internal, "root.enabled", "root.enabled")
+	copyConfigPath(metrics, internal, "root_alias", "root.enabled")
 	copyConfigPath(metrics, internal, "allow_unauthenticated", "auth.allow_unauthenticated")
 	copyConfigPath(metrics, internal, "include_system", "include_system")
 	copyConfigPath(metrics, internal, "include_runtime", "include_runtime")
 	copyConfigPath(metrics, internal, "prometheus.token", "auth.tokens.prometheus")
 	copyConfigPath(metrics, internal, "grafana.token", "auth.tokens.grafana")
-	copyConfigPath(metrics, internal, "loki.token.pull", "auth.tokens.loki")
+	copyConfigPath(metrics, internal, "loki.status_token", "auth.tokens.loki")
 	loki, exists := metrics["loki"]
 	if exists {
 		internalLogs, _ := server["logs"].(map[string]interface{})
@@ -459,7 +486,7 @@ func moveCanonicalLogAndMetrics(values, server map[string]interface{}) {
 	}
 	mergeConfigMaps(existing, internal)
 	server["metrics"] = existing
-	delete(values, "metrics")
+	delete(values, "metric")
 }
 
 func internalLokiMap(value interface{}) map[string]interface{} {
@@ -468,12 +495,21 @@ func internalLokiMap(value interface{}) map[string]interface{} {
 	if result == nil {
 		return map[string]interface{}{}
 	}
+	delete(result, "status_token")
 	for canonical, internal := range map[string]string{
 		"url": "push_url", "debug": "forward_debug", "tenant": "tenant_id",
 	} {
 		if item, exists := result[canonical]; exists {
 			result[internal] = item
 			delete(result, canonical)
+		}
+	}
+	for source, target := range map[string]string{
+		"push_token": "auth.bearer_token", "user": "auth.username", "password": "auth.password",
+	} {
+		if value, exists := result[source]; exists {
+			setConfigPath(result, target, value)
+			delete(result, source)
 		}
 	}
 	if environment, exists := result["environment"]; exists {
@@ -484,14 +520,6 @@ func internalLokiMap(value interface{}) map[string]interface{} {
 		labels["environment"] = environment
 		result["labels"] = labels
 		delete(result, "environment")
-	}
-	if token, exists := getConfigPath(result, "token.push"); exists {
-		setConfigPath(result, "auth.bearer_token", token)
-		deleteConfigPath(result, "token.push")
-	}
-	if token, exists := getConfigPath(result, "token.pull"); exists {
-		setConfigPath(result, "auth.pull_token", token)
-		deleteConfigPath(result, "token.pull")
 	}
 	return result
 }
@@ -683,7 +711,7 @@ type RobotsConfig struct {
 // ServerConfig holds server-specific configuration.
 type ServerConfig struct {
 	Port             string               `yaml:"port"`
-	BaseURL          string               `yaml:"baseurl"`
+	BaseURL          string               `yaml:"base_path"`
 	HTTPSPort        string               `yaml:"https_port"`
 	HTTPRedirectPort string               `yaml:"http_redirect_port"`
 	FQDN             string               `yaml:"fqdn"`
@@ -694,7 +722,7 @@ type ServerConfig struct {
 	Logs             LogsConfig           `yaml:"logs"`
 	Notifications    NotificationsConfig  `yaml:"notifications"`
 	Daemonize        bool                 `yaml:"daemonize"`
-	PIDFile          bool                 `yaml:"pid"`
+	PIDFile          bool                 `yaml:"pid_file"`
 	APIVersion       string               `yaml:"api_version"`
 	Database         DatabaseConfig       `yaml:"-" json:"-"`
 	Healthz          HealthzConfig        `yaml:"healthz"`
@@ -730,11 +758,7 @@ type TrustedProxiesConfig struct {
 
 // HealthzConfig controls optional operational route aliases.
 type HealthzConfig struct {
-	Root HealthzRootConfig `yaml:"root"`
-}
-
-type HealthzRootConfig struct {
-	Enabled bool `yaml:"enabled"`
+	RootAlias bool `yaml:"root_alias"`
 }
 
 // ComplianceConfig selects the standards whose controls apply at runtime.
@@ -1026,19 +1050,27 @@ func (c DebugConfig) MaxBodyLogSizeBytes() int64 {
 	return 10 * 1024
 }
 
-// RequestLimitConfig bounds HTTP requests and keep-alive lifetimes.
+// RequestTimeoutConfig bounds the ordinary HTTP request and response phases.
+type RequestTimeoutConfig struct {
+	Read  string `yaml:"read"`
+	Write string `yaml:"write"`
+}
+
+// RequestLimitConfig bounds HTTP request bodies and active work.
 type RequestLimitConfig struct {
-	MaxActiveRequests any             `yaml:"max_active_requests"`
-	MaxBodySize       string          `yaml:"max_body_size"`
-	ReadTimeout       string          `yaml:"read_timeout"`
-	WriteTimeout      string          `yaml:"write_timeout"`
-	IdleTimeout       string          `yaml:"idle_timeout"`
-	Read              RateLimitWindow `yaml:"read"`
-	Write             RateLimitWindow `yaml:"write"`
-	Health            RateLimitWindow `yaml:"health"`
-	Strict            RateLimitWindow `yaml:"strict"`
-	AuthFailures      RateLimitWindow `yaml:"auth_failures"`
-	GlobalBurst       int             `yaml:"global_burst"`
+	MaxActiveRequests any                  `yaml:"max_active_requests"`
+	MaxBodySize       string               `yaml:"max_body_size"`
+	Timeout           RequestTimeoutConfig `yaml:"timeout"`
+	Read              RateLimitWindow      `yaml:"read"`
+	Write             RateLimitWindow      `yaml:"write"`
+	Health            RateLimitWindow      `yaml:"health"`
+	Strict            RateLimitWindow      `yaml:"strict"`
+	AuthFailures      RateLimitWindow      `yaml:"auth_failures"`
+	GlobalBurst       int                  `yaml:"global_burst"`
+}
+
+func (c RequestLimitConfig) TransferLimit() int {
+	return 8
 }
 
 func (c RequestLimitConfig) RateLimitConfig() RateLimitConfig {
@@ -1194,11 +1226,42 @@ func (c TokensConfig) CookieMaxAgeDuration() time.Duration {
 
 // ContactConfig defines private recipients for report delivery.
 type ContactConfig struct {
-	Admin    ContactRoleConfig `yaml:"admin"`
-	Security ContactRoleConfig `yaml:"security"`
-	Abuse    ContactRoleConfig `yaml:"abuse"`
-	General  ContactRoleConfig `yaml:"general"`
-	DPO      ContactDPOConfig  `yaml:"dpo"`
+	Admin      ContactRoleConfig    `yaml:"admin"`
+	Security   ContactRoleConfig    `yaml:"security"`
+	Abuse      ContactRoleConfig    `yaml:"abuse"`
+	General    ContactRoleConfig    `yaml:"general"`
+	Postmaster ContactMailboxConfig `yaml:"postmaster"`
+	DPO        ContactDPOConfig     `yaml:"dpo"`
+}
+
+// ContactMailboxConfig defines a mail-only contact address.
+type ContactMailboxConfig struct {
+	Email string `yaml:"email"`
+}
+
+// ResolveContactDefaults replaces the built-in FQDN placeholders with the
+// startup FQDN while preserving an explicitly empty optional role address.
+func ResolveContactDefaults(contact ContactConfig, fqdn string) ContactConfig {
+	fqdn = strings.TrimSuffix(strings.TrimSpace(fqdn), ".")
+	resolve := func(address string) string {
+		if fqdn == "" {
+			return ""
+		}
+		return strings.ReplaceAll(address, "{fqdn}", fqdn)
+	}
+	if contact.Admin.Email == "" || contact.Admin.Email == "webmaster@{fqdn}" {
+		contact.Admin.Email = resolve("webmaster@{fqdn}")
+	}
+	if contact.Security.Email == "security@{fqdn}" {
+		contact.Security.Email = resolve(contact.Security.Email)
+	}
+	if contact.Abuse.Email == "abuse@{fqdn}" {
+		contact.Abuse.Email = resolve(contact.Abuse.Email)
+	}
+	if contact.Postmaster.Email == "postmaster@{fqdn}" {
+		contact.Postmaster.Email = resolve(contact.Postmaster.Email)
+	}
+	return contact
 }
 
 // ContactRoleConfig defines an email and optional webhook URLs for a role.
@@ -1434,11 +1497,11 @@ type PrivacyServiceConfig struct {
 
 // PageContactConfig controls operator-configurable public report form settings.
 type PageContactConfig struct {
-	Enabled          bool                  `yaml:"enabled"`
-	Captcha          string                `yaml:"captcha"`
-	CaptchaSiteKey   string                `yaml:"captcha_site_key"`
-	CaptchaSecretKey string                `yaml:"-" json:"-"`
-	SuccessMessage   string                `yaml:"success_message"`
+	Enabled          bool   `yaml:"enabled"`
+	Captcha          string `yaml:"captcha"`
+	CaptchaSiteKey   string `yaml:"captcha_site_key"`
+	CaptchaSecretKey string `yaml:"-" json:"-"`
+	SuccessMessage   string `yaml:"success_message"`
 }
 
 // CORSConfig controls cross-origin requests according to AI.md PART 11.
@@ -1800,7 +1863,7 @@ func (c *Config) Save() error {
 		}
 	}
 	serverOnly := make(map[string]interface{})
-	for _, key := range []string{"port", "address", "fqdn", "mode", "baseurl", "daemonize", "pid", "api_version"} {
+	for _, key := range []string{"port", "address", "fqdn", "mode", "base_path", "daemonize", "pid_file", "api_version"} {
 		if value, ok := serverValues[key]; ok {
 			serverOnly[key] = value
 		}
@@ -1952,6 +2015,10 @@ func loadWithSnapshots(overrides PathConfig, previous *FileSnapshots, migrate bo
 		log.Printf("WARNING: invalid merged config; using defaults: %v", err)
 		cfg = defaults
 	}
+	cfg.Server.Contact = ResolveContactDefaults(
+		cfg.Server.Contact,
+		ssl.GetFQDN(ProjectName, cfg.Server.Mode == "development" || cfg.Server.Mode == "debug"),
+	)
 	cfg.Server.Database = cfg.Database
 	if secret, ok := getConfigPath(merged, "page.contact.captcha_secret_key"); ok {
 		if value, isString := secret.(string); isString {
@@ -1964,13 +2031,11 @@ func loadWithSnapshots(overrides PathConfig, previous *FileSnapshots, migrate bo
 	cfg.MigrationDegraded = migrationDegraded
 	cfg.Sources = sources
 	loadRemoteLokiAuthSecrets(cfg, merged, sources, paths.ConfigDir)
-	if sources["log.remote.loki.auth.type"] == "" {
-		switch {
-		case cfg.Server.Logs.Remote.Loki.Auth.BearerToken != "":
-			cfg.Server.Logs.Remote.Loki.Auth.Type = "bearer"
-		case cfg.Server.Logs.Remote.Loki.Auth.Username != "" || cfg.Server.Logs.Remote.Loki.Auth.Password != "":
-			cfg.Server.Logs.Remote.Loki.Auth.Type = "basic"
-		}
+	switch {
+	case cfg.Server.Logs.Remote.Loki.Auth.BearerToken != "":
+		cfg.Server.Logs.Remote.Loki.Auth.Type = "bearer"
+	case cfg.Server.Logs.Remote.Loki.Auth.Username != "" || cfg.Server.Logs.Remote.Loki.Auth.Password != "":
+		cfg.Server.Logs.Remote.Loki.Auth.Type = "basic"
 	}
 	cfg.LegacyAppSecrets = collectLegacyAppSecrets(merged)
 	seedInitialEnvironment(cfg, sources)
@@ -2001,7 +2066,7 @@ func loadWithSnapshots(overrides PathConfig, previous *FileSnapshots, migrate bo
 	validateContactCaptchaConfig(&cfg.Server.Pages.Contact, configSource(sources, "page.contact", configFile))
 	validateAPIVersion(&cfg.Server.APIVersion, configSource(sources, "server.api_version", configFile))
 	if baseURL, err := NormalizeBaseURL(cfg.Server.BaseURL); err != nil {
-		log.Printf("WARNING: invalid config value in %s for server.baseurl; using default /", configSource(sources, "server.baseurl", configFile))
+		log.Printf("WARNING: invalid config value in %s for server.base_path; using default /", configSource(sources, "server.base_path", configFile))
 		cfg.Server.BaseURL = "/"
 	} else {
 		cfg.Server.BaseURL = baseURL
@@ -2028,7 +2093,7 @@ func loadWithSnapshots(overrides PathConfig, previous *FileSnapshots, migrate bo
 	validateRequestLimitConfig(&cfg.Limit, configSource(sources, "limit", configFile), sources)
 	validateDebugConfig(&cfg.Server.Debug, configSource(sources, "debug", configFile))
 	validateApplicationMode(&cfg.Server.Mode, configSource(sources, "server.mode", configFile))
-	validateLogsConfig(&cfg.Server.Logs, cfg.Server.Mode, configSource(sources, "log", configFile))
+	validateLogsConfig(&cfg.Server.Logs, cfg.Server.Mode, configSource(sources, "logging", configFile))
 
 	// Resolve path variables in config
 	if _, configured := sources["db.url"]; !configured && cfg.Server.Database.URL == "{data_dir}/db/server.db" {
@@ -2113,9 +2178,9 @@ func loadRemoteLokiAuthSecrets(cfg *Config, values map[string]interface{}, sourc
 		internalKey string
 		set         func(string)
 	}{
-		{key: "metrics.loki.token.push", internalKey: "server.logs.remote.loki.auth.bearer_token", set: func(value string) { cfg.Server.Logs.Remote.Loki.Auth.BearerToken = value }},
-		{key: "metrics.loki.username", internalKey: "server.logs.remote.loki.auth.username", set: func(value string) { cfg.Server.Logs.Remote.Loki.Auth.Username = value }},
-		{key: "metrics.loki.password", internalKey: "server.logs.remote.loki.auth.password", set: func(value string) { cfg.Server.Logs.Remote.Loki.Auth.Password = value }},
+		{key: "metric.loki.push_token", internalKey: "metric.loki.push_token", set: func(value string) { cfg.Server.Logs.Remote.Loki.Auth.BearerToken = value }},
+		{key: "metric.loki.user", internalKey: "metric.loki.user", set: func(value string) { cfg.Server.Logs.Remote.Loki.Auth.Username = value }},
+		{key: "metric.loki.password", internalKey: "metric.loki.password", set: func(value string) { cfg.Server.Logs.Remote.Loki.Auth.Password = value }},
 	} {
 		lookupKey := item.key
 		value, present := getConfigPath(values, lookupKey)
@@ -3421,7 +3486,7 @@ func validateCSRFConfig(cfg *CSRFConfig, configFile string) {
 }
 
 func validateRequestLimitConfig(cfg *RequestLimitConfig, configFile string, sources map[string]string) {
-	defaults := RequestLimitConfig{MaxBodySize: "10MB", ReadTimeout: "30s", WriteTimeout: "30s", IdleTimeout: "120s"}
+	defaults := RequestLimitConfig{MaxBodySize: "10MB", Timeout: RequestTimeoutConfig{Read: "30s", Write: "30s"}}
 	bodySize, bodyErr := parseSizeBytes(cfg.MaxBodySize)
 	if _, configured := sources["limit.max_body_size"]; !configured || bodyErr != nil || bodySize <= 0 {
 		if configured {
@@ -3434,9 +3499,8 @@ func validateRequestLimitConfig(cfg *RequestLimitConfig, configFile string, sour
 		value    *string
 		fallback string
 	}{
-		{"read_timeout", &cfg.ReadTimeout, defaults.ReadTimeout},
-		{"write_timeout", &cfg.WriteTimeout, defaults.WriteTimeout},
-		{"idle_timeout", &cfg.IdleTimeout, defaults.IdleTimeout},
+		{"timeout.read", &cfg.Timeout.Read, defaults.Timeout.Read},
+		{"timeout.write", &cfg.Timeout.Write, defaults.Timeout.Write},
 	} {
 		duration, err := time.ParseDuration(strings.TrimSpace(*item.value))
 		if _, configured := sources["limit."+item.name]; !configured || err != nil || duration <= 0 {
@@ -3476,7 +3540,7 @@ func validateLogsConfig(cfg *LogsConfig, mode, configFile string) {
 	validLevel := map[string]bool{"debug": true, "info": true, "warn": true, "error": true}
 	cfg.Level = strings.ToLower(strings.TrimSpace(cfg.Level))
 	if cfg.Level != "" && !validLevel[cfg.Level] {
-		log.Printf("WARNING: invalid config value in %s for log.level; using mode default", configFile)
+		log.Printf("WARNING: invalid config value in %s for logging.level; using mode default", configFile)
 		cfg.Level = ""
 	}
 	if cfg.Level == "" && (mode == "development" || mode == "debug") {
@@ -3492,11 +3556,11 @@ func validateLogsConfig(cfg *LogsConfig, mode, configFile string) {
 		cfg.Defaults.Keep = defaults.Defaults.Keep
 	}
 	if !validLogRotation(cfg.Defaults.Rotate) {
-		log.Printf("WARNING: invalid config value in %s for log.rotate; using %s", configFile, defaults.Defaults.Rotate)
+		log.Printf("WARNING: invalid config value in %s for logging.rotate; using %s", configFile, defaults.Defaults.Rotate)
 		cfg.Defaults.Rotate = defaults.Defaults.Rotate
 	}
 	if !validLogRetention(cfg.Defaults.Keep) {
-		log.Printf("WARNING: invalid config value in %s for log.keep; using none", configFile)
+		log.Printf("WARNING: invalid config value in %s for logging.retention; using none", configFile)
 		cfg.Defaults.Keep = "none"
 	}
 	kinds := []struct {
@@ -3518,7 +3582,7 @@ func validateLogsConfig(cfg *LogsConfig, mode, configFile string) {
 				cfg.Audit.Filename = "audit.log"
 			}
 			if !validAuditLogFilename(cfg.Audit.Filename) {
-				log.Printf("WARNING: invalid config value in %s for log.audit.file; using audit.log", configFile)
+				log.Printf("WARNING: invalid config value in %s for logging.audit_log.file; using audit.log", configFile)
 				cfg.Audit.Filename = "audit.log"
 			}
 		}
@@ -3527,7 +3591,7 @@ func validateLogsConfig(cfg *LogsConfig, mode, configFile string) {
 			kind.value.Format = kind.fallback.Format
 		}
 		if !kind.formats[kind.value.Format] {
-			log.Printf("WARNING: invalid config value in %s for log.%s.type; using %s", configFile, kind.name, kind.fallback.Format)
+			log.Printf("WARNING: invalid config value in %s for logging.%s.format; using %s", configFile, kind.name+"_log", kind.fallback.Format)
 			kind.value.Format = kind.fallback.Format
 		}
 		fallbackRotate := kind.fallback.Rotate
@@ -3541,24 +3605,24 @@ func validateLogsConfig(cfg *LogsConfig, mode, configFile string) {
 			kind.value.Keep = cfg.Defaults.Keep
 		}
 		if !validLogRotation(kind.value.Rotate) {
-			rotationKey := "log.rotate"
+			rotationKey := "logging.rotate"
 			if kind.name == "access" || kind.name == "audit" {
-				rotationKey = "log." + kind.name + ".rotate"
+				rotationKey = "logging." + kind.name + "_log.rotate"
 			}
 			log.Printf("WARNING: invalid config value in %s for %s; using %s", configFile, rotationKey, fallbackRotate)
 			kind.value.Rotate = fallbackRotate
 		}
 		if !validLogRetention(kind.value.Keep) {
-			retentionKey := "log.keep"
+			retentionKey := "logging.retention"
 			if kind.name == "audit" {
-				retentionKey = "log.audit.keep"
+				retentionKey = "logging.audit_log.retention"
 			}
 			log.Printf("WARNING: invalid config value in %s for %s; using %s", configFile, retentionKey, cfg.Defaults.Keep)
 			kind.value.Keep = cfg.Defaults.Keep
 		}
 	}
 	if cfg.Access.Format == "custom" && strings.TrimSpace(cfg.Defaults.Custom) == "" {
-		log.Printf("WARNING: invalid config value in %s for log.custom; using the apache access format", configFile)
+		log.Printf("WARNING: invalid config value in %s for logging.access_log.pattern; using the apache access format", configFile)
 		cfg.Access.Format = defaults.Access.Format
 	}
 	if cfg.Audit.Enabled == nil {
@@ -3604,14 +3668,14 @@ func validateRemoteLoki(cfg *RemoteLokiConfig, configFile string) {
 	parsedURL, err := url.ParseRequestURI(cfg.PushURL)
 	if err != nil || (parsedURL.Scheme != "http" && parsedURL.Scheme != "https") || parsedURL.Host == "" || parsedURL.User != nil || parsedURL.RawQuery != "" || parsedURL.Fragment != "" || !strings.HasSuffix(parsedURL.Path, "/loki/api/v1/push") {
 		if cfg.Enabled {
-			log.Printf("WARNING: metrics.loki.url requires a credential-free HTTP(S) push URL ending in /loki/api/v1/push in %s; disabling Loki delivery", configFile)
+			log.Printf("WARNING: metric.loki.url requires a credential-free HTTP(S) push URL ending in /loki/api/v1/push in %s; disabling Loki delivery", configFile)
 		}
 		cfg.Enabled = false
 	}
 	if cfg.Enabled && parsedURL.Scheme == "http" && !remoteLokiHTTPHostAllowed(parsedURL.Hostname(), func(ctx context.Context, host string) ([]netip.Addr, error) {
 		return net.DefaultResolver.LookupNetIP(ctx, "ip", host)
 	}) {
-		log.Printf("WARNING: metrics.loki.url permits plain HTTP only for loopback or private-network hosts in %s; disabling Loki delivery", configFile)
+		log.Printf("WARNING: metric.loki.url permits plain HTTP only for loopback or private-network hosts in %s; disabling Loki delivery", configFile)
 		cfg.Enabled = false
 	}
 	cfg.Auth.Type = strings.ToLower(strings.TrimSpace(cfg.Auth.Type))
@@ -3619,7 +3683,7 @@ func validateRemoteLoki(cfg *RemoteLokiConfig, configFile string) {
 		cfg.Auth.Type = "none"
 	}
 	if cfg.Auth.Type != "none" && cfg.Auth.Type != "bearer" && cfg.Auth.Type != "basic" {
-		log.Printf("WARNING: invalid config value in %s for metrics.loki authentication; using none", configFile)
+		log.Printf("WARNING: invalid config value in %s for metric.loki authentication; using none", configFile)
 		cfg.Auth = RemoteLokiAuthConfig{Type: "none"}
 	}
 	if cfg.Enabled && (cfg.Auth.Type == "bearer" && cfg.Auth.BearerToken == "" || cfg.Auth.Type == "basic" && (cfg.Auth.Username == "" || cfg.Auth.Password == "")) {
@@ -3682,7 +3746,7 @@ func validateRemoteSyslog(cfg *RemoteSyslogConfig, configFile string) {
 		cfg.Transport = "udp"
 	}
 	if cfg.Transport != "udp" && cfg.Transport != "tcp" && cfg.Transport != "tls" {
-		log.Printf("WARNING: invalid config value in %s for log.syslog.transport; disabling remote syslog", configFile)
+		log.Printf("WARNING: invalid config value in %s for logging.syslog.transport; disabling remote syslog", configFile)
 		cfg.Enabled = false
 		cfg.Transport = "udp"
 	}
@@ -3691,7 +3755,7 @@ func validateRemoteSyslog(cfg *RemoteSyslogConfig, configFile string) {
 		cfg.AppName = ProjectName
 	}
 	if !validSyslogToken(cfg.AppName, 48) {
-		log.Printf("WARNING: invalid config value in %s for log.syslog.app_name; using %s", configFile, ProjectName)
+		log.Printf("WARNING: invalid config value in %s for logging.syslog.app_name; using %s", configFile, ProjectName)
 		cfg.AppName = ProjectName
 	}
 	cfg.Facility = strings.ToLower(strings.TrimSpace(cfg.Facility))
@@ -3699,7 +3763,7 @@ func validateRemoteSyslog(cfg *RemoteSyslogConfig, configFile string) {
 		cfg.Facility = "user"
 	}
 	if _, ok := syslogFacilities[cfg.Facility]; !ok {
-		log.Printf("WARNING: invalid config value in %s for log.syslog.facility; using user", configFile)
+		log.Printf("WARNING: invalid config value in %s for logging.syslog.facility; using user", configFile)
 		cfg.Facility = "user"
 	}
 	if cfg.TLS.VerifyPeer == nil {
@@ -3708,7 +3772,7 @@ func validateRemoteSyslog(cfg *RemoteSyslogConfig, configFile string) {
 	for _, file := range []*string{&cfg.TLS.CAFile, &cfg.TLS.ClientCertFile, &cfg.TLS.ClientKeyFile} {
 		cleaned, ok := cleanRemoteTLSPath(*file)
 		if !ok {
-			log.Printf("WARNING: invalid config value in %s for log.syslog TLS file path; ignoring unsafe path", configFile)
+			log.Printf("WARNING: invalid config value in %s for logging.syslog TLS file path; ignoring unsafe path", configFile)
 			*file = ""
 		} else {
 			*file = cleaned
@@ -3722,14 +3786,14 @@ func validateRemoteSyslog(cfg *RemoteSyslogConfig, configFile string) {
 	if cfg.Address != "" {
 		address, ok := normalizeSyslogAddress(cfg.Address, cfg.Transport)
 		if !ok {
-			log.Printf("WARNING: invalid config value in %s for log.syslog.address; disabling remote syslog", configFile)
+			log.Printf("WARNING: invalid config value in %s for logging.syslog.address; disabling remote syslog", configFile)
 			cfg.Enabled = false
 		} else {
 			cfg.Address = address
 		}
 	}
 	if cfg.Enabled && cfg.Address == "" {
-		log.Printf("WARNING: log.syslog.enabled requires an address in %s; disabling remote syslog", configFile)
+		log.Printf("WARNING: logging.syslog.enabled requires an address in %s; disabling remote syslog", configFile)
 		cfg.Enabled = false
 	}
 }
@@ -4102,7 +4166,7 @@ func resolvePaths(overrides PathConfig) PathConfig {
 	paths.CacheDir = choose(overrides.CacheDir, "CACHE_DIR", choose(directoryValues["cache.dir"], "", cacheDefault))
 
 	// Log directory
-	paths.LogDir = choose(overrides.LogDir, "LOG_DIR", choose(directoryValues["log.dir"], "", logDefault))
+	paths.LogDir = choose(overrides.LogDir, "LOG_DIR", choose(directoryValues["logging.dir"], "", logDefault))
 
 	// Backup directory
 	paths.BackupDir = choose(overrides.BackupDir, "BACKUP_DIR", choose(directoryValues["backup.dir"], "", backupDefault))
@@ -4199,7 +4263,7 @@ func defaultConfig(paths PathConfig) *Config {
 			Pool:  DatabasePoolConfig{MaxOpen: 25, MaxIdle: 5, MaxLifetime: "5m", MaxIdleTime: "1m"},
 			Cache: DatabaseCacheConfig{Path: "{data_dir}/db/cache.db", SyncInterval: "30s", MaxAge: "1h"},
 		},
-		Limit: RequestLimitConfig{MaxBodySize: "10MB", ReadTimeout: "30s", WriteTimeout: "30s", IdleTimeout: "120s"},
+		Limit: RequestLimitConfig{MaxBodySize: "10MB", Timeout: RequestTimeoutConfig{Read: "30s", Write: "30s"}},
 		CLI:   &CLIConfig{},
 		Web: WebConfig{
 			UI:      WebUIConfig{Theme: "dark"},
@@ -4298,7 +4362,7 @@ func defaultConfig(paths PathConfig) *Config {
 			Backup:     &BackupConfig{Retention: BackupRetentionConfig{MaxBackups: 1, MaxTotalSize: "10%"}},
 			APIVersion: "v1",
 			BaseURL:    "/",
-			Healthz:    HealthzConfig{Root: HealthzRootConfig{Enabled: false}},
+			Healthz:    HealthzConfig{RootAlias: false},
 			Update:     &UpdateConfig{Branch: "stable"},
 			Maintenance: MaintenanceConfig{
 				SelfHealing: SelfHealingConfig{RetryInterval: "30s", MaxAttempts: 0},
@@ -4330,7 +4394,10 @@ func defaultConfig(paths PathConfig) *Config {
 			},
 			Tokens: TokensConfig{MaxLinked: 25, CookieMaxAge: "1y", IdlePurgeDays: 0},
 			Contact: ContactConfig{
-				Security: ContactRoleConfig{Email: "security@" + hostname},
+				Admin:      ContactRoleConfig{Email: "webmaster@{fqdn}"},
+				Security:   ContactRoleConfig{Email: "security@{fqdn}"},
+				Abuse:      ContactRoleConfig{Email: "abuse@{fqdn}"},
+				Postmaster: ContactMailboxConfig{Email: "postmaster@{fqdn}"},
 			},
 			Pages: PagesConfig{Contact: PageContactConfig{
 				Enabled: true, Captcha: "simple",

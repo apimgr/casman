@@ -17,7 +17,7 @@ import (
 	"github.com/apimgr/casman/src/swagger"
 )
 
-//go:generate go run ./internal/schema-snapshot -output schema.graphql
+//go:generate go run ./internal/schema-snapshot
 
 type schemaBuilder struct {
 	language   string

@@ -103,7 +103,7 @@ func LoadOrCreateWithOperator(configDir string) (*Vault, string, []string, error
 	} else if version != 1 && version != 1.0 {
 		return nil, "", nil, errors.New("secrets file encryption key version is unsupported")
 	}
-	operatorTokenValue, tokenExists := serverValues["token"]
+	operatorTokenValue, tokenExists := serverValues["operator_token"]
 	operatorToken, tokenIsString := operatorTokenValue.(string)
 	if tokenExists && operatorTokenValue != nil && (!tokenIsString || operatorToken != "") && !validOperatorToken(operatorToken) {
 		return nil, "", nil, errors.New("secrets file operator token is invalid")
@@ -114,9 +114,9 @@ func LoadOrCreateWithOperator(configDir string) (*Vault, string, []string, error
 			return nil, "", nil, fmt.Errorf("generating operator token: %w", err)
 		}
 		operatorToken = newToken
-		serverValues["token"] = operatorToken
+		serverValues["operator_token"] = operatorToken
 		changed = true
-		generated = append(generated, "server.token")
+		generated = append(generated, "server.operator_token")
 	}
 	info, statErr := os.Stat(secretsPath)
 	if statErr == nil && info.Mode().Perm() != 0o600 {
@@ -184,7 +184,7 @@ func ReadOperatorTokenState(configDir string) (string, bool, error) {
 		return "", false, fmt.Errorf("parsing secrets file: %w", err)
 	}
 	serverValues, _ := secrets["server"].(map[string]any)
-	token, _ := serverValues["token"].(string)
+	token, _ := serverValues["operator_token"].(string)
 	if token == "" {
 		return "", false, nil
 	}
@@ -215,7 +215,7 @@ func SetOperatorToken(configDir, token string) error {
 		serverValues = map[string]any{}
 		secrets["server"] = serverValues
 	}
-	serverValues["token"] = token
+	serverValues["operator_token"] = token
 	if err := os.MkdirAll(configDir, 0o700); err != nil {
 		return fmt.Errorf("creating configuration directory: %w", err)
 	}
@@ -237,30 +237,25 @@ func LoadOrCreateMetricsTokens(configDir string) (map[string]string, []string, e
 			return nil, nil, fmt.Errorf("parsing secrets file: %w", err)
 		}
 	}
-	metricsValues, _ := secrets["metrics"].(map[string]any)
-	if metricsValues == nil {
-		metricsValues = map[string]any{}
-		secrets["metrics"] = metricsValues
+	metricValues, _ := secrets["metric"].(map[string]any)
+	if metricValues == nil {
+		metricValues = map[string]any{}
+		secrets["metric"] = metricValues
 	}
-	prometheus, _ := metricsValues["prometheus"].(map[string]any)
+	prometheus, _ := metricValues["prometheus"].(map[string]any)
 	if prometheus == nil {
 		prometheus = map[string]any{}
-		metricsValues["prometheus"] = prometheus
+		metricValues["prometheus"] = prometheus
 	}
-	grafana, _ := metricsValues["grafana"].(map[string]any)
+	grafana, _ := metricValues["grafana"].(map[string]any)
 	if grafana == nil {
 		grafana = map[string]any{}
-		metricsValues["grafana"] = grafana
+		metricValues["grafana"] = grafana
 	}
-	loki, _ := metricsValues["loki"].(map[string]any)
+	loki, _ := metricValues["loki"].(map[string]any)
 	if loki == nil {
 		loki = map[string]any{}
-		metricsValues["loki"] = loki
-	}
-	tokens, _ := loki["token"].(map[string]any)
-	if tokens == nil {
-		tokens = map[string]any{}
-		loki["token"] = tokens
+		metricValues["loki"] = loki
 	}
 	values := make(map[string]string, 3)
 	var generated []string
@@ -272,7 +267,7 @@ func LoadOrCreateMetricsTokens(configDir string) (map[string]string, []string, e
 		case "grafana":
 			value, _ = grafana["token"].(string)
 		case "loki":
-			value, _ = tokens["pull"].(string)
+			value, _ = loki["status_token"].(string)
 		}
 		if value == "" {
 			value, err = newServiceToken()
@@ -285,11 +280,11 @@ func LoadOrCreateMetricsTokens(configDir string) (map[string]string, []string, e
 			case "grafana":
 				grafana["token"] = value
 			case "loki":
-				tokens["pull"] = value
+				loki["status_token"] = value
 			}
-			key := "metrics." + service + ".token"
+			key := "metric." + service + ".token"
 			if service == "loki" {
-				key = "metrics.loki.token.pull"
+				key = "metric.loki.status_token"
 			}
 			generated = append(generated, key)
 		}

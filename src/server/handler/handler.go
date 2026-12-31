@@ -141,6 +141,10 @@ type GeoIPHealthBackend interface {
 	HealthStatus() map[string]string
 }
 
+type criticalHealthBackend interface {
+	CriticalHealthChecks() map[string]bool
+}
+
 // SetGeoIPHealthBackend connects per-database GeoIP checks to health output.
 func (h *Handlers) SetGeoIPHealthBackend(backend GeoIPHealthBackend) {
 	if h != nil {
@@ -1376,10 +1380,16 @@ func (h *Handlers) buildHealthResponse(language ...string) model.HealthResponse 
 		}
 	}
 	if h.datasetHealthBackend != nil {
+		critical := map[string]bool{}
+		if backend, ok := h.datasetHealthBackend.(criticalHealthBackend); ok {
+			critical = backend.CriticalHealthChecks()
+		}
 		for key, value := range h.datasetHealthBackend.HealthStatus() {
-			if (key == "cve_nvd" || key == "trivy_db") && (value == "ok" || value == "degraded" || value == "error") {
+			if value == "ok" || value == "degraded" || value == "error" {
 				blocklistChecks[key] = value
-				if value != "ok" {
+				if value == "error" && critical[key] {
+					status = "unhealthy"
+				} else if value != "ok" && status != "unhealthy" {
 					status = "degraded"
 				}
 			}
@@ -1580,7 +1590,7 @@ func formatFrontendHealthText(r *http.Request, health model.HealthResponse, lang
 		}
 	}
 	for name, value := range health.Checks.Additional {
-		lines = append(lines, "  "+i18n.TranslateFormat(lang, "health.check.unknown", map[string]string{"key": name})+": "+localizedHealthStatus(lang, value))
+		lines = append(lines, "  "+i18n.HealthCheckLabel(lang, name)+": "+localizedHealthStatus(lang, value))
 	}
 	lines = append(lines, "", i18n.Translate(lang, "health.text.statistics"),
 		"  "+i18n.Translate(lang, "health.text.manual_pages")+": "+i18n.FormatInteger(health.Stats.ManPagesTotal, lang),

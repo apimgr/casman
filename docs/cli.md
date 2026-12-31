@@ -54,7 +54,7 @@ casman-cli stats
 
 | Option | Description |
 |--------|-------------|
-| `--server URL` | Explicit server candidate for this invocation; it must pass `/api/autodiscover` and is saved only when `server.primary` is empty or invalid |
+| `--server URL` | Explicit server candidate for this invocation; it must pass `/api/autodiscover` and is saved only when `server.url` is empty or invalid |
 | `--token TOKEN` | API token |
 | `--token-file FILE` | Read an API token from a file for this invocation |
 | `--config PATH` | Select a config file or profile |
@@ -149,7 +149,7 @@ material is never printed by the CLI.
 
 ## Data export, deletion, and compliance report
 
-Sensitive maintenance commands require the configured `server.token` or root:
+Sensitive maintenance commands require the configured `server.operator_token` or root:
 
 ```bash
 casman --maintenance token list
@@ -221,12 +221,12 @@ their parent directories are left under the caller's control. The CLI preserves
 other YAML sections when it updates a server or token value.
 
 Server candidates are checked in this order: `--server`,
-`CASMAN_SERVER_PRIMARY`, `DOMAIN` with `PORT`, `server.primary` in the config
+`CASMAN_SERVER_PRIMARY`, `DOMAIN` with `PORT`, `server.url` in the config
 file, then the embedded `OfficialSite`. Each candidate must pass `GET
 /api/autodiscover` and identify this project. A failing explicit flag or
 environment source is an error; a failing configured or `OfficialSite`
 candidate is skipped. Only a verified `--server` is saved, and only when
-`server.primary` is empty or invalid. If no server passes, an interactive
+`server.url` is empty or invalid. If no server passes, an interactive
 display or full terminal opens setup, and a dumb or narrow terminal uses
 sequential prompts with hidden token input. Non-interactive use prints setup
 instructions and lists the URLs tried. Token selection is
@@ -253,7 +253,7 @@ config readable by group or others produces one warning.
 
 The CLI checks its configured server's autodiscovery data at each invocation.
 Interactive runs prompt when an update is available. Non-interactive runs
-install silently only when `update.auto: true`; set that option to consent to
+install silently only when `update.auto_install: true`; set that option to consent to
 automatic replacement.
 `casman-cli --update check` checks without installing,
 and `casman-cli --update yes` installs without prompting. A server-enforced
@@ -266,10 +266,10 @@ installing a binary update always requires HTTPS.
 
 ```yaml
 update:
-  auto: false
+  auto_install: false
 ```
 
-The CLI's `server` section supports `primary`, `api_version` (default `v1`;
+The CLI's `server` section supports `url`, `api_version` (default `v1`;
 match the server's configured API version),
 `timeout` (default `30s`), `retry` (default `3`), and `retry_delay` (default
 `1s`). The `auth` section supports `token` and `token_file`; relative token
@@ -279,9 +279,10 @@ environment and config values. `CASMAN_TOKEN` takes precedence over `TOKEN`,
 which takes precedence over `auth.token_file`, which takes precedence over
 `auth.token`.
 
-The `output` section supports `format` (default `table`), `color` (default
-`auto`), optional `emoji`, `pager` (default `auto`), `quiet` (default
-`false`), and `verbose` (default `false`). Paging never runs when stdout is
+The `output` section supports `format` (default `table`), `quiet` (default
+`false`), and `verbose` (default `false`). The `terminal` section supports
+`color` (default `auto`), optional `emoji`, and `pager` (default `auto`).
+Paging never runs when stdout is
 not a terminal. In `auto` mode, only `table` and `plain` output taller than
 the terminal is paged, and only when stdin and stdout are terminals and
 `TERM` is not `dumb`. `always` pages all command output sent to a terminal;
@@ -290,11 +291,11 @@ without a shell), else `less`, else `more`. If `less` is used and `LESS` is
 unset, it receives `LESS=FRX`. A missing or unstartable pager falls back to
 direct output; quitting the pager early is not an error and preserves the
 command's exit code. Output format uses flag > `CASMAN_OUTPUT_FORMAT` > config
-precedence. Pager, quiet, and
-verbose are config-only. Color uses flag > `CASMAN_OUTPUT_COLOR` > config >
+precedence. `terminal.pager`, `output.quiet`, and `output.verbose` are config-only.
+Color uses flag > `CASMAN_OUTPUT_COLOR` > config >
 terminal auto-detection; `TERM=dumb` disables color except for `--color=yes`,
 and an explicit color preference may override `NO_COLOR`. Emoji uses
-`CASMAN_OUTPUT_EMOJI` > config > automatic detection; an explicit value may
+`CASMAN_OUTPUT_EMOJI` > `terminal.emoji` > automatic detection; an explicit value may
 override `NO_COLOR`, but emojis are always disabled for `TERM=dumb` and for
 non-terminal output. JSON and plain output remain free of ANSI escapes.
 `--format` is the only output-format flag. Quiet and verbose are configured
@@ -315,10 +316,10 @@ command mode.
 If first-run setup is needed on an interactive terminal, the client uses
 line-oriented prompts instead of the full-screen TUI wizard.
 
-The `cache` section supports `enabled` (default `true`), `ttl` (default
-`5m`), and `max_size` (default `100MB`). The client implements a private HTTP
+The `cache` section supports `response_expiry` (default `5m`) and `max_size`
+(default `100MB`). Set `response_expiry` to `0` to turn caching off. The client implements a private HTTP
 cache: it stores only `200` GET responses that are not marked `no-store`, using
-the response freshness lifetime or `cache.ttl` when the response supplies no
+the response freshness lifetime or `cache.response_expiry` when the response supplies no
 lifetime. Keys include the method, full URL, `Accept`, `Accept-Language`, and
 the SHA-256 digest of the active token. Expired entries are revalidated with
 `If-None-Match` or `If-Modified-Since`; stale data is never returned after a
@@ -326,12 +327,12 @@ network error. A successful non-GET/HEAD request invalidates entries for that
 server and token. Files live under `{cache_dir}/http/`, use mode `0600` with a
 `0700` directory, and are written atomically. Unreadable entries are deleted
 and fetched again; least-recently-used entries are evicted when `max_size` is
-exceeded. When `cache.enabled` is falsey, the client neither reads nor writes
-the response cache.
+exceeded. Set `cache.response_expiry: 0` to disable reading and writing the
+response cache.
 
-The `log` section supports `level` (default `warn`), `file` (default
+The `logging` section supports `level` (default `warn`), `file` (default
 `~/.local/log/apimgr/casman/cli.log` on Unix-like systems), `rotate` (default
-`weekly,50MB`), and `keep` (default `none`). Rotation happens when either the
+`weekly,50MB`), and `retention` (default `none`). Rotation happens when either the
 schedule or size limit is reached. The default removes the rotated log
 immediately; configure a file count, age such as `4w`, or `forever` to retain
 archives. Relative log paths resolve beside the selected config file. `~` and
@@ -360,7 +361,7 @@ default config (default no). The GUI saves the validated connection to its
 selected config.
 
 In a non-interactive shell, configure a server with `--server`,
-`CASMAN_SERVER_PRIMARY`, `DOMAIN`, `server.primary`, or a verified embedded
+`CASMAN_SERVER_PRIMARY`, `DOMAIN`, `server.url`, or a verified embedded
 `OfficialSite`. If no candidate passes discovery, the CLI exits with usage
 status `2`, prints setup instructions, and lists the URLs tried. A command
 that requires a server also prints these instructions when no candidate is

@@ -411,6 +411,21 @@ func HasTranslation(lang, key string) bool {
 	return ok
 }
 
+// HealthCheckLabel resolves a check-specific translation before its open-ended
+// category label, keeping check identifiers out of presentation text.
+func HealthCheckLabel(lang, check string) string {
+	key := "health.check." + check
+	if HasTranslation(lang, key) {
+		return Translate(lang, key)
+	}
+	kind, id, found := strings.Cut(check, "_")
+	categoryKey := "health.check_kind." + kind
+	if found && id != "" && HasTranslation(lang, categoryKey) {
+		return TranslateFormat(lang, categoryKey, map[string]string{"id": id})
+	}
+	return TranslateFormat(lang, "health.check.unknown", map[string]string{"key": check})
+}
+
 func missingTranslation(lang string) string {
 	if value, ok := translations[lang]["common.translation_unavailable"].(string); ok && value != "" {
 		return value

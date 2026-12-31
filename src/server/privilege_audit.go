@@ -9,7 +9,7 @@ import (
 
 func warnIgnoredUserAuditGroup(userMode bool) {
 	if userMode {
-		log.Printf("WARNING: log.audit.group is ignored in user mode; audit log permissions remain private")
+		log.Printf("WARNING: logging.audit_log.group is ignored in user mode; audit log permissions remain private")
 	}
 }
 

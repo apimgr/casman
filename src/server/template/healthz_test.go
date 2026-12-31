@@ -37,8 +37,8 @@ func TestHealthChecksRenderLocalizedInBackendOrder(t *testing.T) {
 	components := page[componentsStart : componentsStart+componentsEnd]
 	positions := []int{
 		strings.Index(components, "Base de datos"),
-		strings.Index(components, ">Tor<"),
-		strings.Index(components, ">I2P<"),
+		strings.Index(components, "Tor</td>"),
+		strings.Index(components, "I2P</td>"),
 		strings.Index(components, "ASN de GeoIP"),
 	}
 	for index := 1; index < len(positions); index++ {

@@ -15,6 +15,7 @@ on:
       - '.claude/**'
   schedule:
     - cron: '0 6 * * 1'
+    - cron: '0 3 1 */3 *'
   workflow_dispatch:
 
 permissions:
@@ -175,7 +176,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - name: Build image for scanning
         if: hashFiles('docker/Dockerfile') != ''
-        run: docker build -t local/scan-target:ci -f docker/Dockerfile .
+        run: docker build --pull --no-cache -t local/scan-target:ci -f docker/Dockerfile .
       - name: Scan image (Trivy)
         if: hashFiles('docker/Dockerfile') != ''
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25  # v0.36.0
@@ -183,3 +184,11 @@ jobs:
           image-ref: local/scan-target:ci
           exit-code: '1'
           severity: CRITICAL,HIGH
+
+  database-compatibility:
+    if: github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' && github.event.schedule == '0 3 1 */3 *'
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - name: Check disposable database timestamp compatibility
+        run: bash tests/database_compatibility.sh

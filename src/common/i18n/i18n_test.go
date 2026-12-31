@@ -249,6 +249,18 @@ func TestHasTranslationUsesTheTranslateFallbackChain(t *testing.T) {
 	}
 }
 
+func TestHealthCheckLabelUsesSpecificAndCategoryTranslations(t *testing.T) {
+	if got := HealthCheckLabel("en", "data_man"); got != "📄 Manual pages" {
+		t.Fatalf("built-in check label = %q", got)
+	}
+	if got := HealthCheckLabel("fr", "blocklist_firehol_level1"); got != "🛡️ Liste de blocage : firehol_level1" {
+		t.Fatalf("open-ended check label = %q", got)
+	}
+	if got := HealthCheckLabel("en", "unknown_check"); got != "Check: unknown_check" {
+		t.Fatalf("unknown check label = %q", got)
+	}
+}
+
 func TestLangFromRequestPriorityAndFallback(t *testing.T) {
 	request := httptest.NewRequest("GET", "/?lang=fr", nil)
 	request.AddCookie(&http.Cookie{Name: "lang", Value: "de"})

@@ -3,6 +3,7 @@
 
 workflow:
   rules:
+    - if: '$CI_PIPELINE_SOURCE == "schedule" && $SCHEDULE_TARGET == "database"'
     - if: '$CI_PIPELINE_SOURCE == "schedule" && $SCHEDULE_TARGET == "binary"'
     - if: '$CI_PIPELINE_SOURCE == "schedule" && $SCHEDULE_TARGET == "image"'
     - if: '$CI_PIPELINE_SOURCE == "schedule"'
@@ -142,7 +143,7 @@ image-build:
   services:
     - name: docker.io/library/docker@sha256:fbbc96e0af32cdc190aff92ba97a1281a115351a723afe21af78879cc55126b0
   script:
-    - docker build -t local/scan-target:ci -f docker/Dockerfile .
+    - docker build --pull --no-cache -t local/scan-target:ci -f docker/Dockerfile .
     - docker save local/scan-target:ci -o image.tar
   artifacts:
     paths:
@@ -167,6 +168,13 @@ image-scan:
       when: never
     - exists:
         - docker/Dockerfile
+
+database-compatibility:
+  stage: security
+  script:
+    - bash tests/database_compatibility.sh
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "schedule" && $SCHEDULE_TARGET == "database"'
 
 # =============================================================================
 # BUILD GATE (every main push and merge request: explicit go build, nothing published)

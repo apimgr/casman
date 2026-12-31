@@ -193,10 +193,10 @@ func TestSecurityNetworkChangesAreHotReloadable(t *testing.T) {
 
 func TestReloadClassifiesNotificationLoggingAndACMEChanges(t *testing.T) {
 	for _, key := range []string{
-		"server.baseurl",
+		"server.base_path",
 		"notify.webhook.enabled",
 		"notify.email.smtp_host",
-		"log.level",
+		"logging.level",
 		"ssl.letsencrypt.challenge",
 		"ssl.letsencrypt.dns_credentials.API_TOKEN",
 	} {
@@ -204,16 +204,16 @@ func TestReloadClassifiesNotificationLoggingAndACMEChanges(t *testing.T) {
 			t.Errorf("configChangeClass(%q) = %q, want hot", key, got)
 		}
 	}
-	for _, key := range []string{"log.server.type", "log.access.rotate"} {
-		if got := configChangeClass(key); got != "graceful" {
-			t.Errorf("configChangeClass(%q) = %q, want graceful", key, got)
+	for _, key := range []string{"logging.server_log.file", "logging.access_log.rotate"} {
+		if got := configChangeClass(key); got != "hot" {
+			t.Errorf("configChangeClass(%q) = %q, want hot", key, got)
 		}
 	}
 	if got := configChangeClass("ssl.cert"); got != "restart" {
 		t.Errorf("configChangeClass(ssl.cert) = %q, want restart", got)
 	}
-	if got := configChangeClass("healthz.root.enabled"); got != "restart" {
-		t.Errorf("configChangeClass(healthz.root.enabled) = %q, want restart", got)
+	if got := configChangeClass("healthz.root_alias"); got != "hot" {
+		t.Errorf("configChangeClass(healthz.root_alias) = %q, want hot", got)
 	}
 }
 
@@ -239,7 +239,7 @@ func TestReloadClassifiesCanonicalRootSections(t *testing.T) {
 			t.Errorf("configChangeClass(%q) = %q, want graceful", key, got)
 		}
 	}
-	for _, key := range []string{"config.dir", "data.dir", "cache.dir", "log.dir", "backup.dir", "log.audit.group", "log.audit.file"} {
+	for _, key := range []string{"config.dir", "data.dir", "cache.dir", "logging.dir", "backup.dir", "logging.audit_log.group", "logging.audit_log.file"} {
 		if got := configChangeClass(key); got != "restart" {
 			t.Errorf("configChangeClass(%q) = %q, want restart", key, got)
 		}
@@ -262,7 +262,7 @@ func TestReloadDefaultsUnlistedTypedCategoriesToHot(t *testing.T) {
 	for _, key := range []string{
 		"backup.retention.max_backups",
 		"cache.url",
-		"metrics.enabled",
+		"metric.enabled",
 		"privacy.data.sold",
 		"scheduler.token_cleanup.schedule",
 		"third_party.maps.proxy",
@@ -277,6 +277,60 @@ func TestReloadDefaultsUnlistedTypedCategoriesToHot(t *testing.T) {
 func TestDefaultConfigDoesNotUseLocalhostAsFQDN(t *testing.T) {
 	if got := defaultConfig(PathConfig{}).Server.FQDN; strings.EqualFold(got, "localhost") {
 		t.Fatalf("default server FQDN = %q, want a detected hostname or empty value", got)
+	}
+}
+
+func TestDefaultContactEmailsResolveAgainstStartupFQDN(t *testing.T) {
+	contact := defaultConfig(PathConfig{}).Server.Contact
+	if contact.Admin.Email != "webmaster@{fqdn}" || contact.Security.Email != "security@{fqdn}" ||
+		contact.Abuse.Email != "abuse@{fqdn}" || contact.Postmaster.Email != "postmaster@{fqdn}" {
+		t.Fatalf("contact defaults = %+v, want FQDN placeholders", contact)
+	}
+
+	resolved := ResolveContactDefaults(contact, "manuals.example.test.")
+	if resolved.Admin.Email != "webmaster@manuals.example.test" ||
+		resolved.Security.Email != "security@manuals.example.test" ||
+		resolved.Abuse.Email != "abuse@manuals.example.test" ||
+		resolved.Postmaster.Email != "postmaster@manuals.example.test" {
+		t.Fatalf("resolved contact defaults = %+v", resolved)
+	}
+}
+
+func TestResolveContactDefaultsPreservesExplicitOptOuts(t *testing.T) {
+	contact := ContactConfig{
+		Admin:      ContactRoleConfig{Email: ""},
+		Security:   ContactRoleConfig{Email: ""},
+		Abuse:      ContactRoleConfig{Email: ""},
+		Postmaster: ContactMailboxConfig{Email: ""},
+	}
+	resolved := ResolveContactDefaults(contact, "manuals.example.test")
+	if resolved.Admin.Email != "webmaster@manuals.example.test" {
+		t.Errorf("empty admin email = %q, want default webmaster address", resolved.Admin.Email)
+	}
+	if resolved.Security.Email != "" || resolved.Abuse.Email != "" || resolved.Postmaster.Email != "" {
+		t.Errorf("explicit opt-outs changed: security=%q abuse=%q postmaster=%q", resolved.Security.Email, resolved.Abuse.Email, resolved.Postmaster.Email)
+	}
+}
+
+func TestResolveContactDefaultsLeavesUnresolvedFQDNEmpty(t *testing.T) {
+	resolved := ResolveContactDefaults(defaultConfig(PathConfig{}).Server.Contact, "")
+	if resolved.Admin.Email != "" || resolved.Security.Email != "" || resolved.Abuse.Email != "" || resolved.Postmaster.Email != "" {
+		t.Fatalf("unresolved FQDN produced contact defaults: %+v", resolved)
+	}
+}
+
+func TestLoadContactPostmasterMailbox(t *testing.T) {
+	dir := t.TempDir()
+	contents := []byte("contact:\n  postmaster:\n    email: postmaster@example.test\n")
+	if err := os.WriteFile(filepath.Join(dir, "server.yml"), contents, 0600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := Load(dir, dir)
+	if err != nil {
+		t.Fatalf("Load() error = %v", err)
+	}
+	if got := cfg.Server.Contact.Postmaster.Email; got != "postmaster@example.test" {
+		t.Fatalf("contact.postmaster.email = %q", got)
 	}
 }
 
@@ -523,7 +577,7 @@ func TestEnforcePrivateTreeRepairsModesAndRejectsSymlinks(t *testing.T) {
 
 func TestMetricsDefaultsAndPartialOverride(t *testing.T) {
 	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "server.yml"), []byte("server:\n  metrics:\n    root:\n      enabled: false\n    auth:\n      allow_unauthenticated: true\n"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "server.yml"), []byte("metric:\n  root_alias: false\n  allow_unauthenticated: true\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	cfg, err := Load(dir, dir)
@@ -763,7 +817,7 @@ func TestLoad_UnknownConfigKeyIsIgnored(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "server.yml"), content, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	secrets := []byte("server:\n  token: operator-token\n  security:\n    encryption_key: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\n    encryption_key_version: v1\n")
+	secrets := []byte("server:\n  operator_token: operator-token\nsecurity:\n  encryption_key: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\n  encryption_key_version: 1\n")
 	if err := os.WriteFile(filepath.Join(dir, "secrets.yml"), secrets, 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -1072,25 +1126,25 @@ func TestLoadMigratesNestedDatabaseConfigToCanonicalRoot(t *testing.T) {
 	}
 }
 
-func TestLoadMigratesLegacyPIDFileConfigKey(t *testing.T) {
+func TestLoadIgnoresUnknownPIDConfigKey(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "server.yml")
-	if err := os.WriteFile(path, []byte("server:\n  pidfile: false\n"), 0o600); err != nil {
+	if err := os.WriteFile(path, []byte("server:\n  pid: false\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	cfg, err := Load(dir, dir)
 	if err != nil {
-		t.Fatalf("Load legacy PID file config: %v", err)
+		t.Fatalf("Load config with an unknown legacy PID key: %v", err)
 	}
-	if cfg.Server.PIDFile {
-		t.Fatal("legacy server.pidfile=false did not migrate to server.pid")
+	if !cfg.Server.PIDFile {
+		t.Fatal("legacy server.pid=false altered server.pid_file")
 	}
 	migrated, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(migrated), "pid: false") || strings.Contains(string(migrated), "pidfile:") {
-		t.Fatalf("legacy PID file key was not rewritten canonically: %s", migrated)
+	if !strings.Contains(string(migrated), "pid: false") {
+		t.Fatalf("unknown PID key changed during schedule normalization: %s", migrated)
 	}
 }
 
@@ -1234,13 +1288,13 @@ func TestLoadMovesSecretsOutOfServerAndAreaFiles(t *testing.T) {
 	if err := os.Mkdir(areaDir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "server.yml"), []byte("server:\n  token: generated-value\n  port: '8080'\n"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "server.yml"), []byte("server:\n  operator_token: generated-value\n  port: '8080'\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(areaDir, "security.yml"), []byte("server:\n  cache:\n    password: area-password\n"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(areaDir, "security.yml"), []byte("cache:\n  password: area-password\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "secrets.yml"), []byte("server:\n  token: operator-value\n"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "secrets.yml"), []byte("server:\n  operator_token: operator-value\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := Load(dir, dir); err != nil {
@@ -1276,13 +1330,6 @@ func TestMigrateLegacyConfigKeys(t *testing.T) {
   title: Old title
   seo:
     default_title: Ignored title
-  logging:
-    level: warn
-    access_format: json
-  logs:
-    audit:
-      filename: events.jsonl
-      keep: 7d
   geoip:
     enabled: false
   security_headers:
@@ -1317,10 +1364,6 @@ func TestMigrateLegacyConfigKeys(t *testing.T) {
 	for path, want := range map[string]interface{}{
 		"server.port":                "8080,8443",
 		"branding.title":             "Old title",
-		"log.level":                  "warn",
-		"log.access.type":            "json",
-		"log.audit.file":             "events.jsonl",
-		"log.audit.keep":             "7d",
 		"web.hsts.enabled":           true,
 		"web.hsts.max_age_seconds":   31536000,
 		"branding.content.footer":    map[string]interface{}{"format": "html", "body": "<p>&lt;strong&gt;Legacy&lt;/strong&gt;</p>"},
@@ -2125,7 +2168,7 @@ func TestConfigMapUsesCanonicalRootSections(t *testing.T) {
 	if err != nil {
 		t.Fatalf("configMap: %v", err)
 	}
-	for _, key := range []string{"backup", "branding", "cache", "compliance", "contact", "data", "db", "debug", "geoip", "i18n", "i2p", "limit", "log", "maintenance", "metrics", "notify", "page", "privacy", "proxy", "restore", "scheduler", "security", "seo", "ssl", "token", "tor", "update", "web"} {
+	for _, key := range []string{"backup", "branding", "cache", "compliance", "contact", "data", "db", "debug", "geoip", "i18n", "i2p", "limit", "logging", "maintenance", "metric", "notify", "page", "privacy", "proxy", "restore", "scheduler", "security", "seo", "ssl", "token", "tor", "update", "web"} {
 		if _, exists := values[key]; !exists {
 			t.Errorf("canonical root section %q is missing", key)
 		}
@@ -3084,14 +3127,14 @@ func TestConfigManagerGracefullyReloadsHTTPTimeouts(t *testing.T) {
 		t.Fatal(err)
 	}
 	securityPath := filepath.Join(areaDir, "security.yml")
-	if err := os.WriteFile(securityPath, []byte("limit:\n  read_timeout: 40s\n  write_timeout: 50s\n  idle_timeout: 120s\n"), 0o600); err != nil {
+	if err := os.WriteFile(securityPath, []byte("limit:\n  timeout:\n    read: 40s\n    write: 50s\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	manager, err := NewConfigManager(PathConfig{ConfigDir: dir, DataDir: dir})
 	if err != nil {
 		t.Fatalf("create config manager: %v", err)
 	}
-	if err := os.WriteFile(securityPath, []byte("limit:\n  read_timeout: 0s\n  write_timeout: 30s\n  idle_timeout: 45s\n  max_active_requests: 77\n"), 0o600); err != nil {
+	if err := os.WriteFile(securityPath, []byte("limit:\n  timeout:\n    read: 0s\n    write: 30s\n  max_active_requests: 77\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	change, changed, err := manager.Reload()
@@ -3101,13 +3144,13 @@ func TestConfigManagerGracefullyReloadsHTTPTimeouts(t *testing.T) {
 	if !changed {
 		t.Fatal("timeout change was not detected")
 	}
-	want := []string{"limit.idle_timeout", "limit.max_active_requests", "limit.read_timeout", "limit.write_timeout"}
+	want := []string{"limit.max_active_requests", "limit.timeout.read", "limit.timeout.write"}
 	if !reflect.DeepEqual(change.GracefulReload, want) {
 		t.Fatalf("graceful settings = %v, want %v", change.GracefulReload, want)
 	}
 	limits := change.Config.Limit
-	if limits.ReadTimeout != "30s" || limits.WriteTimeout != "30s" || limits.IdleTimeout != "45s" {
-		t.Errorf("reloaded timeout values = %+v, want defaults for invalid values and 45s idle", limits)
+	if limits.Timeout.Read != "30s" || limits.Timeout.Write != "30s" {
+		t.Errorf("reloaded timeout values = %+v, want defaults for invalid read and valid write", limits.Timeout)
 	}
 	if got := limits.ActiveRequestLimit(); got != 77 {
 		t.Errorf("reloaded active request limit = %d, want 77", got)
@@ -3412,7 +3455,7 @@ func TestValidateRemoteLokiURLRequiresPrivateHTTPHost(t *testing.T) {
 
 func TestLoadCanonicalRemoteDebugSwitches(t *testing.T) {
 	dir := t.TempDir()
-	content := "log:\n  syslog:\n    forward_debug: true\nmetrics:\n  loki:\n    debug: true\n"
+	content := "logging:\n  syslog:\n    debug: true\nmetric:\n  loki:\n    debug: true\n"
 	if err := os.WriteFile(filepath.Join(dir, "server.yml"), []byte(content), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -3439,9 +3482,9 @@ func TestLoadCanonicalLogCompressionDefaultsAndAuditOverride(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			dir := t.TempDir()
-			serverConfig := "log:\n  compress: true\n  audit:\n    " + test.auditValue + "\n"
+			serverConfig := "logging:\n  compress: true\n  audit_log:\n    " + test.auditValue + "\n"
 			if test.auditValue == "" {
-				serverConfig = "log:\n  compress: true\n"
+				serverConfig = "logging:\n  compress: true\n"
 			}
 			if err := os.WriteFile(filepath.Join(dir, "server.yml"), []byte(serverConfig), 0o600); err != nil {
 				t.Fatal(err)
@@ -3451,7 +3494,7 @@ func TestLoadCanonicalLogCompressionDefaultsAndAuditOverride(t *testing.T) {
 				t.Fatalf("load config: %v", err)
 			}
 			if !cfg.Server.Logs.Defaults.Compress {
-				t.Fatal("canonical log.compress did not enable global compression")
+				t.Fatal("canonical logging.compress did not enable global compression")
 			}
 			if (cfg.Server.Logs.Audit.Compress != nil) != test.hasOverride {
 				t.Fatalf("audit compression override presence = %t, want %t", cfg.Server.Logs.Audit.Compress != nil, test.hasOverride)
@@ -3475,7 +3518,7 @@ func TestLoadCanonicalAuditUserAgentSetting(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			dir := t.TempDir()
-			content := "log:\n  audit:\n"
+			content := "logging:\n  audit_log:\n"
 			if test.setting != "" {
 				content += "    " + test.setting + "\n"
 			}
@@ -3500,16 +3543,16 @@ func TestLoadCanonicalRemoteLogConfiguration(t *testing.T) {
 		credentials string
 		wantType    string
 	}{
-		{name: "bearer", credentials: "    token:\n      push: push-secret\n      pull: pull-secret\n", wantType: "bearer"},
-		{name: "basic", credentials: "    token:\n      pull: pull-secret\n    username: loki-user\n    password: loki-password\n", wantType: "basic"},
+		{name: "bearer", credentials: "    push_token: push-secret\n    status_token: pull-secret\n", wantType: "bearer"},
+		{name: "basic", credentials: "    status_token: pull-secret\n    user: loki-user\n    password: loki-password\n", wantType: "basic"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			dir := t.TempDir()
-			serverConfig := "log:\n  audit:\n    type: json\n  syslog:\n    enabled: true\n    address: logs.example.test\n    transport: tls\n    tls_verify_peer: false\n    tls_ca_file: collector-ca.pem\n    tls_client_cert_file: client.pem\n    tls_client_key_file: client-key.pem\nmetrics:\n  loki:\n    enabled: true\n    debug: true\n    url: https://logs.example.test/loki/api/v1/push\n    tenant: production\n    environment: staging\n"
+			serverConfig := "logging:\n  audit_log:\n    format: json\n  syslog:\n    enabled: true\n    address: logs.example.test\n    transport: tls\n    tls:\n      verify: false\n      ca: collector-ca.pem\n      cert: client.pem\n      key: client-key.pem\nmetric:\n  loki:\n    enabled: true\n    debug: true\n    url: https://logs.example.test/loki/api/v1/push\n    tenant: production\n    environment: staging\n"
 			if err := os.WriteFile(filepath.Join(dir, "server.yml"), []byte(serverConfig), 0o600); err != nil {
 				t.Fatal(err)
 			}
-			if err := os.WriteFile(filepath.Join(dir, "secrets.yml"), []byte("metrics:\n  loki:\n"+test.credentials), 0o600); err != nil {
+			if err := os.WriteFile(filepath.Join(dir, "secrets.yml"), []byte("metric:\n  loki:\n"+test.credentials), 0o600); err != nil {
 				t.Fatal(err)
 			}
 			cfg, err := LoadWithPathOverrides(PathConfig{ConfigDir: dir, DataDir: dir})
@@ -3518,7 +3561,7 @@ func TestLoadCanonicalRemoteLogConfiguration(t *testing.T) {
 			}
 			remote := cfg.Server.Logs.Remote
 			if cfg.Server.Logs.Audit.Format != "json" {
-				t.Errorf("canonical log.audit.type = %q, want json", cfg.Server.Logs.Audit.Format)
+				t.Errorf("canonical logging.audit_log.format = %q, want json", cfg.Server.Logs.Audit.Format)
 			}
 			if !remote.Syslog.Enabled || remote.Syslog.Address != "logs.example.test:6514" || remote.Syslog.TLS.VerifyPeer == nil || *remote.Syslog.TLS.VerifyPeer || remote.Syslog.TLS.CAFile != "collector-ca.pem" || remote.Syslog.TLS.ClientCertFile != "client.pem" || remote.Syslog.TLS.ClientKeyFile != "client-key.pem" {
 				t.Errorf("syslog config = %+v", remote.Syslog)
@@ -3556,86 +3599,28 @@ func TestLoadIgnoresLegacyNestedRemoteLogConfig(t *testing.T) {
 	if cfg.Server.Logs.Remote.Syslog.Enabled {
 		t.Fatal("legacy nested remote syslog configuration was accepted")
 	}
-	if !strings.Contains(warnings.String(), `unknown config key "log.remote.syslog.address"`) || !strings.Contains(warnings.String(), `unknown config key "log.unsupported"`) {
+	if !strings.Contains(warnings.String(), `unknown config key "logging.remote"`) || !strings.Contains(warnings.String(), `unknown config key "logging.unsupported"`) {
 		t.Fatalf("legacy config warning is missing its key: %s", warnings.String())
 	}
 }
 
-func TestNormalizeRemoteLogConfigRemovesCanonicalRoots(t *testing.T) {
-	values, _, err := decodeConfigYAML([]byte("metrics:\n  loki:\n    debug: true\n    token:\n      push: token\n      pull: pull-token\nserver:\n  logs:\n    remote:\n      loki:\n        forward_debug: false\n"))
-	if err != nil {
+func TestLoadRejectsLegacyLogAndMetricsRoots(t *testing.T) {
+	var warnings bytes.Buffer
+	previousOutput := log.Writer()
+	log.SetOutput(&warnings)
+	defer log.SetOutput(previousOutput)
+	dir := t.TempDir()
+	content := "log:\n  level: debug\nmetrics:\n  root_alias: false\n"
+	if err := os.WriteFile(filepath.Join(dir, "server.yml"), []byte(content), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	normalizeRemoteLogConfig(values)
-	pruneEmptyConfigMaps(values)
-	if _, exists := values["metrics"]; exists {
-		t.Fatalf("canonical root was not removed: %#v", values)
+	if _, err := LoadWithPathOverrides(PathConfig{ConfigDir: dir, DataDir: dir}); err != nil {
+		t.Fatalf("load config: %v", err)
 	}
-	if value, exists := getConfigPath(values, "server.logs.remote.loki.auth.bearer_token"); !exists || value != "token" {
-		t.Fatalf("mapped Loki bearer token = %v, exists %t", value, exists)
-	}
-	if value, exists := getConfigPath(values, "server.metrics.auth.tokens.loki"); !exists || value != "pull-token" {
-		t.Fatalf("mapped Loki pull token = %v, exists %t", value, exists)
-	}
-	if value, exists := getConfigPath(values, "server.logs.remote.loki.forward_debug"); !exists || value != true {
-		t.Fatalf("canonical debug switch did not override the older layout: %v, exists %t", value, exists)
-	}
-}
-
-func TestNormalizeRemoteLogConfigMapsCanonicalFileLoggingKeys(t *testing.T) {
-	values, _, err := decodeConfigYAML([]byte("log:\n  level: debug\n  custom: '{method} {path}'\n  access:\n    type: custom\n    file: access-events.log\n    custom: '{status} {path}'\n    rotate: daily\n  error:\n    type: json\n    file: errors.jsonl\n  server:\n    type: json\n  audit:\n    enabled: false\n    type: json\n    file: audit-events.jsonl\n    rotate: weekly\n    keep: 4\n    compress: false\n    include_user_agent: false\n    group: operators\n  security:\n    type: cef\n  debug:\n    enabled: true\n    type: json\n  rotate: monthly\n  keep: 7d\n  compress: true\n"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	normalizeRemoteLogConfig(values)
-	pruneEmptyConfigMaps(values)
-	for _, item := range []struct {
-		key  string
-		want any
-	}{
-		{"server.logs.level", "debug"},
-		{"server.logs.access.format", "custom"},
-		{"server.logs.access.filename", "access-events.log"},
-		{"server.logs.access.rotate", "daily"},
-		{"server.logs.defaults.custom", "{status} {path}"},
-		{"server.logs.error.format", "json"},
-		{"server.logs.error.filename", "errors.jsonl"},
-		{"server.logs.server.format", "json"},
-		{"server.logs.audit.format", "json"},
-		{"server.logs.audit.filename", "audit-events.jsonl"},
-		{"server.logs.audit.rotate", "weekly"},
-		{"server.logs.audit.keep", 4},
-		{"server.logs.audit.group", "operators"},
-		{"server.logs.security.format", "cef"},
-		{"server.logs.debug.format", "json"},
-		{"server.logs.defaults.rotate", "monthly"},
-		{"server.logs.defaults.keep", "7d"},
-		{"server.logs.defaults.compress", true},
-		{"server.logs.audit.compress", false},
-		{"server.logs.audit.include_user_agent", false},
-	} {
-		if got, exists := getConfigPath(values, item.key); !exists || got != item.want {
-			t.Errorf("%s = %v, exists %t; want %v", item.key, got, exists, item.want)
+	for _, key := range []string{"log", "metrics"} {
+		if !strings.Contains(warnings.String(), `unknown config key "`+key+`"`) {
+			t.Errorf("missing unknown-key warning for %s: %s", key, warnings.String())
 		}
-	}
-	if _, exists := values["log"]; exists {
-		t.Fatalf("canonical log root remains after normalization: %#v", values["log"])
-	}
-	fallback, _, err := decodeConfigYAML([]byte("log:\n  custom: '{method} {path}'\n  access:\n    custom: ''\n"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	normalizeRemoteLogConfig(fallback)
-	if got, exists := getConfigPath(fallback, "server.logs.defaults.custom"); !exists || got != "{method} {path}" {
-		t.Fatalf("empty log.access.custom fallback = %v, exists %t; want log.custom", got, exists)
-	}
-	emptyAuditCompress, _, err := decodeConfigYAML([]byte("log:\n  audit:\n    compress: ''\n"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	normalizeRemoteLogConfig(emptyAuditCompress)
-	if _, exists := getConfigPath(emptyAuditCompress, "server.logs.audit.compress"); exists {
-		t.Fatalf("empty log.audit.compress should inherit the global setting: %#v", emptyAuditCompress)
 	}
 }
 
@@ -3649,8 +3634,8 @@ func TestValidateRemoteSyslogRequiresAddressAndValidTransport(t *testing.T) {
 
 func TestRemoteLokiAuthSecretsRequireSecretsFileAndStayOutOfJSON(t *testing.T) {
 	cfg := defaultConfig(PathConfig{})
-	values := map[string]interface{}{"metrics": map[string]interface{}{"loki": map[string]interface{}{"token": map[string]interface{}{"push": "private-token"}}}}
-	key := "metrics.loki.token.push"
+	values := map[string]interface{}{"metric": map[string]interface{}{"loki": map[string]interface{}{"push_token": "private-token"}}}
+	key := "metric.loki.push_token"
 	loadRemoteLokiAuthSecrets(cfg, values, map[string]string{key: filepath.Join("/tmp", "server.yml")}, "/tmp")
 	if cfg.Server.Logs.Remote.Loki.Auth.BearerToken != "" {
 		t.Fatal("Loki bearer token was accepted from server.yml")
@@ -3701,7 +3686,7 @@ func TestAuditEventCategoriesKeepDefaultsAndIgnoreUndocumentedLegacySettings(t *
 	log.SetOutput(&warnings)
 	defer log.SetOutput(previousOutput)
 	warnings.Reset()
-	if err := os.WriteFile(filepath.Join(dir, "server.d", "logs.yml"), []byte("server:\n  logs:\n    audit:\n      events:\n        security: false\n      token_usage: true\n"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "server.d", "logs.yml"), []byte("logging:\n  audit_log:\n    events:\n      security: false\n    token_usage: true\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	configured, err := Load(dir, dir)
@@ -3711,7 +3696,7 @@ func TestAuditEventCategoriesKeepDefaultsAndIgnoreUndocumentedLegacySettings(t *
 	if !configured.Server.Logs.Audit.Events["security"] || !configured.Server.Logs.Audit.Events["configuration"] || configured.Server.Logs.Audit.TokenUsage {
 		t.Fatalf("undocumented audit settings changed the fixed policy: %#v", configured.Server.Logs.Audit)
 	}
-	for _, key := range []string{"log.audit.events", "log.audit.token_usage"} {
+	for _, key := range []string{"logging.audit_log.events", "logging.audit_log.token_usage"} {
 		if !strings.Contains(warnings.String(), `unknown config key "`+key+`"`) {
 			t.Errorf("missing key-specific warning for %s: %s", key, warnings.String())
 		}

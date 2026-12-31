@@ -91,7 +91,7 @@ func TestConfigURLHasCredentialRecognizesNativeAndURLForms(t *testing.T) {
 		url  string
 		want bool
 	}{
-		{name: "URL userinfo", url: "postgres://user:secret@db.example.test/app", want: true}, // trufflehog:ignore
+		{name: "URL userinfo", url: "postgres://user:secret@db.example.test/app", want: true},                                           // trufflehog:ignore
 		{name: "raw URL password reserved characters", url: "postgresql://user:p@ss:/?#[] with spaces@db.example.test/app", want: true}, // trufflehog:ignore
 		{name: "URL token alias", url: "libsql://db.example.test?auth_token=secret", want: true},
 		{name: "SQL Server native password", url: "Server=db.example.test;Database=app;Password={secret;value}", want: true}, // trufflehog:ignore
@@ -202,11 +202,11 @@ func TestRootHealthzAliasDefaultsDisabledAndCanBeEnabled(t *testing.T) {
 	if err != nil {
 		t.Fatalf("load default config: %v", err)
 	}
-	if defaults.Server.Healthz.Root.Enabled {
+	if defaults.Server.Healthz.RootAlias {
 		t.Fatal("root health alias is enabled by default")
 	}
 
-	settings := []byte("server:\n  healthz:\n    root:\n      enabled: true\n")
+	settings := []byte("server:\n  healthz:\n    root_alias: true\n")
 	if err := os.WriteFile(filepath.Join(configDir, "server.yml"), settings, 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -214,7 +214,7 @@ func TestRootHealthzAliasDefaultsDisabledAndCanBeEnabled(t *testing.T) {
 	if err != nil {
 		t.Fatalf("load configured health alias: %v", err)
 	}
-	if !enabled.Server.Healthz.Root.Enabled {
+	if !enabled.Server.Healthz.RootAlias {
 		t.Fatal("explicit root health alias setting was ignored")
 	}
 }

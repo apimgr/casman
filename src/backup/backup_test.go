@@ -108,12 +108,12 @@ func TestAppendLocalPGPMetadataSnapshot(t *testing.T) {
 		values[secret.Name] = secret.Value
 	}
 	for name, want := range map[string]string{
-		"pgp_fingerprint": "AABBCCDDEEFF00112233445566778899AABBCCDD",
-		"pgp_created_at": "2026-12-19T00:00:00Z",
-		"pgp_expires_at": "2027-12-19T00:00:00Z",
-		"pgp_last_rotated_at": "2026-12-18T00:00:00Z",
+		"pgp_fingerprint":          "AABBCCDDEEFF00112233445566778899AABBCCDD",
+		"pgp_created_at":           "2026-12-19T00:00:00Z",
+		"pgp_expires_at":           "2027-12-19T00:00:00Z",
+		"pgp_last_rotated_at":      "2026-12-18T00:00:00Z",
 		"pgp_keyservers_published": `[{"host":"keys.example","published_at":"2026-12-18T00:00:00Z"}]`,
-		"pgp_revoked": "true",
+		"pgp_revoked":              "true",
 	} {
 		if values[name] != want {
 			t.Errorf("snapshot %s = %q, want %q", name, values[name], want)
@@ -1664,9 +1664,9 @@ func TestBackupRequiresStartupCacheTemporaryDirectory(t *testing.T) {
 func TestBackupReadsOnlyNamedConfigItems(t *testing.T) {
 	configDir, dataDir, backupDir := setupDirs(t)
 	for path, contents := range map[string]string{
-		filepath.Join(configDir, "server.d", "allowed.yml"): "server: {}\n",
+		filepath.Join(configDir, "server.d", "allowed.yml"):  "server: {}\n",
 		filepath.Join(configDir, "template", "welcome.html"): "<p>Welcome</p>",
-		filepath.Join(configDir, "theme", "custom.css"): "body {}",
+		filepath.Join(configDir, "theme", "custom.css"):      "body {}",
 		filepath.Join(configDir, ".service-account-created"): "created",
 	} {
 		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {

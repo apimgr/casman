@@ -292,7 +292,7 @@
     "client_error_network": "خطأ: تعذر الاتصال بالخادم على {server}\n  تحقق من اتصال الشبكة وعنوان الخادم.\n  استخدم --server لتحديد خادم آخر.\n",
     "client_error_auth": "خطأ: فشل التحقق من الهوية\n  رمز API غير صالح أو منتهي الصلاحية أو لا يملك الأذونات المطلوبة.\n  حدّث auth.token في cli.yml أو استخدم الخيار --token.\n",
     "client_error_generic": "خطأ: {error}\n",
-    "client_no_server_no_command": "خطأ: لم يتم إعداد أي خادم\n\nعيّن server.primary في {config} أو نفّذ:\n  {binary} --server https://your-server.example.com <command>\n\nتمت محاولة: {tried}\n",
+    "client_no_server_no_command": "خطأ: لم يتم إعداد أي خادم\n\nعيّن server.url في {config} أو نفّذ:\n  {binary} --server https://your-server.example.com <command>\n\nتمت محاولة: {tried}\n",
     "client_no_server_command": "خطأ: لم يتم إعداد أي خادم\n\nلإعداد خادم، نفّذ:\n  {binary} --server https://your-server.example.com <command>\n\nسيتم حفظ عنوان الخادم للأوامر المستقبلية. ويمكنك أيضًا تعديل ملف إعدادات CLI.\nتمت محاولة: {tried}\n",
     "client_output": {
       "no_content": "لا يتوفر محتوى لـ {name}\n",
@@ -1083,18 +1083,25 @@
       "unavailable": "غير متاح"
     },
     "check": {
-      "database": "قاعدة البيانات",
-      "cache": "ذاكرة التخزين المؤقت",
-      "disk": "القرص",
-      "scheduler": "المُجدوِل",
-      "cluster": "العنقود",
-      "tor": "Tor",
-      "i2p": "I2P",
+      "database": "🗄️ قاعدة البيانات",
+      "cache": "🧠 ذاكرة التخزين المؤقت",
+      "disk": "💾 القرص",
+      "scheduler": "⏱️ المُجدوِل",
+      "cluster": "👥 العنقود",
+      "tor": "🧅 Tor",
+      "i2p": "🌐 I2P",
       "unknown": "فحص: {key}",
-      "geoip_asn": "رقم النظام المستقل GeoIP",
-      "geoip_country": "بلد GeoIP",
-      "geoip_city_ipv4": "مدينة GeoIP (IPv4)",
-      "geoip_city_ipv6": "مدينة GeoIP (IPv6)"
+      "geoip_asn": "🌍 رقم النظام المستقل GeoIP",
+      "geoip_country": "🌍 بلد GeoIP",
+      "geoip_city_ipv4": "🌍 مدينة GeoIP (IPv4)",
+      "geoip_city_ipv6": "🌍 مدينة GeoIP (IPv6)",
+      "cve_nvd": "🛡️ بيانات ثغرات NVD",
+      "trivy_db": "🛡️ قاعدة بيانات ثغرات Trivy",
+      "data_man": "📄 صفحات الدليل"
+    },
+    "check_kind": {
+      "blocklist": "🛡️ قائمة الحظر: {id}",
+      "data": "📄 البيانات: {id}"
     }
   },
   "nav": {

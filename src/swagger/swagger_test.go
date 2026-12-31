@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -13,6 +14,43 @@ import (
 	"github.com/apimgr/casman/src/server/model"
 	servertemplate "github.com/apimgr/casman/src/server/template"
 )
+
+func TestOpenAPISnapshotMatchesRegisteredRoutes(t *testing.T) {
+	projectTmp := os.Getenv("PROJECT_TMP_DIR")
+	if projectTmp == "" {
+		t.Fatal("PROJECT_TMP_DIR is required for OpenAPI snapshot comparison")
+	}
+	candidate, err := GenerateOpenAPISnapshot()
+	if err != nil {
+		t.Fatalf("generate OpenAPI snapshot: %v", err)
+	}
+	runsDir := filepath.Join(projectTmp, "runs")
+	if err := os.MkdirAll(runsDir, 0o700); err != nil {
+		t.Fatalf("create OpenAPI snapshot run directory: %v", err)
+	}
+	runDir, err := os.MkdirTemp(runsDir, "casman-openapi-snapshot-")
+	if err != nil {
+		t.Fatalf("create OpenAPI snapshot candidate directory: %v", err)
+	}
+	candidatePath := filepath.Join(runDir, "generated-api", "openapi.json")
+	if err := os.MkdirAll(filepath.Dir(candidatePath), 0o700); err != nil {
+		t.Fatalf("create OpenAPI snapshot candidate parent: %v", err)
+	}
+	candidate = append(candidate, '\n')
+	if err := os.WriteFile(candidatePath, candidate, 0o600); err != nil {
+		t.Fatalf("write OpenAPI snapshot candidate: %v", err)
+	}
+	committed, err := EmbeddedOpenAPISnapshot()
+	if err != nil {
+		t.Fatalf("read embedded OpenAPI snapshot: %v", err)
+	}
+	if !reflect.DeepEqual(candidate, committed) {
+		t.Fatalf("OpenAPI snapshot differs; retained candidate at %s (review and manually promote if accepted)", candidatePath)
+	}
+	if err := os.RemoveAll(runDir); err != nil {
+		t.Fatalf("remove matching OpenAPI candidate directory: %v", err)
+	}
+}
 
 func TestNew(t *testing.T) {
 	h := New("1.2.3", "https://example.com")
@@ -1097,8 +1135,12 @@ func TestRouteRegistryUpdatesDriveOpenAPIAndDiscovery(t *testing.T) {
 		t.Fatalf("update route contract: %v", err)
 	}
 	operation := h.DocumentAt("https://request.example").Paths[route.Path].Get
-	if operation == nil || operation.Summary != route.Summary || operation.Description != route.Description || operation.Message != route.Message {
-		t.Fatalf("OpenAPI operation did not use canonical route metadata: %+v", operation)
+	if operation == nil || operation.Summary == route.Summary || operation.Description == route.Description || operation.Message == route.Message {
+		t.Fatalf("runtime OpenAPI document did not use the embedded snapshot: %+v", operation)
+	}
+	candidate := h.generateSpec().Paths[route.Path].Get
+	if candidate == nil || candidate.Summary != route.Summary || candidate.Description != route.Description || candidate.Message != route.Message {
+		t.Fatalf("generated OpenAPI candidate did not use canonical route metadata: %+v", candidate)
 	}
 	found := false
 	for _, endpoint := range h.ListedEndpoints() {

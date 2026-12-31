@@ -394,7 +394,7 @@ func resolveClientConfig(flags clientFlags) (*cmd.Config, []string, error) {
 			return nil, nil, usageError(i18n.TranslateFormat(language, "cli.client_config.positive_integer", map[string]string{"setting": "--limit"}))
 		}
 	}
-	colorMode := strings.ToLower(strings.TrimSpace(configValue(config, "output", "color")))
+	colorMode := strings.ToLower(strings.TrimSpace(configValue(config, "terminal", "color")))
 	if colorMode == "" {
 		colorMode = "auto"
 	}
@@ -406,7 +406,7 @@ func resolveClientConfig(flags clientFlags) (*cmd.Config, []string, error) {
 	}
 	colorMode = strings.ToLower(strings.TrimSpace(colorMode))
 	if colorMode != "auto" && colorMode != "yes" && colorMode != "no" {
-		message := i18n.TranslateFormat(language, "cli.client_config.invalid_choice", map[string]string{"setting": "output.color", "choices": "auto, yes, or no"})
+		message := i18n.TranslateFormat(language, "cli.client_config.invalid_choice", map[string]string{"setting": "terminal.color", "choices": "auto, yes, or no"})
 		if colorFlag != "" {
 			message = i18n.TranslateFormat(language, "cli.client_config.invalid_choice", map[string]string{"setting": "--color", "choices": "auto, yes, or no"})
 			return nil, nil, usageError(message)
@@ -417,11 +417,11 @@ func resolveClientConfig(flags clientFlags) (*cmd.Config, []string, error) {
 	if colorFlag != "" {
 		color = theme.ColorEnabledCLI(colorMode)
 	}
-	emojiValue := strings.TrimSpace(configValue(config, "output", "emoji"))
+	emojiValue := strings.TrimSpace(configValue(config, "terminal", "emoji"))
 	if value := strings.TrimSpace(os.Getenv("CASMAN_OUTPUT_EMOJI")); value != "" {
 		emojiValue = value
 	}
-	emoji, err := resolveClientBool(language, "output.emoji", emojiValue, "", "", false)
+	emoji, err := resolveClientBool(language, "terminal.emoji", emojiValue, "", "", false)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -464,14 +464,11 @@ func resolveClientConfig(flags clientFlags) (*cmd.Config, []string, error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	cacheEnabled, err := resolveClientBool(language, "cache.enabled", configValue(config, "cache", "enabled"), "", "", true)
+	cacheTTL, err := clientConfigCacheExpiry(config, language)
 	if err != nil {
 		return nil, nil, err
 	}
-	cacheTTL, err := clientConfigDuration(config, "cache", "ttl", 5*time.Minute, language)
-	if err != nil {
-		return nil, nil, err
-	}
+	cacheEnabled := cacheTTL > 0
 	cacheMaxBytes, err := clientConfigSize(config, "cache", "max_size", 100<<20, language)
 	if err != nil {
 		return nil, nil, err
@@ -480,28 +477,28 @@ func resolveClientConfig(flags clientFlags) (*cmd.Config, []string, error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	logLevel := strings.ToLower(strings.TrimSpace(configValue(config, "log", "level")))
+	logLevel := strings.ToLower(strings.TrimSpace(configValue(config, "logging", "level")))
 	if logLevel == "" {
 		logLevel = "warn"
 	}
 	if logLevel != "debug" && logLevel != "info" && logLevel != "warn" && logLevel != "error" {
-		return nil, nil, errors.New(i18n.TranslateFormat(language, "cli.client_config.invalid_choice", map[string]string{"setting": "log.level", "choices": "debug, info, warn, or error"}))
+		return nil, nil, errors.New(i18n.TranslateFormat(language, "cli.client_config.invalid_choice", map[string]string{"setting": "logging.level", "choices": "debug, info, warn, or error"}))
 	}
 	if verbose || debug {
 		logLevel = "debug"
 	}
-	logRotate := strings.TrimSpace(configValue(config, "log", "rotate"))
+	logRotate := strings.TrimSpace(configValue(config, "logging", "rotate"))
 	if logRotate == "" {
 		logRotate = "weekly,50MB"
 	}
-	logKeep := strings.TrimSpace(configValue(config, "log", "keep"))
+	logKeep := strings.TrimSpace(configValue(config, "logging", "retention"))
 	if logKeep == "" {
 		logKeep = "none"
 	}
 	if err := logging.Validate(logRotate, logKeep); err != nil {
 		return nil, nil, err
 	}
-	logFile := strings.TrimSpace(configValue(config, "log", "file"))
+	logFile := strings.TrimSpace(configValue(config, "logging", "file"))
 	if logFile == "~" || hasClientHomePrefix(logFile, runtime.GOOS == "windows") {
 		home, homeErr := os.UserHomeDir()
 		if homeErr != nil {
@@ -517,7 +514,7 @@ func resolveClientConfig(flags clientFlags) (*cmd.Config, []string, error) {
 	} else if !filepath.IsAbs(logFile) {
 		logFile = filepath.Join(filepath.Dir(path), logFile)
 	}
-	pagerMode := configValue(config, "output", "pager")
+	pagerMode := configValue(config, "terminal", "pager")
 	if pagerMode == "" {
 		pagerMode = "auto"
 	}
@@ -530,7 +527,7 @@ func resolveClientConfig(flags clientFlags) (*cmd.Config, []string, error) {
 	case "no":
 		pagerMode = "never"
 	default:
-		return nil, nil, errors.New(i18n.TranslateFormat(language, "cli.client_config.invalid_choice", map[string]string{"setting": "output.pager", "choices": "auto, always, or never"}))
+		return nil, nil, errors.New(i18n.TranslateFormat(language, "cli.client_config.invalid_choice", map[string]string{"setting": "terminal.pager", "choices": "auto, always, or never"}))
 	}
 	if !validAPIVersion(apiVersion) {
 		return nil, nil, errors.New(i18n.TranslateFormat(language, "cli.client_config.invalid_api_version", map[string]string{"version": apiVersion}))
@@ -554,7 +551,7 @@ func resolveClientConfig(flags clientFlags) (*cmd.Config, []string, error) {
 		return nil, nil, err
 	}
 
-	configuredServer := configValue(config, "server", "primary")
+	configuredServer := configValue(config, "server", "url")
 	if serverSet && !validServerURL(serverFlag) {
 		return nil, nil, errors.New(i18n.TranslateFormat(language, "cli.client_config.invalid_server_url", map[string]string{"setting": "--server"}))
 	}
@@ -612,8 +609,8 @@ func resolveClientConfig(flags clientFlags) (*cmd.Config, []string, error) {
 			token = configuredToken
 		}
 	}
-	autoUpdateValue := configValue(config, "update", "auto")
-	autoUpdate, err := resolveClientBool(language, "update.auto", autoUpdateValue, "", "", false)
+	autoUpdateValue := configValue(config, "update", "auto_install")
+	autoUpdate, err := resolveClientBool(language, "update.auto_install", autoUpdateValue, "", "", false)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -738,7 +735,7 @@ func saveClientSetupConfig(path, serverURL, token string) error {
 	if err != nil {
 		return err
 	}
-	setConfigValue(config, "server", "primary", serverURL)
+	setConfigValue(config, "server", "url", serverURL)
 	setConfigValue(config, "auth", "token", token)
 	return saveClientConfig(path, config)
 }
@@ -751,7 +748,7 @@ func saveClientSetupConfigDefault(path, serverURL, token string) error {
 	if err != nil {
 		return err
 	}
-	setConfigValue(config, "server", "primary", serverURL)
+	setConfigValue(config, "server", "url", serverURL)
 	setConfigValue(config, "auth", "token", token)
 	return saveClientConfig(path, config)
 }
@@ -808,17 +805,66 @@ func clientConfigDuration(config clientConfigFile, section, key string, fallback
 	return duration, nil
 }
 
+func clientConfigCacheExpiry(config clientConfigFile, language string) (time.Duration, error) {
+	value := strings.TrimSpace(configValue(config, "cache", "response_expiry"))
+	if value == "" {
+		return 5 * time.Minute, nil
+	}
+	duration, err := parseClientDurationWithUnit(value, time.Minute, true)
+	if err != nil {
+		return 0, clientDurationError(language, "cache.response_expiry")
+	}
+	return duration, nil
+}
+
 func parseClientDuration(value string) (time.Duration, error) {
+	return parseClientDurationWithUnit(value, time.Second, false)
+}
+
+func parseClientDurationWithUnit(value string, bareUnit time.Duration, allowZero bool) (time.Duration, error) {
+	value = strings.ToLower(strings.TrimSpace(value))
+	if value == "" {
+		return 0, errors.New("duration is empty")
+	}
+	if amount, err := strconv.ParseInt(value, 10, 64); err == nil {
+		if amount > 0 && amount > int64((1<<63-1)/bareUnit) {
+			return 0, errors.New("duration is out of range")
+		}
+		if amount < 0 {
+			return 0, errors.New("duration must not be negative")
+		}
+		if amount == 0 && !allowZero {
+			return 0, errors.New("duration must be greater than zero")
+		}
+		return time.Duration(amount) * bareUnit, nil
+	}
 	duration, err := time.ParseDuration(value)
 	if err != nil {
-		if seconds, intErr := strconv.Atoi(value); intErr == nil {
-			duration = time.Duration(seconds) * time.Second
-		} else {
-			return 0, fmt.Errorf("invalid duration %q", value)
+		for suffix, unit := range map[string]time.Duration{
+			"month": 30 * 24 * time.Hour,
+			"mo":    30 * 24 * time.Hour,
+			"min":   time.Minute,
+			"d":     24 * time.Hour,
+			"w":     7 * 24 * time.Hour,
+			"y":     365 * 24 * time.Hour,
+		} {
+			if !strings.HasSuffix(value, suffix) {
+				continue
+			}
+			amount, parseErr := strconv.ParseInt(strings.TrimSuffix(value, suffix), 10, 64)
+			if parseErr != nil || amount < 0 || amount > int64((1<<63-1)/unit) {
+				return 0, errors.New("duration is invalid or out of range")
+			}
+			duration = time.Duration(amount) * unit
+			err = nil
+			break
 		}
 	}
-	if duration <= 0 {
-		return 0, errors.New("duration must be greater than zero")
+	if err != nil {
+		return 0, fmt.Errorf("invalid duration %q", value)
+	}
+	if duration < 0 || duration == 0 && !allowZero {
+		return 0, errors.New("duration must be positive or zero where allowed")
 	}
 	return duration, nil
 }

@@ -25,19 +25,19 @@ type responseCache struct {
 }
 
 type cacheKey struct {
-	Method          string `json:"method"`
-	URL             string `json:"url"`
-	Accept          string `json:"accept"`
-	AcceptLanguage  string `json:"accept_language"`
-	TokenHash       string `json:"token_hash"`
+	Method         string `json:"method"`
+	URL            string `json:"url"`
+	Accept         string `json:"accept"`
+	AcceptLanguage string `json:"accept_language"`
+	TokenHash      string `json:"token_hash"`
 }
 
 type cachedResponse struct {
-	Key        cacheKey   `json:"key"`
-	ExpiresAt  time.Time  `json:"expires_at"`
-	Body       []byte     `json:"body"`
-	ETag       string     `json:"etag,omitempty"`
-	Modified   string     `json:"last_modified,omitempty"`
+	Key       cacheKey  `json:"key"`
+	ExpiresAt time.Time `json:"expires_at"`
+	Body      []byte    `json:"body"`
+	ETag      string    `json:"etag,omitempty"`
+	Modified  string    `json:"last_modified,omitempty"`
 }
 
 func newResponseCache(directory, language string, ttl time.Duration, maxBytes int64) (*responseCache, error) {

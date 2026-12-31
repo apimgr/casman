@@ -20,23 +20,23 @@ import (
 )
 
 type remoteSyslogMessage struct {
-	kind string
-	line string
+	kind  string
+	line  string
 	level string
-	time time.Time
+	time  time.Time
 }
 
 type remoteSyslogSink struct {
-	config config.RemoteSyslogConfig
-	address string
-	tlsConfig *tls.Config
-	queue chan remoteSyslogMessage
-	warnings chan struct{}
-	secrets []string
-	stop chan struct{}
-	done chan struct{}
-	dropped atomic.Uint64
-	warningMu sync.Mutex
+	config      config.RemoteSyslogConfig
+	address     string
+	tlsConfig   *tls.Config
+	queue       chan remoteSyslogMessage
+	warnings    chan struct{}
+	secrets     []string
+	stop        chan struct{}
+	done        chan struct{}
+	dropped     atomic.Uint64
+	warningMu   sync.Mutex
 	lastWarning time.Time
 }
 
@@ -46,13 +46,13 @@ func newRemoteSyslogSink(appConfig *config.Config) (*remoteSyslogSink, error) {
 	}
 	cfg := appConfig.Server.Logs.Remote.Syslog
 	sink := &remoteSyslogSink{
-		config: cfg,
-		address: cfg.Address,
-		queue: make(chan remoteSyslogMessage, 10000),
+		config:   cfg,
+		address:  cfg.Address,
+		queue:    make(chan remoteSyslogMessage, 10000),
 		warnings: make(chan struct{}, 1),
-		stop: make(chan struct{}),
-		done: make(chan struct{}),
-		secrets: configuredSecretValues(reflect.ValueOf(appConfig), ""),
+		stop:     make(chan struct{}),
+		done:     make(chan struct{}),
+		secrets:  configuredSecretValues(reflect.ValueOf(appConfig), ""),
 	}
 	if cfg.Transport == "tls" {
 		tlsConfig, err := buildRemoteSyslogTLSConfig(cfg.TLS, appConfig.Paths.ConfigDir, cfg.Address)

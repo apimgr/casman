@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"html"
 	"regexp"
+	"sort"
 	"strings"
 )
 
@@ -619,13 +620,8 @@ func (p *Parser) renderHTML() string {
 	}
 
 	// Render any remaining sections
-	for section, lines := range p.sections {
-		if strings.HasPrefix(section, "_") {
-			continue
-		}
-		if !rendered[section] {
-			html.WriteString(p.renderHTMLSection(section, lines))
-		}
+	for _, section := range p.remainingSections(rendered) {
+		html.WriteString(p.renderHTMLSection(section, p.sections[section]))
 	}
 
 	html.WriteString("</div>\n")
@@ -774,13 +770,8 @@ func (p *Parser) renderText() string {
 		}
 	}
 
-	for section, lines := range p.sections {
-		if strings.HasPrefix(section, "_") {
-			continue
-		}
-		if !rendered[section] {
-			text.WriteString(p.renderTextSection(section, lines))
-		}
+	for _, section := range p.remainingSections(rendered) {
+		text.WriteString(p.renderTextSection(section, p.sections[section]))
 	}
 
 	return text.String()
@@ -829,16 +820,23 @@ func (p *Parser) renderMarkdown() string {
 		}
 	}
 
-	for section, lines := range p.sections {
-		if strings.HasPrefix(section, "_") {
-			continue
-		}
-		if !rendered[section] {
-			md.WriteString(p.renderMarkdownSection(section, lines))
-		}
+	for _, section := range p.remainingSections(rendered) {
+		md.WriteString(p.renderMarkdownSection(section, p.sections[section]))
 	}
 
 	return md.String()
+}
+
+func (p *Parser) remainingSections(rendered map[string]bool) []string {
+	sections := make([]string, 0, len(p.sections))
+	for section := range p.sections {
+		if strings.HasPrefix(section, "_") || rendered[section] {
+			continue
+		}
+		sections = append(sections, section)
+	}
+	sort.Strings(sections)
+	return sections
 }
 
 func (p *Parser) renderMarkdownSection(name string, lines []string) string {

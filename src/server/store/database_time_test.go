@@ -33,6 +33,31 @@ func TestDatabaseTimestampScan(t *testing.T) {
 	}
 }
 
+func TestDatabaseTimestampYear2038AndFarBoundary(t *testing.T) {
+	values := []struct {
+		seconds int64
+		text    string
+	}{
+		{2147483647, "2038-01-19T03:14:07Z"},
+		{2147483648, "2038-01-19T03:14:08Z"},
+		{2208988800, "2040-01-01T00:00:00Z"},
+		{253402207200, "9999-12-30T22:00:00Z"},
+	}
+	for _, test := range values {
+		want := time.Unix(test.seconds, 0).UTC()
+		for _, value := range []any{test.seconds, test.text, want} {
+			got, err := ParseAppSecretTimestamp(value)
+			if err != nil {
+				t.Errorf("ParseAppSecretTimestamp(%T %v): %v", value, value, err)
+				continue
+			}
+			if !got.Equal(want) || got.Format(time.RFC3339) != test.text {
+				t.Errorf("ParseAppSecretTimestamp(%T %v) = %s, want %s", value, value, got.Format(time.RFC3339), test.text)
+			}
+		}
+	}
+}
+
 func TestDatabaseTimestampScanRejectsInvalidTypesAndValues(t *testing.T) {
 	for _, value := range []any{true, "not-a-time"} {
 		var got databaseTimestamp

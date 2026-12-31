@@ -28,10 +28,10 @@ the SQLite database with `VACUUM`, and then verifies its integrity. This
 normalizes timestamps and removes unused database pages. Two consecutive
 builds of the current tracked snapshot produced byte-identical databases. The
 command does not download or refresh upstream content. The active database
-contains 6,955 provenance- and license-verified rows: 1,495 from Linux
+contains 7,123 provenance- and license-verified rows: 1,495 from Linux
 man-pages 6.20, 108 from GNU coreutils 9.13, 73 from systemd 262.2, 3,138
-from FreeBSD 15.1, 661 from OpenBSD 8.0, 1,478 from NetBSD 11.1, and two from
-DragonFly BSD 6.4.2. It
+from FreeBSD 15.1, 661 from OpenBSD 8.0, 1,478 from NetBSD 11.1, two from
+DragonFly BSD 6.4.2, and 168 from pinned Apple OSS repositories for macOS. It
 is a partial catalog;
 some IDEA.md source families remain unlocked, unimported, or under license
 review. `scripts/loader --verify-only` checks SQLite integrity, every page's
@@ -48,11 +48,11 @@ FreeBSD 15.1, OpenBSD 8.0,
 NetBSD 11.1, GNU coreutils 9.13, util-linux 2.42.4, systemd 262.2, and
 DragonFly BSD 6.4.2, and identifies Apple OSS inputs by immutable commit. The
 project-source importer handles native roff manuals from Linux man-pages,
-FreeBSD, OpenBSD, NetBSD, GNU coreutils, util-linux, and DragonFly, and generates systemd's XML
-manuals through the pinned source's Meson `./man/man` target. Run it in a
-network-enabled Linux container
-with `curl`, `tar`, `jq`, `groff` or `mandoc`; systemd imports also require
-Meson and Ninja:
+FreeBSD, OpenBSD, NetBSD, Apple OSS, GNU coreutils, util-linux, and DragonFly,
+and generates systemd's XML manuals through the pinned source's Meson
+`./man/man` target. Run it in a network-enabled Linux container with `bash`,
+`ca-certificates`, core utilities, `curl`, `git`, `jq`, `gzip`, `bzip2`, `xz`,
+`tar`, and `groff` or `mandoc`; systemd imports also require Meson and Ninja:
 
 ```bash
 bash scripts/download_project_manpages.sh gnu_coreutils
@@ -62,16 +62,18 @@ bash scripts/download_project_manpages.sh dragonfly_bsd
 bash scripts/download_project_manpages.sh freebsd_src
 bash scripts/download_project_manpages.sh openbsd_man
 bash scripts/download_project_manpages.sh netbsd_man
+bash scripts/download_macos_manpages.sh
 ```
 
 The `linux_manpages`, `gnu_coreutils`, `util_linux`, `systemd`, `dragonfly_bsd`,
 `freebsd_src`, `openbsd_man`, and `netbsd_man` family names can be passed to
 `scripts/download_project_manpages.sh`. `scripts/download_all_manpages.sh`
 accepts an optional output directory and family name; the BSD family aliases
-are `freebsd`, `openbsd`, and `netbsd`. The platform-specific BSD downloaders
-are compatibility entry points to that license-aware importer; they do not
-scrape installed or binary package manuals. Debian, Ubuntu, Alpine, and Apple
-families fail closed until pinned, page-level licensing importers are complete.
+are `freebsd`, `openbsd`, and `netbsd`; `macos` imports the nine pinned Apple
+OSS repositories. The platform-specific BSD downloaders are compatibility
+entry points to that license-aware importer; they do not
+scrape installed or binary package manuals. Debian, Ubuntu, and Alpine families
+fail closed until pinned, page-level licensing importers are complete.
 Sources without a pinned, page-level licensing path are rejected with an
 actionable error instead of being imported without provenance. The importer
 writes native roff sources (and generated roff for systemd XML), per-page

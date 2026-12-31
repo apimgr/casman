@@ -34,6 +34,7 @@ func TestServerPageShellConformance(t *testing.T) {
 		{"security_report_status.html", SecurityReportStatusData{Title: "Report status", TrackingID: "tracking"}, ""},
 		{"error.html", ErrorData{Title: "Not found", Code: 404, Message: "Not found"}, ""},
 		{"server_page.html", ServerPageData{Title: "About", Heading: "About", Intro: "About this service", SEO: SEOData{DocsURL: "https://example.test/tree/main/docs"}, Sections: []ServerPageSection{{Heading: "Details", Body: "Information"}}}, ""},
+		{"server_page.html", ServerPageData{Title: "About", Heading: "About", Intro: "About this service", SEO: SEOData{ConsentBanner: true, ConsentMessage: "Consent", ConsentPolicyURL: "/server/privacy", ConsentPolicyText: "Privacy", ConsentDecline: "Decline", ConsentAccept: "Accept"}, Sections: []ServerPageSection{{Heading: "Details", Body: "Information"}}}, ""},
 		{"server_page.html", ServerPageData{Title: "About", Heading: "About", Intro: "About this service", Sections: []ServerPageSection{{Heading: "Reference", Body: "[Help for MCP](/server/help/mcp)\n\n| Name | Value |\n| --- | --- |\n| one | two |", BodyFormat: "markdown"}}}, ""},
 	}
 	for _, path := range []string{"about", "privacy", "help", "terms", "contact", "dpo", "help/mcp", "security", "security/policy"} {
@@ -557,6 +558,12 @@ func assertBodyShellOrder(t *testing.T, document *html.Node) {
 	findBody(document)
 	if body == nil {
 		t.Fatal("document has no body")
+	}
+	if !hasClass(attributeValue(body, "class"), "has-dock-reserve") {
+		t.Error("the server-rendered shell must reserve dock space before first paint")
+	}
+	if hasIDOnElement(document, "aside", "cookie-consent") && !hasClass(attributeValue(body, "class"), "has-consent-banner") {
+		t.Error("a server-rendered consent banner must carry its body state class")
 	}
 	for _, attribute := range body.Attr {
 		if attribute.Key != "class" {

@@ -68,10 +68,10 @@ func TestGeneratedSecretsWriteKeyOnlyAuditEvents(t *testing.T) {
 	wantKeys := map[string]bool{
 		"contact.admin.webhooks_generic_secret": false,
 		"security.encryption_key":               false,
-		"server.token":                                 false,
-		"metrics.prometheus.token": false,
-		"metrics.grafana.token": false,
-		"metrics.loki.token.pull": false,
+		"server.operator_token":                 false,
+		"metric.prometheus.token":               false,
+		"metric.grafana.token":                  false,
+		"metric.loki.status_token":              false,
 	}
 	for _, line := range lines {
 		var entry struct {

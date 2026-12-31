@@ -298,12 +298,12 @@ func PrepareStartupAuditLog(plan *StartupPlan, groupName, filename string) error
 	}
 	groupIDValue, err := lookupStartupGroupID(groupName)
 	if err != nil {
-		log.Printf("WARNING: unknown log.audit.group; audit log permissions remain private")
+		log.Printf("WARNING: unknown logging.audit_log.group; audit log permissions remain private")
 		return nil
 	}
 	groupID, err := strconv.Atoi(groupIDValue)
 	if err != nil || groupID < 0 {
-		log.Printf("WARNING: invalid log.audit.group; audit log permissions remain private")
+		log.Printf("WARNING: invalid logging.audit_log.group; audit log permissions remain private")
 		return nil
 	}
 	if err := os.Chown(plan.paths.LogDir, -1, groupID); err != nil {
