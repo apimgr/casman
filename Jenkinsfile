@@ -519,6 +519,7 @@ pipeline {
                         -w /app \
                         -e GOMODCACHE="/usr/local/share/go/pkg/mod" \
                         -e GOCACHE="/usr/local/share/go/cache" \
+                        -e PROJECT_TMP_DIR="${PROJECT_TMP_DIR}" \
                         -e TMPDIR="${RUN_DIR}" \
                         -e COVDIR="${COVDIR}" \
                         casjaysdev/go:latest \
