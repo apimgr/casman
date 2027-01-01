@@ -1,4 +1,4 @@
-# {PROJECT_NAME} GO API Specification - 0.0.202701010041
+# {PROJECT_NAME} GO API Specification - 0.0.202701010153
 
 **Name**: {project_name}
 
@@ -8955,7 +8955,7 @@ These values are constants in code, never settings. A key of this name in a conf
 
 | Variable | Field | Values |
 |----------|-------|--------|
-| `DB_TYPE` | `driver` | `sqlite` (`sqlite3`), `postgres` (`pgsql`, `postgresql`), `mysql` (`mariadb`), `mssql`, `libsql` (`turso`), case-insensitive. The spellings in parentheses are current spellings of the value, not legacy aliases |
+| `DB_TYPE` | `driver` | `sqlite` (`sqlite3`), `postgres` (`pgsql`, `postgresql`), `mysql` (`mariadb`), `mssql`, `libsql` (`turso`), case-insensitive. The spellings in parentheses are current spellings of the value, not legacy aliases: each is accepted as input, and the server stores and shows the name outside the parentheses |
 | `DB_HOST` | `host` | a host name or IP (`mydbserver`); a Unix socket as `unix:///run/postgresql` (PostgreSQL: the socket directory) or `unix:///run/mysqld/mysqld.sock` (MySQL/MariaDB: the socket file); a libSQL host (`your-db.turso.io`, used as `libsql://{host}`); or, for SQLite, the database file as `file:///{db_dir}/server.db` or an absolute path (`/{db_dir}/server.db`). A SQLite file is saved as the URL (`db.url`), not as `host` |
 | `DB_PORT` | `port` | The port; the driver's default when unset (PostgreSQL `5432`, MySQL/MariaDB `3306`, SQL Server `1433`) |
 | `DB_NAME` | `name` | The database name |
@@ -8982,7 +8982,7 @@ These values are constants in code, never settings. A key of this name in a conf
 |------|----------|
 | **Precedence** | First run, with no saved connection: the environment variable seeds the saved connection (a URL that carries a credential goes to `secrets.yml`, any other to `server.yml`); after that the variable is IGNORED, and one warning (variable name only) is logged when it differs from the saved value. Every later change comes from the CLI or the files. At any time a saved `url` wins over the separate fields (`db.host`, `db.port`, `db.name`, `db.user`, `db.password`, `db.tls.mode`, and the cache equivalents), which are then ignored; the database `token` always applies, because a libSQL URL never carries it ("libSQL token in a URL") |
 | **Driver** | The scheme (or a native connection string's own form) selects the driver ("Accepted forms"). When `DB_TYPE` disagrees with it, the connection string wins, with one warning |
-| **Native forms** | Besides URLs, each driver's OWN documented connection-string form is accepted and parsed into the same fields: SQL Server ADO.NET (`Server=myServerAddress;Database=myDataBase;User Id=myUsername;Password=myPassword;Encrypt=True;TrustServerCertificate=True`: `;`-separated `Key=Value` pairs, keys case-insensitive, `Server=host,port` for a port, a value holding `;` written in braces `{...}`; `Encrypt=True` turns TLS on, `TrustServerCertificate=True` leaves the certificate unverified ("require") and `False` verifies it ("verify-full")) and PostgreSQL libpq key-value (`host=mydbserver port=5432 dbname=mydb user=root password=secret sslmode=require`: space-separated, a value holding spaces in single quotes). A native string is stored as given and follows every rule of this table (a `Password`/`password` in it makes it a secret, and it is shown redacted) |
+| **Native forms** | Besides URLs, each driver's OWN documented connection-string form is accepted and parsed into the same fields: SQL Server ADO.NET (`Server=myServerAddress;Database=myDataBase;User Id=myUsername;Password=myPassword;Encrypt=True;TrustServerCertificate=True`: `;`-separated `Key=Value` pairs, keys case-insensitive, `Server=host,port` for a port, an optional `tcp:` prefix, `UID` and `PWD` as `User Id` and `Password`, `Data Source` as `Server`, `yes` and `no` as `True` and `False`, a value holding `;` written in braces `{...}`; `Encrypt=True` turns TLS on, `TrustServerCertificate=True` leaves the certificate unverified ("require") and `False` verifies it ("verify-full")) and PostgreSQL libpq key-value (`host=mydbserver port=5432 dbname=mydb user=root password=secret sslmode=require`: space-separated, a value holding spaces in single quotes). A native string is stored as given and follows every rule of this table (a `Password`/`password` in it makes it a secret, and it is shown redacted) |
 | **Not accepted** | `jdbc:` URLs and a key-value form of any other driver. The server reports one error that names the key and says "use the URL form or the driver's native form", never the value. The "Invalid â†’ default" rule does NOT apply to a connection URL: a rejected database URL is never replaced by another database (not even SQLite) and is reported exactly like an unreachable database: the process still starts, enters maintenance mode with the database-connection reason ("Maintenance Mode"), and serves the maintenance page and the health endpoint. Like every `db.*` setting, a corrected URL is restart-required ("Smart Config Reload"): it applies at the next start, which `--service restart` triggers; the running process never swaps its active database. Self-healing ("Maintenance Mode") only reconnects to the connection the process started with, during an outage or otherwise; no recovery path applies a changed URL to a running server, so the restart rule has no exception. It is the one configuration value with no default substitute, and it never stops startup |
 | **Encoding** | The user does NOT have to encode a password. The userinfo ends at the LAST `@` before the host (a host name cannot contain `@`), and the user name is split from the password at the FIRST `:`, so a password may hold `@`, `:`, `/`, `?`, `#`, `[`, `]` and spaces as typed. A valid `%XX` is read as already encoded and decoded; a `%` that is not followed by two hex digits is a literal. A password that literally contains something like `%41` is ambiguous: put it in the separate `password` field (raw value) or write the percent sign as `%25`. Query values are left as written. The server never rewrites a URL it was given, with the one libSQL exception of "Query options"; a URL it builds itself (for example from the setup wizard fields) is percent-encoded per RFC 3986. In a Docker Compose file a `$` in the value must be written `$$` (Compose's own rule) |
 | **Password only** | A cache URL may carry only a password: `valkey://:{password}@host:6379/0` (empty user name), or `valkey://{password}@host:6379/0` (no colon: the whole userinfo is the password) |
@@ -14470,7 +14470,7 @@ The resolved client IP feeds access logs, rate limiting, blocklists, and GeoIP â
 
 ### Client IP Normalization & IPv6
 
-**Every client IP is a full, normalized address. IPv4 and IPv6 are both first-class, and IPv6 is NEVER truncated to a prefix (no `/64` grouping) for rate limiting, bans, counters, logs or audit entries.**
+**Every client IP is a full, normalized address. IPv4 and IPv6 are both first-class, and IPv6 is NEVER truncated to a prefix (no `/64` grouping) for rate limiting, bans, counters or logs, or in an audit entry where one carries an address ("Client Addresses").**
 
 | Step | Rule |
 |------|------|
@@ -14491,7 +14491,7 @@ The resolved client IP feeds access logs, rate limiting, blocklists, and GeoIP â
 | Bans, blocks, abuse counters | The same normalized address. An IPv6 ban matches that one address |
 | Allow/deny lists, blocklists, `trusted_proxies` | A single address or a CIDR. A bare IPv6 is `/128` and a bare IPv4 is `/32`, matched against the normalized address. Prefix rules are an operator's explicit choice in the list, never an automatic grouping |
 | GeoIP / ASN lookup | The normalized address (an IPv4-mapped address is already unmapped) |
-| Access and audit logs | The canonical string, full address, never masked or truncated |
+| Access logs, and audit entries that carry an address ("Client Addresses") | The canonical string, full address, never masked or truncated |
 
 **Expiry rule:** every limiter uses one shared retention horizon equal to `max(48 hours, twice the longest configured rate-limit window)`. Since configured windows are capped at 24 hours, this horizon is at least 48 hours and covers the weighted current and previous windows. Rows of every endpoint class share that one horizon, so persisted rows are deleted only when `window_start + shared_retention_horizon <= now`; there is no class-specific expiry. A config reduction retains old rows until their original shared retention horizon expires.
 
@@ -17476,6 +17476,8 @@ metric:
 | **Forensics** | Post-incident analysis |
 
 ## Audit Log Events
+
+**`IP` and `user agent` in the Logged Data columns.** `IP` is the address the request came from: it stays in the access log, the security log and the session record and is never written to the audit entry, except where the address is what was acted on (it is the event's target) and while `pci_dss` is enabled ("Client Addresses" below). `user agent` is written only while `logging.audit_log.include_user_agent` is on.
 
 ### Configuration Events
 
