@@ -309,32 +309,19 @@ func WriteResetConnectionFiles(configDir string, serverValues, secretValues map[
 	return writeConfigAtomically(filepath.Join(configDir, "server.yml"), serverData, 0o600)
 }
 
-// RemoveRecordedSpecVersion removes the bootstrap record after a database
-// has recorded the current specification version.
-func RemoveRecordedSpecVersion(configDir string) error {
+// WriteRecordedSpecVersion atomically records the version used by the install.
+func WriteRecordedSpecVersion(configDir, version string) error {
 	path := filepath.Join(configDir, "server.yml")
-	info, err := os.Lstat(path)
-	if os.IsNotExist(err) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	if info.Mode()&os.ModeSymlink != 0 || !info.Mode().IsRegular() {
-		return nil
-	}
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return err
 	}
-	var document yaml.Node
-	if err := yaml.Unmarshal(data, &document); err != nil {
+	values, _, err := decodeConfigYAML(data)
+	if err != nil {
 		return err
 	}
-	if len(document.Content) == 0 || !removeSpecVersionNode(document.Content[0]) {
-		return nil
-	}
-	encoded, err := yaml.Marshal(&document)
+	setConfigPath(values, "server.spec_version", version)
+	encoded, err := yaml.Marshal(values)
 	if err != nil {
 		return err
 	}
@@ -363,24 +350,4 @@ func ReadRecordedSpecVersion(configDir string) (string, bool) {
 	}
 	version, ok := value.(string)
 	return strings.TrimSpace(version), ok
-}
-
-func removeSpecVersionNode(root *yaml.Node) bool {
-	if root == nil || root.Kind != yaml.MappingNode {
-		return false
-	}
-	for index := 0; index+1 < len(root.Content); index += 2 {
-		if root.Content[index].Value != "server" || root.Content[index+1].Kind != yaml.MappingNode {
-			continue
-		}
-		server := root.Content[index+1]
-		for child := 0; child+1 < len(server.Content); child += 2 {
-			if server.Content[child].Value != "spec_version" {
-				continue
-			}
-			server.Content = append(server.Content[:child], server.Content[child+2:]...)
-			return true
-		}
-	}
-	return false
 }

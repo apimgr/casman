@@ -440,22 +440,12 @@ func (h *Handlers) InitWithDatabase(database config.DatabaseConfig) error {
 			h.appLogger().Info("configured database catalog verification complete")
 		}
 		h.db.Store(openedDB)
-		if current := h.ConfigSnapshot(); current != nil {
-			if err := config.RemoveRecordedSpecVersion(current.Paths.ConfigDir); err != nil {
-				log.Printf("WARN: could not remove server.spec_version after database initialization: %v", err)
-			}
-		}
 		return nil
 	}
 	if databasePath != "" {
 		if err := h.initWithEmbedded(databasePath); err != nil {
 			h.databaseUnavailable.Store(true)
 			return err
-		}
-		if current := h.ConfigSnapshot(); current != nil {
-			if err := config.RemoveRecordedSpecVersion(current.Paths.ConfigDir); err != nil {
-				log.Printf("WARN: could not remove server.spec_version after database initialization: %v", err)
-			}
 		}
 		return nil
 	}
@@ -464,11 +454,6 @@ func (h *Handlers) InitWithDatabase(database config.DatabaseConfig) error {
 	err := h.initWithEmbedded("")
 	if err != nil {
 		return fmt.Errorf("failed to initialize database: %w", err)
-	}
-	if current := h.ConfigSnapshot(); current != nil {
-		if err := config.RemoveRecordedSpecVersion(current.Paths.ConfigDir); err != nil {
-			log.Printf("WARN: could not remove server.spec_version after database initialization: %v", err)
-		}
 	}
 	return nil
 }

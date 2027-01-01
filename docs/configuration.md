@@ -83,6 +83,13 @@ layouts, database schemas, and data formats are not migrated. The header on a
 new `server.yml` is documented in AI.md; edits to an existing file preserve
 its own header.
 
+The server holds a shared advisory lock at `{config_dir}/instance.lock` for
+its full process lifetime. A stale installation must acquire that lock
+exclusively before reset; if another server is running, startup stops with an
+already-running error. Reset keeps the lock file and writes the current
+`server.spec_version` after wiping the installation, so an interrupted wipe
+remains stale and can be retried safely.
+
 A secret operator-set in `server.yml` or a drop-in is moved to
 `secrets.yml` on startup under the credential hand-off rules. Other settings
 are never moved between files.

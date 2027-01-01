@@ -68,8 +68,11 @@ func TestResetInstallationDeletesLocalDatabaseAndUnrelatedData(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(serverConfigBytes), databasePath) || strings.Contains(string(serverConfigBytes), "spec_version") || strings.Contains(string(serverConfigBytes), "9999") {
-		t.Fatalf("reset server.yml did not retain only connection settings: %s", serverConfigBytes)
+	if !strings.Contains(string(serverConfigBytes), databasePath) || !strings.Contains(string(serverConfigBytes), `spec_version: "`+config.SpecVersion+`"`) || strings.Contains(string(serverConfigBytes), "9999") {
+		t.Fatalf("reset server.yml did not retain connection settings and final version: %s", serverConfigBytes)
+	}
+	if _, err := os.Stat(filepath.Join(paths.ConfigDir, "instance.lock")); err != nil {
+		t.Fatalf("reset removed the instance lock: %v", err)
 	}
 	secretBytes, err := os.ReadFile(filepath.Join(paths.ConfigDir, "secrets.yml"))
 	if err != nil || !strings.Contains(string(secretBytes), "keep-this-secret") {

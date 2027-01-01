@@ -191,6 +191,7 @@ func runStartup(binaryName string, cfg *CLIConfig, metadata BuildMetadata, servi
 			releasePIDFile        func()
 			appConfig             *config.Config
 			logManager            *serverlogging.Manager
+			instanceLock          *server.InstanceLock
 		)
 		fail := func(key string, values map[string]string) bool {
 			fmt.Fprintln(os.Stderr, startupText(startupLanguage, key, values))
@@ -211,7 +212,11 @@ func runStartup(binaryName string, cfg *CLIConfig, metadata BuildMetadata, servi
 				}
 				cfg.ResolvedPaths = resolvedPaths
 				cfg.PathsResolved = true
-				if err := server.ResetInstallation(cfg.ResolvedPaths); err != nil {
+				instanceLock, err = server.AcquireInstanceLock(cfg.ResolvedPaths.ConfigDir)
+				if err != nil {
+					return fail("paths_failed", map[string]string{"error": err.Error()})
+				}
+				if err := server.ResetInstallationWithLock(cfg.ResolvedPaths, instanceLock); err != nil {
 					return fail("paths_failed", map[string]string{"error": err.Error()})
 				}
 				startup = config.PeekStartupSettings(pathOverrides(cfg), startedElevated)
@@ -439,6 +444,12 @@ func runStartup(binaryName string, cfg *CLIConfig, metadata BuildMetadata, servi
 			}
 			if releasePIDFile != nil {
 				releasePIDFile()
+			}
+			if instanceLock != nil {
+				if err := instanceLock.Close(); err != nil {
+					fmt.Fprintln(os.Stderr, startupText(startupLanguage, "paths_failed", map[string]string{"error": err.Error()}))
+					exitCode = 1
+				}
 			}
 			if closeLog != nil {
 				closeLog()

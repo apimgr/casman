@@ -16,12 +16,6 @@
   rejection, fallback, encryption, and persistence regressions pass, but the
   full delivery matrix remains unverified.
 
-- [ ] Complete catalog source-family coverage from IDEA.md. Import only pages
-  with verified redistribution terms and complete per-page provenance; record
-  a clear exclusion reason for every unsupported or ineligible source family.
-  Rebuild the database and synchronize bundled notices, `LICENSE.md`, and
-  `/server/about` after the inventory is resolved.
-
 ## Medium (P2)
 
 - [ ] Complete PART 31 clean-VM overlay acceptance. On 2026-12-31,

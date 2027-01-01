@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"os"
@@ -17,6 +18,18 @@ import (
 // ResetInstallation checks template records before normal startup creates or
 // changes application state.
 func ResetInstallation(paths config.PathConfig) error {
+	instanceLock, err := AcquireInstanceLock(paths.ConfigDir)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = instanceLock.Close() }()
+	return ResetInstallationWithLock(paths, instanceLock)
+}
+
+func ResetInstallationWithLock(paths config.PathConfig, instanceLock *InstanceLock) error {
+	if instanceLock == nil {
+		return fmt.Errorf("instance lock is required before reset")
+	}
 	if err := config.EnforcePrivatePaths(paths); err != nil {
 		return fmt.Errorf("securing reset configuration paths: %w", err)
 	}
@@ -65,6 +78,14 @@ func ResetInstallation(paths config.PathConfig) error {
 	}
 	if !appStale && !nodeStale {
 		return nil
+	}
+	if config.AppReset || strings.TrimSpace(config.AppResetFloor) != "" {
+		if err := instanceLock.TryUpgrade(); err != nil {
+			if errors.Is(err, ErrInstanceAlreadyRunning) {
+				return err
+			}
+			return fmt.Errorf("securing stale installation reset: %w", err)
+		}
 	}
 	if !config.AppReset && strings.TrimSpace(config.AppResetFloor) == "" {
 		recordedVersion := databaseVersion
@@ -120,7 +141,7 @@ func ResetInstallation(paths config.PathConfig) error {
 			{paths.CacheDir, nil},
 			{paths.LogDir, []string{"audit.log", "audit.log.anchor", "audit"}},
 			{paths.BackupDir, nil},
-			{paths.ConfigDir, []string{"server.yml", "secrets.yml", "ssl", "tor", "i2p"}},
+			{paths.ConfigDir, []string{"server.yml", "secrets.yml", "instance.lock", "ssl", "tor", "i2p"}},
 		} {
 			if !ownedPath(item.path) {
 				continue
@@ -130,8 +151,8 @@ func ResetInstallation(paths config.PathConfig) error {
 			}
 		}
 		if configOwned {
-			if err := config.RemoveRecordedSpecVersion(paths.ConfigDir); err != nil {
-				return fmt.Errorf("removing temporary reset record: %w", err)
+			if err := config.WriteRecordedSpecVersion(paths.ConfigDir, config.SpecVersion); err != nil {
+				return fmt.Errorf("finalizing reset version record: %w", err)
 			}
 		}
 	}

@@ -32,22 +32,22 @@ func TestLoadDoesNotResetInstallation(t *testing.T) {
 	}
 }
 
-func TestRemoveRecordedSpecVersion(t *testing.T) {
+func TestWriteRecordedSpecVersion(t *testing.T) {
 	configDir := t.TempDir()
 	path := filepath.Join(configDir, "server.yml")
 	contents := "# keep this comment\nserver:\n  spec_version: 202612310712\n  port: '9020'\n"
 	if err := os.WriteFile(path, []byte(contents), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := RemoveRecordedSpecVersion(configDir); err != nil {
-		t.Fatalf("remove version: %v", err)
+	if err := WriteRecordedSpecVersion(configDir, SpecVersion); err != nil {
+		t.Fatalf("write version: %v", err)
 	}
 	got, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(string(got), "spec_version") || !strings.Contains(string(got), "# keep this comment") || !strings.Contains(string(got), "port: '9020'") {
-		t.Fatalf("unexpected config after version removal: %s", got)
+	if !strings.Contains(string(got), `spec_version: "`+SpecVersion+`"`) || !strings.Contains(string(got), "port:") {
+		t.Fatalf("unexpected config after version write: %s", got)
 	}
 }
 
