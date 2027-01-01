@@ -122,7 +122,7 @@ func (v *Vault) Load(provider string) (map[string]string, error) {
 	return out, nil
 }
 
-// ReencryptAll eagerly migrates stored DNS provider credentials and installs
+// ReencryptAll eagerly re-encrypts stored DNS provider credentials and installs
 // the new current/previous-key reader for subsequent loads.
 func (v *Vault) ReencryptAll(sealer *secret.Vault) error {
 	if v == nil || sealer == nil {

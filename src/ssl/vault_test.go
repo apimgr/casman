@@ -60,7 +60,7 @@ func TestVaultReencryptsAndFallbackLoadsUseCurrentKey(t *testing.T) {
 		t.Fatal(err)
 	}
 	if got, err := vault.Load("cloudflare"); err != nil || got["token"] != "provider-secret" {
-		t.Fatalf("migrated credentials = %#v, %v", got, err)
+		t.Fatalf("re-encrypted credentials = %#v, %v", got, err)
 	}
 	oldCipher, err := oldVault.Encrypt([]byte(`{"token":"stale-secret"}`))
 	if err != nil {

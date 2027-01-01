@@ -12,7 +12,7 @@ func TestLoadCLIUpdateDiscoverySettingsFromMaintenanceArea(t *testing.T) {
 	if err := os.Mkdir(areaDir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	content := []byte("server:\n  update:\n    cli_min_version: 2.4.0\ncli:\n  binary_download:\n    dir: '{data_dir}/published-cli'\n    require_auth: true\n")
+	content := []byte("update:\n  cli_min_version: 2.4.0\ncli:\n  binary_download:\n    dir: '{data_dir}/published-cli'\n    require_auth: true\n")
 	if err := os.WriteFile(filepath.Join(areaDir, "maintenance.yml"), content, 0o600); err != nil {
 		t.Fatal(err)
 	}

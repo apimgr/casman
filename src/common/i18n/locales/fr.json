@@ -1038,7 +1038,6 @@
       "message": "Une mise à jour du schéma de la base de données a échoué. Le serveur réessaiera automatiquement.",
       "database_connection": "La connexion à la base de données distante a échoué.",
       "database_write": "Une écriture critique dans la base de données a échoué.",
-      "database_schema_migration": "Une mise à jour du schéma de la base de données a échoué.",
       "database_url_unavailable": "L’URL de la base de données configurée est indisponible.",
       "retry_exhausted": "Les tentatives automatiques sont épuisées ; redémarrez le serveur après avoir résolu la cause.",
       "filesystem_read": "Un fichier requis par le serveur n’a pas pu être lu. Vérifiez les permissions et restaurez le fichier s’il manque.",
@@ -1095,8 +1094,9 @@
     "application_sections": "Sections de l’application"
   },
   "update": {
-    "ready": "Une nouvelle version est prête.",
-    "now": "Mettre à jour"
+    "available": "Une nouvelle version est disponible.",
+    "now": "Mettre à jour",
+    "later": "Plus tard"
   },
   "install": {
     "title": "Installer casman",
@@ -3922,6 +3922,7 @@
     "bookmarks_invalid": "Le fichier de favoris est invalide ou illisible.",
     "http_errors": {
       "method_not_allowed": "Méthode non autorisée",
+      "https_host_unavailable": "L’hôte HTTPS est indisponible",
       "invalid_ccpa_choice": "Choix CCPA invalide",
       "invalid_consent_choice": "Choix de consentement invalide",
       "configuration_unavailable": "Configuration indisponible",

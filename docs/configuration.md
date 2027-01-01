@@ -39,10 +39,9 @@ Trivy database layer is extracted into `{data_dir}/security/trivy/`. Its
 The first configuration load saves separate randomized schedules for
 `geoip_update`, `blocklist_update`, `cve_update`, and `update_check` in
 `server.yml`, between 03:00 and 05:59. GeoIP runs on Sunday; the other three
-run daily. Existing operator schedules are retained. The former built-in fixed
-times are replaced during one-time migration.
+run daily. Existing operator schedules are retained.
 
-### File ownership and migration
+### File ownership
 
 Any non-credential setting may be kept in `server.yml` or in a drop-in. Drop-ins
 are optional; choose descriptive names such as these when they help organize
@@ -57,8 +56,8 @@ operator-managed configuration:
 | `contact.yml` | `contact` |
 | `privacy.yml` | `privacy`, `compliance`, `tracking` |
 | `security.yml` | `security`, `limit`, `geoip`, `token`, and `data.*` |
-| `logs.yml` | `log` |
-| `metrics.yml` | `metrics` |
+| `logging.yml` | `logging` |
+| `metric.yml` | `metric` |
 | `notifications.yml` | `notify` |
 | `tor.yml` | `tor` |
 | `i2p.yml` | `i2p` |
@@ -66,17 +65,27 @@ operator-managed configuration:
 | `app.yml` | Other project-defined settings |
 | `secrets.yml` | Credentials only; managed by the server |
 
-An existing `server.yaml` is renamed to `server.yml` on startup. Older
-deployments used `yaml.d/`; when `server.d/` is absent, it is renamed once to
-`server.d/`. If both exist, `server.d/` wins and `yaml.d/` is ignored with one
-warning. When the config directory is read-only, the old directory remains in
-place and is read as `server.d/`, with one warning. Legacy setting names are
-renamed or removed in the same file where they are found after a byte-for-byte
-`.bak` backup; settings are never split or moved between `server.yml` and
-drop-ins. Credential settings found outside `secrets.yml` are the exception and
-are moved there. The server creates `server.yml` and `secrets.yml` on first run
-and never creates a drop-in. The header on a new `server.yml` is documented in
-AI.md; edits to an existing file preserve its own header.
+The server creates `server.yml` and `secrets.yml` on first run and never
+creates a drop-in. This project enables a destructive reset at startup for
+installations whose recorded specification version is older than the cutoff in
+`AI.md`. The reset drops application tables from remote and SQLite databases;
+remote databases and their non-application tables remain. SQLite files and
+journals inside app-owned directories are deleted with those directories, while
+an external configured database path is left untouched. It clears data, cache,
+log, backup, and configuration contents. It
+preserves database connection settings, `{config_dir}/ssl/`, the config and
+data `tor/` and `i2p/` directories, and the audit log files and directory. It
+makes no backup, asks for no confirmation, and cannot be undone. Operators
+must reconfigure all other settings after the reset. Configured config, data,
+cache, log, database, and backup paths outside the app-owned tree remain
+untouched and are named in one warning. Older configuration names, file
+layouts, database schemas, and data formats are not migrated. The header on a
+new `server.yml` is documented in AI.md; edits to an existing file preserve
+its own header.
+
+A secret operator-set in `server.yml` or a drop-in is moved to
+`secrets.yml` on startup under the credential hand-off rules. Other settings
+are never moved between files.
 
 The loader reads YAML files directly in `server.d/` and reads symlinked files
 through their links; `server.d/` may itself be a symlink. Hidden
@@ -88,12 +97,12 @@ are stored under `{data_dir}/assets/` and watched for changes.
 ### Audit log access
 
 System-mode deployments can grant one existing group read-only access to the
-compliance audit log through `server.d/logs.yml`:
+compliance audit log through `server.d/logging.yml`:
 
 ```yaml
-log:
-  audit:
-    filename: audit.log
+logging:
+  audit_log:
+    file: audit.log
     group: auditors
 ```
 
@@ -113,27 +122,28 @@ canonical record. Loki and syslog use independent bounded queues, retry
 transient failures, and redact configured credentials before forwarding.
 Queue overflow drops the newest event and increments a drop counter. Debug
 events are excluded unless the individual sink enables its switch:
-`logging.syslog.forward_debug` for syslog and `metric.loki.debug` for Loki. These
+`logging.syslog.debug` for syslog and `metric.loki.debug` for Loki. These
 switches are independent and default to `false`.
 
 ```yaml
-log:
+logging:
   syslog:
-    forward_debug: false
+    debug: false
 metric:
   loki:
     debug: false
 ```
 
 ```yaml
-log:
+logging:
   syslog:
     enabled: true
-    forward_debug: false
+    debug: false
     address: logs.example.com
     transport: tls
-    tls_verify_peer: true
-    tls_ca_file: collector-ca.pem
+    tls:
+      verify: true
+      ca: collector-ca.pem
 metric:
   loki:
     enabled: true
@@ -161,26 +171,9 @@ or encrypt the collector connection.
 The server generates `metric.loki.status_token` in `secrets.yml` for the
 read-only Loki delivery-status endpoint. It is separate from the push token.
 
-Audit logging is enabled by default. Its categories can be disabled
-independently; unspecified categories remain enabled. Token-use events are
-disabled by default because they can create a high-volume trail:
-
-```yaml
-log:
-  audit:
-    enabled: true
-    events:
-      configuration: true
-      security: true
-      backup: true
-      server: true
-    token_usage: false
-```
-
-These settings apply to both the authoritative JSONL file and the queryable
-SQLite audit mirror, and changes take effect on configuration reload. Setting
-`enabled: false` suppresses new events in both stores. Re-enabling audit
-logging creates the authoritative JSONL writer when it was not active.
+Audit logging is required and has no switch. Every event category is recorded;
+per-token usage events are disabled. The supported `logging.audit_log.*` file,
+format, rotation, retention, masking, and access settings are documented below.
 
 ## Compliance standards and audit retention
 
@@ -704,9 +697,9 @@ values redacted. Unsupported and invalid body formats are omitted. SQL logs
 never include bound parameter values and redact quoted literals. Cache keys are
 hashed before they reach the log.
 
-The server migrates a legacy `server.yaml` to `server.yml` and splits known
-area settings from a large `server.yml` on startup. It keeps a private
-`server.yml.bak`; settings already present in an area file take precedence.
+Existing installs below the reset cutoff are reset during server startup.
+Operators must reconfigure all settings other than the preserved database
+connection settings.
 
 `server.api_version` defaults to `v1`; set it to a positive version such as
 `v2` to move the canonical API routes, OpenAPI document, MCP endpoint, and
@@ -993,8 +986,9 @@ operator token is printed once to the first-start console output. Later starts
 show only its masked suffix. `GET /api/v1/server/auth/check` validates a
 presented Bearer token and reports its kind without returning the credential.
 
-The former `{config_dir}/security/master.key` file is migrated into
-`secrets.yml` on startup so existing encrypted data remains readable.
+An installation below the reset cutoff is reset during server startup. Its
+operator must configure a new encryption key and all other current settings;
+the reset does not preserve secrets other than database connection settings.
 
 ## Startup mode
 
@@ -1070,7 +1064,6 @@ setting in `server.d/i2p.yml` afterward.
 |----------|---------|
 | `DATABASE_URL` | Full database connection string; takes precedence over the separate database variables below |
 | `DB_TYPE` | First-run database driver: `sqlite` (`sqlite3`), `libsql` (`turso`), `postgres` (`pgsql`, `postgresql`), `mysql` (`mariadb`), or `mssql`; case-insensitive |
-| `DATABASE_DRIVER` | Deprecated alias for `DB_TYPE`; `DB_TYPE` wins when both differ |
 | `DB_HOST` | First-run host for a remote database, libSQL hostname, Unix socket, or an absolute path / `file:` URL for SQLite |
 | `DB_PORT`, `DB_NAME`, `DB_USER` | First-run database port, name, and username |
 | `DB_PASSWORD` | First-run database password; stored only in `secrets.yml` |
@@ -1089,9 +1082,11 @@ key. For a remote libSQL/Turso database, set `db.driver: libsql`, provide a
 `libsql://` or `https://` URL, and store its token as `db.token` in
 `secrets.yml`. A self-hosted
 `http://` URL is accepted only for loopback or private-network addresses.
-Legacy URL tokens (`authToken`, `auth_token`, or `jwt`) are moved to the
-separate token field during configuration loading; the saved URL no longer
-contains them. The driver rejects those token parameters and `tls` in its URL.
+URL tokens (`authToken`, `auth_token`, or `jwt`) move to `db.token` in
+`secrets.yml` when no token is already configured, and are removed from the
+saved URL. If an explicit secret token already exists, it wins and one warning
+names `db.token` without exposing either value. The driver also rejects `tls`
+in its URL.
 Private CA certificates for HTTPS libSQL endpoints must be in the operating system
 trust store; `tls_ca` does not configure the pure-Go libSQL driver. The
 `turso` driver name is an alias. Connection-pool settings apply to both drivers;
@@ -1170,8 +1165,8 @@ settings. GeoIP is always active and starts with country blocking disabled.
 Its ASN, country, and IPv4/IPv6 city databases are downloaded from ip-location-db
 into `{data_dir}/security/geoip` and refreshed by the weekly scheduler. Missing,
 stale, or invalid data degrades GeoIP only; it does not prevent startup or block
-requests. `geoip.unknown_behavior` and `geoip.tor_behavior` each
-default to `allow` and can be set to `deny`; these policies are independent of
+requests. `geoip.unknown` and `geoip.tor` each
+default to `allow` and can be set to `block`; these policies are independent of
 the known-country allow/deny lists. Empty `presets` and
 `content_restrictions` maps are operator-authored, with no bundled country
 lists. Content IDs use `manpage:` plus the unpadded base64url encoding of the
@@ -1187,7 +1182,8 @@ application container and disabled on the local platform or a VM; set `i2p.enabl
 There is no I2P command-line flag. When enabled, casman manages an
 available `i2pd` process or uses a reachable SAM bridge, and stores the
 destination key under `{data_dir}/i2p/site/`. Both overlay addresses remain
-private by default. Set `tor.expose: true` or `i2p.expose: true`
+private by default. Set `tor.publish_address: true` or
+`i2p.publish_address: true`
 to publish the corresponding address through discovery, health, and the Help
 page. See the comments and defaults in `src/config/config.go`. There is no
 admin web UI.
@@ -1196,18 +1192,18 @@ Tor address publication is opt-in:
 
 ```yaml
 tor:
-  expose: false
+  publish_address: false
 ```
 
 The I2P settings are under `i2p`. The built-in `enabled` default is
 computed from container detection; writing `enabled: false` explicitly turns
-the eepsite off even in an application container. `expose` defaults to false,
+the eepsite off even in an application container. `publish_address` defaults to false,
 so the address is not included in autodiscovery unless requested.
 
 ```yaml
 i2p:
   enabled: false
-  expose: false
+  publish_address: false
   binary: ""
   sam_address: ""
   virtual_port: 80
@@ -1233,15 +1229,14 @@ The root `/metrics` aliases are enabled by default and can be disabled with
 `metric.root_alias: false`. Prometheus, Grafana, and Loki each use a
 separate Bearer token, generated into `{config_dir}/secrets.yml` on startup.
 Keep those credentials private and restrict metrics paths to trusted monitoring
-clients at the firewall or reverse proxy. `auth.allow_unauthenticated` is only
+clients at the firewall or reverse proxy. `metric.allow_unauthenticated` is only
 for firewalled deployments.
 
 ```yaml
 metric:
   root_alias: true
   enabled: true
-  auth:
-    allow_unauthenticated: false
+  allow_unauthenticated: false
   include_system: true
   include_runtime: true
 ```

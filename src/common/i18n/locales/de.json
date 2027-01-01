@@ -1038,7 +1038,6 @@
       "message": "Eine Aktualisierung des Datenbankschemas ist fehlgeschlagen. Der Server versucht es automatisch erneut.",
       "database_connection": "Die Verbindung zur entfernten Datenbank ist fehlgeschlagen.",
       "database_write": "Ein kritischer Schreibvorgang in der Datenbank ist fehlgeschlagen.",
-      "database_schema_migration": "Eine Aktualisierung des Datenbankschemas ist fehlgeschlagen.",
       "database_url_unavailable": "Die konfigurierte Datenbank-URL ist nicht verfügbar.",
       "retry_exhausted": "Automatische Wiederholungen sind ausgeschöpft; starten Sie den Server nach Behebung der Ursache neu.",
       "filesystem_read": "Eine erforderliche Serverdatei konnte nicht gelesen werden. Prüfen Sie die Dateiberechtigungen und stellen Sie die Datei wieder her, falls sie fehlt.",
@@ -1095,8 +1094,9 @@
     "application_sections": "Anwendungsbereiche"
   },
   "update": {
-    "ready": "Eine neue Version ist verfügbar.",
-    "now": "Jetzt aktualisieren"
+    "available": "Eine neue Version ist verfügbar.",
+    "now": "Jetzt aktualisieren",
+    "later": "Später"
   },
   "install": {
     "title": "casman installieren",
@@ -3922,6 +3922,7 @@
     "bookmarks_invalid": "Die Lesezeichen-Datei ist ungültig oder konnte nicht gelesen werden.",
     "http_errors": {
       "method_not_allowed": "Methode nicht erlaubt",
+      "https_host_unavailable": "HTTPS-Host ist nicht verfügbar",
       "invalid_ccpa_choice": "Ungültige CCPA-Auswahl",
       "invalid_consent_choice": "Ungültige Einwilligungsauswahl",
       "configuration_unavailable": "Konfiguration nicht verfügbar",

@@ -116,6 +116,30 @@ func TestSQLiteSeedSelectQueryNamesAndQuotesColumns(t *testing.T) {
 	}
 }
 
+func TestSQLiteSeedAddsMySQLPrimaryTokenOwnerColumn(t *testing.T) {
+	statement := "CREATE TABLE api_tokens (id INTEGER PRIMARY KEY, owner_id TEXT NOT NULL, kind TEXT NOT NULL, revoked_at INTEGER)"
+	seedDDL, _, _ := sqliteSeedTableDDL("api_tokens", statement, dialectMySQL)
+	want := "primary_owner_id VARCHAR(191) GENERATED ALWAYS AS (CASE WHEN kind = 'primary' AND revoked_at IS NULL THEN owner_id ELSE NULL END) STORED"
+	if !strings.Contains(seedDDL, want) {
+		t.Fatalf("MySQL seed DDL = %q, want generated primary owner column", seedDDL)
+	}
+	if got := addMySQLPrimaryTokenOwnerColumn(seedDDL); got != seedDDL {
+		t.Fatalf("adding primary owner column twice changed DDL: %q", got)
+	}
+	unchanged, _, _ := sqliteSeedTableDDL("records", statement, dialectMySQL)
+	if strings.Contains(unchanged, "primary_owner_id") {
+		t.Fatalf("unrelated MySQL seed DDL = %q, unexpectedly has primary owner column", unchanged)
+	}
+}
+
+func TestMSSQLSeedMapsTimestampToDateTime2(t *testing.T) {
+	statement := "CREATE TABLE server_state (updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP)"
+	got := rewriteSQLDialectTypes(statement, dialectMSSQL)
+	if !strings.Contains(got, "updated_at DATETIME2 NOT NULL DEFAULT CURRENT_TIMESTAMP") {
+		t.Fatalf("MSSQL seed DDL = %q, want DATETIME2 timestamp column", got)
+	}
+}
+
 func TestSQLiteSeedMapsImplicitRowIDPrimaryKeysForRemoteDialects(t *testing.T) {
 	statement := "CREATE TABLE records (id INTEGER PRIMARY KEY, value TEXT NOT NULL)"
 	tests := []struct {
@@ -128,7 +152,7 @@ func TestSQLiteSeedMapsImplicitRowIDPrimaryKeysForRemoteDialects(t *testing.T) {
 	}
 	for _, test := range tests {
 		t.Run(string(test.dialect), func(t *testing.T) {
-			seedDDL, autoIncrement, column := sqliteSeedTableDDL(statement, test.dialect)
+			seedDDL, autoIncrement, column := sqliteSeedTableDDL("records", statement, test.dialect)
 			if !autoIncrement {
 				t.Fatal("implicit SQLite rowid primary key was not marked for auto increment")
 			}
@@ -147,7 +171,7 @@ func TestSQLiteSeedMapsImplicitRowIDPrimaryKeysForRemoteDialects(t *testing.T) {
 	explicitStatement := "CREATE TABLE records (id INTEGER PRIMARY KEY AUTOINCREMENT, value TEXT NOT NULL)"
 	for _, test := range tests {
 		t.Run(string(test.dialect)+"_preserves_explicit_autoincrement", func(t *testing.T) {
-			seedDDL, autoIncrement, column := sqliteSeedTableDDL(explicitStatement, test.dialect)
+			seedDDL, autoIncrement, column := sqliteSeedTableDDL("records", explicitStatement, test.dialect)
 			if !autoIncrement || column != "id" || seedDDL != explicitStatement {
 				t.Fatalf("explicit auto-increment seed = (%q, %t, %q), want unchanged DDL and id", seedDDL, autoIncrement, column)
 			}
@@ -157,7 +181,7 @@ func TestSQLiteSeedMapsImplicitRowIDPrimaryKeysForRemoteDialects(t *testing.T) {
 		})
 	}
 
-	localDDL, autoIncrement, column := sqliteSeedTableDDL(statement, dialectSQLite)
+	localDDL, autoIncrement, column := sqliteSeedTableDDL("records", statement, dialectSQLite)
 	if !autoIncrement || localDDL != statement {
 		t.Fatalf("SQLite seed DDL = (%q, %t), want unchanged DDL with rowid semantics", localDDL, autoIncrement)
 	}
@@ -187,7 +211,7 @@ func TestSQLiteSeedMapsTableLevelRowIDPrimaryKeysForRemoteDialects(t *testing.T)
 		for _, test := range tests {
 			t.Run(statement.name+"/"+string(test.dialect), func(t *testing.T) {
 				ddl := "CREATE TABLE records (record_key INTEGER, value TEXT NOT NULL, " + statement.constraint + ")"
-				seedDDL, autoIncrement, column := sqliteSeedTableDDL(ddl, test.dialect)
+				seedDDL, autoIncrement, column := sqliteSeedTableDDL("records", ddl, test.dialect)
 				if !autoIncrement || column != "record_key" {
 					t.Fatalf("table-level rowid metadata = (%t, %q), want (true, record_key)", autoIncrement, column)
 				}
@@ -204,7 +228,7 @@ func TestSQLiteSeedMapsTableLevelRowIDPrimaryKeysForRemoteDialects(t *testing.T)
 
 func TestSQLiteSeedRetainsQuotedTableLevelPrimaryKeyColumnSpelling(t *testing.T) {
 	statement := `CREATE TABLE records ("Record_Key" INTEGER, value TEXT NOT NULL, PRIMARY KEY(record_key DESC))`
-	seedDDL, autoIncrement, column := sqliteSeedTableDDL(statement, dialectPostgres)
+	seedDDL, autoIncrement, column := sqliteSeedTableDDL("records", statement, dialectPostgres)
 	if !autoIncrement || column != "Record_Key" {
 		t.Fatalf("quoted table-level rowid metadata = (%t, %q), want (true, Record_Key)", autoIncrement, column)
 	}
@@ -222,7 +246,7 @@ func TestSQLiteSeedPreservesFixedMaintenanceProbePrimaryKey(t *testing.T) {
 	dialects := []sqlDialect{dialectPostgres, dialectMySQL, dialectMSSQL}
 	for _, dialect := range dialects {
 		t.Run(string(dialect), func(t *testing.T) {
-			seedDDL, autoIncrement, column := sqliteSeedTableDDL(statement, dialect)
+			seedDDL, autoIncrement, column := sqliteSeedTableDDL("maintenance_probe", statement, dialect)
 			if autoIncrement || column != "" || seedDDL != statement {
 				t.Fatalf("fixed singleton seed = (%q, %t, %q), want unchanged non-generated primary key", seedDDL, autoIncrement, column)
 			}
@@ -248,7 +272,7 @@ func TestSQLiteSeedDoesNotMapNonRowIDPrimaryKeys(t *testing.T) {
 		"CREATE TABLE records (id INTEGER PRIMARY KEY, value TEXT) WITHOUT ROWID",
 	}
 	for _, statement := range statements {
-		if got, autoIncrement, _ := sqliteSeedTableDDL(statement, dialectPostgres); autoIncrement || got != statement {
+		if got, autoIncrement, _ := sqliteSeedTableDDL("records", statement, dialectPostgres); autoIncrement || got != statement {
 			t.Errorf("sqliteSeedTableDDL(%q) = (%q, %t), want unchanged without auto increment", statement, got, autoIncrement)
 		}
 	}

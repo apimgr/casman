@@ -334,7 +334,7 @@ func configWithoutDeferredChanges(previous, next *Config, deferred []string) (*C
 	effective.Paths = next.Paths
 	effective.Build = next.Build
 	effective.Sources = next.Sources
-	effective.LegacyAppSecrets = next.LegacyAppSecrets
+	effective.ConfigurationDegraded = next.ConfigurationDegraded
 	effective.RuntimeOverrides = next.RuntimeOverrides
 	return effective, nil
 }
@@ -384,7 +384,7 @@ func applyConfigOverrides(cfg *Config, overrides map[string]interface{}) (*Confi
 	for key, value := range cfg.Sources {
 		result.Sources[key] = value
 	}
-	result.LegacyAppSecrets = cfg.LegacyAppSecrets
+	result.ConfigurationDegraded = cfg.ConfigurationDegraded
 	result.RuntimeOverrides = make(map[string]interface{}, len(cfg.RuntimeOverrides))
 	for key, value := range cfg.RuntimeOverrides {
 		result.RuntimeOverrides[key] = value

@@ -2,7 +2,6 @@ package config
 
 import (
 	"fmt"
-	"log"
 	"os"
 	"path/filepath"
 	"sort"
@@ -22,7 +21,7 @@ type StartupSettings struct {
 }
 
 // PeekStartupSettings reads only server.yml and ordered server.d drop-ins. It
-// may rename the legacy yaml.d directory before reading and never reads secrets.yml.
+// never reads secrets.yml.
 func PeekStartupSettings(overrides PathConfig, systemMode ...bool) StartupSettings {
 	settings := StartupSettings{UpdateBranch: "stable"}
 	isSystemMode := isPrivilegedContext()
@@ -30,11 +29,7 @@ func PeekStartupSettings(overrides PathConfig, systemMode ...bool) StartupSettin
 		isSystemMode = systemMode[0]
 	}
 	paths := resolvePaths(overrides)
-	areaDir, err := prepareConfigAreaDir(paths.ConfigDir)
-	if err != nil {
-		log.Printf("WARNING: could not prepare config drop-in directory: %v", err)
-		areaDir = ConfigAreaDir(paths.ConfigDir)
-	}
+	areaDir := ConfigAreaDir(paths.ConfigDir)
 	defaults := defaultConfig(paths)
 	defaultMap, err := configMap(defaults)
 	if err != nil {
@@ -54,7 +49,7 @@ func PeekStartupSettings(overrides PathConfig, systemMode ...bool) StartupSettin
 		}
 		keys := []string{
 			"server.port", "server.address", "server.daemonize", "server.pid_file",
-			"update.branch", "server.update.branch",
+			"update.branch",
 		}
 		if isSystemMode {
 			keys = append(keys, "logging.audit_log.group", "logging.audit_log.file")
@@ -65,7 +60,7 @@ func PeekStartupSettings(overrides PathConfig, systemMode ...bool) StartupSettin
 				continue
 			}
 			fallback, _ := getConfigPath(defaultMap, key)
-			if key == "server.update.branch" || key == "update.branch" {
+			if key == "update.branch" {
 				if text, ok := value.(string); ok {
 					setConfigPath(merged, "update.branch", text)
 				}
@@ -84,7 +79,7 @@ func PeekStartupSettings(overrides PathConfig, systemMode ...bool) StartupSettin
 		for _, item := range invalid {
 			switch item.key {
 			case "server.port", "server.address", "server.daemonize", "server.pid_file",
-				"server.update.branch", "update.branch":
+				"update.branch":
 				resetConfigPath(merged, defaultMap, item.key)
 			case "logging.audit_log.group", "logging.audit_log.file":
 				if isSystemMode {
@@ -108,9 +103,6 @@ func PeekStartupSettings(overrides PathConfig, systemMode ...bool) StartupSettin
 	settings.Daemonize, _ = daemonize.(bool)
 	settings.PIDFile, _ = pidfile.(bool)
 	branch, ok := getConfigPath(merged, "update.branch")
-	if !ok {
-		branch, ok = getConfigPath(merged, "server.update.branch")
-	}
 	if ok {
 		if value, isString := branch.(string); isString {
 			if normalized, valid := normalizeUpdateBranch(value); valid {

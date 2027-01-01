@@ -154,15 +154,28 @@ directory.
 Server environment-variable names, first-run behavior, and precedence are
 documented in the [configuration guide](docs/configuration.md#environment-variables).
 
+**Existing installations below the reset cutoff in AI.md are destructively
+reset at server startup.** A remote database keeps its database and
+non-application tables; the reset drops the application's tables. A local
+SQLite database gets the same application-table reset. SQLite files and
+journals inside app-owned directories are then deleted with those directories;
+an external configured database path is left untouched. The reset clears
+configuration, data, cache, logs, and backups. It preserves database connection settings,
+`{config_dir}/ssl/`, the config and data `tor/` and `i2p/` directories, and the
+audit log. There is no backup or confirmation, and the reset cannot be undone.
+Configured config, data, cache, log, database, and backup paths outside the
+app-owned tree remain untouched and are named in one warning. Operators must
+reconfigure all other settings and credentials.
+
 ```yaml
 server:
   port: "64580"
   fqdn: casman.example.com
-  ssl:
+ssl:
+  enabled: false
+  letsencrypt:
     enabled: false
-    letsencrypt:
-      enabled: false
-      email: admin@example.com
+    email: admin@example.com
 db:
   driver: sqlite
   url: "{data_dir}/db/server.db"

@@ -167,7 +167,7 @@ func TestSchedulerEnabledUpdatePreservesOtherMaintenanceConfig(t *testing.T) {
 		t.Fatal(err)
 	}
 	path := filepath.Join(areaDir, "maintenance.yml")
-	input := []byte("server:\n  scheduler:\n    timezone: UTC\n    tasks:\n      backup_hourly:\n        enabled: false\n        schedule: '@hourly'\n")
+	input := []byte("scheduler:\n  timezone: UTC\n  backup_hourly:\n    enabled: false\n    schedule: '@hourly'\n")
 	if err := os.WriteFile(path, input, 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -186,10 +186,8 @@ func TestSchedulerEnabledUpdatePreservesOtherMaintenanceConfig(t *testing.T) {
 	if err := yaml.Unmarshal(data, &root); err != nil {
 		t.Fatalf("decode maintenance config: %v", err)
 	}
-	server := root["server"].(map[string]any)
-	scheduler := server["scheduler"].(map[string]any)
-	tasks := scheduler["tasks"].(map[string]any)
-	task := tasks["backup_hourly"].(map[string]any)
+	scheduler := root["scheduler"].(map[string]any)
+	task := scheduler["backup_hourly"].(map[string]any)
 	if task["enabled"] != true || task["schedule"] != "@hourly" || scheduler["timezone"] != "UTC" {
 		t.Fatalf("maintenance config changed unexpectedly: %#v", root)
 	}
@@ -228,7 +226,7 @@ func TestSchedulerTaskDisableCommandWritesAuditEvent(t *testing.T) {
 		t.Fatal(err)
 	}
 	configPath := filepath.Join(maintenanceDir, "maintenance.yml")
-	if err := os.WriteFile(configPath, []byte("server:\n  scheduler:\n    tasks:\n      backup_hourly:\n        enabled: true\n        schedule: '@hourly'\n"), 0o600); err != nil {
+	if err := os.WriteFile(configPath, []byte("scheduler:\n  backup_hourly:\n    enabled: true\n    schedule: '@hourly'\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	appConfig := &config.Config{Paths: config.PathConfig{ConfigDir: configDir, LogDir: logDir}}

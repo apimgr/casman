@@ -2,7 +2,6 @@ package secret
 
 import (
 	"bytes"
-	"encoding/hex"
 	"os"
 	"path/filepath"
 	"strings"
@@ -284,41 +283,6 @@ func TestLoadOrCreateMetricsTokensGeneratesAndReusesIndependentValues(t *testing
 		if second[service] != token {
 			t.Errorf("%s token changed between loads", service)
 		}
-	}
-}
-
-func TestLoadOrCreateMigratesLegacyMasterKey(t *testing.T) {
-	dir := t.TempDir()
-	legacyPath := filepath.Join(dir, "security", legacyKeyName)
-	if err := os.MkdirAll(filepath.Dir(legacyPath), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	legacyKey := bytes.Repeat([]byte{0x42}, keyLen)
-	if err := os.WriteFile(legacyPath, legacyKey, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	oldVault, err := newVault(legacyKey)
-	if err != nil {
-		t.Fatal(err)
-	}
-	sealed, err := oldVault.Encrypt([]byte("preserve encrypted data"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	vault, err := LoadOrCreate(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	plain, err := vault.Decrypt(sealed)
-	if err != nil || string(plain) != "preserve encrypted data" {
-		t.Fatalf("legacy ciphertext migration = %q, %v", plain, err)
-	}
-	if _, err := os.Stat(legacyPath); !os.IsNotExist(err) {
-		t.Error("legacy master key remains after migration")
-	}
-	contents, err := os.ReadFile(filepath.Join(dir, secretsFileName))
-	if err != nil || !strings.Contains(string(contents), hex.EncodeToString(legacyKey)) {
-		t.Fatal("secrets.yml does not preserve the migrated encryption key")
 	}
 }
 

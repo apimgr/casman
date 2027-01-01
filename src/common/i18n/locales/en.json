@@ -1035,10 +1035,9 @@
       "since": "Since",
       "recovery": "Recovery",
       "next_attempt": "Next attempt",
-      "message": "A database schema update failed. The server is retrying automatically.",
+      "message": "A database operation failed. The server is retrying automatically.",
       "database_connection": "The remote database connection failed.",
       "database_write": "A critical database write failed.",
-      "database_schema_migration": "A database schema update failed.",
       "database_url_unavailable": "The configured database URL is unavailable.",
       "retry_exhausted": "Automatic retries are exhausted; restart the server after resolving the cause.",
       "filesystem_read": "A required server file could not be read. Check file permissions and restore the file if it is missing.",
@@ -1095,8 +1094,9 @@
     "application_sections": "Application sections"
   },
   "update": {
-    "ready": "A new version is ready.",
-    "now": "Update now"
+    "available": "A new version is available.",
+    "now": "Update now",
+    "later": "Later"
   },
   "install": {
     "title": "Install casman",
@@ -3897,6 +3897,7 @@
     "bookmarks_invalid": "The bookmark file is invalid or could not be read.",
     "http_errors": {
       "method_not_allowed": "Method not allowed",
+      "https_host_unavailable": "HTTPS host is unavailable",
       "invalid_ccpa_choice": "Invalid CCPA choice",
       "invalid_consent_choice": "Invalid consent choice",
       "configuration_unavailable": "Configuration unavailable",

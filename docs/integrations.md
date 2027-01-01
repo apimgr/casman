@@ -77,7 +77,7 @@ reachable SAM bridge. The destination key persists under `{data_dir}/i2p/site/`.
 The I2P backend port is allocated only after an `i2pd` or SAM provider is
 available, so a missing provider creates no tunnel configuration or listener.
 The `.b32.i2p` address is shown in health and help when the service is running;
-autodiscovery advertises it only when `i2p.expose` is enabled. I2P
+autodiscovery advertises it only when `i2p.publish_address` is enabled. I2P
 addresses do not use HTTPS or HSTS. GeoIP is always active and downloads the
 ASN, country, and IPv4/IPv6 city databases from ip-location-db.
 Missing or stale data degrades GeoIP lookups without blocking normal requests.

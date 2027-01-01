@@ -19,7 +19,6 @@ import (
 
 const (
 	secretsFileName = "secrets.yml"
-	legacyKeyName   = "master.key"
 	keyLen          = 32
 	base62Alphabet  = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
 )
@@ -76,21 +75,13 @@ func LoadOrCreateWithOperator(configDir string) (*Vault, string, []string, error
 	var generated []string
 	keyHex, _ := securityValues["encryption_key"].(string)
 	key, decodeErr := hex.DecodeString(keyHex)
-	legacyPath := filepath.Join(configDir, "security", legacyKeyName)
 	if keyHex == "" {
-		if legacy, err := os.ReadFile(legacyPath); err == nil {
-			key = legacy
-			keyHex = hex.EncodeToString(key)
-		} else if !errors.Is(err, os.ErrNotExist) {
-			return nil, "", nil, fmt.Errorf("reading legacy encryption key: %w", err)
-		} else {
-			key = make([]byte, keyLen)
-			if _, err := rand.Read(key); err != nil {
-				return nil, "", nil, fmt.Errorf("generating encryption key: %w", err)
-			}
-			keyHex = hex.EncodeToString(key)
-			generated = append(generated, "security.encryption_key")
+		key = make([]byte, keyLen)
+		if _, err := rand.Read(key); err != nil {
+			return nil, "", nil, fmt.Errorf("generating encryption key: %w", err)
 		}
+		keyHex = hex.EncodeToString(key)
+		generated = append(generated, "security.encryption_key")
 		securityValues["encryption_key"] = keyHex
 		securityValues["encryption_key_version"] = 1
 		changed = true
@@ -98,8 +89,7 @@ func LoadOrCreateWithOperator(configDir string) (*Vault, string, []string, error
 		return nil, "", nil, errors.New("secrets file encryption key is invalid")
 	}
 	if version, ok := securityValues["encryption_key_version"]; !ok {
-		securityValues["encryption_key_version"] = 1
-		changed = true
+		return nil, "", nil, errors.New("secrets file encryption key version is missing")
 	} else if version != 1 && version != 1.0 {
 		return nil, "", nil, errors.New("secrets file encryption key version is unsupported")
 	}
@@ -128,13 +118,6 @@ func LoadOrCreateWithOperator(configDir string) (*Vault, string, []string, error
 		if err := writeSecrets(secretsPath, secrets); err != nil {
 			return nil, "", nil, err
 		}
-	}
-	if _, err := os.Stat(legacyPath); err == nil {
-		if err := os.Remove(legacyPath); err != nil {
-			return nil, "", nil, fmt.Errorf("removing migrated legacy key: %w", err)
-		}
-	} else if !errors.Is(err, os.ErrNotExist) {
-		return nil, "", nil, fmt.Errorf("checking legacy encryption key: %w", err)
 	}
 	vault, err := newVault(key)
 	if err != nil {

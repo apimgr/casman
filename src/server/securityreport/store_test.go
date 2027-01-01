@@ -26,7 +26,7 @@ func TestDecryptFailureAuditUsesAllowedAutonomousMetadata(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = db.Close() }()
-	reports, _, err := OpenOnDatabase(db, nil)
+	reports, _, err := OpenOnDatabase(db)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -54,7 +54,7 @@ func TestOpenOnDatabaseSharesApplicationStore(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	reports, _, err := OpenOnDatabase(db, nil)
+	reports, _, err := OpenOnDatabase(db)
 	if err != nil {
 		_ = db.Close()
 		t.Fatal(err)
@@ -178,220 +178,13 @@ func TestPGPMetadataAdoptsExistingPublicKey(t *testing.T) {
 	}
 }
 
-func TestPGPKeyMetadataMigratesLegacyAppSecrets(t *testing.T) {
-	db, err := appstore.New(filepath.Join(t.TempDir(), "server.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = db.Close() }()
-	createdAt := time.Date(2025, 3, 4, 5, 6, 7, 0, time.UTC)
-	expiresAt := createdAt.AddDate(2, 0, 0)
-	rotatedAt := createdAt.AddDate(0, 6, 0)
-	if err := db.Write(context.Background(), func(tx *sql.Tx) error {
-		if _, err := tx.Exec(`CREATE TABLE app_secrets(name TEXT PRIMARY KEY,value TEXT NOT NULL,updated_at TEXT NOT NULL)`); err != nil {
-			return err
-		}
-		for name, value := range map[string]string{
-			"pgp_fingerprint":          "LEGACY-FINGERPRINT",
-			"pgp_created_at":           createdAt.Format(time.RFC3339),
-			"pgp_expires_at":           expiresAt.Format(time.RFC3339),
-			"pgp_last_rotated_at":      rotatedAt.Format(time.RFC3339),
-			"pgp_keyservers_published": `[{"host":"keys.example.test","published_at":"2025-03-04T05:07:07Z"}]`,
-			"pgp_revoked":              "true",
-		} {
-			if _, err := tx.Exec(`INSERT INTO app_secrets(name,value,updated_at) VALUES(?,?,?)`, name, value, createdAt.Format(time.RFC3339)); err != nil {
-				return err
-			}
-		}
-		return nil
-	}); err != nil {
-		t.Fatal(err)
-	}
-	reports, _, err := OpenOnDatabase(db, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = reports.Close() }()
-	metadata, err := reports.GetPGPKeyMetadata()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if metadata == nil || metadata.Fingerprint != "LEGACY-FINGERPRINT" || !metadata.CreatedAt.Equal(createdAt) || metadata.ExpiresAt == nil || !metadata.ExpiresAt.Equal(expiresAt) || metadata.LastRotatedAt == nil || !metadata.LastRotatedAt.Equal(rotatedAt) || !metadata.Revoked || len(metadata.KeyserversPublished) != 1 || metadata.KeyserversPublished[0].Host != "keys.example.test" {
-		t.Fatalf("migrated PGP key metadata = %#v", metadata)
-	}
-	var legacyCount int
-	if err := db.QueryRow(`SELECT COUNT(*) FROM app_secrets WHERE name LIKE 'pgp_%'`).Scan(&legacyCount); err != nil || legacyCount != 0 {
-		t.Fatalf("legacy PGP app_secrets count = %d, %v; want 0", legacyCount, err)
-	}
-}
-
-func TestMSSQLCreditNameMigrationPreservesRowsNullabilityAndDefault(t *testing.T) {
-	rawURL := os.Getenv("CASMAN_TEST_MSSQL_SECURITY_REPORT_URL")
-	if rawURL == "" {
-		t.Skip("CASMAN_TEST_MSSQL_SECURITY_REPORT_URL is not configured")
-	}
-	db, err := appstore.NewWithDatabaseConfig(appstore.DatabaseConfig{
-		Driver: "mssql",
-		URL:    rawURL,
-		Cache: appstore.DatabaseCacheConfig{
-			Path:         filepath.Join(t.TempDir(), "cache.db"),
-			SyncInterval: "1h",
-			MaxAge:       "1h",
-		},
-	}, nil)
-	if err != nil {
-		t.Fatalf("open SQL Server store: %v", err)
-	}
-	defer func() { _ = db.Close() }()
-	reports, _, err := OpenOnDatabase(db, nil)
-	if err != nil {
-		t.Fatalf("initialize SQL Server security reports: %v", err)
-	}
-	defer func() { _ = reports.Close() }()
-	const (
-		defaultConstraint = "DF_srv_security_reports_credit_name_migration"
-		nullID            = "sec_0011223344556677"
-		valueID           = "sec_8899aabbccddeeff"
-		defaultID         = "sec_0123456789abcdef"
-	)
-	cleanup := `
-		IF OBJECT_ID(N'dbo.` + defaultConstraint + `', N'D') IS NOT NULL
-			ALTER TABLE dbo.srv_security_reports DROP CONSTRAINT ` + defaultConstraint + `;
-		DELETE FROM dbo.srv_security_reports WHERE tracking_id IN (N'` + nullID + `',N'` + valueID + `',N'` + defaultID + `');
-		ALTER TABLE dbo.srv_security_reports ALTER COLUMN credit_name NVARCHAR(200) NULL;`
-	if err := db.Write(context.Background(), func(tx *sql.Tx) error {
-		_, err := tx.Exec(cleanup)
-		return err
-	}); err != nil {
-		t.Fatalf("prepare SQL Server credit_name migration fixture: %v", err)
-	}
-	defer func() {
-		if err := db.Write(context.Background(), func(tx *sql.Tx) error {
-			_, err := tx.Exec(cleanup)
-			return err
-		}); err != nil {
-			t.Errorf("clean SQL Server credit_name migration fixture: %v", err)
-		}
-	}()
-	insert := `INSERT INTO security_reports
-		(tracking_id,id_window,severity,component,body_enc,body_alg,credit_pref,credit_name,token_hash)
-		VALUES(?,1,'high','migration test',0x,'aes-256-gcm','name',?,'migration-test-token')`
-	if err := db.Write(context.Background(), func(tx *sql.Tx) error {
-		if _, err := tx.Exec(`ALTER TABLE security_reports ALTER COLUMN credit_name VARCHAR(100) NULL`); err != nil {
-			return err
-		}
-		if _, err := tx.Exec(`ALTER TABLE dbo.srv_security_reports ADD CONSTRAINT ` + defaultConstraint + ` DEFAULT ('') FOR credit_name`); err != nil {
-			return err
-		}
-		for _, row := range []struct {
-			id    string
-			value any
-		}{{nullID, nil}, {valueID, "Ada Lovelace"}} {
-			if _, err := tx.Exec(insert, row.id, row.value); err != nil {
-				return err
-			}
-		}
-		_, err := tx.Exec(`INSERT INTO security_reports
-			(tracking_id,id_window,severity,component,body_enc,body_alg,credit_pref,token_hash)
-			VALUES(?,1,'high','migration test',0x,'aes-256-gcm','name','migration-test-token')`, defaultID)
-		return err
-	}); err != nil {
-		t.Fatalf("create SQL Server legacy credit_name fixture: %v", err)
-	}
-	var originalConstraint, originalDefault string
-	err = db.Read(context.Background(), func(ctx context.Context, connection *sql.DB) error {
-		return connection.QueryRowContext(ctx, `SELECT constraint_meta.name, constraint_meta.definition
-			FROM sys.default_constraints AS constraint_meta
-			JOIN sys.columns AS column_meta ON column_meta.object_id=constraint_meta.parent_object_id AND column_meta.column_id=constraint_meta.parent_column_id
-			WHERE constraint_meta.parent_object_id=OBJECT_ID(N'dbo.srv_security_reports') AND column_meta.name=N'credit_name'`).
-			Scan(&originalConstraint, &originalDefault)
-	})
-	if err != nil {
-		t.Fatalf("inspect original SQL Server credit_name default: %v", err)
-	}
-	if err := migrateSecurityReportCreditName(db); err != nil {
-		t.Fatalf("migrate SQL Server credit_name: %v", err)
-	}
-	var dataType, nullable string
-	var length sql.NullInt64
-	var defaultValue sql.NullString
-	err = db.Read(context.Background(), func(ctx context.Context, connection *sql.DB) error {
-		return connection.QueryRowContext(ctx, `SELECT data_type, character_maximum_length, is_nullable, column_default
-			FROM information_schema.columns WHERE table_schema=N'dbo' AND table_name=N'srv_security_reports' AND column_name=N'credit_name'`).
-			Scan(&dataType, &length, &nullable, &defaultValue)
-	})
-	if err != nil {
-		t.Fatalf("inspect migrated SQL Server credit_name: %v", err)
-	}
-	if !strings.EqualFold(dataType, "nvarchar") || !length.Valid || length.Int64 != 200 || !strings.EqualFold(nullable, "YES") || !defaultValue.Valid {
-		t.Fatalf("migrated SQL Server credit_name = type %q length %v nullable %q default %v; want NVARCHAR(200) NULL with its default", dataType, length, nullable, defaultValue)
-	}
-	if defaultValue.String != originalDefault {
-		t.Fatalf("migrated SQL Server default = %q, want original %q", defaultValue.String, originalDefault)
-	}
-	var migratedConstraint string
-	err = db.Read(context.Background(), func(ctx context.Context, connection *sql.DB) error {
-		return connection.QueryRowContext(ctx, `SELECT constraint_meta.name FROM sys.default_constraints AS constraint_meta
-			JOIN sys.columns AS column_meta ON column_meta.object_id=constraint_meta.parent_object_id AND column_meta.column_id=constraint_meta.parent_column_id
-			WHERE constraint_meta.parent_object_id=OBJECT_ID(N'dbo.srv_security_reports') AND column_meta.name=N'credit_name'`).
-			Scan(&migratedConstraint)
-	})
-	if err != nil || migratedConstraint != originalConstraint {
-		t.Fatalf("migrated SQL Server default constraint = %q, %v; want original %q", migratedConstraint, err, originalConstraint)
-	}
-	for _, test := range []struct {
-		id   string
-		want sql.NullString
-	}{{nullID, sql.NullString{}}, {valueID, sql.NullString{String: "Ada Lovelace", Valid: true}}, {defaultID, sql.NullString{String: "", Valid: true}}} {
-		var got sql.NullString
-		if err := db.QueryRow(`SELECT credit_name FROM security_reports WHERE tracking_id=?`, test.id).Scan(&got); err != nil {
-			t.Fatalf("read migrated credit_name row %q: %v", test.id, err)
-		}
-		if got != test.want {
-			t.Errorf("credit_name for %q = %#v, want %#v", test.id, got, test.want)
-		}
-	}
-	if err := db.Write(context.Background(), func(tx *sql.Tx) error {
-		if _, err := tx.Exec(`DELETE FROM security_reports WHERE tracking_id=?`, nullID); err != nil {
-			return err
-		}
-		if _, err := tx.Exec(`ALTER TABLE dbo.srv_security_reports DROP CONSTRAINT ` + defaultConstraint); err != nil {
-			return err
-		}
-		if _, err := tx.Exec(`ALTER TABLE security_reports ALTER COLUMN credit_name VARCHAR(100) NOT NULL`); err != nil {
-			return err
-		}
-		_, err := tx.Exec(`ALTER TABLE dbo.srv_security_reports ADD CONSTRAINT ` + defaultConstraint + ` DEFAULT ('') FOR credit_name`)
-		return err
-	}); err != nil {
-		t.Fatalf("create SQL Server NOT NULL credit_name fixture: %v", err)
-	}
-	if err := migrateSecurityReportCreditName(db); err != nil {
-		t.Fatalf("migrate SQL Server NOT NULL credit_name: %v", err)
-	}
-	err = db.Read(context.Background(), func(ctx context.Context, connection *sql.DB) error {
-		return connection.QueryRowContext(ctx, `SELECT data_type, character_maximum_length, is_nullable, column_default
-			FROM information_schema.columns WHERE table_schema=N'dbo' AND table_name=N'srv_security_reports' AND column_name=N'credit_name'`).
-			Scan(&dataType, &length, &nullable, &defaultValue)
-	})
-	if err != nil {
-		t.Fatalf("inspect migrated NOT NULL SQL Server credit_name: %v", err)
-	}
-	if !strings.EqualFold(dataType, "nvarchar") || !length.Valid || length.Int64 != 200 || !strings.EqualFold(nullable, "NO") || !defaultValue.Valid {
-		t.Fatalf("migrated SQL Server credit_name = type %q length %v nullable %q default %v; want NVARCHAR(200) NOT NULL with its default", dataType, length, nullable, defaultValue)
-	}
-	if defaultValue.String != originalDefault {
-		t.Fatalf("migrated SQL Server NOT NULL default = %q, want original %q", defaultValue.String, originalDefault)
-	}
-}
-
 func TestSaveWithOutboxCommitsReportAndWebhookEventsAtomically(t *testing.T) {
 	db, err := appstore.New(filepath.Join(t.TempDir(), "server.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer func() { _ = db.Close() }()
-	reports, _, err := OpenOnDatabase(db, nil)
+	reports, _, err := OpenOnDatabase(db)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -425,7 +218,7 @@ func TestResearcherLanguageIsStoredAsCanonicalSupportedLocale(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = db.Close() }()
-	reports, _, err := OpenOnDatabase(db, nil)
+	reports, _, err := OpenOnDatabase(db)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -443,147 +236,6 @@ func TestResearcherLanguageIsStoredAsCanonicalSupportedLocale(t *testing.T) {
 		if err != nil || got != test.want {
 			t.Fatalf("researcher language for %s = %q, %v; want %q", test.id, got, err, test.want)
 		}
-	}
-}
-
-func TestResearcherLanguageMigrationAddsEnglishFallbackToExistingReports(t *testing.T) {
-	db, err := appstore.New(filepath.Join(t.TempDir(), "server.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = db.Close() }()
-	if err := db.Write(context.Background(), func(tx *sql.Tx) error {
-		if _, err := tx.Exec(`CREATE TABLE security_reports (
-			tracking_id TEXT PRIMARY KEY, id_window INTEGER NOT NULL, severity TEXT NOT NULL,
-			component TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'received', body_enc BLOB NOT NULL,
-			body_alg TEXT NOT NULL, key_fingerprint TEXT, contact_enc BLOB, credit_pref TEXT NOT NULL DEFAULT 'no',
-			credit_name TEXT, researcher_comment TEXT NOT NULL DEFAULT '', disclosure_date TEXT,
-			cve_requested INTEGER NOT NULL DEFAULT 0, token_hash TEXT NOT NULL,
-			token_last_used TEXT, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-			updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, closed_at TEXT)`); err != nil {
-			return err
-		}
-		_, err := tx.Exec(`INSERT INTO security_reports(tracking_id,id_window,severity,component,body_enc,body_alg,token_hash)
-			VALUES('sec_legacy_report',1,'low','API',X'00','aes-256-gcm','hash')`)
-		return err
-	}); err != nil {
-		t.Fatal(err)
-	}
-	reports, _, err := OpenOnDatabase(db, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = reports.Close() }()
-	language, err := reports.ResearcherLanguage("sec_legacy_report")
-	if err != nil || language != "en" {
-		t.Fatalf("migrated researcher language = %q, %v; want en", language, err)
-	}
-	legacySummary, err := reports.Show("sec_legacy_report")
-	if err != nil || legacySummary.CVEID != "" {
-		t.Fatalf("legacy CVE migration = %q, %v; want an unset identifier", legacySummary.CVEID, err)
-	}
-}
-
-func TestSecurityReportWindowMigrationBackfillsUTCWindowTransactionally(t *testing.T) {
-	db, err := appstore.New(filepath.Join(t.TempDir(), "server.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = db.Close() }()
-	createdAt := "2026-12-04 12:00:00"
-	if err := db.Write(context.Background(), func(tx *sql.Tx) error {
-		_, err := tx.Exec(`CREATE TABLE security_reports (
-		tracking_id TEXT PRIMARY KEY, severity TEXT NOT NULL, component TEXT NOT NULL,
-		status TEXT NOT NULL DEFAULT 'received', body_enc BLOB NOT NULL, body_alg TEXT NOT NULL,
-		contact_enc BLOB, token_hash TEXT NOT NULL, created_at TEXT NOT NULL,
-		updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`)
-		return err
-	}); err != nil {
-		t.Fatal(err)
-	}
-	if err := db.Write(context.Background(), func(tx *sql.Tx) error {
-		_, err := tx.Exec(`INSERT INTO security_reports(tracking_id,severity,component,body_enc,body_alg,token_hash,created_at)
-		VALUES('sec_legacy_window','low','API',X'00','aes-256-gcm','hash',?)`, createdAt)
-		return err
-	}); err != nil {
-		t.Fatal(err)
-	}
-	reports, _, err := OpenOnDatabase(db, nil)
-	if err != nil {
-		t.Fatalf("OpenOnDatabase: %v", err)
-	}
-	defer func() { _ = reports.Close() }()
-	var declared string
-	var notNull int
-	if err := db.QueryRow(`SELECT type, "notnull" FROM pragma_table_info('security_reports') WHERE name='id_window'`).Scan(&declared, &notNull); err != nil {
-		t.Fatal(err)
-	}
-	if declared != "BIGINT" || notNull != 0 {
-		t.Fatalf("migrated id_window schema = type %q, notnull %d; want nullable BIGINT", declared, notNull)
-	}
-	parsed, err := time.Parse("2006-01-02 15:04:05", createdAt)
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := parsed.UTC().Unix() / 172800
-	var got int64
-	if err := db.QueryRow(`SELECT id_window FROM security_reports WHERE tracking_id='sec_legacy_window'`).Scan(&got); err != nil {
-		t.Fatal(err)
-	}
-	if got != want {
-		t.Fatalf("migrated id_window = %d, want %d", got, want)
-	}
-}
-
-func TestSecurityReportWindowMigrationRejectsUnparseableTimestampWithoutPartialAlter(t *testing.T) {
-	db, err := appstore.New(filepath.Join(t.TempDir(), "server.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = db.Close() }()
-	if err := db.Write(context.Background(), func(tx *sql.Tx) error {
-		_, err := tx.Exec(`CREATE TABLE security_reports (
-		tracking_id TEXT PRIMARY KEY, severity TEXT NOT NULL, component TEXT NOT NULL,
-		status TEXT NOT NULL DEFAULT 'received', body_enc BLOB NOT NULL, body_alg TEXT NOT NULL,
-		contact_enc BLOB, token_hash TEXT NOT NULL, created_at TEXT NOT NULL,
-		updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`)
-		return err
-	}); err != nil {
-		t.Fatal(err)
-	}
-	if err := db.Write(context.Background(), func(tx *sql.Tx) error {
-		_, err := tx.Exec(`INSERT INTO security_reports(tracking_id,severity,component,body_enc,body_alg,token_hash,created_at)
-		VALUES('sec_bad_window','low','API',X'00','aes-256-gcm','hash','not-a-time')`)
-		return err
-	}); err != nil {
-		t.Fatal(err)
-	}
-	if _, _, err := OpenOnDatabase(db, nil); err == nil || !strings.Contains(err.Error(), "invalid created_at") {
-		t.Fatalf("OpenOnDatabase error = %v, want invalid timestamp migration error", err)
-	}
-	if !db.SchemaDegraded() || db.MaintenanceReason() != "database_schema_migration" {
-		t.Fatalf("failed security report migration did not enter maintenance: degraded=%t reason=%q", db.SchemaDegraded(), db.MaintenanceReason())
-	}
-	rows, err := db.Query(`PRAGMA table_info(security_reports)`)
-	if err != nil {
-		t.Fatal(err)
-	}
-	present := false
-	for rows.Next() {
-		var cid, notNull, primary int
-		var name, kind string
-		var defaultValue interface{}
-		if err := rows.Scan(&cid, &name, &kind, &notNull, &defaultValue, &primary); err != nil {
-			_ = rows.Close()
-			t.Fatal(err)
-		}
-		present = present || name == "id_window"
-	}
-	if err := rows.Close(); err != nil {
-		t.Fatal(err)
-	}
-	if present {
-		t.Fatal("failed migration left a partially added id_window column")
 	}
 }
 
@@ -618,14 +270,14 @@ func TestCVEAssignmentValidatesAndPersistsWithoutChangingStatus(t *testing.T) {
 	}
 }
 
-func TestEncryptionRotationRecoversAndMigratesAllAESRows(t *testing.T) {
+func TestEncryptionRotationRecoversAndReencryptsAllAESRows(t *testing.T) {
 	root := t.TempDir()
 	db, err := appstore.New(filepath.Join(root, "server.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer func() { _ = db.Close() }()
-	reports, _, err := OpenOnDatabase(db, nil)
+	reports, _, err := OpenOnDatabase(db)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -675,10 +327,10 @@ func TestEncryptionRotationRecoversAndMigratesAllAESRows(t *testing.T) {
 		t.Fatal(err)
 	}
 	if plain, err := rotated.Decrypt(bodyStored); err != nil || string(plain) != "report body" {
-		t.Fatalf("migrated report body = %q, %v", plain, err)
+		t.Fatalf("re-encrypted report body = %q, %v", plain, err)
 	}
 	if plain, err := rotated.Decrypt(contactStored); err != nil || string(plain) != "researcher contact" {
-		t.Fatalf("migrated contact = %q, %v", plain, err)
+		t.Fatalf("re-encrypted contact = %q, %v", plain, err)
 	}
 	var tokenStored string
 	if err := db.QueryRow(`SELECT token_enc FROM api_tokens WHERE id='token-rotation'`).Scan(&tokenStored); err != nil {
@@ -689,7 +341,7 @@ func TestEncryptionRotationRecoversAndMigratesAllAESRows(t *testing.T) {
 		t.Fatal(err)
 	}
 	if plain, err := rotated.Decrypt(encoded); err != nil || string(plain) != "own_secret" {
-		t.Fatalf("migrated token = %q, %v", plain, err)
+		t.Fatalf("re-encrypted token = %q, %v", plain, err)
 	}
 }
 
@@ -781,117 +433,6 @@ func TestCookieSigningKeyInvalidTimestampRotatesAndReportsValue(t *testing.T) {
 	}
 }
 
-func TestOpenMigratesLegacyAppSecretTimestampSchema(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "server.db")
-	db, err := sql.Open("sqlite", path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := db.Exec(`CREATE TABLE app_secrets (name TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at INTEGER NOT NULL DEFAULT (unixepoch())); INSERT INTO app_secrets(name,value,updated_at) VALUES('installation_secret','MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=',1700000000)`); err != nil {
-		t.Fatal(err)
-	}
-	if err := db.Close(); err != nil {
-		t.Fatal(err)
-	}
-	store, _, err := Open(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() {
-		if err := store.Close(); err != nil {
-			t.Errorf("close migrated store: %v", err)
-		}
-	}()
-	var declaredType string
-	if err := store.db.QueryRow(`SELECT type FROM pragma_table_info('app_secrets') WHERE name='updated_at'`).Scan(&declaredType); err != nil {
-		t.Fatal(err)
-	}
-	if declaredType != "TEXT" {
-		t.Fatalf("app_secrets.updated_at type = %q, want TEXT", declaredType)
-	}
-	var value, updatedAt string
-	if err := store.db.QueryRow(`SELECT value,updated_at FROM app_secrets WHERE name='installation_secret'`).Scan(&value, &updatedAt); err != nil {
-		t.Fatal(err)
-	}
-	if value != "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=" {
-		t.Fatalf("migrated app secret changed: %q", value)
-	}
-	if _, err := time.Parse(time.RFC3339Nano, updatedAt); err != nil {
-		t.Errorf("migrated app secret updated_at %q is not UTC ISO 8601: %v", updatedAt, err)
-	}
-}
-
-func TestRemoteAppSecretsTimestampMigrationIsDialectAwareAndResumable(t *testing.T) {
-	tests := []struct {
-		dialect  string
-		typeName string
-		want     []string
-	}{
-		{dialect: "pgx", typeName: "bigint", want: []string{"ALTER TABLE", "to_timestamp"}},
-		{dialect: "pgx", typeName: "text", want: []string{"UPDATE", "to_timestamp"}},
-		{dialect: "mysql", typeName: "bigint", want: []string{"MODIFY COLUMN", "DATE_FORMAT"}},
-		{dialect: "mysql", typeName: "text", want: []string{"DATE_FORMAT"}},
-		{dialect: "sqlserver", typeName: "bigint", want: []string{"NVARCHAR(MAX)", "DATEADD"}},
-		{dialect: "sqlserver", typeName: "nvarchar", want: []string{"DATEADD"}},
-	}
-	for _, test := range tests {
-		t.Run(test.dialect+"/"+test.typeName, func(t *testing.T) {
-			statements, err := remoteAppSecretsTimestampMigration(test.dialect, test.typeName)
-			if err != nil {
-				t.Fatal(err)
-			}
-			combined := strings.Join(statements, " ")
-			for _, required := range test.want {
-				if !strings.Contains(combined, required) {
-					t.Errorf("migration for %s/%s lacks %q: %s", test.dialect, test.typeName, required, combined)
-				}
-			}
-			if strings.Contains(strings.ToLower(combined), "drop column") || strings.Contains(strings.ToLower(combined), "rename column") {
-				t.Errorf("remote migration destructively replaces the timestamp column: %s", combined)
-			}
-		})
-	}
-	if _, err := remoteAppSecretsTimestampMigration("unknown", "integer"); err == nil {
-		t.Fatal("unsupported SQL dialect was silently accepted")
-	}
-}
-
-func TestOpenMigratesLegacyEpochStoredAsText(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "server.db")
-	db, err := sql.Open("sqlite", path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := db.Exec(`CREATE TABLE app_secrets (name TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT NOT NULL);
-		INSERT INTO app_secrets(name,value,updated_at) VALUES('installation_secret','MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=','1700000000')`); err != nil {
-		t.Fatal(err)
-	}
-	if err := db.Close(); err != nil {
-		t.Fatal(err)
-	}
-	opened, _, err := Open(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var updatedAt string
-	if err := opened.db.QueryRow(`SELECT updated_at FROM app_secrets WHERE name='installation_secret'`).Scan(&updatedAt); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := time.Parse(time.RFC3339Nano, updatedAt); err != nil {
-		t.Errorf("migrated text epoch %q is not UTC ISO 8601: %v", updatedAt, err)
-	}
-	if err := opened.Close(); err != nil {
-		t.Fatal(err)
-	}
-	reopened, _, err := Open(path)
-	if err != nil {
-		t.Fatalf("reopen after timestamp normalization: %v", err)
-	}
-	if err := reopened.Close(); err != nil {
-		t.Fatal(err)
-	}
-}
-
 func TestInstallationSecretSurvivesReopen(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "server.db")
 	first, firstSecret, err := Open(path)
@@ -912,76 +453,6 @@ func TestInstallationSecretSurvivesReopen(t *testing.T) {
 	}()
 	if string(firstSecret) != string(secondSecret) {
 		t.Fatal("installation secret changed after reopening the database")
-	}
-}
-
-func TestOpenImportsLegacyAppSecretsBeforeGeneratingInstallationSecret(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "server.db")
-	legacySecret := "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY="
-	legacy := map[string]string{
-		"installation_secret":                legacySecret,
-		"installation_secret_previous":       "previous-installation-secret",
-		"installation_secret_previous_until": "2030-01-01T00:00:00Z",
-		"encryption_key_previous":            "previous-encryption-key",
-		"encryption_key_previous_until":      "2030-02-01T00:00:00Z",
-	}
-	store, secret, err := OpenWithLegacySecrets(path, legacy)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() {
-		if err := store.Close(); err != nil {
-			t.Errorf("close imported store: %v", err)
-		}
-	}()
-	if got := string(secret); got != "0123456789abcdef0123456789abcdef" {
-		t.Fatalf("installation secret = %q, want imported legacy secret", got)
-	}
-	var updatedAt string
-	if err := store.db.QueryRow(`SELECT updated_at FROM app_secrets WHERE name='installation_secret'`).Scan(&updatedAt); err != nil {
-		t.Fatalf("read app secret updated_at: %v", err)
-	}
-	var timestampDefault sql.NullString
-	if err := store.db.QueryRow(`SELECT dflt_value FROM pragma_table_info('app_secrets') WHERE name='updated_at'`).Scan(&timestampDefault); err != nil {
-		t.Fatalf("read app secret timestamp default: %v", err)
-	}
-	if timestampDefault.Valid {
-		t.Errorf("app_secrets.updated_at default = %q, want no default", timestampDefault.String)
-	}
-	if _, err := time.Parse(time.RFC3339Nano, updatedAt); err != nil {
-		t.Errorf("app secret updated_at %q is not UTC ISO 8601: %v", updatedAt, err)
-	}
-	for name, want := range legacy {
-		var got string
-		if err := store.db.QueryRow(`SELECT value FROM app_secrets WHERE name=?`, name).Scan(&got); err != nil {
-			t.Fatalf("read imported %s: %v", name, err)
-		}
-		if got != want {
-			t.Errorf("app secret %s = %q, want %q", name, got, want)
-		}
-	}
-}
-
-func TestOpenPreservesExistingAppSecretsOverLegacyValues(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "server.db")
-	first, _, err := OpenWithLegacySecrets(path, map[string]string{"installation_secret": "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY="})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := first.Close(); err != nil {
-		t.Fatal(err)
-	}
-	second, secret, err := OpenWithLegacySecrets(path, map[string]string{"installation_secret": "ZmVkY2JhOTg3NjU0MzIxZmVkY2JhOTg3NjU0MzIx"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() {
-		if err := second.Close(); err != nil {
-			t.Errorf("close reopened store: %v", err)
-		}
-	}()
-	if got := string(secret); got != "0123456789abcdef0123456789abcdef" {
-		t.Fatalf("installation secret = %q, want existing database value", got)
 	}
 }
 

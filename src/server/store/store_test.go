@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/apimgr/casman/src/common/specversion"
 	"github.com/apimgr/casman/src/server/model"
 )
 
@@ -79,6 +80,79 @@ func TestNewCreatesSchema(t *testing.T) {
 	}
 }
 
+func TestSpecVersionUsesServerState(t *testing.T) {
+	db := newTestDB(t)
+	version, err := db.GetSpecVersion(context.Background())
+	if err != nil || version != specversion.CASMAN_SPEC_VERSION {
+		t.Fatalf("initial specification version = %q, %v", version, err)
+	}
+	if err := db.SetSpecVersion(context.Background(), "1.3.202612310712"); err != nil {
+		t.Fatalf("set specification version: %v", err)
+	}
+	version, err = db.GetSpecVersion(context.Background())
+	if err != nil || version != "1.3.202612310712" {
+		t.Fatalf("stored specification version = %q, %v", version, err)
+	}
+	if err := db.SetSpecVersion(context.Background(), ""); err == nil {
+		t.Fatal("empty specification version was accepted")
+	}
+}
+
+func TestNewWithDatabaseConfigPreservesOldSpecVersion(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "server.db")
+	legacy, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := legacy.Exec(`CREATE TABLE server_state (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP);
+		INSERT INTO server_state(key,value) VALUES('server.spec_version','202612301450');
+		CREATE TABLE operator_data (id INTEGER PRIMARY KEY, value TEXT NOT NULL);`); err != nil {
+		_ = legacy.Close()
+		t.Fatalf("prepare old database: %v", err)
+	}
+	if err := legacy.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	db, err := NewWithDatabaseConfig(DatabaseConfig{Driver: "sqlite", Path: path}, nil)
+	if err != nil {
+		t.Fatalf("open reset database: %v", err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	var tableName string
+	if err := db.QueryRow("SELECT name FROM sqlite_master WHERE type='table' AND name='operator_data'").Scan(&tableName); err != nil {
+		t.Fatalf("existing data table was removed: %v", err)
+	}
+	version, err := db.GetSpecVersion(context.Background())
+	if err != nil || version != "202612301450" {
+		t.Fatalf("database specification version = %q, %v; want preserved old version", version, err)
+	}
+}
+
+func TestNewWithDatabaseConfigKeepsCurrentSpecVersion(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "server.db")
+	db, err := NewWithDatabaseConfig(DatabaseConfig{Driver: "sqlite", Path: path}, nil)
+	if err != nil {
+		t.Fatalf("create current database: %v", err)
+	}
+	if _, err := db.ExecContext(context.Background(), "CREATE TABLE operator_data (id INTEGER PRIMARY KEY)"); err != nil {
+		_ = db.Close()
+		t.Fatalf("add operator table: %v", err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	db, err = NewWithDatabaseConfig(DatabaseConfig{Driver: "sqlite", Path: path}, nil)
+	if err != nil {
+		t.Fatalf("reopen current database: %v", err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	var table string
+	if err := db.QueryRow("SELECT name FROM sqlite_master WHERE type='table' AND name='operator_data'").Scan(&table); err != nil {
+		t.Fatalf("current database was reset: %v", err)
+	}
+}
+
 func TestTokenViewNonceIsOneUseAndExpires(t *testing.T) {
 	db := newTestDB(t)
 	now := time.Now().UTC()
@@ -96,54 +170,6 @@ func TestTokenViewNonceIsOneUseAndExpires(t *testing.T) {
 	}
 	if err := db.ConsumeTokenViewNonce(context.Background(), "expired", now.Add(-time.Second).Unix()); err == nil {
 		t.Fatal("expired token view nonce was accepted")
-	}
-}
-
-func TestInitSchemaPreservesLegacyConfigTablesWithoutUsingThem(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "legacy-config.db")
-	legacy, err := sql.Open("sqlite", path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	legacySchema := `
-		CREATE TABLE config (key TEXT PRIMARY KEY, value TEXT NOT NULL, type TEXT NOT NULL, updated_at INTEGER NOT NULL);
-		CREATE INDEX idx_config_key_prefix ON config(key);
-		CREATE TABLE config_meta (id INTEGER PRIMARY KEY, version INTEGER NOT NULL, updated_at INTEGER NOT NULL);
-		INSERT INTO config(key,value,type,updated_at) VALUES('legacy.key','legacy-value','string',123);
-		INSERT INTO config_meta(id,version,updated_at) VALUES(1,7,456);`
-	if _, err := legacy.Exec(legacySchema); err != nil {
-		_ = legacy.Close()
-		t.Fatal(err)
-	}
-	if err := legacy.Close(); err != nil {
-		t.Fatal(err)
-	}
-
-	db, err := New(path)
-	if err != nil {
-		t.Fatalf("open database with legacy configuration tables: %v", err)
-	}
-	t.Cleanup(func() { _ = db.Close() })
-
-	var value string
-	var version, timestamp int64
-	if err := db.conn.QueryRow("SELECT value FROM config WHERE key='legacy.key'").Scan(&value); err != nil || value != "legacy-value" {
-		t.Fatalf("legacy config value = %q, %v", value, err)
-	}
-	if err := db.conn.QueryRow("SELECT version, updated_at FROM config_meta WHERE id=1").Scan(&version, &timestamp); err != nil || version != 7 || timestamp != 456 {
-		t.Fatalf("legacy config metadata = (%d, %d), %v; want (7, 456)", version, timestamp, err)
-	}
-	var indexCount int
-	if err := db.conn.QueryRow("SELECT COUNT(*) FROM sqlite_master WHERE type='index' AND name='idx_config_key_prefix' AND tbl_name='config'").Scan(&indexCount); err != nil || indexCount != 1 {
-		t.Fatalf("legacy config index count = %d, %v; want 1", indexCount, err)
-	}
-
-	t.Setenv("SOURCE_DATE_EPOCH", "0")
-	if err := db.CompactCatalog(); err != nil {
-		t.Fatalf("CompactCatalog with legacy config tables: %v", err)
-	}
-	if err := db.conn.QueryRow("SELECT version, updated_at FROM config_meta WHERE id=1").Scan(&version, &timestamp); err != nil || version != 7 || timestamp != 456 {
-		t.Fatalf("legacy config metadata after compaction = (%d, %d), %v; want (7, 456)", version, timestamp, err)
 	}
 }
 
@@ -231,76 +257,6 @@ func TestGetCatalogMetadataExcludesRestrictedRowsFromAllCounts(t *testing.T) {
 	}
 }
 
-func TestSchemaMigrationFailureDegradesAndCanRecover(t *testing.T) {
-	db, err := OpenSQLiteFile(filepath.Join(t.TempDir(), "migration.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = db.Close() })
-	failed := true
-	db.applySchemaMigrations([]schemaMigration{{
-		statement: "ALTER TABLE example ADD COLUMN value TEXT",
-		run: func(*sql.Tx) error {
-			if failed {
-				return errors.New("injected migration failure")
-			}
-			return nil
-		},
-	}})
-	if !db.SchemaDegraded() || db.SchemaDegradedSince().IsZero() {
-		t.Fatal("failed migration did not mark schema degraded")
-	}
-	failed = false
-	db.RetrySchemaMigrations()
-	if db.SchemaDegraded() || !db.SchemaDegradedSince().IsZero() {
-		t.Fatal("successful migration retry did not clear degraded state")
-	}
-}
-
-func TestSchemaMigrationRetriesStopAtConfiguredLimit(t *testing.T) {
-	db := newTestDB(t)
-	db.selfHealingInterval = time.Hour
-	db.selfHealingMaxAttempts = 1
-	db.applySchemaMigrations([]schemaMigration{{
-		statement: "ALTER TABLE example ADD COLUMN value TEXT",
-		run:       func(*sql.Tx) error { return errors.New("injected migration failure") },
-	}})
-	exhaustedEvents := 0
-	db.SetSelfHealingObserver(func(attempts int, reason string) {
-		if attempts != 1 || reason != "database_schema_migration" {
-			t.Errorf("exhaustion event = (%d, %q)", attempts, reason)
-		}
-		exhaustedEvents++
-	})
-	db.RetrySchemaMigrations()
-	attempts, last, next, exhausted := db.SelfHealingState()
-	if !exhausted || attempts != 1 || last.IsZero() || !next.IsZero() || exhaustedEvents != 1 {
-		t.Fatalf("state=(attempts=%d,last=%v,next=%v,exhausted=%t), events=%d", attempts, last, next, exhausted, exhaustedEvents)
-	}
-	db.RetrySchemaMigrations()
-	if events := exhaustedEvents; events != 1 {
-		t.Fatalf("exhaustion event repeated %d times", events)
-	}
-}
-
-func TestSchemaMigrationExhaustionNotifiesLateObserver(t *testing.T) {
-	db := newTestDB(t)
-	db.selfHealingInterval = time.Hour
-	db.selfHealingMaxAttempts = 1
-	db.applySchemaMigrations([]schemaMigration{{
-		statement: "ALTER TABLE example ADD COLUMN value TEXT",
-		run:       func(*sql.Tx) error { return errors.New("injected migration failure") },
-	}})
-	db.RetrySchemaMigrations()
-	notified := false
-	db.SetSelfHealingObserver(func(attempts int, reason string) {
-		notified = attempts == 1 && reason == "database_schema_migration"
-	})
-	if !notified {
-		t.Fatal("late observer did not receive the exhausted recovery event")
-	}
-}
-
 func TestUpdateSelfHealingPolicy(t *testing.T) {
 	db := newTestDB(t)
 	if err := db.UpdateSelfHealingPolicy("5s", 2); err != nil {
@@ -311,45 +267,6 @@ func TestUpdateSelfHealingPolicy(t *testing.T) {
 	}
 	if err := db.UpdateSelfHealingPolicy("5s", -1); err == nil {
 		t.Fatal("negative retry cap was accepted")
-	}
-}
-
-func TestManPageProvenanceColumnsMigrateWithoutLosingRows(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "legacy-catalog.db")
-	conn, err := sql.Open("sqlite", path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	legacySchema := `CREATE TABLE manpages (
-		id INTEGER PRIMARY KEY AUTOINCREMENT,
-		name TEXT NOT NULL, section TEXT NOT NULL, title TEXT NOT NULL, platform TEXT NOT NULL,
-		distro TEXT DEFAULT '', version TEXT DEFAULT '', language TEXT DEFAULT 'en',
-		source_format TEXT DEFAULT 'groff', source_raw TEXT, source_url TEXT DEFAULT '',
-		content_html TEXT, content_text TEXT, content_markdown TEXT, synopsis TEXT DEFAULT '',
-		description TEXT DEFAULT '', see_also TEXT DEFAULT '', search_text TEXT,
-		updated_at DATETIME DEFAULT CURRENT_TIMESTAMP, created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-		UNIQUE(name, section, platform, language)
-	);
-	INSERT INTO manpages (name, section, title, platform, search_text) VALUES ('legacy', '1', 'legacy', 'linux', 'legacy');`
-	if _, err := conn.Exec(legacySchema); err != nil {
-		_ = conn.Close()
-		t.Fatal(err)
-	}
-	if err := conn.Close(); err != nil {
-		t.Fatal(err)
-	}
-
-	db, err := New(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = db.Close() })
-	page, err := db.GetManPage("linux", "1", "legacy")
-	if err != nil || page == nil {
-		t.Fatalf("legacy page after migration = (%+v, %v)", page, err)
-	}
-	if page.SourceRevision != "" || page.SourceLicense != "" || page.SourceLicenseURL != "" {
-		t.Fatalf("legacy provenance = (%q, %q, %q), want empty unknown values", page.SourceRevision, page.SourceLicense, page.SourceLicenseURL)
 	}
 }
 
@@ -458,81 +375,6 @@ func TestRateLimitCounterUsesPreviousWindowWeight(t *testing.T) {
 	}
 	if !allowed {
 		t.Fatal("request should be allowed after the previous-window weight decayed")
-	}
-}
-
-func TestRateLimitSchemaAddsPreviousCountWithoutLosingRows(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "old-ratelimit.db")
-	conn, err := sql.Open("sqlite", path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := conn.Exec(`CREATE TABLE rate_limits (key TEXT PRIMARY KEY, count INTEGER NOT NULL DEFAULT 1, window_start INTEGER NOT NULL, updated_at INTEGER NOT NULL)`); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := conn.Exec(`INSERT INTO rate_limits (key, count, window_start, updated_at) VALUES ('ip:192.0.2.3:read', 7, 120, 121)`); err != nil {
-		t.Fatal(err)
-	}
-	if err := conn.Close(); err != nil {
-		t.Fatal(err)
-	}
-	db, err := New(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = db.Close() })
-	var count, previous int
-	if err := db.conn.QueryRow(`SELECT count, prev_count FROM rate_limits WHERE key = ?`, "ip:192.0.2.3:read").Scan(&count, &previous); err != nil {
-		t.Fatal(err)
-	}
-	if count != 7 || previous != 0 {
-		t.Fatalf("migrated rate limit counts = current %d, previous %d; want 7, 0", count, previous)
-	}
-}
-
-func TestSchemaMigrationAddsTokenScopes(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "legacy-tokens.db")
-	conn, err := sql.Open("sqlite", path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	legacySchema := `
-		CREATE TABLE owners (id TEXT PRIMARY KEY, created_at INTEGER NOT NULL, last_seen_at INTEGER NOT NULL);
-		CREATE TABLE api_tokens (
-			id TEXT PRIMARY KEY, owner_id TEXT NOT NULL, kind TEXT NOT NULL, name TEXT,
-			token_hash TEXT NOT NULL UNIQUE, token_prefix TEXT NOT NULL, token_last4 TEXT NOT NULL,
-			token_enc TEXT NOT NULL, created_at INTEGER NOT NULL, rotated_at INTEGER,
-			expires_at INTEGER, last_used_at INTEGER, revoked_at INTEGER, revoked_reason TEXT
-		);
-		INSERT INTO owners (id, created_at, last_seen_at) VALUES ('owner', 1, 1);
-		INSERT INTO api_tokens (id, owner_id, kind, name, token_hash, token_prefix, token_last4, token_enc, created_at)
-		VALUES ('primary', 'owner', 'primary', NULL, 'primary-hash', 'own_primary', 'last', 'cipher', 1);
-		INSERT INTO api_tokens (id, owner_id, kind, name, token_hash, token_prefix, token_last4, token_enc, created_at)
-		VALUES ('linked', 'owner', 'linked', 'automation', 'linked-hash', 'own_linked', 'last', 'cipher', 1);
-	`
-	if _, err := conn.Exec(legacySchema); err != nil {
-		_ = conn.Close()
-		t.Fatal(err)
-	}
-	if err := conn.Close(); err != nil {
-		t.Fatal(err)
-	}
-	db, err := New(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = db.Close() })
-	for _, expected := range []struct{ id, scope string }{{"primary", "global"}, {"linked", "read-write"}} {
-		var scope string
-		if err := db.conn.QueryRow(`SELECT scope FROM api_tokens WHERE id=?`, expected.id).Scan(&scope); err != nil {
-			t.Fatal(err)
-		}
-		if scope != expected.scope {
-			t.Errorf("migrated token %q scope = %q, want %q", expected.id, scope, expected.scope)
-		}
-	}
-	if _, err := db.conn.Exec(`UPDATE api_tokens SET scope='invalid' WHERE id='linked'`); err == nil {
-		t.Fatal("migrated scope column accepted an invalid scope")
 	}
 }
 

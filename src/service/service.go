@@ -761,11 +761,6 @@ func (s *ServiceManager) prepareSystemIdentity() error {
 			return fmt.Errorf("create service directory %s: %w", path, err)
 		}
 	}
-	if runtime.GOOS == "darwin" {
-		if err := s.migrateLegacyDarwinAccount([]string{configDir, dataDir, logDir, cacheDir}, uid, gid); err != nil {
-			return err
-		}
-	}
 	for _, path := range paths {
 		if err := os.Chown(path, uid, gid); err != nil {
 			return fmt.Errorf("set ownership for service directory %s: %w", path, err)
@@ -790,81 +785,6 @@ func (s *ServiceManager) prepareSystemIdentity() error {
 	if err := os.Chown(backupDir, uid, gid); err != nil {
 		fmt.Fprintln(os.Stderr, i18n.TranslateFormat(s.language, "cli.startup.backup_ownership_warning", map[string]string{"path": backupDir, "error": err.Error()}))
 	}
-	return nil
-}
-
-func (s *ServiceManager) migrateLegacyDarwinAccount(directories []string, uid, gid int) error {
-	legacyName := "_" + s.accountName()
-	legacyAccount, err := lookupPlatformAccount("darwin", legacyName)
-	if errors.Is(err, user.UnknownUserError(legacyName)) {
-		return nil
-	}
-	if err != nil {
-		return fmt.Errorf("look up legacy macOS service account %s: %w", legacyName, err)
-	}
-	legacyUID, err := parseID(legacyAccount.Uid)
-	if err != nil {
-		return fmt.Errorf("read legacy macOS service account %s UID: %w", legacyName, err)
-	}
-	legacyGID, err := parseID(legacyAccount.Gid)
-	if err != nil {
-		return fmt.Errorf("read legacy macOS service account %s GID: %w", legacyName, err)
-	}
-	marker := filepath.Join(directories[1], ".legacy-service-account-migrated")
-	return migrateLegacyDirectoryOwnership(directories, marker, legacyName, s.accountName(), legacyUID, legacyGID, uid, gid)
-}
-
-func migrateLegacyDirectoryOwnership(directories []string, marker, legacyName, canonicalName string, legacyUID, legacyGID, uid, gid int) error {
-	if info, err := os.Lstat(marker); err == nil {
-		if !info.Mode().IsRegular() {
-			return fmt.Errorf("legacy macOS service account migration marker is not a regular file: %s", marker)
-		}
-		return nil
-	} else if !errors.Is(err, os.ErrNotExist) {
-		return fmt.Errorf("inspect legacy macOS service account migration marker: %w", err)
-	}
-	lock := marker + ".lock"
-	lockFile, err := os.OpenFile(lock, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
-	if errors.Is(err, os.ErrExist) {
-		return fmt.Errorf("legacy macOS service account migration is already in progress: %s", legacyName)
-	}
-	if err != nil {
-		return fmt.Errorf("claim legacy macOS service account migration: %w", err)
-	}
-	_ = lockFile.Close()
-	defer func() { _ = os.Remove(lock) }()
-	for _, directory := range directories {
-		if err := filepath.WalkDir(directory, func(path string, entry os.DirEntry, walkErr error) error {
-			if walkErr != nil {
-				return walkErr
-			}
-			owned, err := pathOwnedByUID(path, legacyUID)
-			if err != nil {
-				return err
-			}
-			if !owned {
-				return nil
-			}
-			if err := os.Lchown(path, uid, gid); err != nil {
-				return fmt.Errorf("re-own legacy application path %s: %w", path, err)
-			}
-			return nil
-		}); err != nil {
-			return fmt.Errorf("migrate legacy macOS application directory %s: %w", directory, err)
-		}
-	}
-	file, err := os.OpenFile(marker, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
-	if err != nil {
-		return fmt.Errorf("record legacy macOS service account migration: %w", err)
-	}
-	if _, err := fmt.Fprintf(file, "%d:%d -> %d:%d\n", legacyUID, legacyGID, uid, gid); err != nil {
-		_ = file.Close()
-		return fmt.Errorf("write legacy macOS service account migration marker: %w", err)
-	}
-	if err := file.Close(); err != nil {
-		return fmt.Errorf("close legacy macOS service account migration marker: %w", err)
-	}
-	log.Printf("WARN: migrated application directory ownership from legacy macOS service account %s to %s; remove %s manually when no longer needed", legacyName, canonicalName, legacyName)
 	return nil
 }
 

@@ -731,7 +731,7 @@ func TestFormatFrontendHealthTextIncludesMaintenanceGuidance(t *testing.T) {
 		Status:  "maintenance", Version: "1.2.3", GoVersion: "go1.25.0", Uptime: "2h 3m",
 		Mode: "production", Timestamp: time.Date(2026, 11, 29, 18, 0, 0, 0, time.UTC),
 		Maintenance: &model.MaintenanceInfo{
-			Reason: "database_schema_migration", Message: "Retrying automatically.", Since: "2026-11-29T17:00:00Z",
+			Reason: "database_connection", Message: "Retrying automatically.", Since: "2026-11-29T17:00:00Z",
 			SelfHealing: model.SelfHealingInfo{Enabled: true, NextAttempt: &next},
 		},
 	}
@@ -739,7 +739,7 @@ func TestFormatFrontendHealthTextIncludesMaintenanceGuidance(t *testing.T) {
 	got := formatFrontendHealthText(nil, health, "en")
 	for _, want := range []string{
 		"casman - Universal Man Pages", "Status:    Maintenance", "Uptime:    2 hours 3 minutes",
-		"Checked:   11/29/2026 1:00 PM", "Maintenance", "Reason: database_schema_migration",
+		"Checked:   11/29/2026 1:00 PM", "Maintenance", "Reason: database_connection",
 		"Since: 11/29/2026 12:00 PM", "Recovery: Retrying automatically.", "Next attempt: 11/29/2026 1:30 PM",
 	} {
 		if !strings.Contains(got, want) {

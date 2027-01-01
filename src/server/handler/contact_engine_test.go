@@ -25,7 +25,7 @@ import (
 func newContactTestHandlers(t *testing.T) *Handlers {
 	t.Helper()
 	h := newTestHandlersWithDB(t)
-	reports, _, err := securityreport.OpenOnDatabase(h.Database(), nil)
+	reports, _, err := securityreport.OpenOnDatabase(h.Database())
 	if err != nil {
 		t.Fatalf("open contact security store: %v", err)
 	}

@@ -2677,9 +2677,9 @@ func TestOrdinaryTabRemovesOfflineWorkerAndShowsConnectivity(t *testing.T) {
 	if err != nil || !hidden {
 		t.Fatalf("online ordinary-tab indicator hidden=%t err=%v", hidden, err)
 	}
-	reserved, err := chromedp.Run(ctx, chromedp.Evaluate[bool](`document.body.classList.contains('has-dock-reserve')`))
-	if err != nil || !reserved {
-		t.Fatalf("server response did not reserve dock space before connectivity changes: reserved=%t err=%v", reserved, err)
+	reserved, err := chromedp.Run(ctx, chromedp.Evaluate[bool](`document.body.classList.contains('has-banner-dock')`))
+	if err != nil || reserved {
+		t.Fatalf("empty online dock should not reserve space: reserved=%t err=%v", reserved, err)
 	}
 	target := chromedp.FromContext(ctx).Target
 	if _, err := cdp.Call(ctx, target, network.Enable, network.EnableParams{}); err != nil {
@@ -2694,7 +2694,7 @@ func TestOrdinaryTabRemovesOfflineWorkerAndShowsConnectivity(t *testing.T) {
 	if _, err := chromedp.Run(ctx, chromedp.WaitVisible("#offline-indicator")); err != nil {
 		t.Fatalf("ordinary-tab connectivity indicator did not appear: %v", err)
 	}
-	reserved, err = chromedp.Run(ctx, chromedp.Evaluate[bool](`document.body.classList.contains('has-dock-reserve')`))
+	reserved, err = chromedp.Run(ctx, chromedp.Evaluate[bool](`document.body.classList.contains('has-banner-dock')`))
 	if err != nil || !reserved {
 		t.Fatalf("offline indicator did not reserve dock space before display: reserved=%t err=%v", reserved, err)
 	}
@@ -2704,9 +2704,9 @@ func TestOrdinaryTabRemovesOfflineWorkerAndShowsConnectivity(t *testing.T) {
 	if _, err := chromedp.Run(ctx, chromedp.WaitNotVisible("#offline-indicator")); err != nil {
 		t.Fatalf("ordinary-tab connectivity indicator did not clear: %v", err)
 	}
-	reserved, err = chromedp.Run(ctx, chromedp.Evaluate[bool](`document.body.classList.contains('has-dock-reserve')`))
-	if err != nil || !reserved {
-		t.Fatalf("online indicator removed the server-rendered dock reserve: reserved=%t err=%v", reserved, err)
+	reserved, err = chromedp.Run(ctx, chromedp.Evaluate[bool](`document.body.classList.contains('has-banner-dock')`))
+	if err != nil || reserved {
+		t.Fatalf("cleared online indicator left empty dock space reserved: reserved=%t err=%v", reserved, err)
 	}
 }
 

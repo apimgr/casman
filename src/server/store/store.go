@@ -63,7 +63,6 @@ type DB struct {
 	closeOnce                    sync.Once
 	closeErr                     error
 	schemaMu                     sync.RWMutex
-	schemaMigrations             []schemaMigration
 	schemaDegraded               bool
 	schemaFailedAt               time.Time
 	maintenanceReason            string
@@ -78,11 +77,6 @@ type DB struct {
 	selfHealingExhausted         bool
 	selfHealingExhaustedNotified bool
 	selfHealingObserver          func(attempts int, reason string)
-}
-
-type schemaMigration struct {
-	statement string
-	run       func(*sql.Tx) error
 }
 
 type connectionPoolConfig struct {
@@ -107,6 +101,13 @@ type DatabaseConfig struct {
 	SSLCA                    string
 	SSLCert                  string
 	SSLKey                   string
+	TLSInvalid               bool
+	AppReset                 bool
+	AppResetCutoff           string
+	AppResetFloor            string
+	SpecVersion              string
+	AppOwnedPath             bool
+	CacheClearer             func(context.Context) error
 	Pool                     DatabasePoolConfig
 	Cache                    DatabaseCacheConfig
 	SelfHealingRetryInterval string
@@ -160,11 +161,8 @@ func New(path string) (*DB, error) {
 // NewWithQueryLogger opens SQLite and reports completed statements when logger
 // is provided. Argument values are never sent to the logger.
 func NewWithQueryLogger(path string, logger queryLogFunc) (*DB, error) {
-	db, err := openSQLiteFile(path, logger)
-	if err != nil {
-		return nil, fmt.Errorf("opening database: %w", err)
-	}
-	return initializeDB(db)
+	pool := connectionPoolConfig{maxOpen: sqliteReaderMaxOpen, maxIdle: sqliteReaderMaxIdle, maxLifetime: 5 * time.Minute, maxIdleTime: time.Minute}
+	return initializeVersionedSQLite(path, logger, pool, DatabaseConfig{})
 }
 
 // NewWithDatabaseConfig opens the configured SQLite or remote SQL store.
@@ -180,12 +178,7 @@ func NewWithDatabaseConfig(cfg DatabaseConfig, logger QueryLogger) (*DB, error) 
 			path = strings.TrimSpace(cfg.URL)
 		}
 		pool := configuredConnectionPool(cfg.Pool.MaxOpen, cfg.Pool.MaxIdle, cfg.Pool.MaxLifetime, cfg.Pool.MaxIdleTime)
-		db, err := openSQLiteFileWithPool(path, logger, pool)
-		if err != nil {
-			return nil, fmt.Errorf("opening database: %w", err)
-		}
-		configureSelfHealing(db, cfg)
-		return initializeDB(db)
+		return initializeVersionedSQLite(path, logger, pool, cfg)
 	case "libsql", "turso":
 		pool := configuredConnectionPool(cfg.Pool.MaxOpen, cfg.Pool.MaxIdle, cfg.Pool.MaxLifetime, cfg.Pool.MaxIdleTime)
 		readConn, writeConn, err := openLibSQLHandlesWithOffline(cfg.URL, cfg.Token, logger, pool, true)
@@ -208,7 +201,7 @@ func NewWithDatabaseConfig(cfg DatabaseConfig, logger QueryLogger) (*DB, error) 
 			_ = probeConn.Close()
 			return nil, err
 		}
-		return initializeRemoteDatabase(db)
+		return initializeVersionedRemoteDatabase(db, cfg)
 	case "postgres", "pgsql", "postgresql", "mysql", "mariadb", "mssql":
 		pool := configuredConnectionPool(cfg.Pool.MaxOpen, cfg.Pool.MaxIdle, cfg.Pool.MaxLifetime, cfg.Pool.MaxIdleTime)
 		connection, redactedDSN, err := openRemoteSQLConnection(cfg, logger, pool)
@@ -235,7 +228,7 @@ func NewWithDatabaseConfig(cfg DatabaseConfig, logger QueryLogger) (*DB, error) 
 			_ = probeConn.Close()
 			return nil, err
 		}
-		return initializeRemoteDatabase(db)
+		return initializeVersionedRemoteDatabase(db, cfg)
 	default:
 		return nil, fmt.Errorf("unsupported database driver %q", driverName)
 	}
@@ -316,6 +309,13 @@ func initializeDB(db *DB) (*DB, error) {
 		}
 		_ = db.Close()
 		return nil, fmt.Errorf("initializing schema: %w", err)
+	}
+	if err := runMigrations(db); err != nil {
+		if db.enterRemoteOfflineMaintenance() {
+			return db, nil
+		}
+		_ = db.Close()
+		return nil, fmt.Errorf("running database migrations: %w", err)
 	}
 	if _, err := db.DeleteExpiredIPBlocks(context.Background(), time.Now()); err != nil {
 		if db.enterRemoteOfflineMaintenance() {
@@ -428,7 +428,7 @@ func (db *DB) startSelfHealingLoop() {
 				db.startSelfHealingLoop()
 			}
 		}()
-		db.retrySchemaMigrations()
+		db.retryDatabaseInitialization()
 	}()
 }
 
@@ -1610,6 +1610,12 @@ func (db *DB) VerifyCatalog() error {
 // initSchema creates the database tables if they don't exist.
 func (db *DB) initSchema() error {
 	schema := `
+	CREATE TABLE IF NOT EXISTS server_state (
+		key TEXT PRIMARY KEY,
+		value TEXT NOT NULL,
+		updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+	);
+
 	CREATE TABLE IF NOT EXISTS manpages (
 		id INTEGER PRIMARY KEY AUTOINCREMENT,
 		name TEXT NOT NULL,
@@ -1830,6 +1836,7 @@ func (db *DB) initSchema() error {
 	}
 	if db.dialect == dialectMySQL {
 		schema = strings.Replace(schema, "\tCREATE UNIQUE INDEX IF NOT EXISTS idx_api_tokens_primary ON api_tokens(owner_id) WHERE kind = 'primary' AND revoked_at IS NULL;\n", "", 1)
+		schema = strings.Replace(schema, "\t\trevoked_reason TEXT\n\t);", "\t\trevoked_reason TEXT,\n\t\tprimary_owner_id VARCHAR(191) GENERATED ALWAYS AS (CASE WHEN kind = 'primary' AND revoked_at IS NULL THEN owner_id ELSE NULL END) STORED\n\t);", 1)
 	}
 	tableSchema, indexes := SeparateSchemaIndexes(schema)
 
@@ -1841,43 +1848,24 @@ func (db *DB) initSchema() error {
 	}); err != nil {
 		return err
 	}
-	migrations := []schemaMigration{
-		{statement: "ALTER TABLE api_tokens ADD COLUMN scope TEXT NOT NULL DEFAULT 'read-write' CHECK (scope IN ('read', 'read-write', 'global'))", run: func(tx *sql.Tx) error { return ensureTokenScopeColumn(tx, db.dialect, db.remote) }},
-		{statement: "ALTER TABLE manpages ADD COLUMN source provenance columns", run: func(tx *sql.Tx) error { return ensureManPageProvenanceColumns(tx, db.dialect, db.remote) }},
-		{statement: "ALTER TABLE rate_limits ADD COLUMN prev_count INTEGER NOT NULL DEFAULT 0", run: func(tx *sql.Tx) error { return ensureRateLimitPreviousCountColumn(tx, db.dialect, db.remote) }},
-		{statement: "ALTER TABLE audit_log ADD COLUMN user_agent TEXT", run: func(tx *sql.Tx) error { return ensureAuditUserAgentColumn(tx, db.dialect, db.remote) }},
-	}
-	if db.dialect == dialectMySQL {
-		migrations = append(migrations, schemaMigration{
-			statement: "ALTER TABLE api_tokens ADD COLUMN primary_owner_id",
-			run:       func(tx *sql.Tx) error { return ensureMySQLPrimaryTokenOwnerColumn(tx, db.remote) },
-		})
-	}
-	db.applySchemaMigrations(migrations)
-	indexMigrations := make([]schemaMigration, 0, len(indexes))
-	for _, statement := range indexes {
-		statement := statement
-		indexMigrations = append(indexMigrations, schemaMigration{statement: statement, run: func(tx *sql.Tx) error {
-			_, err := tx.Exec(statement)
-			return err
-		}})
-	}
-	if db.dialect == dialectMySQL {
-		indexMigrations = append(indexMigrations, schemaMigration{
-			statement: "CREATE UNIQUE INDEX idx_api_tokens_primary_owner ON api_tokens(primary_owner_id)",
-			run:       func(tx *sql.Tx) error { return ensureMySQLPrimaryTokenUniqueIndex(tx, db.remote) },
-		})
-	}
-	if !db.SchemaDegraded() {
-		db.applySchemaMigrations(indexMigrations)
-	}
-	return nil
+	return db.Write(context.Background(), func(tx *sql.Tx) error {
+		for _, statement := range indexes {
+			if _, err := tx.Exec(statement); err != nil {
+				return fmt.Errorf("create schema index: %w", err)
+			}
+		}
+		if db.dialect == dialectMySQL {
+			if err := ensureMySQLPrimaryTokenUniqueIndex(tx, db.remote); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 }
 
 var schemaIndexStatement = regexp.MustCompile(`(?m)^[\t ]*CREATE (?:UNIQUE )?INDEX\b[^;]*;`)
 
-// SeparateSchemaIndexes keeps indexes out of the table-creation phase so
-// upgrades can add their columns before index statements refer to them.
+// SeparateSchemaIndexes keeps indexes out of the table-creation phase.
 func SeparateSchemaIndexes(schema string) (string, []string) {
 	indexes := schemaIndexStatement.FindAllString(schema, -1)
 	return schemaIndexStatement.ReplaceAllString(schema, ""), indexes
@@ -1915,77 +1903,44 @@ func (db *DB) CleanupTokenViewNonces(ctx context.Context, now time.Time) error {
 	})
 }
 
-func (db *DB) applySchemaMigrations(migrations []schemaMigration) {
-	for _, migration := range migrations {
-		if err := db.runSchemaMigration(migration); err != nil {
-			log.Printf("ERROR: schema migration failed (%s): %v; database is in degraded maintenance mode", migration.statement, err)
-			db.schemaMu.Lock()
-			db.schemaMigrations = append(db.schemaMigrations, migration)
-			db.schemaDegraded = true
-			if db.schemaFailedAt.IsZero() {
-				db.schemaFailedAt = time.Now().UTC()
-			}
-			db.schemaMu.Unlock()
-		}
+// GetSpecVersion returns the specification version recorded in server.db.
+func (db *DB) GetSpecVersion(ctx context.Context) (string, error) {
+	var version string
+	err := db.QueryRow(`SELECT value FROM server_state WHERE key='server.spec_version'`).Scan(&version)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
 	}
+	return version, err
 }
 
-func ensureRateLimitPreviousCountColumn(tx *sql.Tx, dialect sqlDialect, remote bool) error {
-	hasPreviousCount, err := tableHasColumn(tx, "rate_limits", "prev_count", dialect, remote)
-	if err != nil {
+// SetSpecVersion records the specification version in server.db.
+func (db *DB) SetSpecVersion(ctx context.Context, version string) error {
+	if strings.TrimSpace(version) == "" {
+		return fmt.Errorf("specification version is empty")
+	}
+	return db.Write(ctx, func(tx *sql.Tx) error {
+		query := `INSERT INTO server_state(key,value,updated_at) VALUES('server.spec_version',?,CURRENT_TIMESTAMP)
+			ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=CURRENT_TIMESTAMP`
+		if db.dialect == dialectMySQL {
+			query = `INSERT INTO server_state(key,value,updated_at) VALUES('server.spec_version',?,CURRENT_TIMESTAMP)
+				ON DUPLICATE KEY UPDATE value=VALUES(value),updated_at=CURRENT_TIMESTAMP`
+		}
+		_, err := tx.Exec(query, version)
 		return err
-	}
-	if !hasPreviousCount {
-		if _, err := tx.Exec(`ALTER TABLE rate_limits ADD COLUMN prev_count INTEGER NOT NULL DEFAULT 0`); err != nil {
-			return fmt.Errorf("adding rate_limits.prev_count: %w", err)
-		}
-	}
-	return nil
+	})
 }
 
-func ensureAuditUserAgentColumn(tx *sql.Tx, dialect sqlDialect, remote bool) error {
-	hasUserAgent, err := tableHasColumn(tx, "audit_log", "user_agent", dialect, remote)
-	if err != nil {
-		return err
-	}
-	if !hasUserAgent {
-		if _, err := tx.Exec(`ALTER TABLE audit_log ADD COLUMN user_agent TEXT`); err != nil {
-			return fmt.Errorf("adding audit_log.user_agent: %w", err)
-		}
-	}
-	return nil
-}
-
-func (db *DB) runSchemaMigration(migration schemaMigration) error {
-	return db.Write(context.Background(), migration.run)
-}
-
-// SchemaDegraded reports whether one or more schema upgrades need retrying.
+// SchemaDegraded reports whether database initialization or a write failed.
 func (db *DB) SchemaDegraded() bool {
 	db.schemaMu.RLock()
 	defer db.schemaMu.RUnlock()
 	return db.schemaDegraded
 }
 
-// MarkSchemaDegraded keeps the database in maintenance after an application
-// schema upgrade fails outside the store's built-in migration sequence.
-func (db *DB) MarkSchemaDegraded() {
-	if db == nil {
-		return
-	}
-	db.schemaMu.Lock()
-	if db.schemaFailedAt.IsZero() {
-		db.schemaFailedAt = time.Now().UTC()
-	}
-	db.schemaDegraded = true
-	db.maintenanceReason = "database_schema_migration"
-	db.schemaMu.Unlock()
-}
-
 // MaintenanceReason reports the active database maintenance cause.
 func (db *DB) MaintenanceReason() string {
 	if db == nil {
-		return "database_schema_migration"
+		return "database_connection"
 	}
 	db.schemaMu.RLock()
 	reason := db.maintenanceReason
@@ -1998,7 +1953,7 @@ func (db *DB) MaintenanceReason() string {
 		return "database_connection"
 	}
 	if degraded {
-		return "database_schema_migration"
+		return "database_write"
 	}
 	return ""
 }
@@ -2074,14 +2029,14 @@ func (db *DB) finishRemoteRecovery() error {
 	return nil
 }
 
-// SchemaDegradedSince returns when an unresolved schema upgrade was first seen.
+// SchemaDegradedSince returns when database schema initialization first failed.
 func (db *DB) SchemaDegradedSince() time.Time {
 	db.schemaMu.RLock()
 	defer db.schemaMu.RUnlock()
 	return db.schemaFailedAt
 }
 
-func (db *DB) retrySchemaMigrations() {
+func (db *DB) retryDatabaseInitialization() {
 	for {
 		db.selfHealingMu.Lock()
 		if db.selfHealingExhausted || !db.SchemaDegraded() {
@@ -2099,12 +2054,11 @@ func (db *DB) retrySchemaMigrations() {
 			return
 		case <-timer.C:
 		}
-		db.RetrySchemaMigrations()
+		db.retryDatabaseInitializationOnce()
 	}
 }
 
-// RetrySchemaMigrations retries failed startup upgrades immediately.
-func (db *DB) RetrySchemaMigrations() {
+func (db *DB) retryDatabaseInitializationOnce() {
 	db.selfHealingMu.Lock()
 	if db.selfHealingExhausted {
 		db.selfHealingNextAttempt = time.Time{}
@@ -2134,22 +2088,8 @@ func (db *DB) RetrySchemaMigrations() {
 			db.schemaMu.Unlock()
 		}
 	}
-	db.schemaMu.RLock()
-	pending := append([]schemaMigration(nil), db.schemaMigrations...)
-	db.schemaMu.RUnlock()
-	remaining := make([]schemaMigration, 0, len(pending))
-	if initErr == nil {
-		for _, migration := range pending {
-			if err := db.runSchemaMigration(migration); err != nil {
-				remaining = append(remaining, migration)
-			}
-		}
-	} else {
-		remaining = pending
-	}
 	db.schemaMu.Lock()
-	db.schemaMigrations = remaining
-	db.schemaDegraded = initErr != nil || db.schemaInitRetry || len(remaining) != 0
+	db.schemaDegraded = initErr != nil || db.schemaInitRetry
 	if !db.schemaDegraded {
 		db.schemaFailedAt = time.Time{}
 		db.maintenanceReason = ""
@@ -2218,48 +2158,6 @@ func (db *DB) UpdateSelfHealingPolicy(retryInterval string, maxAttempts int) err
 	db.selfHealingInterval = interval
 	db.selfHealingMaxAttempts = maxAttempts
 	db.selfHealingMu.Unlock()
-	return nil
-}
-
-func ensureManPageProvenanceColumns(tx *sql.Tx, dialect sqlDialect, remote bool) error {
-	columns, err := sqlTableColumns(tx, "manpages", dialect, remote)
-	if err != nil {
-		return err
-	}
-	missing := map[string]bool{
-		"source_id": true, "source_notice_id": true, "source_publisher": true,
-		"source_version": true, "source_revision": true, "source_license": true,
-		"source_license_url": true, "source_license_basis": true,
-		"source_retrieved_at": true, "source_modifications": true,
-	}
-	for name := range missing {
-		if _, exists := columns[name]; exists {
-			missing[name] = false
-		}
-	}
-	for _, column := range []string{"source_id", "source_notice_id", "source_publisher", "source_version", "source_revision", "source_license", "source_license_url", "source_license_basis", "source_retrieved_at", "source_modifications"} {
-		if missing[column] {
-			if _, err := tx.Exec(`ALTER TABLE manpages ADD COLUMN ` + column + ` TEXT NOT NULL DEFAULT ''`); err != nil {
-				return fmt.Errorf("adding manpages.%s: %w", column, err)
-			}
-		}
-	}
-	return nil
-}
-
-func ensureTokenScopeColumn(tx *sql.Tx, dialect sqlDialect, remote bool) error {
-	hasScope, err := tableHasColumn(tx, "api_tokens", "scope", dialect, remote)
-	if err != nil {
-		return err
-	}
-	if !hasScope {
-		if _, err := tx.Exec(`ALTER TABLE api_tokens ADD COLUMN scope TEXT NOT NULL DEFAULT 'read-write' CHECK (scope IN ('read', 'read-write', 'global'))`); err != nil {
-			return fmt.Errorf("adding api_tokens.scope: %w", err)
-		}
-	}
-	if _, err := tx.Exec(`UPDATE api_tokens SET scope=CASE kind WHEN 'primary' THEN 'global' ELSE 'read-write' END WHERE kind='primary' OR scope IS NULL OR scope=''`); err != nil {
-		return fmt.Errorf("migrating api_tokens.scope: %w", err)
-	}
 	return nil
 }
 

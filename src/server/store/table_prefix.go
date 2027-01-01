@@ -110,7 +110,7 @@ func rewriteDatabaseObjects(query string, remote bool) string {
 		case "FROM", "JOIN", "INTO", "REFERENCES":
 			expectName = 't'
 		case "UPDATE":
-			if index > 0 && strings.EqualFold(tokens[index-1].text, "DO") {
+			if index > 0 && tokenIs(tokens[index-1], "DO") || index > 1 && tokenIs(tokens[index-1], "KEY") && tokenIs(tokens[index-2], "DUPLICATE") {
 				continue
 			}
 			expectName = 't'
@@ -147,10 +147,14 @@ func prefixedToken(token sqlToken, remote bool) string {
 	switch token.kind {
 	case 'q':
 		quote := token.text[0]
+		closingQuote := quote
+		if quote == '[' {
+			closingQuote = ']'
+		}
 		inner := token.text[1 : len(token.text)-1]
-		inner = strings.ReplaceAll(inner, string([]byte{quote, quote}), string(quote))
+		inner = strings.ReplaceAll(inner, string([]byte{closingQuote, closingQuote}), string(closingQuote))
 		name := databaseObjectName(inner, remote)
-		return string(quote) + strings.ReplaceAll(name, string(quote), strings.Repeat(string(quote), 2)) + string(quote)
+		return string(quote) + strings.ReplaceAll(name, string(closingQuote), strings.Repeat(string(closingQuote), 2)) + string(closingQuote)
 	case 's':
 		inner := token.text[1 : len(token.text)-1]
 		inner = strings.ReplaceAll(inner, "''", "'")
@@ -186,12 +190,16 @@ func lexSQL(query string) []sqlToken {
 			}
 			continue
 		}
-		if current == '\'' || current == '"' || current == '`' {
+		if current == '\'' || current == '"' || current == '`' || current == '[' {
 			start, quote := index, current
+			closingQuote := quote
+			if quote == '[' {
+				closingQuote = ']'
+			}
 			index++
 			for index < len(query) {
-				if query[index] == quote {
-					if index+1 < len(query) && query[index+1] == quote {
+				if query[index] == closingQuote {
+					if index+1 < len(query) && query[index+1] == closingQuote {
 						index += 2
 						continue
 					}

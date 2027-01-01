@@ -19,7 +19,7 @@ func TestQueueSecurityStatusWebhookContainsOnlyTriageSummary(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = db.Close() }()
-	reports, _, err := securityreport.OpenOnDatabase(db, nil)
+	reports, _, err := securityreport.OpenOnDatabase(db)
 	if err != nil {
 		t.Fatal(err)
 	}

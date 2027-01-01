@@ -1038,7 +1038,6 @@
       "message": "Falló una actualización del esquema de la base de datos. El servidor volverá a intentarlo automáticamente.",
       "database_connection": "Falló la conexión con la base de datos remota.",
       "database_write": "Falló una escritura crítica en la base de datos.",
-      "database_schema_migration": "Falló una actualización del esquema de la base de datos.",
       "database_url_unavailable": "La URL configurada de la base de datos no está disponible.",
       "retry_exhausted": "Se agotaron los reintentos automáticos; reinicie el servidor después de resolver la causa.",
       "filesystem_read": "No se pudo leer un archivo necesario del servidor. Compruebe los permisos y restaure el archivo si falta.",
@@ -1095,8 +1094,9 @@
     "application_sections": "Secciones de la aplicación"
   },
   "update": {
-    "ready": "Hay una nueva versión disponible.",
-    "now": "Actualizar ahora"
+    "available": "Hay una nueva versión disponible.",
+    "now": "Actualizar ahora",
+    "later": "Más tarde"
   },
   "install": {
     "title": "Instalar casman",
@@ -3922,6 +3922,7 @@
     "bookmarks_invalid": "El archivo de marcadores no es válido o no se pudo leer.",
     "http_errors": {
       "method_not_allowed": "Método no permitido",
+      "https_host_unavailable": "El host HTTPS no está disponible",
       "invalid_ccpa_choice": "Opción de CCPA no válida",
       "invalid_consent_choice": "Opción de consentimiento no válida",
       "configuration_unavailable": "Configuración no disponible",

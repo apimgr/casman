@@ -116,19 +116,31 @@ func New(cfg config.CacheConfig, configDir string, fallback rateLimitStore) (*Ca
 		return nil, fmt.Errorf("invalid cache timeout")
 	}
 	c := &Cache{typeName: cfg.Type, prefix: cfg.Prefix, ttl: ttl, timeout: timeout, fallback: fallback, values: make(map[string]memoryValue)}
+	if cfg.TLSInvalid {
+		c.degraded = true
+		return c, nil
+	}
 	if cfg.Type != "redis" && cfg.Type != "valkey" {
 		return c, nil
 	}
 	opts, err := redisOptions(cfg, configDir)
 	if err != nil {
-		return nil, err
+		c.degraded = true
+		c.warnOnce.Do(func() {
+			log.Printf("WARN external cache configuration is unavailable; in-process values and persistent counter fallback are active")
+		})
+		return c, nil
 	}
 	c.client = redis.NewClient(opts)
 	return c, nil
 }
 
 func redisOptions(cfg config.CacheConfig, configDir string) (*redis.Options, error) {
+	if cfg.TLSInvalid {
+		return nil, fmt.Errorf("cache TLS configuration is invalid")
+	}
 	var opts *redis.Options
+	urlTLSMode := ""
 	if strings.TrimSpace(cfg.URL) != "" {
 		endpoint := strings.TrimSpace(cfg.URL)
 		if socketOptions, isSocket, err := unixSocketURLOptions(endpoint); isSocket {
@@ -143,8 +155,17 @@ func redisOptions(cfg config.CacheConfig, configDir string) (*redis.Options, err
 			if err != nil {
 				return nil, fmt.Errorf("parse cache URL: %w", err)
 			}
-			if parsed.Scheme == "rediss" && cfg.TLS {
-				parsed.Scheme = "rediss"
+			if parsed.Scheme == "rediss" {
+				urlTLSMode = "require"
+			}
+			query := parsed.Query()
+			if values, exists := query["tls"]; exists {
+				if len(values) == 0 || !strings.EqualFold(strings.TrimSpace(values[len(values)-1]), "true") {
+					return nil, fmt.Errorf("cache TLS URL option is invalid")
+				}
+				urlTLSMode = "require"
+				query.Del("tls")
+				parsed.RawQuery = query.Encode()
 			}
 			opts, err = redis.ParseURL(parsed.String())
 			if err != nil {
@@ -162,8 +183,12 @@ func redisOptions(cfg config.CacheConfig, configDir string) (*redis.Options, err
 	opts.MinIdleConns = cfg.MinIdle
 	timeout, _ := time.ParseDuration(cfg.Timeout)
 	opts.DialTimeout, opts.ReadTimeout, opts.WriteTimeout = timeout, timeout, timeout
-	if opts.Network != "unix" && (cfg.TLS || cfg.TLSCA != "" || cfg.TLSCert != "") {
-		tlsConfig := &tls.Config{MinVersion: tls.VersionTLS12, InsecureSkipVerify: cfg.TLSSkipVerify}
+	effectiveMode := strings.ToLower(strings.TrimSpace(cfg.TLSConfig.Mode))
+	if urlTLSMode != "" {
+		effectiveMode = urlTLSMode
+	}
+	if opts.Network != "unix" && (cfg.TLS || urlTLSMode != "" || cfg.TLSCA != "" || cfg.TLSCert != "") {
+		tlsConfig := &tls.Config{MinVersion: tls.VersionTLS12, InsecureSkipVerify: effectiveMode == "require" || (effectiveMode == "" && cfg.TLSSkipVerify)}
 		if cfg.TLSCA != "" {
 			pem, err := os.ReadFile(filepath.Join(configDir, "ssl", cfg.TLSCA))
 			if err != nil {
@@ -174,6 +199,20 @@ func redisOptions(cfg config.CacheConfig, configDir string) (*redis.Options, err
 				return nil, fmt.Errorf("cache CA file contains no certificates")
 			}
 			tlsConfig.RootCAs = pool
+		}
+		if effectiveMode == "verify-ca" {
+			tlsConfig.InsecureSkipVerify = true
+			tlsConfig.VerifyConnection = func(state tls.ConnectionState) error {
+				if len(state.PeerCertificates) == 0 {
+					return fmt.Errorf("cache server did not present a certificate")
+				}
+				intermediates := x509.NewCertPool()
+				for _, certificate := range state.PeerCertificates[1:] {
+					intermediates.AddCert(certificate)
+				}
+				_, err := state.PeerCertificates[0].Verify(x509.VerifyOptions{Roots: tlsConfig.RootCAs, Intermediates: intermediates})
+				return err
+			}
 		}
 		if cfg.TLSCert != "" {
 			cert, err := tls.LoadX509KeyPair(filepath.Join(configDir, "ssl", cfg.TLSCert), filepath.Join(configDir, "ssl", cfg.TLSKey))
@@ -323,9 +362,49 @@ func (c *Cache) Delete(ctx context.Context, key string) error {
 	return nil
 }
 
+// Clear removes application keys under this cache's prefix.
+func (c *Cache) Clear(ctx context.Context) error {
+	if c == nil {
+		return nil
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if c.client == nil {
+		c.mu.Lock()
+		c.values = make(map[string]memoryValue)
+		c.mu.Unlock()
+		if c.typeName == "redis" || c.typeName == "valkey" {
+			if c.Degraded() {
+				return fmt.Errorf("external cache TLS configuration is invalid")
+			}
+		}
+		return nil
+	}
+	var cursor uint64
+	for {
+		keys, next, err := c.client.Scan(ctx, cursor, c.prefix+"*", 500).Result()
+		if err != nil {
+			return err
+		}
+		if len(keys) > 0 {
+			if err := c.client.Del(ctx, keys...).Err(); err != nil {
+				return err
+			}
+		}
+		cursor = next
+		if cursor == 0 {
+			return nil
+		}
+	}
+}
+
 // Ping checks backend availability and updates the degraded status.
 func (c *Cache) Ping(ctx context.Context) error {
 	if c.client == nil {
+		if c.Degraded() {
+			return fmt.Errorf("external cache TLS configuration is invalid")
+		}
 		return nil
 	}
 	err := c.client.Ping(ctx).Err()
@@ -358,7 +437,7 @@ func (c *Cache) CounterFallback() bool {
 	degraded := c.degraded
 	fallback := c.fallback != nil
 	c.mu.RUnlock()
-	return c.client != nil && degraded && fallback
+	return degraded && fallback
 }
 
 // Close closes the external client.

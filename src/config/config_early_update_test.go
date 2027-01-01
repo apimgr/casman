@@ -11,10 +11,10 @@ func TestPeekStartupSettingsReadsOnlyTheUpdateBranch(t *testing.T) {
 	if err := os.Mkdir(filepath.Join(directory, "server.d"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(directory, "server.yml"), []byte("server:\n  port: 8080\n  update:\n    branch: beta\n    defer_days: 30\n"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(directory, "server.yml"), []byte("server:\n  port: 8080\nupdate:\n  branch: beta\n  defer_days: 30\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(directory, "server.d", "maintenance.yml"), []byte("server:\n  update:\n    branch: devel\n    defer_days: 12\n"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(directory, "server.d", "maintenance.yml"), []byte("update:\n  branch: devel\n  defer_days: 12\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	settings := PeekStartupSettings(PathConfig{ConfigDir: directory, DataDir: directory})
@@ -37,7 +37,7 @@ func TestPeekStartupSettingsDefaultsInvalidUpdateBranchToStable(t *testing.T) {
 			directory := t.TempDir()
 			content := "server:\n  port: 8080\n"
 			if test.branch != "" {
-				content += "  update:\n    branch: " + test.branch + "\n"
+				content += "update:\n  branch: " + test.branch + "\n"
 			}
 			if err := os.WriteFile(filepath.Join(directory, "server.yml"), []byte(content), 0o600); err != nil {
 				t.Fatal(err)
@@ -52,7 +52,7 @@ func TestPeekStartupSettingsDefaultsInvalidUpdateBranchToStable(t *testing.T) {
 
 func TestPeekStartupSettingsNormalizesUpdateBranchAliases(t *testing.T) {
 	directory := t.TempDir()
-	if err := os.WriteFile(filepath.Join(directory, "server.yml"), []byte("server:\n  update:\n    branch: daily\n"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(directory, "server.yml"), []byte("update:\n  branch: daily\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	settings := PeekStartupSettings(PathConfig{ConfigDir: directory, DataDir: directory})

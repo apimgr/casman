@@ -193,8 +193,8 @@ func TestAPIAbuseAlertUsesDocumentedAuditEvent(t *testing.T) {
 func TestDatabaseMaintenanceAuditEventsUseSystemIdentity(t *testing.T) {
 	since := time.Date(2026, time.December, 1, 12, 0, 0, 0, time.UTC)
 	ended := since.Add(45 * time.Second)
-	entered := databaseMaintenanceAuditEvent(true, since, time.Time{}, "database_schema_migration", "")
-	exited := databaseMaintenanceAuditEvent(false, since, ended, "database_schema_migration", "self_healing")
+	entered := databaseMaintenanceAuditEvent(true, since, time.Time{}, "database_connection", "")
+	exited := databaseMaintenanceAuditEvent(false, since, ended, "database_connection", "self_healing")
 	if entered.Action != "server.maintenance_entered" || entered.ActorType != "system" || entered.ActorIP != "" || entered.Source != "" {
 		t.Fatalf("maintenance entry audit metadata = %#v", entered)
 	}
@@ -205,8 +205,103 @@ func TestDatabaseMaintenanceAuditEventsUseSystemIdentity(t *testing.T) {
 	if err := json.Unmarshal([]byte(exited.Details), &details); err != nil {
 		t.Fatalf("decode maintenance exit details: %v", err)
 	}
-	if details["reason"] != "database_schema_migration" || details["duration_seconds"] != float64(45) || details["recovery_cause"] != "self_healing" {
+	if details["reason"] != "database_connection" || details["duration_seconds"] != float64(45) || details["recovery_cause"] != "self_healing" {
 		t.Fatalf("maintenance exit details = %#v", details)
+	}
+}
+
+func TestAppResetMatchesSpec(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join("..", "..", "SPEC.md"))
+	enabled := false
+	resetFloor := ""
+	if err == nil {
+		inSection := false
+		inFence := false
+		seen := false
+		conflict := false
+		floorSeen := false
+		floorConflict := false
+		for _, line := range strings.Split(string(data), "\n") {
+			if strings.HasPrefix(strings.TrimSpace(line), "```") {
+				inFence = !inFence
+				continue
+			}
+			if inFence {
+				continue
+			}
+			if strings.HasPrefix(line, "## ") {
+				inSection = line == "## App reset"
+				continue
+			}
+			if !inSection {
+				continue
+			}
+			content := strings.TrimSpace(strings.SplitN(line, "#", 2)[0])
+			floor, floorFound := strings.CutPrefix(content, "reset_floor:")
+			if floorFound {
+				floor = strings.TrimSpace(floor)
+				if floorSeen && resetFloor != floor {
+					floorConflict = true
+				}
+				resetFloor = floor
+				floorSeen = true
+			}
+			value, ok := strings.CutPrefix(content, "app_reset:")
+			if !ok {
+				continue
+			}
+			value = strings.TrimSpace(value)
+			current := config.IsTruthy(value)
+			if !current && !config.IsFalsy(value) {
+				current = false
+			}
+			if seen && enabled != current {
+				conflict = true
+			}
+			enabled = current
+			seen = true
+		}
+		if conflict {
+			enabled = false
+		}
+		if floorConflict {
+			resetFloor = ""
+		}
+	} else if !os.IsNotExist(err) {
+		t.Fatalf("read SPEC.md: %v", err)
+	}
+	if config.AppReset != enabled {
+		t.Fatalf("AppReset = %v, SPEC.md app_reset = %v", config.AppReset, enabled)
+	}
+	if config.AppResetFloor != resetFloor {
+		t.Fatalf("AppResetFloor = %q, SPEC.md reset_floor = %q", config.AppResetFloor, resetFloor)
+	}
+}
+
+func TestSpecVersionsMatchCurrentSpecification(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join("..", "..", "AI.md"))
+	if err != nil {
+		t.Fatalf("read AI.md: %v", err)
+	}
+	titleVersion := ""
+	resetCutoff := ""
+	for _, line := range strings.Split(string(data), "\n") {
+		if strings.HasPrefix(line, "# {PROJECT_NAME} GO API Specification - ") {
+			titleVersion = strings.TrimPrefix(line, "# {PROJECT_NAME} GO API Specification - ")
+			if index := strings.LastIndex(titleVersion, "."); index >= 0 {
+				titleVersion = titleVersion[index+1:]
+			}
+		}
+		if strings.Contains(line, "**reset cutoff** is `") {
+			value := strings.SplitN(strings.SplitN(line, "**reset cutoff** is `", 2)[1], "`", 2)[0]
+			resetCutoff = value
+		}
+	}
+	if config.SpecVersion != titleVersion {
+		t.Fatalf("SpecVersion = %q, AI.md title version = %q", config.SpecVersion, titleVersion)
+	}
+	if config.AppResetCutoff != resetCutoff {
+		t.Fatalf("AppResetCutoff = %q, AI.md reset cutoff = %q", config.AppResetCutoff, resetCutoff)
 	}
 }
 
@@ -253,7 +348,7 @@ func TestDatabaseMaintenanceTransitionsReachAuthoritativeAuditLog(t *testing.T) 
 		if !entered {
 			cause = "self_healing"
 		}
-		server.logAudit(databaseMaintenanceAuditEvent(entered, since, ended, "database_schema_migration", cause))
+		server.logAudit(databaseMaintenanceAuditEvent(entered, since, ended, "database_connection", cause))
 	})(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
 	serve := func(method string) {
 		middleware.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(method, "/healthz", nil))
@@ -609,7 +704,7 @@ func TestConfigReloadAuditContainsKeysButNoValues(t *testing.T) {
 
 func TestConfigReloadAuditClassifiesAdminSettingsByChangedKeys(t *testing.T) {
 	changed := []string{
-		"notify.email.smtp_host",
+		"notify.email.smtp.host",
 		"ssl.cert",
 		"branding.title",
 		"tor.use_network",
@@ -648,10 +743,10 @@ func TestConfigReloadAuditClassifiesAdminSettingsByChangedKeys(t *testing.T) {
 func TestIPConfigReloadAuditRecordsAdditionsAndRemovals(t *testing.T) {
 	previous := &config.Config{}
 	previous.Server.Security.Allowlist = []config.IPNetworkEntry{{CIDR: "192.0.2.1/32", Description: "old"}}
-	previous.Server.Security.BlockedIPs = []config.IPNetworkEntry{{CIDR: "198.51.100.0/24"}}
+	previous.Server.Security.IPBlock.Addresses = []config.IPNetworkEntry{{CIDR: "198.51.100.0/24"}}
 	current := &config.Config{}
 	current.Server.Security.Allowlist = []config.IPNetworkEntry{{CIDR: "192.0.2.2/32", Description: "new"}}
-	current.Server.Security.BlockedIPs = []config.IPNetworkEntry{{CIDR: "203.0.113.0/24"}}
+	current.Server.Security.IPBlock.Addresses = []config.IPNetworkEntry{{CIDR: "203.0.113.0/24"}}
 	events := configReloadAuditEvents(config.ConfigChange{Previous: previous, Config: current})
 	got := make(map[string]store.AuditEvent, len(events))
 	for _, event := range events {
@@ -780,7 +875,7 @@ func TestScheduledCookieSigningKeyRotationWritesAuditEvent(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = handlers.Close() })
 	database := handlers.Database()
-	reports, _, err := securityreport.OpenOnDatabase(database, nil)
+	reports, _, err := securityreport.OpenOnDatabase(database)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -80,6 +80,41 @@ func TestMemoryCacheStoresValuesWithTTL(t *testing.T) {
 	}
 }
 
+func TestMemoryCacheClearRemovesApplicationKeys(t *testing.T) {
+	c, err := New(config.CacheConfig{Type: "memory", Prefix: "test:", TTL: "1h", Timeout: "5s"}, t.TempDir(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Set(context.Background(), "key", "value"); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Clear(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok, err := c.Get(context.Background(), "key"); err != nil || ok {
+		t.Fatalf("Get after Clear() = (found %t, err %v)", ok, err)
+	}
+}
+
+func TestInvalidRemoteCacheTLSKeepsInProcessCacheAvailable(t *testing.T) {
+	c, err := New(config.CacheConfig{
+		Type: "redis", Prefix: "test:", TTL: "1h", Timeout: "5s", TLSInvalid: true,
+	}, t.TempDir(), &fakeRateStore{allowed: true})
+	if err != nil {
+		t.Fatalf("New() error = %v", err)
+	}
+	if err := c.Set(context.Background(), "key", "value"); err != nil {
+		t.Fatalf("local cache Set() error = %v", err)
+	}
+	if err := c.Ping(context.Background()); err == nil || !c.CounterFallback() {
+		t.Fatalf("invalid TLS status = ping error %v, counter fallback %t", err, c.CounterFallback())
+	}
+	allowed, _, _, err := c.AllowRateLimit("visitor", 1, time.Minute, time.Now())
+	if err != nil || !allowed {
+		t.Fatalf("rate limit fallback = allowed %t, err %v", allowed, err)
+	}
+}
+
 func TestDebugLoggerReportsCacheHitsMissesAndExpiration(t *testing.T) {
 	c, err := New(config.CacheConfig{Type: "memory", Prefix: "test:", TTL: "1ms", Timeout: "5s"}, t.TempDir(), nil)
 	if err != nil {

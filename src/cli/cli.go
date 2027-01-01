@@ -205,8 +205,15 @@ func runStartup(binaryName string, cfg *CLIConfig, metadata BuildMetadata, servi
 		ops := startupSequenceOps{
 			resolveContext: func() bool {
 				startedElevated = service.IsElevated()
-				cfg.ResolvedPaths = config.ResolvePaths(pathOverrides(cfg))
+				resolvedPaths, err := config.ResolvePathsForStartup(pathOverrides(cfg))
+				if err != nil {
+					return fail("paths_failed", map[string]string{"error": err.Error()})
+				}
+				cfg.ResolvedPaths = resolvedPaths
 				cfg.PathsResolved = true
+				if err := server.ResetInstallation(cfg.ResolvedPaths); err != nil {
+					return fail("paths_failed", map[string]string{"error": err.Error()})
+				}
 				startup = config.PeekStartupSettings(pathOverrides(cfg), startedElevated)
 				if runtime.GOOS == "windows" {
 					executable, err := os.Executable()
@@ -1385,7 +1392,8 @@ func printPersistedUpdateStatus(appCfg *config.Config, language string) {
 	}
 	database, err := store.NewWithDatabaseConfig(store.DatabaseConfig{
 		Driver: databaseConfig.Driver, Path: databasePath,
-		URL: strings.ReplaceAll(strings.ReplaceAll(databaseConfig.URL, "{data_dir}", appCfg.Paths.DataDir), "{database_dir}", appCfg.Paths.DatabaseDir),
+		URL:     strings.ReplaceAll(strings.ReplaceAll(databaseConfig.URL, "{data_dir}", appCfg.Paths.DataDir), "{database_dir}", appCfg.Paths.DatabaseDir),
+		SSLMode: databaseConfig.SSLMode, SSLCA: databaseConfig.SSLCA, SSLCert: databaseConfig.SSLCert, SSLKey: databaseConfig.SSLKey, TLSInvalid: databaseConfig.TLSInvalid,
 		Pool: store.DatabasePoolConfig{
 			MaxOpen: databaseConfig.Pool.MaxOpen, MaxIdle: databaseConfig.Pool.MaxIdle,
 			MaxLifetime: databaseConfig.Pool.MaxLifetime, MaxIdleTime: databaseConfig.Pool.MaxIdleTime,
@@ -2521,7 +2529,7 @@ func openPGPStore(appCfg *config.Config) (*securityreport.Store, []byte, error) 
 		Host: databaseConfig.Host, Port: databaseConfig.Port, Name: databaseConfig.Name,
 		Username: databaseConfig.Username, Password: databaseConfig.Password,
 		SSLMode: databaseConfig.SSLMode, SSLCA: databaseConfig.SSLCA,
-		SSLCert: databaseConfig.SSLCert, SSLKey: databaseConfig.SSLKey,
+		SSLCert: databaseConfig.SSLCert, SSLKey: databaseConfig.SSLKey, TLSInvalid: databaseConfig.TLSInvalid,
 		Pool: store.DatabasePoolConfig{
 			MaxOpen: databaseConfig.Pool.MaxOpen, MaxIdle: databaseConfig.Pool.MaxIdle,
 			MaxLifetime: databaseConfig.Pool.MaxLifetime, MaxIdleTime: databaseConfig.Pool.MaxIdleTime,
@@ -2536,7 +2544,7 @@ func openPGPStore(appCfg *config.Config) (*securityreport.Store, []byte, error) 
 	if err != nil {
 		return nil, nil, err
 	}
-	reports, installationSecret, err := securityreport.OpenOwnedDatabase(database, nil)
+	reports, installationSecret, err := securityreport.OpenOwnedDatabase(database)
 	if err != nil {
 		_ = database.Close()
 		return nil, nil, err
@@ -3052,10 +3060,8 @@ func setSchedulerTaskEnabled(configDir, task string, enabled bool) (bool, error)
 			root = root.Content[0]
 		}
 	}
-	serverNode := yamlMappingValue(root, "server")
-	schedulerNode := yamlMappingValue(serverNode, "scheduler")
-	tasksNode := yamlMappingValue(schedulerNode, "tasks")
-	taskNode := yamlMappingValue(tasksNode, task)
+	schedulerNode := yamlMappingValue(root, "scheduler")
+	taskNode := yamlMappingValue(schedulerNode, task)
 	enabledNode := yamlMappingValue(taskNode, "enabled")
 	oldEnabled := task != "backup_hourly"
 	if enabledNode != nil {
@@ -3100,7 +3106,7 @@ func setServerUpdateBranch(configDir, branch string) (string, error) {
 			root = root.Content[0]
 		}
 	}
-	updateNode := yamlMappingValue(yamlMappingValue(root, "server"), "update")
+	updateNode := yamlMappingValue(root, "update")
 	branchNode := yamlMappingValue(updateNode, "branch")
 	oldBranch := "stable"
 	if branchNode.Value != "" {
@@ -3693,7 +3699,8 @@ func persistUpdateCheckState(ctx context.Context, appCfg *config.Config, state s
 	databaseConfig := appCfg.Server.Database
 	database, err := store.NewWithDatabaseConfig(store.DatabaseConfig{
 		Driver: databaseConfig.Driver, Path: databaseConfig.Path, URL: databaseConfig.URL,
-		Token: databaseConfig.Token,
+		Token:   databaseConfig.Token,
+		SSLMode: databaseConfig.SSLMode, SSLCA: databaseConfig.SSLCA, SSLCert: databaseConfig.SSLCert, SSLKey: databaseConfig.SSLKey, TLSInvalid: databaseConfig.TLSInvalid,
 		Pool: store.DatabasePoolConfig{
 			MaxOpen: databaseConfig.Pool.MaxOpen, MaxIdle: databaseConfig.Pool.MaxIdle,
 			MaxLifetime: databaseConfig.Pool.MaxLifetime, MaxIdleTime: databaseConfig.Pool.MaxIdleTime,

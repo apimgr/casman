@@ -33,9 +33,10 @@ type HTTPTimeouts struct {
 
 // HTTPRedirectOptions configures the safe destination and plain HTTP exceptions.
 type HTTPRedirectOptions struct {
-	HTTPSPort   string
-	ResolveHost func(*http.Request) string
-	ServePlain  func(*http.Request) bool
+	HTTPSPort              string
+	ResolveHost            func(*http.Request) string
+	ServePlain             func(*http.Request) bool
+	UnavailableHostMessage func(*http.Request) string
 }
 
 type reloadListenerBroker struct {
@@ -393,7 +394,11 @@ func redirectHandlerWithOptions(httpsHost string, challengeHandler, plainHandler
 		}
 		parsedHost := net.ParseIP(strings.Trim(host, "[]"))
 		if host == "" || (parsedHost != nil && (parsedHost.IsUnspecified() || parsedHost.IsLoopback())) {
-			http.Error(w, "HTTPS host is unavailable", http.StatusServiceUnavailable)
+			message := "HTTPS host is unavailable"
+			if options.UnavailableHostMessage != nil {
+				message = options.UnavailableHostMessage(r)
+			}
+			http.Error(w, message, http.StatusServiceUnavailable)
 			return
 		}
 		if options.HTTPSPort != "" && options.HTTPSPort != "443" {

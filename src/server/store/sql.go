@@ -94,28 +94,6 @@ func sqlTableColumnTypesQuery(table string, dialect sqlDialect) string {
 	return rebindSQLPlaceholders(query, dialect)
 }
 
-func tableHasColumn(tx *sql.Tx, table, column string, dialect sqlDialect, remote bool) (bool, error) {
-	columns, err := sqlTableColumns(tx, table, dialect, remote)
-	if err != nil {
-		return false, err
-	}
-	_, exists := columns[strings.ToLower(column)]
-	return exists, nil
-}
-
-func ensureMySQLPrimaryTokenOwnerColumn(tx *sql.Tx, remote bool) error {
-	hasColumn, err := tableHasColumn(tx, "api_tokens", "primary_owner_id", dialectMySQL, remote)
-	if err != nil {
-		return err
-	}
-	if !hasColumn {
-		if _, err := tx.Exec(`ALTER TABLE api_tokens ADD COLUMN primary_owner_id VARCHAR(191) GENERATED ALWAYS AS (CASE WHEN kind = 'primary' AND revoked_at IS NULL THEN owner_id ELSE NULL END) STORED`); err != nil {
-			return fmt.Errorf("adding api_tokens.primary_owner_id: %w", err)
-		}
-	}
-	return nil
-}
-
 func ensureMySQLPrimaryTokenUniqueIndex(tx *sql.Tx, remote bool) error {
 	indexName := databaseObjectName("idx_api_tokens_primary_owner", remote)
 	tableName := databaseObjectName("api_tokens", remote)
@@ -188,6 +166,9 @@ func OpenRemoteConnection(cfg DatabaseConfig) (*sql.DB, string, error) {
 }
 
 func sqlDataSource(cfg DatabaseConfig, driverName string) (string, error) {
+	if cfg.TLSInvalid {
+		return "", fmt.Errorf("database TLS configuration is invalid")
+	}
 	if raw := strings.TrimSpace(cfg.URL); raw != "" {
 		return normalizeSQLDataSource(raw, driverName)
 	}

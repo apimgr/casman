@@ -49,6 +49,20 @@ import (
 type allowlistedContextKey struct{}
 type baseURLPrefixContextKey struct{}
 
+// BuildStampMiddleware adds the public asset build stamp to every response.
+func BuildStampMiddleware(stamp func() string) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if stamp != nil {
+				if value := strings.TrimSpace(stamp()); value != "" {
+					w.Header().Set("X-Build", value)
+				}
+			}
+			next.ServeHTTP(w, r)
+		})
+	}
+}
+
 type serverTimingWriter struct {
 	http.ResponseWriter
 	commit func()
@@ -148,7 +162,7 @@ func IPAccessMiddlewareWithBlockManager(configProvider func() *config.Config, bl
 			if allowlisted {
 				r = r.WithContext(context.WithValue(r.Context(), allowlistedContextKey{}, true))
 			}
-			if !allowlisted && ipMatchesConfiguredNetworks(ip, security.BlockedIPs) {
+			if !allowlisted && ipMatchesConfiguredNetworks(ip, security.IPBlock.Addresses) {
 				writeRequestError(w, r, http.StatusForbidden, "FORBIDDEN", "Access denied")
 				return
 			}
@@ -468,8 +482,8 @@ func MaxActiveRequestsMiddlewareProvider(maxRequests func() int) func(http.Handl
 	}
 }
 
-// DatabaseMaintenanceMiddleware keeps the read surface available while a
-// database migration is pending and rejects state-changing requests.
+// DatabaseMaintenanceMiddleware keeps the read surface available while the
+// database is degraded and rejects state-changing requests.
 func DatabaseMaintenanceMiddleware(degraded func() bool) func(http.Handler) http.Handler {
 	return DatabaseMaintenanceMiddlewareWithTransition(degraded, nil)
 }
@@ -502,7 +516,7 @@ func databaseMaintenanceMiddleware(degraded func() bool, reasonProvider func() s
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			isDegraded := degraded != nil && degraded()
-			reason := "database_schema_migration"
+			reason := "database_connection"
 			if reasonProvider != nil {
 				if configuredReason := strings.TrimSpace(reasonProvider()); configuredReason != "" {
 					reason = configuredReason

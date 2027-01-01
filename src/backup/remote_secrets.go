@@ -36,7 +36,7 @@ func (m *Manager) ConfigureRemoteDatabase(database config.DatabaseConfig) {
 				return nil, fmt.Errorf("open remote database for secret export: %w", err)
 			}
 			defer func() { _ = db.Close() }()
-			reports, installationSecret, err := securityreport.OpenOnDatabase(db, nil)
+			reports, installationSecret, err := securityreport.OpenOnDatabase(db)
 			if err != nil {
 				return nil, fmt.Errorf("initialize remote application secrets for backup: %w", err)
 			}
@@ -352,7 +352,7 @@ func remoteStoreConfig(database config.DatabaseConfig) store.DatabaseConfig {
 		Host: database.Host, Port: database.Port, Name: database.Name,
 		Username: database.Username, Password: database.Password,
 		SSLMode: database.SSLMode, SSLCA: database.SSLCA,
-		SSLCert: database.SSLCert, SSLKey: database.SSLKey,
+		SSLCert: database.SSLCert, SSLKey: database.SSLKey, TLSInvalid: database.TLSInvalid,
 		Pool:  store.DatabasePoolConfig{MaxOpen: database.Pool.MaxOpen, MaxIdle: database.Pool.MaxIdle, MaxLifetime: database.Pool.MaxLifetime, MaxIdleTime: database.Pool.MaxIdleTime},
 		Cache: store.DatabaseCacheConfig{Path: database.Cache.Path, SyncInterval: database.Cache.SyncInterval, MaxAge: database.Cache.MaxAge},
 	}

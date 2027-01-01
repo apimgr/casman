@@ -1039,7 +1039,6 @@
       "message": "Un aggiornamento dello schema del database non è riuscito. Il server riproverà automaticamente.",
       "database_connection": "La connessione al database remoto non è riuscita.",
       "database_write": "Una scrittura critica nel database non è riuscita.",
-      "database_schema_migration": "Un aggiornamento dello schema del database non è riuscito.",
       "database_url_unavailable": "L’URL del database configurato non è disponibile.",
       "retry_exhausted": "I tentativi automatici sono esauriti; riavvia il server dopo aver risolto la causa.",
       "filesystem_read": "Non è stato possibile leggere un file necessario del server. Controlla i permessi e ripristina il file se manca.",
@@ -1096,8 +1095,9 @@
     "application_sections": "Sezioni dell’applicazione"
   },
   "update": {
-    "ready": "È disponibile una nuova versione.",
-    "now": "Aggiorna ora"
+    "available": "È disponibile una nuova versione.",
+    "now": "Aggiorna ora",
+    "later": "Più tardi"
   },
   "install": {
     "title": "Installa casman",
@@ -3923,6 +3923,7 @@
     "bookmarks_invalid": "Il file dei segnalibri non è valido o non può essere letto.",
     "http_errors": {
       "method_not_allowed": "Metodo non consentito",
+      "https_host_unavailable": "Host HTTPS non disponibile",
       "invalid_ccpa_choice": "Scelta CCPA non valida",
       "invalid_consent_choice": "Scelta del consenso non valida",
       "configuration_unavailable": "Configurazione non disponibile",

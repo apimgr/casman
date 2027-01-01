@@ -57,7 +57,7 @@ format.
 
 When the database or a required filesystem path is in maintenance, write
 requests receive `503` with `error: "MAINTENANCE"` and a `details.reason` of
-`database_schema_migration`, `database_connection`, `database_write`,
+`database_connection`, `database_write`,
 `database_sync`, `filesystem_read`, or `filesystem_write`. During a remote
 database mirror's recovery full sync, writes receive `database_sync` and
 `Retry-After: 5`; other maintenance retries use `Retry-After: 30` while
@@ -170,7 +170,7 @@ configured public origins, and `cli_versions` entries containing a release
 version and a recomputed SHA-256 checksum. Empty or invalid CLI release
 directories produce an empty `cli_versions` object.
 `cli_min_version` is omitted when unset. The `onion` and `i2p` fields are
-omitted unless the service is running and its matching `server.*.expose` option
+omitted unless the service is running and its matching `*.publish_address` option
 is true. Overlay requests receive an empty `urls` list.
 
 CLI release binaries are served from `{data_dir}/cli` by default. The server

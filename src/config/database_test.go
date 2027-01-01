@@ -22,6 +22,26 @@ func TestValidateDatabaseConfigPoolDefaultsAndRemoteURL(t *testing.T) {
 	}
 }
 
+func TestValidateDatabaseTLSCanonicalFields(t *testing.T) {
+	cfg := DatabaseConfig{Driver: "postgres", TLS: TLSConfig{CA: "root.pem", Cert: "client.pem", Key: "client-key.pem"}}
+	validateDatabaseConfig(&cfg, "server.yml", "/var/lib/casman/db")
+	if cfg.TLSInvalid || cfg.SSLMode != "verify-full" || cfg.SSLCA != "root.pem" || cfg.SSLCert != "client.pem" || cfg.SSLKey != "client-key.pem" {
+		t.Fatalf("canonical TLS settings were not mapped: %+v", cfg)
+	}
+
+	cfg = DatabaseConfig{Driver: "postgres", TLS: TLSConfig{Mode: "disable", CA: "root.pem"}}
+	validateDatabaseConfig(&cfg, "server.yml", "/var/lib/casman/db")
+	if !cfg.TLSInvalid {
+		t.Fatal("disable with a configured CA must reject the connection")
+	}
+
+	cfg = DatabaseConfig{Driver: "libsql", TLS: TLSConfig{CA: "root.pem"}}
+	validateDatabaseConfig(&cfg, "server.yml", "/var/lib/casman/db")
+	if cfg.TLSInvalid {
+		t.Fatal("libSQL must ignore private CA settings")
+	}
+}
+
 func TestLoadDatabasePoolSettings(t *testing.T) {
 	root := t.TempDir()
 	configDir := filepath.Join(root, "config")
@@ -142,7 +162,7 @@ func TestLoadStoresNativeDatabasePasswordInSecrets(t *testing.T) {
 	configDir := filepath.Join(root, "config")
 	dataDir := filepath.Join(root, "data")
 	t.Setenv("DATABASE_URL", "host=db.example.test dbname=app user=casman password='native secret'")
-	for _, name := range []string{"DB_TYPE", "DATABASE_DRIVER", "DB_HOST", "DB_PORT", "DB_NAME", "DB_USER", "DB_PASSWORD", "DB_TOKEN"} {
+	for _, name := range []string{"DB_TYPE", "DB_HOST", "DB_PORT", "DB_NAME", "DB_USER", "DB_PASSWORD", "DB_TOKEN"} {
 		t.Setenv(name, "")
 	}
 	cfg, err := Load(configDir, dataDir)
@@ -206,7 +226,7 @@ func TestRootHealthzAliasDefaultsDisabledAndCanBeEnabled(t *testing.T) {
 		t.Fatal("root health alias is enabled by default")
 	}
 
-	settings := []byte("server:\n  healthz:\n    root_alias: true\n")
+	settings := []byte("healthz:\n  root_alias: true\n")
 	if err := os.WriteFile(filepath.Join(configDir, "server.yml"), settings, 0o600); err != nil {
 		t.Fatal(err)
 	}

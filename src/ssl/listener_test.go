@@ -37,13 +37,28 @@ func TestRedirectHandlerUsesResolvedHostAndHTTPSPort(t *testing.T) {
 }
 
 func TestRedirectHandlerRejectsUnusableBindAddress(t *testing.T) {
-	h := redirectHandler("0.0.0.0")
+	h := redirectHandlerWithOptions("0.0.0.0", http.NotFoundHandler(), http.NotFoundHandler(), HTTPRedirectOptions{
+		UnavailableHostMessage: func(*http.Request) string { return "Hôte HTTPS indisponible" },
+	})
 	req := httptest.NewRequest(http.MethodGet, "http://service.example/path", nil)
 	req.RemoteAddr = "192.0.2.1:5000"
 	w := httptest.NewRecorder()
 	h.ServeHTTP(w, req)
 	if w.Code != http.StatusServiceUnavailable {
 		t.Fatalf("redirect status = %d, want 503 for an unspecified bind address", w.Code)
+	}
+}
+
+func TestRedirectHandlerLocalizesUnavailableHttpsHost(t *testing.T) {
+	h := redirectHandlerWithOptions("0.0.0.0", http.NotFoundHandler(), http.NotFoundHandler(), HTTPRedirectOptions{
+		UnavailableHostMessage: func(*http.Request) string { return "Hôte HTTPS indisponible" },
+	})
+	req := httptest.NewRequest(http.MethodGet, "http://service.example/path?lang=fr", nil)
+	req.RemoteAddr = "192.0.2.1:5000"
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, req)
+	if w.Code != http.StatusServiceUnavailable || strings.TrimSpace(w.Body.String()) != "Hôte HTTPS indisponible" {
+		t.Fatalf("response = (%d, %q), want localized 503", w.Code, w.Body.String())
 	}
 }
 

@@ -47,18 +47,21 @@ endif
 
 # Linker flags to embed build info
 # BuildDate is NOT embedded - it is derived from BuildEpoch at process start
+SPEC_VERSION := $(shell sed -n '1s/.*\.//p' AI.md)
 LDFLAGS := -s -w \
 	-X 'main.Version=$(VERSION)' \
 	-X 'main.CommitID=$(COMMIT_ID)' \
 	-X 'main.BuildEpoch=$(BUILD_EPOCH)' \
-	-X 'main.OfficialSite=$(OFFICIAL_SITE)'
+	-X 'main.OfficialSite=$(OFFICIAL_SITE)' \
+	-X 'github.com/apimgr/casman/src/common/specversion.CASMAN_SPEC_VERSION=$(SPEC_VERSION)'
 
 # Debug builds (make build): keep symbols and DWARF, same embedded build info
 DEBUG_LDFLAGS := \
 	-X 'main.Version=$(VERSION)' \
 	-X 'main.CommitID=$(COMMIT_ID)' \
 	-X 'main.BuildEpoch=$(BUILD_EPOCH)' \
-	-X 'main.OfficialSite=$(OFFICIAL_SITE)'
+	-X 'main.OfficialSite=$(OFFICIAL_SITE)' \
+	-X 'github.com/apimgr/casman/src/common/specversion.CASMAN_SPEC_VERSION=$(SPEC_VERSION)'
 # Debug builds: no optimization and no inlining
 DEBUG_GCFLAGS := all=-N -l
 

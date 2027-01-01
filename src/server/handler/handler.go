@@ -3,6 +3,7 @@ package handler
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
@@ -73,6 +74,7 @@ type Handlers struct {
 	operatorTokenHash      [32]byte
 	hasOperatorToken       bool
 	cacheStatus            func() string
+	cacheClearer           func(context.Context) error
 	cacheFallback          func() bool
 	mcpHelpTools           []swagger.MCPTool
 	mcpOperatorTools       bool
@@ -239,6 +241,13 @@ func (h *Handlers) SetCacheStatus(check func() string) {
 	h.cacheStatus = check
 }
 
+// SetCacheClearer supplies the active application cache reset operation.
+func (h *Handlers) SetCacheClearer(clear func(context.Context) error) {
+	if h != nil {
+		h.cacheClearer = clear
+	}
+}
+
 // SetCacheFallback reports whether rate limits are currently using their
 // persistent local fallback after an external cache failure.
 func (h *Handlers) SetCacheFallback(check func() bool) {
@@ -386,7 +395,9 @@ func (h *Handlers) InitWithDatabase(database config.DatabaseConfig) error {
 		openedDB, openErr := store.NewWithDatabaseConfig(store.DatabaseConfig{
 			Driver: database.Driver, URL: database.URL, Token: database.Token, Path: database.Path,
 			Host: database.Host, Port: database.Port, Name: database.Name, Username: database.Username, Password: database.Password,
-			SSLMode: database.SSLMode, SSLCA: database.SSLCA, SSLCert: database.SSLCert, SSLKey: database.SSLKey,
+			SSLMode: database.SSLMode, SSLCA: database.SSLCA, SSLCert: database.SSLCert, SSLKey: database.SSLKey, TLSInvalid: database.TLSInvalid,
+			AppReset: config.AppReset, AppResetCutoff: config.AppResetCutoff, AppResetFloor: config.AppResetFloor, SpecVersion: config.SpecVersion,
+			AppOwnedPath: config.IsAppOwnedPath(database.Path, h.ConfigSnapshot().Paths.ConfigDir, h.ConfigSnapshot().Paths.DataDir, h.ConfigSnapshot().Paths.DatabaseDir, h.ConfigSnapshot().Paths.CacheDir, h.ConfigSnapshot().Paths.LogDir, h.ConfigSnapshot().Paths.BackupDir), CacheClearer: h.cacheClearer,
 			Pool:                     store.DatabasePoolConfig{MaxOpen: database.Pool.MaxOpen, MaxIdle: database.Pool.MaxIdle, MaxLifetime: database.Pool.MaxLifetime, MaxIdleTime: database.Pool.MaxIdleTime},
 			Cache:                    store.DatabaseCacheConfig{Path: database.Cache.Path, SyncInterval: database.Cache.SyncInterval, MaxAge: database.Cache.MaxAge},
 			SelfHealingRetryInterval: h.ConfigSnapshot().Server.Maintenance.SelfHealing.RetryInterval,
@@ -429,12 +440,22 @@ func (h *Handlers) InitWithDatabase(database config.DatabaseConfig) error {
 			h.appLogger().Info("configured database catalog verification complete")
 		}
 		h.db.Store(openedDB)
+		if current := h.ConfigSnapshot(); current != nil {
+			if err := config.RemoveRecordedSpecVersion(current.Paths.ConfigDir); err != nil {
+				log.Printf("WARN: could not remove server.spec_version after database initialization: %v", err)
+			}
+		}
 		return nil
 	}
 	if databasePath != "" {
 		if err := h.initWithEmbedded(databasePath); err != nil {
 			h.databaseUnavailable.Store(true)
 			return err
+		}
+		if current := h.ConfigSnapshot(); current != nil {
+			if err := config.RemoveRecordedSpecVersion(current.Paths.ConfigDir); err != nil {
+				log.Printf("WARN: could not remove server.spec_version after database initialization: %v", err)
+			}
 		}
 		return nil
 	}
@@ -443,6 +464,11 @@ func (h *Handlers) InitWithDatabase(database config.DatabaseConfig) error {
 	err := h.initWithEmbedded("")
 	if err != nil {
 		return fmt.Errorf("failed to initialize database: %w", err)
+	}
+	if current := h.ConfigSnapshot(); current != nil {
+		if err := config.RemoveRecordedSpecVersion(current.Paths.ConfigDir); err != nil {
+			log.Printf("WARN: could not remove server.spec_version after database initialization: %v", err)
+		}
 	}
 	return nil
 }
@@ -1135,6 +1161,9 @@ func (h *Handlers) assetStamp() string {
 	return stamp
 }
 
+// AssetStamp returns the public build and asset stamp for response headers.
+func (h *Handlers) AssetStamp() string { return h.assetStamp() }
+
 func effectiveToastConfig(cfg config.ToastWebUIConfig) config.ToastWebUIConfig {
 	if cfg.Position == "" {
 		return config.ToastWebUIConfig{Position: "top-right", Duration: 3, WarningDuration: 5}
@@ -1205,7 +1234,7 @@ func (h *Handlers) handleRemoteDatabaseError(w http.ResponseWriter, r *http.Requ
 // Health endpoints
 
 func (h *Handlers) databaseMaintenanceInfo(reason, language string) *model.MaintenanceInfo {
-	messageKey := "health.maintenance.database_schema_migration"
+	messageKey := "health.maintenance.database_connection"
 	switch reason {
 	case "database_connection":
 		messageKey = "health.maintenance.database_connection"
@@ -1298,8 +1327,6 @@ func (h *Handlers) buildHealthResponse(language ...string) model.HealthResponse 
 			case "database_connection":
 				maintenance = h.databaseMaintenanceInfo(reason, lang)
 			case "database_write":
-				maintenance = h.databaseMaintenanceInfo(reason, lang)
-			case "database_schema_migration":
 				maintenance = h.databaseMaintenanceInfo(reason, lang)
 			}
 		}
@@ -1395,7 +1422,7 @@ func (h *Handlers) buildHealthResponse(language ...string) model.HealthResponse 
 			}
 		}
 	}
-	if cfg != nil && cfg.MigrationDegraded {
+	if cfg != nil && cfg.ConfigurationDegraded {
 		status = "degraded"
 	}
 	if databaseFallback {

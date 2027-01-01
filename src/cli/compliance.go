@@ -269,7 +269,7 @@ func complianceMaintenanceText(language, key string, values map[string]string) s
 func openComplianceStore(appCfg *config.Config, enableAudit bool) (*store.DB, error) {
 	database := appCfg.Server.Database
 	cache := store.DatabaseCacheConfig{Path: database.Cache.Path, SyncInterval: database.Cache.SyncInterval, MaxAge: database.Cache.MaxAge}
-	db, err := store.NewWithDatabaseConfig(store.DatabaseConfig{Driver: database.Driver, Path: database.Path, URL: database.URL, Token: database.Token, Pool: store.DatabasePoolConfig{MaxOpen: database.Pool.MaxOpen, MaxIdle: database.Pool.MaxIdle, MaxLifetime: database.Pool.MaxLifetime, MaxIdleTime: database.Pool.MaxIdleTime}, Cache: cache}, nil)
+	db, err := store.NewWithDatabaseConfig(store.DatabaseConfig{Driver: database.Driver, Path: database.Path, URL: database.URL, Token: database.Token, TLSInvalid: database.TLSInvalid, Pool: store.DatabasePoolConfig{MaxOpen: database.Pool.MaxOpen, MaxIdle: database.Pool.MaxIdle, MaxLifetime: database.Pool.MaxLifetime, MaxIdleTime: database.Pool.MaxIdleTime}, Cache: cache}, nil)
 	if err != nil {
 		return nil, err
 	}

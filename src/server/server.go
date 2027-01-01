@@ -64,74 +64,77 @@ import (
 
 // Server represents the HTTP server.
 type Server struct {
-	cfg                           *config.Config
-	configManager                 *config.ConfigManager
-	router                        *chi.Mux
-	version                       string
-	startupSetupToken             string
-	commitID                      string
-	buildDate                     string
-	handlers                      *handler.Handlers
-	swagger                       *swagger.Handler
-	graphql                       *graphql.Handler
-	metrics                       *metrics.Metrics
-	metricsTokens                 config.MetricsTokensConfig
-	metricsAllowUnauth            bool
-	scheduler                     *scheduler.Scheduler
-	smtp                          *smtp.Client
-	geoip                         *geoip.GeoIP
-	backup                        *backup.Manager
-	ipBlocks                      *IPBlockManager
-	blocklists                    *blocklist.Manager
-	vulnerabilityHealth           *datasetHealth
-	trustedProxies                *TrustedProxyManager
-	originLearner                 *proxyOriginLearner
-	usersDB                       *store.DB
-	securityDB                    *securityreport.Store
-	csrfSecret                    []byte
-	healthMonitor                 *notify.HealthMonitor
-	rateLimiter                   *RateLimiter
-	submissions                   *submitRegistry
-	cache                         *cache.Cache
-	secret                        *secret.Vault
-	sslVault                      *ssl.Vault
-	provisioner                   *ssl.Provisioner
-	notifier                      *notify.Notifier
-	webhookWorker                 *notify.WebhookOutboxWorker
-	i2p                           *i2p.Manager
-	tor                           *tor.Service
-	torHTTPServer                 *http.Server
-	torMu                         sync.Mutex
-	torEnabled                    atomic.Bool
-	logsMu                        sync.RWMutex
-	httpMu                        sync.Mutex
-	httpServer                    *http.Server
-	httpListeners                 *listenerBroker
-	internalHTTPServers           []*http.Server
-	sslTimeoutUpdates             chan ssl.HTTPTimeouts
-	httpStopping                  bool
-	startup                       *StartupPlan
-	startedElevated               bool
-	updateRestart                 chan struct{}
-	updateRestartOnce             sync.Once
-	debugLogger                   *slog.Logger
-	logManager                    *serverlogging.Manager
-	reportHMACKey                 []byte
-	runStartedAt                  time.Time
-	runStopOnce                   sync.Once
-	databaseRecoveryMu            sync.Mutex
-	databaseSelfHealingMu         sync.RWMutex
-	databaseRecoveryAttempts      int
-	databaseRecoveryLastAttempt   time.Time
-	databaseRecoveryNextAttempt   time.Time
-	databaseRecoveryExhausted     bool
-	databaseRecoveryNotified      bool
-	previousMaintenanceTransition *store.MaintenanceTransition
-	filesystemMaintenance         *filesystemMaintenance
-	sslExpiredDomains             sync.Map
-	schedulerNotificationMu       sync.Mutex
-	schedulerFailureNotified      map[string]time.Time
-	schedulerConsecutiveFailures  map[string]int64
+	cfg                          *config.Config
+	configManager                *config.ConfigManager
+	router                       *chi.Mux
+	version                      string
+	startupSetupToken            string
+	commitID                     string
+	buildDate                    string
+	handlers                     *handler.Handlers
+	swagger                      *swagger.Handler
+	graphql                      *graphql.Handler
+	metrics                      *metrics.Metrics
+	metricsTokens                config.MetricsTokensConfig
+	metricsAllowUnauth           bool
+	scheduler                    *scheduler.Scheduler
+	smtp                         *smtp.Client
+	geoip                        *geoip.GeoIP
+	backup                       *backup.Manager
+	ipBlocks                     *IPBlockManager
+	blocklists                   *blocklist.Manager
+	vulnerabilityHealth          *datasetHealth
+	trustedProxies               *TrustedProxyManager
+	originLearner                *proxyOriginLearner
+	usersDB                      *store.DB
+	securityDB                   *securityreport.Store
+	csrfSecret                   []byte
+	healthMonitor                *notify.HealthMonitor
+	rateLimiter                  *RateLimiter
+	submissions                  *submitRegistry
+	cache                        *cache.Cache
+	secret                       *secret.Vault
+	sslVault                     *ssl.Vault
+	provisioner                  *ssl.Provisioner
+	notifier                     *notify.Notifier
+	webhookWorker                *notify.WebhookOutboxWorker
+	i2p                          *i2p.Manager
+	tor                          *tor.Service
+	torHTTPServer                *http.Server
+	torMu                        sync.Mutex
+	torEnabled                   atomic.Bool
+	logsMu                       sync.RWMutex
+	httpMu                       sync.Mutex
+	httpServer                   *http.Server
+	httpListeners                *listenerBroker
+	internalHTTPServers          []*http.Server
+	sslTimeoutUpdates            chan ssl.HTTPTimeouts
+	httpStopping                 bool
+	startup                      *StartupPlan
+	startedElevated              bool
+	updateRestart                chan struct{}
+	updateRestartOnce            sync.Once
+	debugLogger                  *slog.Logger
+	logManager                   *serverlogging.Manager
+	reportHMACKey                []byte
+	runStartedAt                 time.Time
+	runStopOnce                  sync.Once
+	databaseRecoveryMu           sync.Mutex
+	databaseSelfHealingMu        sync.RWMutex
+	databaseRecoveryAttempts     int
+	databaseRecoveryLastAttempt  time.Time
+	databaseRecoveryNextAttempt  time.Time
+	databaseRecoveryExhausted    bool
+	databaseRecoveryNotified     bool
+	maintenanceStateMu           sync.Mutex
+	maintenanceState             *maintenanceEpisode
+	maintenanceStateErr          error
+	maintenanceRecoveryCause     string
+	filesystemMaintenance        *filesystemMaintenance
+	sslExpiredDomains            sync.Map
+	schedulerNotificationMu      sync.Mutex
+	schedulerFailureNotified     map[string]time.Time
+	schedulerConsecutiveFailures map[string]int64
 }
 
 type listenerBroker struct {
@@ -316,7 +319,7 @@ func (b *listenerBroker) Close() error {
 }
 
 func (s *Server) initializeSecurityReports(cfg *config.Config) error {
-	reports, installationSecret, err := securityreport.OpenOnDatabase(s.handlers.Database(), cfg.LegacyAppSecrets)
+	reports, installationSecret, err := securityreport.OpenOnDatabase(s.handlers.Database())
 	if err != nil {
 		return fmt.Errorf("initialize security reports: %w", err)
 	}
@@ -327,7 +330,7 @@ func (s *Server) initializeSecurityReports(cfg *config.Config) error {
 	s.secret = activeVault
 	if s.sslVault != nil {
 		if err := s.sslVault.ReencryptAll(s.secret); err != nil {
-			return fmt.Errorf("migrate encrypted SSL credentials: %w", err)
+			return fmt.Errorf("re-encrypt SSL credentials: %w", err)
 		}
 	}
 	if s.secret != nil {
@@ -359,9 +362,6 @@ func (s *Server) initializeSecurityReports(cfg *config.Config) error {
 	if err := securityreport.RecoverPGPRotation(cfg.Paths.ConfigDir, reports); err != nil {
 		return fmt.Errorf("recover security report PGP rotation: %w", err)
 	}
-	if err := cfg.RemoveImportedLegacyAppSecrets(); err != nil {
-		log.Printf("security reports: could not remove imported legacy app secrets from config: %v", err)
-	}
 	if s.secret == nil {
 		log.Printf("security reports: encryption is unavailable")
 		return nil
@@ -389,6 +389,80 @@ func (s *Server) initializeSecurityReports(cfg *config.Config) error {
 // New creates a new Server instance.
 func New(cfg *config.Config, version, commitID, buildDate string) (*Server, error) {
 	return NewWithStartup(cfg, version, commitID, buildDate, nil)
+}
+
+func storeDatabaseConfig(cfg *config.Config) store.DatabaseConfig {
+	database := cfg.Server.Database
+	sslMode, sslCA, sslCert, sslKey, tlsInvalid := databaseTLSSettings(database, cfg.Paths.ConfigDir)
+	return store.DatabaseConfig{
+		Driver: database.Driver, URL: database.URL, Token: database.Token, Path: database.Path,
+		Host: database.Host, Port: database.Port, Name: database.Name, Username: database.Username, Password: database.Password,
+		SSLMode: sslMode, SSLCA: sslCA, SSLCert: sslCert, SSLKey: sslKey, TLSInvalid: tlsInvalid,
+		AppReset: config.AppReset, AppResetCutoff: config.AppResetCutoff, AppResetFloor: config.AppResetFloor, SpecVersion: config.SpecVersion,
+		AppOwnedPath: config.IsAppOwnedPath(database.Path, cfg.Paths.ConfigDir, cfg.Paths.DataDir, cfg.Paths.DatabaseDir, cfg.Paths.CacheDir, cfg.Paths.LogDir, cfg.Paths.BackupDir),
+		Pool: store.DatabasePoolConfig{
+			MaxOpen: database.Pool.MaxOpen, MaxIdle: database.Pool.MaxIdle,
+			MaxLifetime: database.Pool.MaxLifetime, MaxIdleTime: database.Pool.MaxIdleTime,
+		},
+		Cache: store.DatabaseCacheConfig{
+			Path: database.Cache.Path, SyncInterval: database.Cache.SyncInterval, MaxAge: database.Cache.MaxAge,
+		},
+		SelfHealingRetryInterval: cfg.Server.Maintenance.SelfHealing.RetryInterval,
+		SelfHealingMaxAttempts:   cfg.Server.Maintenance.SelfHealing.MaxAttempts,
+	}
+}
+
+func databaseTLSSettings(database config.DatabaseConfig, configDir string) (string, string, string, string, bool) {
+	mode, ca, cert, key := database.TLS.Mode, database.TLS.CA, database.TLS.Cert, database.TLS.Key
+	if database.SSLMode != "" {
+		mode = database.SSLMode
+	}
+	if database.SSLCA != "" {
+		ca = database.SSLCA
+	}
+	if database.SSLCert != "" {
+		cert = database.SSLCert
+	}
+	if database.SSLKey != "" {
+		key = database.SSLKey
+	}
+	invalid := database.TLSInvalid
+	normalizedMode := strings.ToLower(strings.TrimSpace(mode))
+	if normalizedMode != "" && normalizedMode != "disable" && normalizedMode != "prefer" && normalizedMode != "require" && normalizedMode != "verify-ca" && normalizedMode != "verify-full" {
+		invalid = true
+	}
+	if strings.ToLower(strings.TrimSpace(database.Driver)) != "libsql" {
+		if (cert == "") != (key == "") || (normalizedMode == "disable" && (ca != "" || cert != "" || key != "")) {
+			invalid = true
+		}
+		for _, file := range []*string{&ca, &cert, &key} {
+			if *file == "" {
+				continue
+			}
+			if !filepath.IsAbs(*file) {
+				if filepath.Base(*file) != *file || strings.Contains(*file, "..") {
+					invalid = true
+					continue
+				}
+				*file = filepath.Join(configDir, "ssl", *file)
+			} else {
+				root, rootErr := filepath.Abs(filepath.Join(configDir, "ssl"))
+				resolved, fileErr := filepath.Abs(*file)
+				relative, relErr := filepath.Rel(root, resolved)
+				if rootErr != nil || fileErr != nil || relErr != nil || relative == ".." || strings.HasPrefix(relative, ".."+string(filepath.Separator)) {
+					invalid = true
+				}
+			}
+		}
+		if normalizedMode == "" {
+			if ca != "" {
+				mode = "verify-full"
+			} else if cert != "" || key != "" {
+				mode = "require"
+			}
+		}
+	}
+	return mode, ca, cert, key, invalid
 }
 
 // NewWithStartup initializes server dependencies after startup preparation.
@@ -523,15 +597,16 @@ func NewWithStartup(cfg *config.Config, version, commitID, buildDate string, sta
 	if db := s.handlers.Database(); db != nil {
 		rateStore = db
 	}
-	cacheClient, err := cache.New(cfg.Server.Cache, cfg.Paths.ConfigDir, rateStore)
+	cacheClient, err := cache.New(cfg.Database.CacheServer, cfg.Paths.ConfigDir, rateStore)
 	if err != nil {
 		return nil, fmt.Errorf("initialize cache: %w", err)
 	}
 	s.cache = cacheClient
+	s.handlers.SetCacheClearer(s.cache.Clear)
 	if s.debugLogger != nil && cfg.Server.Debug.LogCache {
 		s.cache.SetDebugLogger(s.debugLogCache)
 	}
-	if cfg.Server.Cache.Type == "redis" || cfg.Server.Cache.Type == "valkey" {
+	if cfg.Database.CacheServer.Type == "redis" || cfg.Database.CacheServer.Type == "valkey" {
 		s.rateLimiter.SetBackend(s.cache)
 	}
 	s.handlers.SetCacheStatus(func() string {
@@ -569,7 +644,7 @@ func NewWithStartup(cfg *config.Config, version, commitID, buildDate string, sta
 	s.setDBWriteObserver()
 	s.rateLimiter.SetMetrics(s.metrics)
 	s.cache.SetObserver(func(event string, items int, bytes int64) {
-		cacheName := cfg.Server.Cache.Type
+		cacheName := cfg.Database.CacheServer.Type
 		switch event {
 		case "hit":
 			s.metrics.RecordCacheHit(cacheName)
@@ -777,13 +852,11 @@ func NewWithStartup(cfg *config.Config, version, commitID, buildDate string, sta
 		}
 		return fqdn, scheme + "://" + fqdn
 	})
-	if database := s.handlers.Database(); database != nil && !database.SchemaDegraded() && !database.RemoteOffline() {
-		transition, transitionErr := database.LatestMaintenanceTransition()
-		if transitionErr != nil {
-			log.Printf("WARNING: previous maintenance state is unavailable: %v", transitionErr)
-		} else if transition != nil && transition.Action == "server.maintenance_entered" {
-			s.previousMaintenanceTransition = transition
-		}
+	if episode, stateErr := readMaintenanceEpisode(cfg.Paths.DataDir); stateErr != nil {
+		s.maintenanceStateErr = stateErr
+		log.Printf("ERROR: durable maintenance state is unavailable; maintenance remains active: %v", stateErr)
+	} else {
+		s.maintenanceState = episode
 	}
 	webhookTargets := func(role string) []notify.WebhookTarget {
 		active := cfg
@@ -843,7 +916,7 @@ func NewWithStartup(cfg *config.Config, version, commitID, buildDate string, sta
 		s.handlers.ConfigureOwnerTokens(s.secret, handler.OwnerTokenCookieName, int(cookieAge.Seconds()))
 	}
 	if cfg.Server.Database.Path != "" || cfg.Server.Database.URL != "" {
-		reports, installationSecret, err := securityreport.OpenOnDatabase(s.handlers.Database(), cfg.LegacyAppSecrets)
+		reports, installationSecret, err := securityreport.OpenOnDatabase(s.handlers.Database())
 		if err != nil {
 			log.Printf("security reports: initialization failed: %v", err)
 		} else {
@@ -856,7 +929,7 @@ func NewWithStartup(cfg *config.Config, version, commitID, buildDate string, sta
 			if s.sslVault != nil {
 				if err := s.sslVault.ReencryptAll(s.secret); err != nil {
 					_ = s.Close()
-					return nil, fmt.Errorf("migrate encrypted SSL credentials: %w", err)
+					return nil, fmt.Errorf("re-encrypt SSL credentials: %w", err)
 				}
 			}
 			if s.secret != nil {
@@ -891,9 +964,6 @@ func NewWithStartup(cfg *config.Config, version, commitID, buildDate string, sta
 			if err := securityreport.RecoverPGPRotation(cfg.Paths.ConfigDir, reports); err != nil {
 				_ = s.Close()
 				return nil, fmt.Errorf("recover security report PGP rotation: %w", err)
-			}
-			if err := cfg.RemoveImportedLegacyAppSecrets(); err != nil {
-				log.Printf("security reports: could not remove imported legacy app secrets from config: %v", err)
 			}
 			if s.secret != nil {
 				cfg.Server.Contact = config.ResolveContactDefaults(
@@ -1091,7 +1161,7 @@ func SMTPConfigFrom(cfg *config.Config) smtp.Config {
 		smtpCfg.Port = email.SMTP.Port
 		smtpCfg.Username = email.SMTP.Username
 		smtpCfg.Password = email.SMTP.Password
-		smtpCfg.TLS = email.SMTP.TLS
+		smtpCfg.TLS = email.SMTP.TLS.Mode
 		smtpCfg.FromName = email.From.Name
 		if smtpCfg.FromName == "" {
 			smtpCfg.FromName = cfg.Server.Branding.Title
@@ -3027,21 +3097,134 @@ func (s *Server) recordServerStopped(reason string) {
 }
 
 func (s *Server) completePreviousMaintenanceRecovery() {
-	transition := s.previousMaintenanceTransition
-	if transition == nil || s.handlers == nil {
+	if s == nil || s.handlers == nil {
 		return
+	}
+	s.completeMaintenanceRecovery("operator_restart", time.Now().UTC())
+}
+
+func (s *Server) criticalMaintenanceHealthPassed() bool {
+	if s == nil || s.handlers == nil {
+		return false
+	}
+	s.maintenanceStateMu.Lock()
+	stateErr := s.maintenanceStateErr
+	s.maintenanceStateMu.Unlock()
+	if stateErr != nil {
+		return false
 	}
 	database := s.handlers.Database()
-	if database == nil || database.SchemaDegraded() || database.RemoteOffline() {
+	if s.handlers.DatabaseUnavailable() || database == nil || database.SchemaDegraded() || database.RemoteOffline() {
+		return false
+	}
+	return s.filesystemMaintenance == nil || !s.filesystemMaintenance.degraded()
+}
+
+func (s *Server) ensureMaintenanceEpisode(reason string, since time.Time) (bool, bool) {
+	if s == nil {
+		return false, false
+	}
+	s.maintenanceStateMu.Lock()
+	defer s.maintenanceStateMu.Unlock()
+	if s.maintenanceStateErr != nil {
+		return false, false
+	}
+	if s.maintenanceState != nil {
+		return s.maintenanceState.Phase == "open", false
+	}
+	episode, err := newMaintenanceEpisode(reason, since)
+	if err == nil {
+		err = writeMaintenanceEpisode(s.cfg.Paths.DataDir, episode)
+	}
+	if err != nil {
+		s.maintenanceStateErr = err
+		log.Printf("ERROR: could not persist maintenance state; maintenance remains active: %v", err)
+		return false, false
+	}
+	s.maintenanceState = episode
+	return true, true
+}
+
+func (s *Server) maintenanceEpisodeActive() bool {
+	if s == nil {
+		return false
+	}
+	s.maintenanceStateMu.Lock()
+	stateErr := s.maintenanceStateErr
+	episodeActive := s.maintenanceState != nil
+	cause := s.maintenanceRecoveryCause
+	s.maintenanceStateMu.Unlock()
+	if stateErr != nil {
+		return true
+	}
+	if episodeActive && s.criticalMaintenanceHealthPassed() {
+		if cause == "" {
+			cause = "self_healing"
+		}
+		s.completeMaintenanceRecovery(cause, time.Now().UTC())
+	}
+	s.maintenanceStateMu.Lock()
+	defer s.maintenanceStateMu.Unlock()
+	return s.maintenanceStateErr != nil || s.maintenanceState != nil
+}
+
+func (s *Server) completeMaintenanceRecovery(cause string, ended time.Time) {
+	if s == nil || s.handlers == nil || !s.criticalMaintenanceHealthPassed() {
 		return
 	}
-	ended := time.Now().UTC()
-	s.logAudit(databaseMaintenanceAuditEvent(false, transition.Timestamp, ended, transition.Reason, "operator_restart"))
-	active := s.handlers.ConfigSnapshot()
-	if active != nil && active.Server.Maintenance.Notify.OnExit && s.notifier != nil {
-		s.notifier.MaintenanceRecovered(ended.Format(time.RFC3339), s.handlers.HealthStatus(), "operator_restart")
+	if ended.IsZero() {
+		ended = time.Now().UTC()
 	}
-	s.previousMaintenanceTransition = nil
+	s.maintenanceStateMu.Lock()
+	defer s.maintenanceStateMu.Unlock()
+	episode := s.maintenanceState
+	if episode == nil {
+		return
+	}
+	if s.maintenanceRecoveryCause == "" {
+		s.maintenanceRecoveryCause = cause
+	}
+	cause = s.maintenanceRecoveryCause
+	if episode.Phase != "open" {
+		if err := removeMaintenanceEpisode(s.cfg.Paths.DataDir); err != nil {
+			log.Printf("ERROR: could not remove terminal maintenance state: %v", err)
+			return
+		}
+		s.maintenanceState = nil
+		s.maintenanceRecoveryCause = ""
+		return
+	}
+	active := s.handlers.ConfigSnapshot()
+	if active == nil {
+		active = s.cfg
+	}
+	event := maintenanceExitAuditEvent(episode, ended, cause)
+	if _, err := appendMaintenanceExitAudit(active, event, episode.EpisodeID); err != nil {
+		log.Printf("ERROR: could not persist maintenance recovery audit event: %v", err)
+		return
+	}
+	if s.notifier == nil || !s.notifier.MaintenanceRecoveryAvailable() {
+		episode.Phase = "notification_suppressed"
+		if err := writeMaintenanceEpisode(s.cfg.Paths.DataDir, episode); err != nil {
+			s.maintenanceStateErr = err
+			log.Printf("ERROR: could not persist maintenance notification decision: %v", err)
+			return
+		}
+	} else {
+		episode.Phase = "notification_attempted"
+		if err := writeMaintenanceEpisode(s.cfg.Paths.DataDir, episode); err != nil {
+			s.maintenanceStateErr = err
+			log.Printf("ERROR: could not persist maintenance notification attempt: %v", err)
+			return
+		}
+		s.notifier.MaintenanceRecovered(ended.UTC().Format(time.RFC3339), s.handlers.HealthStatus(), cause)
+	}
+	if err := removeMaintenanceEpisode(s.cfg.Paths.DataDir); err != nil {
+		log.Printf("ERROR: could not remove completed maintenance state: %v", err)
+		return
+	}
+	s.maintenanceState = nil
+	s.maintenanceRecoveryCause = ""
 }
 
 func (s *Server) logAudit(event store.AuditEvent) {
@@ -3126,7 +3309,7 @@ func (s *Server) auditTorAddressRegenerated(oldAddress, newAddress string) {
 func databaseMaintenanceAuditEvent(entered bool, since, ended time.Time, reason, recoveryCause string) store.AuditEvent {
 	name := "server.maintenance_entered"
 	if reason == "" {
-		reason = "database_schema_migration"
+		reason = "database_connection"
 	}
 	details := map[string]any{"reason": reason, "since": since.UTC().Format(time.RFC3339Nano)}
 	if !entered {
@@ -3293,7 +3476,7 @@ func configReloadAuditEvents(change config.ConfigChange) []store.AuditEvent {
 			action string
 			prefix string
 		}{
-			{action: "config.smtp_updated", prefix: "notify.email.smtp_"},
+			{action: "config.smtp_updated", prefix: "notify.email.smtp."},
 			{action: "config.ssl_updated", prefix: "ssl."},
 			{action: "config.branding_updated", prefix: "branding."},
 		} {
@@ -3386,7 +3569,7 @@ func ipConfigAuditEvents(previous, current config.ServerSecurityConfig) []store.
 		}
 	}
 	appendChanges(previous.Allowlist, current.Allowlist, "security.ip_allowlisted", "security.ip_allowlist_removed", true)
-	appendChanges(previous.BlockedIPs, current.BlockedIPs, "security.ip_blocked", "security.ip_unblocked", false)
+	appendChanges(previous.IPBlock.Addresses, current.IPBlock.Addresses, "security.ip_blocked", "security.ip_unblocked", false)
 	return events
 }
 
@@ -3395,6 +3578,7 @@ func (s *Server) setupRouter() *chi.Mux {
 	r := chi.NewRouter()
 	s.router = r
 	h := s.handlers
+	r.Use(BuildStampMiddleware(h.AssetStamp))
 	r.Use(ServerTimingMiddleware(h.ConfigSnapshot, func() bool {
 		return debugEndpointsEnabled(h.ConfigSnapshot())
 	}))
@@ -3512,11 +3696,11 @@ func (s *Server) setupRouter() *chi.Mux {
 	}
 	r.Use(GeoIPPolicyMiddleware(geoIPMiddlewareSource, h.ConfigSnapshot, s.TorOnionAddress, s.logSecurityEvent))
 	var maintenanceReasonMu sync.Mutex
-	maintenanceReason := "database_schema_migration"
+	maintenanceReason := "database_connection"
 	r.Use(DatabaseMaintenanceMiddlewareWithRequestPolicyAndHealing(
 		func() bool {
 			database := h.Database()
-			return s.filesystemMaintenance.degraded() || s.handlers.DatabaseUnavailable() || database != nil && (database.SchemaDegraded() || database.RemoteOffline())
+			return s.maintenanceEpisodeActive() || s.filesystemMaintenance.degraded() || s.handlers.DatabaseUnavailable() || database != nil && (database.SchemaDegraded() || database.RemoteOffline())
 		},
 		func() string {
 			database := h.Database()
@@ -3537,7 +3721,7 @@ func (s *Server) setupRouter() *chi.Mux {
 					return reason
 				}
 			}
-			return "database_schema_migration"
+			return "database_connection"
 		},
 		func(request *http.Request) bool {
 			database := h.Database()
@@ -3559,7 +3743,7 @@ func (s *Server) setupRouter() *chi.Mux {
 			database := h.Database()
 			maintenanceReasonMu.Lock()
 			if entered {
-				maintenanceReason = "database_schema_migration"
+				maintenanceReason = "database_connection"
 				if reason := s.filesystemMaintenance.reasonCode(); reason != "" {
 					maintenanceReason = reason
 				}
@@ -3579,13 +3763,25 @@ func (s *Server) setupRouter() *chi.Mux {
 			if !entered {
 				cause = "self_healing"
 			}
+			if entered {
+				ready, created := s.ensureMaintenanceEpisode(reason, since)
+				if !ready {
+					return
+				}
+				if !created {
+					return
+				}
+			} else {
+				s.completeMaintenanceRecovery(cause, ended)
+				return
+			}
 			s.logAudit(databaseMaintenanceAuditEvent(entered, since, ended, reason, cause))
 			active := h.ConfigSnapshot()
 			if active == nil || s.notifier == nil {
 				return
 			}
 			if entered && active.Server.Maintenance.Notify.OnEnter {
-				reason := "database schema migration failed"
+				reason := "a database operation failed"
 				switch maintenanceReason {
 				case "database_connection":
 					reason = "the remote database connection failed"
@@ -3597,8 +3793,6 @@ func (s *Server) setupRouter() *chi.Mux {
 					reason = "a required server directory could not be written"
 				}
 				s.notifier.DatabaseError(since.UTC().Format(time.RFC3339), "The server entered read-only maintenance mode because "+reason+".")
-			} else if !entered && active.Server.Maintenance.Notify.OnExit {
-				s.notifier.MaintenanceRecovered(ended.UTC().Format(time.RFC3339), h.HealthStatus(), "self_healing")
 			}
 		},
 	))
@@ -4920,6 +5114,9 @@ func (s *Server) runHTTPSContext(ctx context.Context, addr string, ready chan<- 
 		}
 		errCh <- ssl.ServeBothOnListenersWithRedirectOptions(serveContext, httpAddr, httpsAddr, httpListener, httpsListener, s.router, s.provisioner, httpTimeoutsForConfig(s.cfg), updates, ready, ssl.HTTPRedirectOptions{
 			HTTPSPort: httpsPort, ResolveHost: s.httpRedirectHost, ServePlain: s.httpRedirectOverlay,
+			UnavailableHostMessage: func(r *http.Request) string {
+				return i18n.Translate(i18n.LangFromRequest(r), "server_ui.http_errors.https_host_unavailable")
+			},
 		})
 	}()
 	s.httpMu.Lock()

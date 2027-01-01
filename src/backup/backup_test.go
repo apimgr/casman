@@ -1752,13 +1752,13 @@ func TestBackupIncludesConfiguredTLSAndOptionalSSLData(t *testing.T) {
 	if err := os.WriteFile(keyPath, []byte("private key"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(configDir, "server.yml"), []byte("server:\n  ssl:\n    cert: "+certPath+"\n    key: "+keyPath+"\n"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(configDir, "server.yml"), []byte("ssl:\n  cert: "+certPath+"\n  key: "+keyPath+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	appConfig := &config.Config{Server: config.ServerConfig{
-		Cache: config.CacheConfig{TLSCA: "ca.pem"},
-		SSL:   config.SSLConfig{Cert: certPath, Key: keyPath},
-	}}
+	appConfig := &config.Config{
+		Database: config.DatabaseConfig{CacheServer: config.CacheConfig{TLSCA: "ca.pem"}},
+		Server:   config.ServerConfig{SSL: config.SSLConfig{Cert: certPath, Key: keyPath}},
+	}
 	m := New(DefaultConfig(), "1.0.0", configDir, dataDir)
 	m.backupDir = backupDir
 	m.ConfigureTLSFiles(appConfig)
@@ -1784,7 +1784,7 @@ func TestBackupIncludesConfiguredTLSAndOptionalSSLData(t *testing.T) {
 		}
 	}
 	restoreConfigDir, restoreDataDir := t.TempDir(), t.TempDir()
-	if err := os.WriteFile(filepath.Join(restoreConfigDir, "server.yml"), []byte("server:\n  ssl:\n    cert: old-cert\n    key: old-key\n"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(restoreConfigDir, "server.yml"), []byte("ssl:\n  cert: old-cert\n  key: old-key\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	restore := New(DefaultConfig(), "1.0.0", restoreConfigDir, restoreDataDir)
@@ -1798,9 +1798,7 @@ func TestBackupIncludesConfiguredTLSAndOptionalSSLData(t *testing.T) {
 		}
 	}
 	var restored struct {
-		Server struct {
-			SSL struct{ Cert, Key string } `yaml:"ssl"`
-		} `yaml:"server"`
+		SSL struct{ Cert, Key string } `yaml:"ssl"`
 	}
 	configBytes, err := os.ReadFile(filepath.Join(restoreConfigDir, "server.yml"))
 	if err != nil {
@@ -1809,8 +1807,8 @@ func TestBackupIncludesConfiguredTLSAndOptionalSSLData(t *testing.T) {
 	if err := yaml.Unmarshal(configBytes, &restored); err != nil {
 		t.Fatal(err)
 	}
-	if restored.Server.SSL.Cert != filepath.Join(restoreConfigDir, "ssl", "external-cert", "tls.pem") || restored.Server.SSL.Key != filepath.Join(restoreConfigDir, "ssl", "external-key", "tls.pem") {
-		t.Fatalf("restored SSL paths = (%q, %q)", restored.Server.SSL.Cert, restored.Server.SSL.Key)
+	if restored.SSL.Cert != filepath.Join(restoreConfigDir, "ssl", "external-cert", "tls.pem") || restored.SSL.Key != filepath.Join(restoreConfigDir, "ssl", "external-key", "tls.pem") {
+		t.Fatalf("restored SSL paths = (%q, %q)", restored.SSL.Cert, restored.SSL.Key)
 	}
 	keyInfo, err := os.Stat(filepath.Join(restoreConfigDir, "ssl", "external-key", "tls.pem"))
 	if err != nil || keyInfo.Mode().Perm() != 0o600 {

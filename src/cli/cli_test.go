@@ -722,7 +722,7 @@ func TestBuildConfigOutputLanguagePriorityAndFallback(t *testing.T) {
 	if got := cfg.RuntimeOverrides["cli.language"]; got != "en" {
 		t.Fatalf("unsupported output language = %#v, want English fallback", got)
 	}
-	serverYAML := []byte("server:\n  i18n:\n    default_language: es\n    available_languages: [en, es]\n")
+	serverYAML := []byte("i18n:\n  default_language: es\n  available_languages: [en, es]\n")
 	if err := os.WriteFile(filepath.Join(configDir, "server.yml"), serverYAML, 0o600); err != nil {
 		t.Fatal(err)
 	}

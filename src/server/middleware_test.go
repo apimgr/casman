@@ -26,6 +26,17 @@ import (
 	"github.com/apimgr/casman/src/swagger"
 )
 
+func TestBuildStampMiddlewareAddsPublicHeader(t *testing.T) {
+	handler := BuildStampMiddleware(func() string { return "1.2.3-abc" })(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/api/v1/browse", nil))
+	if response.Code != http.StatusNoContent || response.Header().Get("X-Build") != "1.2.3-abc" {
+		t.Fatalf("response = %d, X-Build=%q", response.Code, response.Header().Get("X-Build"))
+	}
+}
+
 func middlewareTestPathParams(routePath string) map[string]swagger.Parameter {
 	params := make(map[string]swagger.Parameter)
 	for index := 0; index < len(routePath); index++ {
@@ -1464,7 +1475,7 @@ func TestGeoIPBlockEmitsCountrySecurityEvent(t *testing.T) {
 func TestIPAccessAllowlistPrecedesBlockedNetworks(t *testing.T) {
 	cfg := &config.Config{}
 	cfg.Server.Security.Allowlist = []config.IPNetworkEntry{{CIDR: "192.0.2.0/24"}}
-	cfg.Server.Security.BlockedIPs = []config.IPNetworkEntry{{CIDR: "192.0.2.10/32"}}
+	cfg.Server.Security.IPBlock.Addresses = []config.IPNetworkEntry{{CIDR: "192.0.2.10/32"}}
 	var allowed bool
 	handler := IPAccessMiddleware(func() *config.Config { return cfg })(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		allowed = IsAllowlisted(r.Context())
@@ -1597,7 +1608,7 @@ func TestIPAccessBlocksUnallowlistedIPv4AndIPv6(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			cfg := &config.Config{}
-			cfg.Server.Security.BlockedIPs = []config.IPNetworkEntry{{CIDR: test.cidr}}
+			cfg.Server.Security.IPBlock.Addresses = []config.IPNetworkEntry{{CIDR: test.cidr}}
 			handler := IPAccessMiddleware(func() *config.Config { return cfg })(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
 				t.Error("blocked request reached downstream handler")
 			}))
@@ -3158,7 +3169,7 @@ func TestDatabaseMaintenanceMiddlewareIsReadOnlyAndKeepsHealthReadable(t *testin
 	if err := json.Unmarshal(response.Body.Bytes(), &maintenanceError); err != nil {
 		t.Fatalf("decode maintenance error: %v", err)
 	}
-	if called || response.Code != http.StatusServiceUnavailable || response.Header().Get("Cache-Control") != "no-store" || response.Header().Get("Retry-After") != "30" || response.Header().Get("X-Maintenance-Mode") != "true" || response.Header().Get("X-Maintenance-Reason") != "database_schema_migration" || maintenanceError.OK || maintenanceError.Error != "MAINTENANCE" || maintenanceError.Details["reason"] != "database_schema_migration" || maintenanceError.Details["self_healing"] != true {
+	if called || response.Code != http.StatusServiceUnavailable || response.Header().Get("Cache-Control") != "no-store" || response.Header().Get("Retry-After") != "30" || response.Header().Get("X-Maintenance-Mode") != "true" || response.Header().Get("X-Maintenance-Reason") != "database_connection" || maintenanceError.OK || maintenanceError.Error != "MAINTENANCE" || maintenanceError.Details["reason"] != "database_connection" || maintenanceError.Details["self_healing"] != true {
 		t.Fatalf("POST during maintenance: called=%v status=%d headers=%v body=%q", called, response.Code, response.Header(), response.Body.String())
 	}
 	degraded = false

@@ -113,16 +113,6 @@ func openRemoteSQLiteCache(cfg DatabaseCacheConfig, pool connectionPoolConfig) (
 		_ = writeConn.Close()
 		return nil, fmt.Errorf("initialize remote mirror journal schema: %w", err)
 	}
-	if err := ensureMirrorJournalColumns(writeConn); err != nil {
-		_ = readConn.Close()
-		_ = writeConn.Close()
-		return nil, fmt.Errorf("upgrade remote mirror journal schema: %w", err)
-	}
-	if err := ensureMirrorStateSyncing(writeConn); err != nil {
-		_ = readConn.Close()
-		_ = writeConn.Close()
-		return nil, fmt.Errorf("initialize remote mirror synchronization state: %w", err)
-	}
 	if _, err := writeConn.Exec(`CREATE TABLE IF NOT EXISTS cache_meta (
 		table_name TEXT PRIMARY KEY,
 		synced_at TEXT NOT NULL,
@@ -148,71 +138,6 @@ func openRemoteSQLiteCache(cfg DatabaseCacheConfig, pool connectionPoolConfig) (
 		return nil, fmt.Errorf("install remote mirror journal triggers: %w", err)
 	}
 	return cache, nil
-}
-
-func ensureMirrorJournalColumns(conn *sql.DB) error {
-	rows, err := conn.Query(`PRAGMA table_info(mirror_journal)`)
-	if err != nil {
-		return err
-	}
-	columns := map[string]bool{}
-	for rows.Next() {
-		var cid, notNull, primaryKey int
-		var name, columnType string
-		var defaultValue any
-		if err := rows.Scan(&cid, &name, &columnType, &notNull, &defaultValue, &primaryKey); err != nil {
-			_ = rows.Close()
-			return err
-		}
-		columns[name] = true
-	}
-	if err := rows.Err(); err != nil {
-		_ = rows.Close()
-		return err
-	}
-	if err := rows.Close(); err != nil {
-		return err
-	}
-	for name, definition := range map[string]string{"base_row": "TEXT", "new_row": "TEXT"} {
-		if !columns[name] {
-			if _, err := conn.Exec(`ALTER TABLE mirror_journal ADD COLUMN ` + name + ` ` + definition); err != nil {
-				return err
-			}
-		}
-	}
-	return nil
-}
-
-func ensureMirrorStateSyncing(conn *sql.DB) error {
-	rows, err := conn.Query(`PRAGMA table_info(mirror_state)`)
-	if err != nil {
-		return err
-	}
-	hasSyncing := false
-	for rows.Next() {
-		var cid, notNull, primaryKey int
-		var name, columnType string
-		var defaultValue sql.NullString
-		if err := rows.Scan(&cid, &name, &columnType, &notNull, &defaultValue, &primaryKey); err != nil {
-			_ = rows.Close()
-			return err
-		}
-		if name == "syncing" {
-			hasSyncing = true
-		}
-	}
-	if err := rows.Err(); err != nil {
-		_ = rows.Close()
-		return err
-	}
-	if err := rows.Close(); err != nil {
-		return err
-	}
-	if hasSyncing {
-		return nil
-	}
-	_, err = conn.Exec(`ALTER TABLE mirror_state ADD COLUMN syncing INTEGER NOT NULL DEFAULT 0`)
-	return err
 }
 
 func installMirrorJournalTriggers(cache *remoteSQLiteCache) error {

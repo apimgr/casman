@@ -1188,7 +1188,7 @@ func TestLocaleCatalogueRouteIsAbsent(t *testing.T) {
 func TestDebugConfigRedactsSensitiveValues(t *testing.T) {
 	cfg := &config.Config{}
 	cfg.Server.Database.URL = "postgres://db-user:db-secret@db.example.test/app" // trufflehog:ignore
-	cfg.Server.Cache.Password = "cache-secret"
+	cfg.Database.CacheServer.Password = "cache-secret"
 	cfg.Server.Metrics = &config.MetricsConfig{Auth: config.MetricsAuthConfig{Tokens: config.MetricsTokensConfig{Prometheus: "metrics-secret"}}}
 	cfg.Server.Contact.Security.Webhooks = map[string]string{
 		"generic": "https://hooks.example/private-webhook-url", "generic_secret": "webhook-signing-secret",

@@ -560,10 +560,10 @@ navigation.
 ### Mobile Responsive
 - Hamburger menu for navigation
 - Fixed consent and update banners preserve footer clearance
-- The server renders `.has-dock-reserve` on every `<body>` before first paint,
-  and adds `.has-consent-banner` when consent UI is present. JavaScript only
-  toggles offline and installed-app update banner visibility, so neither can
-  shift page content.
+- The server renders `.has-banner-dock` on `<body>` before first paint when the
+  consent banner is present. JavaScript adds the class while offline or while
+  an installed-app update banner is visible, then removes it when the last dock
+  banner is dismissed, so the fixed dock never covers page content.
 - Full-width search
 - Collapsible TOC
 - Swipe gestures for navigation

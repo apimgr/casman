@@ -124,6 +124,101 @@
         return message;
     }
 
+    function syncBannerDock() {
+        const dock = document.getElementById('banner-dock');
+        const hasBanner = dock && Array.from(dock.children).some(function(child) { return !child.hidden; });
+        document.body.classList.toggle('has-banner-dock', Boolean(hasBanner));
+    }
+
+    function initBuildRecovery() {
+        const stampMeta = document.querySelector('meta[name="build-stamp"]');
+        const renderedStamp = stampMeta && stampMeta.content;
+        if (!renderedStamp || typeof window.fetch !== 'function') return;
+
+        const storageKey = (appConfig && appConfig.dataset.offlineApp || 'casman') + '_recovered';
+        const dirtyForms = new Set();
+        let activeRequests = 0;
+        let newestStamp = '';
+        let reloadQueued = false;
+        const originalFetch = window.fetch.bind(window);
+
+        function reloadOnce() {
+            if (!newestStamp || reloadQueued || dirtyForms.size || activeRequests) return;
+            try {
+                if (window.sessionStorage.getItem(storageKey) === newestStamp) return;
+                window.sessionStorage.setItem(storageKey, newestStamp);
+            } catch (_) {}
+            reloadQueued = true;
+            window.location.reload();
+        }
+
+        function showReloadAction() {
+            const dock = document.getElementById('banner-dock');
+            if (!dock || dock.querySelector('[data-update-banner="build"]')) return;
+            const banner = document.createElement('div');
+            banner.className = 'site-banner site-banner-info';
+            banner.setAttribute('data-update-banner', 'build');
+            banner.setAttribute('role', 'status');
+            banner.setAttribute('aria-live', 'polite');
+            const message = document.createElement('span');
+            message.className = 'site-banner-text';
+            message.textContent = dock.dataset.updateAvailable || '';
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.className = 'btn btn-primary btn-sm';
+            button.textContent = dock.dataset.updateNow || '';
+            button.addEventListener('click', function() {
+                dirtyForms.clear();
+                reloadOnce();
+            });
+            banner.append(message, button);
+            dock.append(banner);
+            syncBannerDock();
+        }
+
+        function markDirty(event) {
+            if (!(event.target instanceof HTMLElement)) return;
+            const form = event.target.closest('form');
+            if (form) dirtyForms.add(form);
+        }
+
+        document.addEventListener('input', markDirty, true);
+        document.addEventListener('change', markDirty, true);
+        window.fetch = function(input, init) {
+            activeRequests += 1;
+            const controller = new AbortController();
+            const options = Object.assign({}, init || {}, { signal: controller.signal });
+            const externalSignal = (init && init.signal) || (input instanceof Request && input.signal);
+            const abortFromCaller = function() { controller.abort(); };
+            if (externalSignal) {
+                if (externalSignal.aborted) controller.abort();
+                else externalSignal.addEventListener('abort', abortFromCaller, { once: true });
+            }
+            const timeout = window.setTimeout(function() { controller.abort(); }, 30000);
+            return originalFetch(input, options).then(function(response) {
+                const responseStamp = response.headers.get('X-Build');
+                if (responseStamp && responseStamp !== renderedStamp) {
+                    newestStamp = responseStamp;
+                    if (dirtyForms.size) showReloadAction();
+                }
+                activeRequests -= 1;
+                if (response.ok) {
+                    dirtyForms.forEach(function(form) {
+                        if (form.dataset.submitting) dirtyForms.delete(form);
+                    });
+                }
+                window.setTimeout(reloadOnce, 0);
+                return response;
+            }, function(error) {
+                activeRequests -= 1;
+                throw error;
+            }).finally(function() {
+                window.clearTimeout(timeout);
+                if (externalSignal) externalSignal.removeEventListener('abort', abortFromCaller);
+            });
+        };
+    }
+
     function init() {
         initInstallPrompt();
         initCopyButtons();
@@ -131,6 +226,7 @@
         initToastFlash();
         initOfflineStrings();
         initOfflineIndicator();
+        initBuildRecovery();
         initServiceWorker();
         initConsent();
         initAnnouncements();
@@ -280,6 +376,7 @@
         function update() {
             const offline = navigator.onLine === false;
             indicator.hidden = !offline;
+            syncBannerDock();
         }
         window.addEventListener('online', update);
         window.addEventListener('offline', update);
@@ -405,8 +502,7 @@
 
     function initServiceWorker() {
         if (!('serviceWorker' in navigator)) return;
-        const banner = document.querySelector('[data-js-update-available]');
-        const updateButton = document.querySelector('[data-js-update-now]');
+        const dock = document.getElementById('banner-dock');
         let updateAccepted = false;
         let reloading = false;
         let reloadTimer = 0;
@@ -446,10 +542,35 @@
             publishNetworkState(worker);
             function showUpdate() {
                 if (!registration.waiting || !navigator.serviceWorker.controller) return;
-                if (isInstalledApp() && banner) {
-                    banner.hidden = false;
-                }
+                if (isInstalledApp() && dock) showInstalledUpdate(registration.waiting);
                 else activateWaitingWorker(registration.waiting);
+            }
+            function showInstalledUpdate(waiting) {
+                if (!dock || dock.querySelector('[data-update-banner="worker"]')) return;
+                const banner = document.createElement('div');
+                banner.className = 'site-banner site-banner-info';
+                banner.setAttribute('data-update-banner', 'worker');
+                banner.setAttribute('role', 'status');
+                banner.setAttribute('aria-live', 'polite');
+                const message = document.createElement('span');
+                message.className = 'site-banner-text';
+                message.textContent = dock.dataset.updateAvailable || '';
+                const update = document.createElement('button');
+                update.type = 'button';
+                update.className = 'btn btn-primary btn-sm';
+                update.textContent = dock.dataset.updateNow || '';
+                update.addEventListener('click', function() { activateWaitingWorker(waiting); });
+                const later = document.createElement('button');
+                later.type = 'button';
+                later.className = 'btn btn-secondary btn-sm';
+                later.textContent = dock.dataset.updateLater || '';
+                later.addEventListener('click', function() {
+                    banner.remove();
+                    syncBannerDock();
+                });
+                banner.append(message, update, later);
+                dock.append(banner);
+                syncBannerDock();
             }
             function activateWaitingWorker(waiting) {
                 if (updateAccepted) return;
@@ -469,20 +590,6 @@
                 worker.addEventListener('statechange', function() {
                     if (worker.state === 'installed') showUpdate();
                 });
-            });
-            if (updateButton) updateButton.addEventListener('click', function() {
-                const waiting = registration.waiting;
-                if (!waiting) {
-                    registration.update().catch(function() {});
-                    return;
-                }
-                updateAccepted = true;
-                waiting.postMessage({ type: 'SKIP_WAITING' });
-                reloadTimer = window.setTimeout(function() {
-                    if (reloading) return;
-                    reloading = true;
-                    window.location.reload();
-                }, 5000);
             });
             let updateCheckTimer = 0;
             function checkForUpdate() {

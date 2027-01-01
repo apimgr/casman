@@ -2,12 +2,6 @@
 
 ## High (P1)
 
-- [ ] Resolve the configuration and database compatibility contract before
-  implementing any legacy reset or upgrade behavior. AI.md PART 5 says “No
-  Migrations,” while PART 10 and its checklists require additive schema/data
-  migration behavior. This contradiction is logged in
-  `~/Projects/github/claudemgr/TODO.TEMPLATES.md` for the template owner.
-
 - [ ] Complete native BSD startup acceptance for PART 8. Linux container tests,
   cross-compilation, and hosted macOS/Windows checks do not verify a native
   FreeBSD service lifecycle. A native BSD runner is still needed.

@@ -661,7 +661,7 @@
 }
 .banner-dock > * { pointer-events: auto; }
 
-body.has-dock-reserve { padding-block-end: var(--size-dock-reserve); }
+body.has-banner-dock { padding-block-end: var(--size-dock-reserve); }
 
 .cookie-banner {
     container-type: inline-size;
@@ -1221,6 +1221,12 @@ body.has-dock-reserve { padding-block-end: var(--size-dock-reserve); }
     overflow-wrap: anywhere;
     word-break: break-all;
     font-family: var(--font-mono);
+}
+
+.site-footer .footer-onion .onion-address,
+.site-footer .footer-i2p .i2p-address {
+    overflow-wrap: anywhere;
+    word-break: normal;
 }
 
     .search-form {

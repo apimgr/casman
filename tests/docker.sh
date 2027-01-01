@@ -241,7 +241,7 @@ docker run --rm --interactive --name "$TEST_CONTAINER" --network "$TEST_NETWORK"
 
         mkdir -p /test/config /test/data /test/cache /test/log
         mkdir -p /test/config/server.d
-        printf 'tor:\n  expose: true\ni2p:\n  expose: true\n' > /test/config/server.d/40-overlay-test.yml
+        printf 'tor:\n  publish_address: true\ni2p:\n  publish_address: true\n' > /test/config/server.d/40-overlay-test.yml
         cat > /test/config/server.d/50-test-rate-limits.yml <<'RATE_LIMITS'
 limit:
   read:
@@ -291,7 +291,7 @@ RATE_LIMITS
         done
         if [ "$READY" -ne 1 ]; then
             __fail "server startup"
-            grep -Ei "ERROR|FATAL|WARN|database|catalog|migration" /test/server.log | tail -n 40 | \
+            grep -Ei "ERROR|FATAL|WARN|database|catalog" /test/server.log | tail -n 40 | \
                 sed -E "s/(adm|own)_[A-Za-z0-9_-]+/\\1_REDACTED/g" >&2 || true
         else
             SERVICE_UID=$(id -u "$SERVICE_ACCOUNT") || {

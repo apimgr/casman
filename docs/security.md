@@ -38,11 +38,9 @@ a supplied Bearer credential is an operator or owner token without returning
 the credential.
 
 Installation-secret rotation state is stored in the `app_secrets` table in
-`server.db`, alongside its previous value and expiry. Legacy
-`server.security.installation_secret*` and previous-encryption-key rotation
-values are imported only when the corresponding database row is absent; after
-the database write succeeds, the imported YAML keys are removed from their
-source file. Keep the database private and include it in protected backups
+`server.db`, alongside its previous value and expiry. Older
+`server.security.installation_secret*` YAML values are not imported. Keep the
+database private and include it in protected backups
 with the rest of the application state. Backups take consistent SQLite
 snapshots through each database's writer and archive them under their
 canonical `data/db/` paths; they never copy a live database file directly.
@@ -240,8 +238,8 @@ re-encrypts the PGP private key and preserves seven days of validation for
 in-flight security-report links. Encryption-key rotation re-encrypts stored
 owner-token copies, AES-encrypted report bodies and contacts, DNS provider
 credentials, and SSL credential records; the previous key remains available
-for a 30-day migration grace period. PGP-encrypted report bodies are unchanged.
-The server resumes interrupted encryption-key migrations on startup.
+for a 30-day validation grace period. PGP-encrypted report bodies are unchanged.
+The server resumes interrupted encryption-key rotations on startup.
 
 ## Audit trail
 

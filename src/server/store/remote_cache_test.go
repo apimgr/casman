@@ -952,43 +952,6 @@ func TestRemoteOfflineWritesUpdateMirrorAndJournalAtomically(t *testing.T) {
 	}
 }
 
-func TestEnsureMirrorJournalColumnsPreservesPendingEntries(t *testing.T) {
-	conn, err := sql.Open("sqlite", filepath.Join(t.TempDir(), "cache.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = conn.Close() }()
-	if _, err := conn.Exec(`CREATE TABLE mirror_journal (
-		seq INTEGER PRIMARY KEY AUTOINCREMENT,
-		table_name TEXT NOT NULL,
-		row_key TEXT NOT NULL,
-		op TEXT NOT NULL,
-		row_data TEXT NOT NULL,
-		base_updated_at TEXT NOT NULL DEFAULT '',
-		written_at TEXT NOT NULL
-	);
-	INSERT INTO mirror_journal(table_name,row_key,op,row_data,base_updated_at,written_at)
-	VALUES('items','{"id":1}','update','{"id":1,"value":"offline"}','before','2026-12-01T00:00:00Z')`); err != nil {
-		t.Fatal(err)
-	}
-	if err := ensureMirrorJournalColumns(conn); err != nil {
-		t.Fatalf("upgrade mirror journal schema: %v", err)
-	}
-	var table, rowKey, operation, rowData, baseUpdatedAt string
-	var baseRow, newRow sql.NullString
-	if err := conn.QueryRow(`SELECT table_name,row_key,op,row_data,base_updated_at,base_row,new_row FROM mirror_journal WHERE seq=1`).Scan(
-		&table, &rowKey, &operation, &rowData, &baseUpdatedAt, &baseRow, &newRow,
-	); err != nil {
-		t.Fatal(err)
-	}
-	if table != "items" || rowKey != `{"id":1}` || operation != "update" || rowData != `{"id":1,"value":"offline"}` || baseUpdatedAt != "before" {
-		t.Fatalf("pending journal entry changed during upgrade: %q %q %q %q %q", table, rowKey, operation, rowData, baseUpdatedAt)
-	}
-	if baseRow.Valid || newRow.Valid {
-		t.Fatalf("legacy pending entry unexpectedly received snapshots: base=%v new=%v", baseRow, newRow)
-	}
-}
-
 func TestRemoteMirrorReplaysJournalBeforeSync(t *testing.T) {
 	root := t.TempDir()
 	remote, err := sql.Open("sqlite", filepath.Join(root, "remote.db"))

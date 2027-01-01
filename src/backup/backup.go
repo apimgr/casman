@@ -470,7 +470,10 @@ func (m *Manager) ConfigureTLSFiles(cfg *config.Config) {
 		m.configuredTLSFiles[path] = struct{}{}
 	}
 	m.setDatabaseSource(cfg.Server.Database)
-	for _, name := range []string{cfg.Server.Cache.TLSCA, cfg.Server.Cache.TLSCert, cfg.Server.Cache.TLSKey} {
+	for _, name := range []string{
+		cfg.Database.TLS.CA, cfg.Database.TLS.Cert, cfg.Database.TLS.Key,
+		cfg.Database.CacheServer.TLSCA, cfg.Database.CacheServer.TLSCert, cfg.Database.CacheServer.TLSKey,
+	} {
 		if name == "" {
 			continue
 		}
@@ -3243,8 +3246,7 @@ func rewriteRestoredSSLPath(path, field, value string) error {
 	if err := yaml.Unmarshal(data, &document); err != nil {
 		return err
 	}
-	root := mappingNodeValue(document.Content[0], "server")
-	ssl := mappingNodeValue(root, "ssl")
+	ssl := mappingNodeValue(document.Content[0], "ssl")
 	target := mappingNodeValue(ssl, field)
 	if target == nil {
 		return fmt.Errorf("ssl.%s is missing", field)

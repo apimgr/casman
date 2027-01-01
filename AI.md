@@ -1,4 +1,4 @@
-# {PROJECT_NAME} GO API Specification - 0.0.202612310625
+# {PROJECT_NAME} GO API Specification - 0.0.202701010041
 
 **Name**: {project_name}
 
@@ -147,7 +147,7 @@ IDEA.md is the project PLAN. AI.md (this file) is the authoritative template bas
 | **IDEA.md** | PROJECT PLAN - must follow AI.md | Features change, project variables change |
 
 **Rule hierarchy:** SPEC.md > AI.md > any global tool configuration (`~/.claude/`, `~/.codex/`, `~/.agents/` and the like). If SPEC.md and AI.md conflict, SPEC.md wins — that is its purpose.
-**No SPEC.md (or an empty one):** AI.md alone is the authority — nothing overrides it. SPEC.md exists only to record a project rule that must differ from the template, or the technical contract of an IDEA.md feature that the template does not define (it then adds to the baseline and never loosens it); it never edits AI.md, and it is never created just to log an AI.md defect. A SPEC.md rule may override any template rule, mandatory ones included, but only a rule that the project plan or the user explicitly put there: an AI never creates or edits SPEC.md to work around a template rule.
+**No SPEC.md (or an empty one):** AI.md alone is the authority — nothing overrides it. SPEC.md exists only to record a project rule that must differ from the template, or the technical contract of an IDEA.md feature that the template does not define (it then adds to the baseline and never loosens it); it never edits AI.md, and it is never created just to log an AI.md defect. A SPEC.md rule may override any template rule, mandatory ones included, but only a rule that the project plan or the user explicitly put there: an AI never creates or edits SPEC.md to work around a template rule (the `## App reset` override under "No Migrations" is not a workaround: this template itself orders it).
 **Rule:** If AI.md and IDEA.md conflict, AI.md wins. Fix IDEA.md (procedure: PART 0 → "IDEA.md Alignment (WHAT vs HOW)").
 
 ## IDEA.md Is the WHAT, AI.md Is the HOW
@@ -915,7 +915,7 @@ Every project ships workflow files for all five CI/CD providers. Same gates, dif
 1. **Security-only workflows** (secret scan, SHA/digest policy, dependency audit) — no build dependency; safe to add anytime
 2. **`ci.yml` and `release.yml`** — add **last**, only after all code is complete, `make test` passes, and the lint gate is clean; these trigger a full build on push and will fail immediately if the code is not ready
 
-Go projects never have `build-toolchain.yml` — `casjaysdev/go:latest` is maintained externally and needs no per-project rebuild workflow.
+Go projects have no `build-toolchain.yml` by default — `casjaysdev/go:latest` is maintained externally and needs no per-project rebuild workflow; the workflow exists only beside a justified `docker/Dockerfile.build`.
 
 **Toolchain image — `casjaysdev/go:latest`.** All Go CI jobs and containerized builds use this maintained image by default; a build image declared in IDEA.md overrides it, and a `docker/Dockerfile.build` is created only for a genuine custom need the image cannot satisfy — then it MUST be `FROM casjaysdev/go:latest` (extend, never replace). This picks the toolchain image only; the runtime image (final stage of `docker/Dockerfile`) is a separate decision. Image defaults: `CGO_ENABLED=0`, `GOFLAGS=-buildvcs=false`, `GOTOOLCHAIN=auto`, `GOTELEMETRY=off`. Pre-installed tools:
 
@@ -933,7 +933,7 @@ Go projects never have `build-toolchain.yml` — `casjaysdev/go:latest` is maint
 - `ko` — build container images from Go source without a Dockerfile
 - `air` — live-reload dev server
 - `buf` — protobuf toolchain; `protoc-gen-go`, `protoc-gen-go-grpc`
-- `goose` — DB migration runner
+- `goose` — DB migration runner (in the image; not used while there are no migrations, "No Migrations")
 - `wire` — compile-time dependency injection
 - `mockgen` (uber/mock) — interface mock generator
 - `stringer` — `String()` method generator for iota types
@@ -1528,7 +1528,7 @@ For complete details, see AI.md PART 0, 1, 33
 
 **Example Rules File Content (frontend-rules.md):**
 
-```markdown
+````markdown
 # Frontend Rules (PART 16)
 
 ⚠️ **These rules are NON-NEGOTIABLE. Violations are bugs.** ⚠️
@@ -1594,7 +1594,7 @@ For complete details, see AI.md PART 0, 1, 33
 
 Apply to: IPv6, API tokens, hashes, UUIDs, Base64 — values with no adjacent copy button.
 
-`.onion-address` / `.i2p-address` are copy-button values, NOT covered by the wrap rule above — using wrap CSS on them breaks the copy target into multiple lines. They require the scroll-box treatment; see "### Long Strings (IPv6, Tor, Tokens, Hashes)" below for the full wrap-vs-scroll-box split and the required `.onion-address`/`.i2p-address` CSS.
+`.onion-address` / `.i2p-address` are copy-button values, NOT covered by the wrap rule above — using wrap CSS on them breaks the copy target into multiple lines. They require the scroll-box treatment; see "### Long Strings (IPv6, Tor, Tokens, Hashes)" below for the full wrap-vs-scroll-box split and the required `.onion-address`/`.i2p-address` CSS. The one exception is a footer address row, where the address wraps.
 
 ## BREAKPOINTS (mobile-first)
 | Target | CSS |
@@ -1607,7 +1607,7 @@ Apply to: IPv6, API tokens, hashes, UUIDs, Base64 — values with no adjacent co
 
 ---
 For complete details, see AI.md PART 16
-```
+````
 
 **Claude Code Project Memory (.claude/memory/):**
 
@@ -1749,7 +1749,7 @@ Purpose:
 2. Does this follow the spec EXACTLY? (If unsure → check spec)
 3. Am I guessing or do I KNOW from the spec? (If guessing → read spec)
 4. Would this pass the compliance checklist? (AI.md FINAL section)
-5. Have I inventoried the WHOLE topic? Grep every term, synonym, file name, number and limit of the rule across code, tests, docs, config, i18n, examples, checklists and `.claude/rules/*.md`, read every hit, change every place that states it, then grep again, and confirm every table, file, key, route and ordering my new text names against its definition (AI.md PART 0, "Search and read before every change")
+5. Have I inventoried the WHOLE topic? Grep every term, synonym, file name, number and limit of the rule across code, tests, docs, config, i18n, examples, checklists and `.claude/rules/*.md`, read every hit, change every place that states it, then grep again, and confirm every table, file, key, route and ordering my new text names against its definition (AI.md "Search and read before every change")
 
 **WHEN IN DOUBT: READ THE SPEC. DO NOT GUESS.** (A UI detail the spec does not define is decided by "UI/UX When a Detail Is Not Defined", not asked.)
 
@@ -1806,7 +1806,7 @@ Purpose:
 - Full spec: `AI.md` (a long file: search it by heading, never read it whole) ← **SOURCE OF TRUTH**
 
 ## Progress
-No progress or date-specific state lives in this file or in AI.md: the loader stays project-neutral. Current task, status and the PARTs in play are tracked in `TODO.AI.md` or `PLAN.AI.md`.
+No progress or date-specific state lives in this file or in AI.md: the loader stays project-neutral. The one exception is the reset cutoff the loader was generated for ("No Migrations"). Current task, status and the PARTs in play are tracked in `TODO.AI.md` or `PLAN.AI.md`.
 ```
 
 **Rules:**
@@ -2169,7 +2169,7 @@ The single canonical table is "Allowed Root Files (Exhaustive List)" earlier in 
   - `.github/PULL_REQUEST_TEMPLATE.md`
   - `.github/workflows/ci.yml`
   - `.github/workflows/release.yml`
-  - `.github/workflows/ci.yml` and `.github/workflows/release.yml` (never `build-toolchain.yml` — Go projects use `casjaysdev/go:latest` directly)
+  - `.github/workflows/ci.yml` and `.github/workflows/release.yml` (no `build-toolchain.yml` by default — Go projects use `casjaysdev/go:latest` directly, unless a justified `docker/Dockerfile.build` exists)
 - These files are templates/project policy files: define them once in the template, then update them to match the actual project
 - `FUNDING.yml` remains optional
 
@@ -2326,7 +2326,7 @@ This distinction exists for clarity. When referring to OS-level resources that b
 |------|------------|
 | **Rate Limiting** | Server protection against abuse/DDoS - NOT usage limits for monetization (we never do that) |
 | **Background Job** | Server-side scheduled or queued task (backup, sync, cleanup) - managed by internal scheduler, NOT cron |
-| **Canonical Terms Only** | New rules, docs, config, APIs, and UI MUST use the current canonical name only. Do NOT add legacy/compatibility aliases, duplicate terms, or migration wording unless the user explicitly asks for a migration feature. There are no built-in exceptions ("No Migrations"). |
+| **Canonical Terms Only** | New rules, docs, config, APIs, and UI MUST use the current canonical name only. Do NOT add legacy/compatibility aliases, duplicate terms, or migration wording unless the user explicitly asks for a migration feature. That covers the application's data, settings and schema; moving an existing project or its spec files onto this specification is a different thing and keeps its own procedures ("No Migrations"). |
 
 ## Account Types
 
@@ -3168,7 +3168,7 @@ Purpose: {inferred from code/config}
 - SPEC.md overrides AI.md for project-specific rules only
 - IDEA.md is the project PLAN — must be SPEC compliant
 - If IDEA.md conflicts with AI.md, AI.md wins — fix IDEA.md
-- No SPEC.md (or an empty one) → AI.md alone is the authority; IDEA.md non-goals only scope the template's optional capabilities (see PART 0 → "IDEA.md Is the WHAT, AI.md Is the HOW" and "IDEA.md Alignment (WHAT vs HOW)")
+- No SPEC.md (or an empty one) → AI.md alone is the authority; IDEA.md non-goals only scope the template's optional capabilities (see "IDEA.md Is the WHAT, AI.md Is the HOW" and "IDEA.md Alignment (WHAT vs HOW)")
 
 ## Mandatory Compliance Schedule
 
@@ -3228,7 +3228,7 @@ Getting code correct on the first try is much harder than iterating with feedbac
 | Frontend / UI change | Run the built binary in a container, open the page in a browser, exercise the feature; if a design was provided, visually compare and iterate |
 | Performance change | Measure before AND after — don't assume parallelism, caching, or "lighter" code is faster |
 | Bug fix | Reproduce the bug FIRST so you have a failing signal, then verify the fix makes the signal disappear; add a regression test where feasible |
-| Schema / migration | Run forward and rollback against a real DB copy; check row counts and constraints; verify the app boots cleanly against the new schema |
+| Schema | Run the schema step on an empty real database and again on the result; check row counts and constraints; verify the app boots cleanly against the new schema |
 | Configuration / settings | Start the binary with the new config; verify defaults; verify validation rejects bad input with a useful error |
 | Docker / container build | Build the image; run the container; smoke-test at least one endpoint or command to confirm the image actually starts and serves |
 | CI/CD workflow | Run the workflow on a branch (or via `act`/equivalent dry-run); verify each job's exit status, not just YAML validity |
@@ -3818,7 +3818,7 @@ When the specification is unclear:
 | **CLI commands** | `serve`, `migrate`, `--maintenance` - same interface everywhere |
 | **Flag formats** | Short/long flag patterns, output formats |
 | **Makefile structure** | Targets, variables, Docker commands |
-| **Makefile targets** | `build`, `test`, `release`, `docker`, `clean`, `help` |
+| **Makefile targets** | `build`, `test`, `lint`, `release`, `docker`, `clean`, `help` |
 | **CI/CD workflows** | GitHub/Gitea/Jenkins pipeline structure |
 | **Directory layout** | `src/`, `docker/`, and committed project files; no generated output directories |
 | **Config file format** | YAML structure, standard keys |
@@ -5266,7 +5266,7 @@ link := fmt.Sprintf("https://%s/api/%s/items/%s", cfg.FQDN, apiVersion, itemID)
 // ❌ WRONG — proxy-blind helper; physically cannot read X-Forwarded-* headers
 // See PART 8 → BuildURL / URL Variable Resolution for the full request-aware implementation.
 
-// ✅ CORRECT — request-aware; reverse-proxy headers first (PART 8 → "BuildURL")
+// ✅ CORRECT — request-aware; reverse-proxy headers first (PART 8 → "Smart FQDN Detection (Live Reload)")
 link := BuildURL(r, "/api/"+apiVersion+"/items/"+itemID)
 ```
 
@@ -5334,7 +5334,7 @@ if cfg.Server.Healthz.Root.Enabled {
 
 **Use the appropriate badges and URLs for your platform (see above).**
 
-```markdown
+````markdown
 # {project_name}
 
 {PLATFORM_BUILD_BADGE}
@@ -5489,7 +5489,7 @@ make test
 
 ### Project Structure
 
-```
+````
 src/           # Source code
 tests/         # Test files
 $PROJECT_TMP_DIR/go/bin/  # Local build output (outside checkout)
@@ -5984,7 +5984,7 @@ jobs:
           licenses="$licenses"$'\n'"$(awk 'NF && $1 !~ /^#/ { print $1 "," $2 }' .github/license-overrides.txt 2>/dev/null || true)"
           approved=$(awk 'NF && $1 !~ /^#/ { print $1 }' .github/license-exceptions.txt 2>/dev/null || true)
           denied=$(printf '%s\n' "$licenses" | APPROVED="$approved" awk -F, 'BEGIN { n = split(ENVIRON["APPROVED"], a, "\n"); for (i = 1; i <= n; i++) ok[a[i]] = 1 }
-  $NF ~ /^(AGPL|GPL-2\.0|SSPL|BUSL|OpenSSL|BSD-4-Clause|Commons)/ && !($1 in ok)')
+  $NF ~ /^(AGPL|GPL-2\.0|SSPL|BUSL|OpenSSL|BSD-4-Clause|Commons|Unknown)/ && !(($1 in ok) && $NF ~ /^(AGPL|GPL-2\.0)/)')
           if [ -n "$denied" ]; then
               printf '%s\n' "$denied" >&2
             echo "ERROR: dependency license not allowed by the licensing policy!" >&2
@@ -6025,7 +6025,7 @@ licenses=$(go-licenses csv ./src/... $IGNORE)
 licenses="$licenses"$'\n'"$(awk 'NF && $1 !~ /^#/ { print $1 "," $2 }' .github/license-overrides.txt 2>/dev/null || true)"
 approved=$(awk 'NF && $1 !~ /^#/ { print $1 }' .github/license-exceptions.txt 2>/dev/null || true)
 denied=$(printf '%s\n' "$licenses" | APPROVED="$approved" awk -F, 'BEGIN { n = split(ENVIRON["APPROVED"], a, "\n"); for (i = 1; i <= n; i++) ok[a[i]] = 1 }
-  $NF ~ /^(AGPL|GPL-2\.0|SSPL|BUSL|OpenSSL|BSD-4-Clause|Commons)/ && !($1 in ok)')
+  $NF ~ /^(AGPL|GPL-2\.0|SSPL|BUSL|OpenSSL|BSD-4-Clause|Commons|Unknown)/ && !(($1 in ok) && $NF ~ /^(AGPL|GPL-2\.0)/)')
 if [ -n "$denied" ]; then
     printf '%s\n' "$denied" >&2
     echo "ERROR: dependency license not allowed by the licensing policy!" >&2
@@ -6904,9 +6904,9 @@ require modernc.org/sqlite {version}
 | `https://` with token | `https://your-db.turso.io` + separate `token` field |
 | `http://` with token | `http://127.0.0.1:8080` + separate `token` field (a self-hosted sqld on a loopback or private-network host only) |
 
-**Self-hosted sqld.** sqld answers queries over plain HTTP by default, so a self-hosted target uses one of two forms. (1) `https://`: sqld behind a TLS-terminating reverse proxy (or with its own TLS); the certificate is verified against the system trust store, which is where a private CA goes ("Private CA" below; `ssl_ca` does not apply to libSQL). (2) `http://`: a deliberately restricted local mode, accepted only when the host is loopback (`127.0.0.0/8`, `::1`) or a private address, where a host name counts only when EVERY address it resolves to is in those ranges (RFC 1918 and IPv6 unique-local `fc00::/7`); any other `http://` host is rejected at configuration validation with a clear error, so a credential never crosses a public network unencrypted. `libsql://` always means TLS.
+**Self-hosted sqld.** sqld answers queries over plain HTTP by default, so a self-hosted target uses one of two forms. (1) `https://`: sqld behind a TLS-terminating reverse proxy (or with its own TLS); the certificate is verified against the system trust store, which is where a private CA goes ("Private CA" below; `db.tls.ca` does not apply to libSQL). (2) `http://`: a deliberately restricted local mode, accepted only when the host is loopback (`127.0.0.0/8`, `::1`) or a private address, where a host name counts only when EVERY address it resolves to is in those ranges (RFC 1918 and IPv6 unique-local `fc00::/7`); any other `http://` host is rejected at configuration validation with a clear error, so a credential never crosses a public network unencrypted. `libsql://` always means TLS.
 
-**libSQL token in a URL.** A libSQL URL that arrives with a token in its query (`authToken`, `auth_token` or `jwt`, for example from `DATABASE_URL` or an older `server.yml`) is normalized when the configuration is loaded: the value moves to `db.token` in `secrets.yml` (when that key is empty; a different existing token wins and the URL's copy is dropped with one warning that names the key, never the value), and the parameter is removed from the saved URL. The token never appears in a log, an error or the admin panel. **Private CA:** the pure-Go driver has no per-connection trust setting, so the database key `ssl_ca` ("Connection Strings" → TLS; `tls_ca` is the cache's key and is unaffected) does not apply to libSQL, and neither do `ssl_cert` and `ssl_key`: a self-hosted sqld behind a private CA needs that CA in the host's system trust store, and any of the three keys set for a libSQL database is simply not used (no error, no warning, "Connection Strings" → TLS).
+**libSQL token in a URL.** A libSQL URL that arrives with a token in its query (`authToken`, `auth_token` or `jwt`, for example from `DATABASE_URL` or a `db.url` the operator wrote) is normalized when the configuration is loaded: the value moves to `db.token` in `secrets.yml` (when that key is empty; a different existing token wins and the URL's copy is dropped with one warning that names the key, never the value), and the parameter is removed from the saved URL. The token never appears in a log, an error or the admin panel. **Private CA:** the pure-Go driver has no per-connection trust setting, so the database key `db.tls.ca` ("Connection Strings" → TLS; `db.cache.tls.ca` is the cache's key and is unaffected) does not apply to libSQL, and neither do `db.tls.cert` and `db.tls.key`: a self-hosted sqld behind a private CA needs that CA in the host's system trust store, and any of the three keys set for a libSQL database is simply not used (no error, no warning, "Connection Strings" → TLS).
 
 **Configuration:**
 ```yaml
@@ -7693,7 +7693,7 @@ Operator edits server.yml directly (text editor or config-management tool)
 | **Server status endpoint** | The health endpoint stays accessible, with the fix instructions in its `maintenance` object |
 | **Writes** | Rejected with 503 |
 | **Self-healing** | Continuously attempting in background |
-| **Recovery** | Automatic while self-healing attempts remain (a resolved cause exits maintenance); after `max_attempts` is exhausted only an operator restart does ("Self-healing limit") |
+| **Recovery** | Automatic while self-healing attempts remain (a resolved cause exits maintenance); after a project's attempt cap is exhausted only an operator restart does ("Self-healing limit") |
 
 ### Self-Healing Process
 
@@ -7878,7 +7878,7 @@ X-Maintenance-Reason: database_connection
 
 ### Recovery (Automatic)
 
-**Durable maintenance recovery:** `{data_dir}/maintenance-state.json` is the durable source for an open maintenance episode. On entry, atomically write `{ "episode_id": "<UUID-v7>", "reason": "<fixed-reason-code>", "since": "<RFC-3339-UTC>", "phase": "open" }` as mode `0600` with the service owner: write a same-directory temporary file, fsync it, rename it, then fsync `{data_dir}` before reporting the episode as entered. On startup, an `open` record means the process remains in that episode; maintenance stays active until critical health checks pass. A passing self-healing check records cause `self_healing`; a passing startup after an operator restart records `operator_restart`. After recovery is confirmed, append `server.maintenance_exited` to authoritative `audit.log` with the same `episode_id`; before retrying an append, scan the retained audit chain for that ID so a crash after append cannot duplicate the event. After the audit event exists, record one terminal notification phase: `notification_suppressed` when `notify.email.events` is false, the admin address is absent, or SMTP is unavailable; otherwise atomically record `notification_attempted` before one `maintenance_recovered` email call. Dispatch is at most once: the email subsystem does not queue or retry sends, so a crash after recording `notification_attempted` may lose the email but cannot send a duplicate. A restart never retries either terminal phase. Once the audit event exists and the notification decision/attempt is recorded, remove the state file and fsync `{data_dir}`. If a state-file write fails, remain in maintenance and log the failure; do not claim recovery or emit `maintenance_recovered` without durable episode state.
+**Durable maintenance recovery:** `{data_dir}/maintenance-state.json` is the durable source for an open maintenance episode. On entry, atomically write `{ "episode_id": "<UUID-v7>", "reason": "<fixed-reason-code>", "since": "<RFC-3339-UTC>", "phase": "open" }` as mode `0600` with the service owner: write a same-directory temporary file, fsync it, rename it, then fsync `{data_dir}` before reporting the episode as entered. On startup, an `open` record means the process remains in that episode; maintenance stays active until critical health checks pass. A passing self-healing check records cause `self_healing`; a passing startup after an operator restart records `operator_restart`. After recovery is confirmed, append `server.maintenance_exited` to authoritative `audit.log` with the same `episode_id`; before retrying an append, scan the retained audit chain for that ID so a crash after append cannot duplicate the event. After the audit event exists, record one terminal notification phase: `notification_suppressed` when `notify.email.events` does not list the event, the admin address is absent, or SMTP is unavailable; otherwise atomically record `notification_attempted` before one `maintenance_recovered` email call. Dispatch is at most once: the email subsystem does not queue or retry sends, so a crash after recording `notification_attempted` may lose the email but cannot send a duplicate. A restart never retries either terminal phase. Once the audit event exists and the notification decision/attempt is recorded, remove the state file and fsync `{data_dir}`. If a state-file write fails, remain in maintenance and log the failure; do not claim recovery or emit `maintenance_recovered` without durable episode state.
 
 **When self-healing succeeds:**
 
@@ -7900,7 +7900,7 @@ X-Maintenance-Reason: database_connection
    - Re-enable write operations
          │
          ▼
-5. Send notification (if email configured and `notify.email.events` is true)
+5. Send notification (if email configured and `notify.email.events` lists the event)
    - "Server recovered from maintenance mode"
    - Include duration and cause
          │
@@ -7913,11 +7913,11 @@ X-Maintenance-Reason: database_connection
 ```yaml
 notify:
   email:
-    events: [maintenance_entered, maintenance_recovered]
+    events: [backup_failed, ssl_expiring, ssl_renewal_failed, security_alert, scheduler_error, update_installed, update_failed, update_staged, maintenance_entered, maintenance_recovered]
       # Notify when exiting maintenance mode
 ```
 
-**Self-healing limit.** `max_attempts: 0` retries every `retry_interval` (30 seconds by default) forever; a positive value caps the failed attempts, after which the health fields keep `attempts`, report `exhausted` and recovery needs an operator restart. A positive value caps the failed attempts: once it is reached retrying stops and the server stays in maintenance mode (writes keep answering `503`; reads keep working only while the database or a usable cache can answer them, and with neither, for example a remote database that is down and no usable cache, only the health endpoints answer and every other route is `503`). `maintenance.self_healing` in `/server/healthz` then reports `enabled: false`, `exhausted: true` and `next_attempt: null`; the audit log records `server.self_healing_exhausted` (reason, attempts); and one email (when email is configured) says operator action is needed. Its recipient is `contact.admin.email`, a configuration key read from `server.yml` or a drop-in, so it needs neither `users.db` nor any other database; the sender and the public contact addresses are never recipients. When that key is empty and the database is the failed component, no admin address can be read: nothing is sent, the ERROR log and the `server.self_healing_exhausted` audit event say so, and the maintenance dashboard shows the notice. The server leaves maintenance mode only when an operator removes the cause and restarts the service (`--service restart`); a restart also resets the attempt count.
+**Self-healing limit.** Self-healing retries every 30 seconds without limit, a fixed value. A project that states a positive cap on failed attempts in IDEA.md `## Business logic` gets this behaviour: once it is reached retrying stops and the server stays in maintenance mode (writes keep answering `503`; reads keep working only while the database or a usable cache can answer them, and with neither, for example a remote database that is down and no usable cache, only the health endpoints answer and every other route is `503`). `maintenance.self_healing` in `/server/healthz` then reports `enabled: false`, `exhausted: true` and `next_attempt: null`; the audit log records `server.self_healing_exhausted` (reason, attempts); and one email (when email is configured) says operator action is needed. Its recipient is `contact.admin.email`, a configuration key read from `server.yml` or a drop-in, so it needs neither `users.db` nor any other database; the sender and the public contact addresses are never recipients. When that key is empty and the database is the failed component, no admin address can be read: nothing is sent, the ERROR log and the `server.self_healing_exhausted` audit event say so, and the maintenance dashboard shows the notice. The server leaves maintenance mode only when an operator removes the cause and restarts the service (`--service restart`); a restart also resets the attempt count.
 
 ### What Goes Where
 
@@ -7973,7 +7973,7 @@ db:
 | `update_check_state` / `srv_update_check_state` | Last successful release-channel check |
 | `learned_origins` / `srv_learned_origins` | Trusted-proxy origins used by CORS and CSP |
 | `app_secrets` / `srv_app_secrets` | Generated secrets and their rotation rows |
-| `server_state` / `srv_server_state` | Persistent non-secret server state, including bounded owner-cookie name migration deadlines |
+| `server_state` / `srv_server_state` | Persistent non-secret server state, such as `spec_version` |
 
 ## Boolean Handling
 
@@ -8030,7 +8030,7 @@ This applies to:
 - Empty string or unset → use default value
 - **Never hardcode a boolean:** every boolean that is read (configuration, environment, flag, form field, cookie, query, prompt reply) goes through these truthy/falsey words; never compare it with a literal `yes`, `no`, `1`, `0`, `true`, `false` or `on`.
 - **`ask` is neither truthy nor falsey:** it means ask the user. A setting that offers `ask` beside the boolean words prompts, and the reply is parsed with these words; an empty reply takes the prompt's default and any other unrecognized reply asks again. Where nobody can be asked (no TTY, a service, a non-interactive run) the prompt's default applies. On a setting that does not offer it, `ask` is an invalid value.
-- Invalid value → depends on the input class. CONFIGURATION input (config files, environment variables, flags that configure the server) never errors: `ParseBoolOrDefault` warns once and ignores that layer's value, so the next lower layer applies (the built-in default last) and startup never stops (PART 5 "Invalid → default"). REQUEST input (API query parameters, form fields, JSON body fields) is an error: `ParseBool` returns it and the handler answers a validation error (`422`), never a silent default
+- Invalid value → depends on the input class. CONFIGURATION input (config files, environment variables, flags that configure the server) never errors: `ParseBoolOrDefault` warns once and ignores that layer's value, so the next lower layer applies (the built-in default last) and startup never stops (PART 12 "Invalid → default"). REQUEST input (API query parameters, form fields, JSON body fields) is an error: `ParseBool` returns it and the handler answers a validation error (`422`), never a silent default
 
 **Go Implementation (`src/config/bool.go`):**
 
@@ -8082,7 +8082,7 @@ func ParseBool(s string, defaultVal bool) (bool, error) {
 
 // ParseBoolOrDefault is the helper for ALL configuration input (environment variables, config files, flags): an invalid value
 // never fails startup, it is ignored with ONE warning that names the setting, and `defaultVal` is what the next lower layer gives (the built-in default at the bottom). There is deliberately no
-// panicking variant: a bad configuration value must never stop the server (PART 5 -> "Invalid → default").
+// panicking variant: a bad configuration value must never stop the server (PART 12 -> "Invalid → default").
 func ParseBoolOrDefault(name, s string, defaultVal bool) bool {
 	val, err := ParseBool(s, defaultVal)
 	if err != nil {
@@ -8208,7 +8208,7 @@ func (req *CreateResourceRequest) Parse() (*Resource, error) {
 
 ### Command-Scoped Variables
 
-**Read only by the command named, never by the running server and never written to any file.** They are the complete set besides the tables above, plus one internal marker, `{PROJECT_NAME}_UPDATE_ATTEMPT`, which only the self-updater sets and only the update candidate reads at its start; there is still no generic `{PROJECT_NAME}_*` override.
+**Read only by the command named, never by the running server and never written to any file.** They are the complete set besides the tables above, plus the internal process-handoff variables, which a parent process sets only for its own child and an operator never sets: `{PROJECT_NAME}_UPDATE_ATTEMPT` (the self-updater, read by the update candidate at its start) and `{PROJECT_NAME}_PRIVATE_*` (inherited pipe and listener handles); there is still no generic `{PROJECT_NAME}_*` override.
 
 | Variable | Read by | Description |
 |----------|---------|-------------|
@@ -8222,14 +8222,14 @@ func (req *CreateResourceRequest) Parse() (*Resource, error) {
 |----------|-------|
 | `APPLICATION_NAME` | `branding.title` |
 | `APPLICATION_TAGLINE` | `branding.tagline` |
-| `DB_TYPE`, `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `DB_TOKEN` | The separate database settings (`driver`, `host`, `port`, `name`, `username`, and the password or libSQL token, saved to `secrets.yml`) when `DATABASE_URL` is not set ("Connection Strings" → "Separate settings (`DB_*`)"). `DATABASE_DRIVER` is a deprecated alias of `DB_TYPE` |
+| `DB_TYPE`, `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `DB_TOKEN` | The separate database settings (`driver`, `host`, `port`, `name`, `user`, and the password or libSQL token, saved to `secrets.yml`) when `DATABASE_URL` is not set ("Connection Strings" → "Separate settings (`DB_*`)"). |
 | `DATABASE_URL` | The full database connection string, saved to `secrets.yml` when it carries a credential, otherwise to `server.yml` ("Connection Strings") |
 | `CACHE_URL` | The full cache connection string (`valkey://`, `valkeys://`, `redis://`, `rediss://`, or a Unix socket as `unix://`), saved the same way |
-| `CACHE_TYPE`, `CACHE_HOST`, `CACHE_PORT`, `CACHE_DB`, `CACHE_USER`, `CACHE_PASSWORD` | The separate cache settings (`type`, `host`, `port`, `db`, `username`, and the password, saved to `secrets.yml`) when `CACHE_URL` is not set ("Connection Strings" → "Separate settings (`CACHE_*`)") |
+| `CACHE_TYPE`, `CACHE_HOST`, `CACHE_PORT`, `CACHE_DB`, `CACHE_USER`, `CACHE_PASSWORD` | The separate cache settings (`type`, `host`, `port`, `db`, `user`, and the password, saved to `secrets.yml`) when `CACHE_URL` is not set ("Connection Strings" → "Separate settings (`CACHE_*`)") |
 | `I2P_ENABLED` | `i2p.enabled`, on the first run only like every variable in this table (it is not an every-start variable) |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_TLS` | `notify.email.smtp.host`, `notify.email.smtp.port`, `notify.email.smtp.user`, `notify.email.smtp.tls.mode` (an unset `SMTP_HOST` leaves SMTP autodetection on) |
 | `SMTP_PASSWORD` | `notify.email.smtp.password`, in `secrets.yml` |
-| `SMTP_FROM_NAME`, `SMTP_FROM_EMAIL` | `notify.email.from.name`, `.from_email` |
+| `SMTP_FROM_NAME`, `SMTP_FROM_EMAIL` | `notify.email.from.name`, `notify.email.from.address` |
 
 **Init-only variables are used ONCE, on the first run and only when set, to seed `server.yml` (and `secrets.yml` for a credential), then ignored.** A first run without them writes only the generated values. The database and cache connection variables are init-only also because the saved connections belong to the installation's setup: a database changed in the files or by a CLI command must not be reverted by an environment variable at the next start.
 
@@ -8372,7 +8372,7 @@ A compliance limit is a bound, never a value: an operator or a stricter fixed va
 
 - Every key has a name and one sentence that says what changing it changes. A value that cannot be described that way is not a key.
 - A key of a PROJECT-SPECIFIC feature (a raw-service port, a limit on the project's own content) is not in these tables: the project lists it in IDEA.md `## Business logic` under a section named for the feature, with its default and meaning, and it follows the rules of this list.
-- A key is `{section}.{subject}.{property}`, at most four levels; the only exception is `logging.protocol.{service_id}.{log_id}.*`. One word per idea: `enabled`, `expiry` (how long something issued stays valid), `retention` (how long or how many are kept), `timeout`, `schedule`, `file`, `dir`, `url`, `host`, `port`, `user`, `password`, `token`, `default_x`, `max_x`, `min_x`, `allow_x`, `require_x`. Lists are plural. No unit in a name.
+- A key is `{section}.{subject}.{property}`, at most four levels. The only exceptions are `logging.protocol.{service_id}.{log_id}.*`, `notify.email.smtp.tls.mode`, and the names inside a map value (the provider credential names under `ssl.letsencrypt.dns.credentials`), which are map entries, not keys. One word per idea: `enabled`, `expiry` (how long something issued stays valid), `retention` (how long or how many are kept), `timeout`, `schedule`, `file`, `dir`, `url`, `host`, `port`, `user`, `password`, `token`, `default_x`, `max_x`, `min_x`, `allow_x`, `require_x`. Lists are plural. No unit in a name.
 - Secrets (`*.password`, `*.token`, `*_token`, `*.api_key`, `*secret_key`, `security.encryption_key`, `ssl.letsencrypt.dns.credentials`) belong in `secrets.yml`, which uses the same key paths. The one entry of `ssl.letsencrypt.dns.credentials` that is not a secret is the key file path `DNSUPDATE_TSIG_FILE`: a path is no credential, so it stays in `server.yml` or a drop-in ("Secrets File").
 - Client keys are defined in "Client Configuration Key Reference" (`cli.yml`, PART 32), never in these tables.
 - Reload: every key is live-reloadable except the restart-required settings of "Smart Config Reload" (`server.port`, `server.address`, `server.mode`, `server.daemonize`, `server.pid_file`, the TLS listener keys `ssl.enabled`, `ssl.cert`, `ssl.key` and `ssl.min_version`, a directory key, the database connection, `logging.audit_log.group` and `logging.audit_log.file`), which apply at the next start. `ssl.letsencrypt.*` reloads live.
@@ -8550,7 +8550,7 @@ A request "client" is the token when the request carries a valid one, otherwise 
 | `web.robots.allow` | `["/", "/api"]` | | Paths search engines may crawl |
 | `web.robots.deny` | `[]` | | Paths they may not; these also leave the sitemap |
 | `web.security_txt.report_url` | `"https://github.com/{project_org}/{project_name}/security/advisories/new"` | | First place to report a vulnerability |
-| `web.security_txt.policy` | `""` | | Your disclosure policy page (Markdown, at most 65,536 bytes); empty uses the built-in safe-harbor text ("Disclosure policy storage") |
+| `web.security_txt.policy` | `""` | | Your disclosure policy page (Markdown, at most 65,536 bytes); empty uses the built-in safe-harbor text |
 | `web.security_txt.keyservers` | `["keys.openpgp.org"]` | | Where the security PGP key is published; `[]` publishes nowhere |
 
 The `Expires` line of `security.txt` is calculated at generation, one year ahead; it has no key.
@@ -8576,6 +8576,7 @@ The `Expires` line of `security.txt` is calculated at generation, one year ahead
 |-----|---------|-------------|-------------|
 | `security.blocklists.enabled` | `true` | | Block addresses on threat lists |
 | `security.blocklists.sources` | `[]` | | Lists added to the built-in `firehol_level1`, which is always active |
+| `security.blocklists.message` | `""` | | Text a blocked visitor sees; empty uses the translated `errors.forbidden` |
 | `security.ip_block.addresses` | `[]` | | IPs and CIDR ranges that are always blocked |
 | `security.allowlist` | `[]` | | IPs and CIDR ranges that skip blocklists, country rules and rate limits; entries are `cidr` with an optional `description`, or a bare string ("Allowlist", PART 12) |
 | `security.encryption_key` | `""` | | Key that encrypts stored secrets (base64, 32 bytes); generated at first run, never edited by hand (secret) |
@@ -8610,7 +8611,7 @@ The `Expires` line of `security.txt` is calculated at generation, one year ahead
 | `notify.email.from.name` | `""` | Sender name; empty uses the title |
 | `notify.email.from.address` | `""` | Sender address; empty is `no-reply@{fqdn}` |
 | `notify.email.reply_to` | `""` | Reply-To address of outgoing e-mail; empty sends none |
-| `notify.email.events` | `[backup_failed, ssl_expiring, ssl_renewal_failed, security_alert, scheduler_error, update_installed, update_failed, update_staged, maintenance_entered, maintenance_recovered]` | Events e-mailed to the operator; also listable: `startup`, `shutdown`, `backup_complete`, `ssl_renewed`, `update_available`, `ip_blocked` (an IP block other than the abuse-detection block, which always e-mails). Required Security events are always sent and are not listed |
+| `notify.email.events` | `[backup_failed, ssl_expiring, ssl_renewal_failed, security_alert, scheduler_error, update_installed, update_failed, update_staged, maintenance_entered, maintenance_recovered]` | Events e-mailed to the operator; also listable: `startup`, `shutdown`, `backup_complete`, `ssl_renewed`, `update_available`, `ip_blocked` (an IP block other than the abuse-detection block, which always e-mails). Required Security events are always sent and are not listed; `security_alert` (the other security notices) is not one of them |
 | `notify.disk_low.threshold` | `85` | Warn when the disk is this percent full; `0` turns the warning off |
 | `contact.admin.email` | `"webmaster@{fqdn}"` | Where server alerts go; never shown publicly; empty is the same as unset |
 | `contact.security.email` | `"security@{fqdn}"` | Public address for vulnerability reports |
@@ -8642,6 +8643,13 @@ Only tasks an operator may turn off have `enabled`; every other task always runs
 | `scheduler.backup_hourly.enabled` | `false` | Also make hourly incremental backups |
 | `scheduler.backup_hourly.schedule` | `"@hourly"` | When |
 
+#### `builds.*`: Builds (only a feature that builds user-supplied source)
+
+| Key | Default | Bare number | Description |
+|-----|---------|-------------|-------------|
+| `builds.egress_proxy` | `""` | | Upstream proxy URL, the build's only route out; empty gives the build no network |
+| `builds.egress_proxy_token` | `""` | | Bearer token that proxy requires (secret) |
+
 #### `backup.*`, `update.*`, `cli.*`: Backups, updates, CLI
 
 | Key | Default | Bare number | Description |
@@ -8655,7 +8663,7 @@ Only tasks an operator may turn off have `enabled`; every other task always runs
 | `backup.encryption.password` | `""` | | Setting it encrypts backups (secret) |
 | `update.branch` | `stable` | | Release channel: `stable`, `beta` or `devel` |
 | `update.auto_install` | `false` | | Install updates instead of only announcing them; needs the update check |
-| `update.defer` | `0` | days | Wait this long after a release before installing it |
+| `update.defer` | `0` | duration; a bare number is days | Wait this long after a release before installing it |
 | `update.min_version.cli` | `""` | | Oldest CLI accepted; empty accepts any |
 | `cli.binary_download.require_auth` | `false` | | A token is needed to download the CLI |
 
@@ -8694,7 +8702,7 @@ Only tasks an operator may turn off have `enabled`; every other task always runs
 | `privacy.cookies.preferences_enabled` | `true` | Offer the preference cookie choice |
 | `privacy.cookies.analytics_enabled` | `true` | Offer the analytics cookie choice |
 | `privacy.third_party.services` | `[]` | Outside services listed on the privacy page; enabled ones are added automatically |
-| `compliance.standards` | `[]` | Standards to enforce: `gdpr`, `ccpa`, `hipaa`, `soc2`, `pci_dss`, `iso27001`, `fedramp`, `lgpd`, `pipeda`, `appi`, `pdpa_th`, `pdpa_sg`; each one's effects are in "Compliance Limits" and "Compliance-Specific Behaviors" |
+| `compliance.standards` | `[]` | Standards to enforce: `gdpr`, `ccpa`, `hipaa`, `soc2`, `pci_dss`, `iso27001`, `fedramp`, `lgpd`, `pipeda`, `appi`, `pdpa_th`, `pdpa_sg`; each one's effects are in "Compliance Limits" and "Compliance-Specific Behaviors"; an empty list written here is a real value (every standard off) and overrides lower layers |
 
 An option of one standard, such as a GDPR region allow-list, is not a template key: a project that needs one declares it in IDEA.md `## Business logic`.
 
@@ -8743,7 +8751,7 @@ An option of one standard, such as a GDPR region allow-list, is not a template k
 | `page.contact.success_message` | `"Thank you for your message. We'll respond soon."` | | Message after the form is sent |
 | `page.help.content` | `""` | | Help page text (Markdown) |
 | `i18n.default_language` | `en` | | Language when the visitor has no preference |
-| `i18n.available_languages` | `[en, es, fr, de, it, ar]` | | Languages offered; the six required ones cannot be removed, and every extra locale the project embeds is added |
+| `i18n.available_languages` | `[en, es, fr, de, it, ar]` plus every embedded extra locale | | Languages offered; the six required ones cannot be removed, and every extra locale the project embeds is added |
 | `domains.enabled` | `true` | | Accept any name whose DNS points at the server ("Custom Domains (DNS Only)") |
 | `domains.max` | `50` | | Most accepted names at once; `0` is unlimited |
 | `healthz.root_alias` | `false` | | Also answer health checks at `/healthz` |
@@ -8754,7 +8762,7 @@ The server writes these beside the settings. They are never edited by hand, neve
 
 | Key | File | What it records |
 |-----|------|-----------------|
-| `server.template_version` | `server.yml` and `server.db` | The `%Y%m%d%H%M` of this specification the install was set up with ("No Migrations") |
+| `server.spec_version` | `server.yml` and `server.db` | The `%Y%m%d%H%M` of this specification the install was set up with ("No Migrations") |
 | `security.encryption_key_version` | `secrets.yml` | Version of the at-rest key, raised by each rotation |
 
 ### Project-Defined Values
@@ -8781,7 +8789,7 @@ These depend on what the application is, not where it runs. They are constants i
 
 ### server.yml Examples
 
-Real deployments set a handful of keys; everything else keeps the defaults above. Each example is the complete `server.yml` of that deployment; the server adds `server.template_version` itself.
+Real deployments set a handful of keys; everything else keeps the defaults above. Each example is the complete `server.yml` of that deployment; the server adds `server.spec_version` itself.
 
 **Single host behind a reverse proxy (the common case):**
 
@@ -8865,17 +8873,53 @@ These values are constants in code, never settings. A key of this name in a conf
 
 ### No Migrations
 
-**This specification carries no migrations.** There is no legacy key name, legacy column, legacy table or renamed-file upgrade, and none is added until the user declares that migrations start at a named specification version.
+**This specification carries migration support and, for now, no migrations.** No migration step, legacy key name, legacy column, legacy table or renamed-file upgrade exists, and none is added until the user declares that migrations start at a named specification version, which is when the reset is turned off.
 
-- **Existing migrations are removed.** A project that carries migration code deletes all of it: migration files, directories, tools and commands; data conversions and backfills; handling of legacy keys, columns, tables, paths and formats; table rebuilds and their snapshots; and the tests and documentation for them. Every table is written in its final form in its `CREATE TABLE` statement and every key under its current name. A guarded `ADD COLUMN` stays only for a column added after the reset cutoff.
+- **Every project supports migrations.** It carries an ordered list of migration steps, each with the specification version it belongs to, a runner that at startup, after the schema step, applies the steps newer than the install's record, and a test that runs a fixture step. The list is empty while migrations are off, and the runner then does nothing and writes nothing. After a step succeeds the runner writes that step's version as the record, so a completed step never runs again; a failed step leaves the record and runs again at the next start, so every step is safe to repeat. A test hands the runner its fixture step; the shipped list holds none.
+- **Actual migrations are removed.** A project that carries any deletes them: migration steps, files, tools and commands; data conversions and backfills; handling of legacy keys, columns, tables, paths and formats; table rebuilds and their snapshots; and the tests and documentation for them. The list, the runner and its test stay. Every table is written in its final form in its `CREATE TABLE` statement and every key under its current name. A column added after the reset cutoff is in that statement and also has a guarded `ADD COLUMN`, so an install at or above the cutoff gains it without a reset (PART 10); that is the only schema statement that changes an existing table. Creating a missing table, index, view or trigger is not a change to one, and the schema step does it at every start (PART 10).
+- **Why a reset, and what the project does meanwhile.** The changes are too large to migrate, so existing installs are reset instead. While migrations are off the project removes every existing migration and the compatibility code around it, keeps the migration list and runner (rewritten clean, with no step), writes every schema, key and name in its final form, cleans up the code, renames and fixes what is wrong and fixes every bug it finds; nothing is written to keep an old form, name or file working.
+- **Verifying an older password hash is not a migration.** A stored bcrypt hash is verified and replaced with Argon2id at the next successful sign-in, at every version and with migrations off (PART 11). It matters only for an install that is not reset; a reset install holds no old hash. New hashes are always Argon2id.
+- **Handling what an operator writes today is not a migration.** Moving a credential written in `server.yml` or a drop-in (a URL token included) into `secrets.yml`, and encrypting a credential written in plain text, are current features that run at every version ("Secrets File").
 - The title line of this specification ends with its version, `{major}.{minor}.{%Y%m%d%H%M}`.
-- The **reset cutoff** is `202612301451`. It moves only when a change to this specification alters a setting or the database schema.
-- At first run the server records the version's `%Y%m%d%H%M` as `server.template_version` in `server.yml` and in `server.db`.
-- At start, an install whose recorded value is missing or older than the cutoff, and that has configuration files or a database, is **reset**: the configuration files and databases are recreated with defaults, as on a first run, and the operator sets the application up again. One WARN names the recorded and required versions.
-- An install at or after the cutoff is never reset.
-- Changing the database type and moving an existing code base onto this specification are features, not migrations, and keep their own procedures.
+- The **reset cutoff** is `202612311211`. It moves only when a change to this specification alters a setting or the database schema. This specification's cutoff is never later than the timestamp of its title line, so an install made from this version is never below it; a project's `reset_cutoff` may be later, a future time included.
+- At first run the server records the title line's `%Y%m%d%H%M` as `server.spec_version` in `server.yml` and in the `server_state` table of `server.db` (`srv_server_state` in a remote database). The value is the build constant `{PROJECT_NAME}_SPEC_VERSION`, and a test fails when it disagrees with the title line of `AI.md`. The value actually written is the later of it and a `reset_cutoff` of `SPEC.md` that has been reached; like every use of that line, it counts only while `app_reset` is truthy. A `reset_floor` always counts: the value written is never older than it. A first run is a start that finds neither a record nor anything the application stored before (a database, or a file in its data directory); a missing config file alone does not make it one; it writes the record whether or not `app_reset` is on. An install that already exists gets a record written only by a reset or by the migration runner, so with the reset off a missing or older record stays as it is and a later enabled reset still finds it.
+- **The reset is off unless `SPEC.md` turns it on (NON-NEGOTIABLE).** These rules delete data, so they apply to a project only when its `SPEC.md` holds this override, and never otherwise:
 
-**Scheduler tasks.** A built-in task an operator may turn off has the keys `scheduler.{id}.enabled` and, where listed, `scheduler.{id}.schedule`; every other built-in task has no key. A project task `scheduler.{id}` declared in IDEA.md has `enabled` and `schedule`. A task's deadline is the smaller of 1 hour and half the gap between runs ("Task deadline"); the lock lease is twice that with a 10-minute minimum ("Task Locking"). Backup retention lives only in `backup.retention`. A task's description is built-in metadata, never a key.
+  ```markdown
+  ## App reset
+
+  app_reset: true
+  reset_cutoff: 202601311200
+  ```
+
+  - **Only this, only there.** The line `app_reset:` stands under the heading `## App reset` of `SPEC.md`, outside code blocks and comments, with a truthy value ("Boolean Handling"). No file, an absent section or line, a falsey, empty or unrecognized value, or two lines that disagree all mean off. `AI.md` (the example above included), `IDEA.md`, `TODO.AI.md`, a configuration key, an environment variable, a CLI flag and an API call can never turn it on.
+  - **The AI sets and removes it, for two reasons only.** The temporary rule below, and the user asking to turn the reset on or off or to force one; where the two differ the user's word wins. Beyond these, its only write is a newer `reset_cutoff` for a breaking change in a project that already has the reset on (below); it has no other ground to write these lines and never proposes a reset as a fix; the check of `SPEC.md` after a newer cutoff leaves it as it is.
+  - **Decided at build time.** The binary carries one constant, `AppReset`, set from `SPEC.md` when it is built and `false` by default. With `false` and no floor, step 0 changes nothing (the record of a first run is written by normal startup, not by step 0): it only reads the record to give the one WARN below, and drops and deletes nothing. A test fails when the constant and `SPEC.md` disagree.
+  - **Off and behind the cutoff:** an install older than the `reset_floor` below is reset; any other is left as it is, one WARN says it is older than the cutoff and `app_reset` is not set, and startup continues.
+  - **On:** an install is still reset only when its record is older than the cutoff, so a restart never resets it twice.
+  - **`reset_cutoff` (optional).** A `%Y%m%d%H%M` under the same heading, read only while `app_reset` is truthy. The cutoff in force is the later of it and this specification's, and the value recorded at first run is the later of it and the title line's timestamp, so one value resets an install exactly once. The AI sets a newer value (the current time, `date -u +%Y%m%d%H%M`) when the user asks for another reset, or for the point the user names, and on its own, in the same commit, whenever it makes a breaking change in a project whose `app_reset` is truthy: a setting or the database schema changes in a way an existing install cannot take as it is (a rename, a removal, a type or constraint change, data that would have to move). An addition with a default is not one. A date or time the user gives in any form (`10pm two days from now`, `jan 16, 26`, `tonight`) is converted by the AI to `YYYYMMDDHHMM`: it is read as the user's local time and written in UTC, a date without a time means 00:00, a date without a year the current year, and the AI states the result back in both, asking only when the words fit two different moments. A value in the future is allowed and takes effect when that time is reached: until then it counts neither in the comparison nor in the value recorded at first run, so the first start after it resets an install made before it. A value that is not twelve digits fails the build. It is set at build time as the constant `AppResetCutoff`.
+  - **`reset_floor`: installs from before migrations are always reset.** When the user has the reset turned off so that migrations start, the AI sets `app_reset: false` and writes `reset_floor: {the cutoff then in force}` under the same heading, in the same commit. From then on an install whose record is missing or older than the floor is reset in every later build, whatever `app_reset` says and however many builds it skipped; an install at or above the floor is never reset and is migrated. The floor is never lowered or removed, it is set at build time as the constant `AppResetFloor`, and a project that never had the reset on has none. While `app_reset` is off, the floor is the cutoff the steps below compare against.
+  - **Turning it off:** `app_reset: false` together with `reset_floor`, as above; the section then stays in `SPEC.md`. A project that never had the reset on removes the section, or keeps `app_reset: false`.
+- **Temporary, while migrations are off: the AI turns the reset on.** A new project, one with no application code when the AI first works on it, has no install to reset: the AI adds nothing there. In every other project the AI adds the override to `SPEC.md` (creating the file when there is none) when it next works on the project, with the extra line `set_by: specification` under the same heading. It adds nothing when `SPEC.md` already has an `app_reset` line, and never changes a line the user decided, `app_reset: false` included. When this specification no longer holds this paragraph, the AI turns every `## App reset` section marked `set_by: specification` into `app_reset: false` with its `reset_floor`, as above.
+- **Reset is step 0 of startup, then startup runs as normal.** It deletes only for a project whose `SPEC.md` sets `app_reset` or a `reset_floor` (above); without either it only reads the record, gives the one WARN for an install older than the cutoff and goes on. Only a server start runs it, never `--help`, `--version`, `--status`, `--service`, `--maintenance` or `--update`. It runs in exactly this order, and each step uses only what the earlier ones produced:
+  1. **Run context and paths.** Resolve root or user, container or host, and every app directory. When another instance of this server is running, stop here as a normal start does; nothing is touched. Another instance is one the PID file names as running, checked whatever `server.pid_file` says (the configuration is not read yet); where there is no PID file (`server.pid_file: false`, a container, Windows), the service manager or container runtime keeps a single instance and step 0 relies on it.
+  2. **Read the configuration, read-only.** `server.yml`, `server.d/`, `secrets.yml` and, when nothing is saved, the init-only `DATABASE_URL`, `DB_*`, `CACHE_URL` and `CACHE_*`, with `${NAME}` references expanded. Current key names only. Nothing is written, generated or defaulted to disk; the private-path rules apply to this read as to any other, and a permission they correct is the one change allowed. Step 0 is not a setup command, so the rule that setup never resets a configuration does not apply to it.
+  3. **Connect to the database.** Open the database named by `db.url` or `db.driver`, with the TLS files the configuration names; without a remote database, open `server.db` read-only. When a configured remote database, the primary or any member, cannot be reached, delete nothing: startup continues into `maintenance` and the next start tries again.
+  4. **Read the two records.** The database's, `server_state`, and the node's own, `server.spec_version` in its `server.yml`. An install that has run has a record or a database (the local mirror counts); a configuration written by hand for a first start has neither and is never wiped. A store is **stale** when its record is missing or older than the cutoff. When neither is stale, close the connections and go to normal startup.
+  5. **Reset the database**, when it is stale: remove the application's cache keys (an unreachable cache is one WARN), then drop every table of the application, on the primary, dependent tables first and `server_state` last, so an interrupted drop runs again. On a remote database the database itself, and tables that are not the application's, stay. A SQLite database is reset by this same drop, wherever its file is; step 6 then also deletes the files that lie inside application-owned directories.
+  6. **Wipe the directories**, when the node's store is stale, and only after step 5 has succeeded where it applies (on any failure in step 5 nothing is deleted). The connection settings are kept, so the next run uses the same database. In exactly this order:
+     1. Rewrite `secrets.yml`, then `server.yml`, each atomically, holding only the connection keys (`db.*` and `db.cache.*`) that step 2 read from any of the files, as they are written there (`${NAME}` references stay references), and in `server.yml` `server.spec_version: 0`.
+     2. Delete everything else in the config, data, database, cache, log and backup directories, `server.d/`, backups and mirror or sync state included. **Kept, when they exist:** those two files, the SQLite database files with their journals when step 5 did not reset them (the database record is current), `{config_dir}/ssl/`, the `tor/` and `i2p/` directories of the config and data directories, and the audit log (`audit.log`, its `.anchor` and `{log_dir}/audit/`). A symbolic link found inside a tree is removed and never followed. An app path that is itself a link ("Symlinked App Paths") keeps its link: in a linked directory only the files and directories this specification gives that directory are deleted, anything else stays and is named in one WARN; a linked database file that step 5 reset has its target and journal files deleted; a linked `server.yml` or `secrets.yml` is rewritten in the target's directory. Only directories the application owns are wiped ("Path Checks"): a configured data, cache, log, database or backup path outside the app-owned tree (a configured value, unlike a symlink at an app path) is left untouched by this step (an external database's application tables were already dropped in step 5) and named in one WARN. Normal startup's "Path Checks" then apply to it as on any start.
+     3. Remove `server.spec_version` from `server.yml`, atomically. Until this last write the old record stands, so an interrupted wipe runs again with the settings intact.
+  7. **Continue as normal.** Close every connection, discard the loaded configuration, log one WARN naming the recorded and required versions, and go on with the next startup step. Nothing after step 0 knows that a reset happened: it is an ordinary first run whose database connection is already configured, and the operator sets the rest up again.
+- **A database connected later is checked the same way.** With `app_reset` or a `reset_floor` set, whenever the server connects to a database that holds the application's tables and whose record is missing or older than the cutoff (setup, a changed `db.url`), step 5 runs on it before the schema step.
+- An install at or after the cutoff is never reset.
+- **The client resets too.** The client runs the same step 0 on its own data, with the constants of its own build, whenever it starts to do work (never for `--help`, `--version` or shell completions) and before anything else reads or writes that data. The record is `app.spec_version` in the component's configuration file (`cli.yml`), under the first-run and record rules above. A stale component deletes everything this specification gives it: configuration files and profiles, tokens, data, cache, logs and its entries in the OS credential store, the file holding the record last; only `ssl/`, `tor/`, `i2p/` and an audit log are kept, and nothing of another component sharing a directory is touched. No connection setting is kept: the client is configured again.
+- **The reset is destructive and asks for no confirmation.** When `SPEC.md` turns it on, it overrides the confirmation rules for destructive actions. The project's README and documentation say so plainly: what is deleted, what is kept, and that there is no backup to restore afterwards.
+- **A newer reset cutoff also regenerates the project's Markdown.** The AI reads and does everything in PARTS 0–4 again: every Markdown file this specification has the project generate (loaders, `.claude/rules/`, README, license notices) is regenerated from the current `AI.md`, and generated rules and files it no longer defines are removed; a hand-written document is brought up to date, not deleted. `AI.md` is never changed by this. `IDEA.md` is not regenerated but is updated wherever it relies on a rule, key, name or feature of an older `AI.md`, without changing the product it describes. `SPEC.md` is checked against the current `AI.md`: an entry that is now covered or contradicted is removed or corrected. `TODO.AI.md` keeps only items that still apply. The regenerated `CLAUDE.md` records the cutoff, so this happens once per cutoff.
+- Changing the database type and moving an existing code base onto this specification are features, not migrations, and keep their own procedures. The database-type switch (SQLite to remote, remote to SQLite, the export when a node leaves) copies rows between databases that both have the current schema; it never converts an older schema, and a reset below the cutoff happens before it.
+
+**Scheduler tasks.** A built-in task an operator may turn off has the keys `scheduler.{id}.enabled` and, where listed, `scheduler.{id}.schedule`; every other built-in task has no key. A project task `scheduler.{id}` declared in IDEA.md has `enabled` and `schedule`. A task's deadline is the smaller of 1 hour and half the gap between runs ("Task deadline"); the lock lease is twice that with a 10-minute minimum. Backup retention lives only in `backup.retention`. A task's description is built-in metadata, never a key.
 
 **Layout.** A file the server creates lists sections and keys in the order this specification lists them; a file it edits keeps its own order, so a change never reshuffles a file and diffs stay small.
 
@@ -8885,12 +8929,13 @@ These values are constants in code, never settings. A key of this name in a conf
 
 | Rule | Behavior |
 |------|----------|
-| **Keys** | Only these, for every one the project has: `server.operator_token`; `security.encryption_key` and `security.encryption_key_version`; `notify.email.smtp.password`; `db.cache.password`; `db.password` and `db.token`; `db.url` and `db.cache.url` (each only while the URL carries a credential); `page.contact.captcha.secret_key`; `ssl.letsencrypt.dns.credentials` (every entry except `DNSUPDATE_TSIG_FILE`, a file path that is no credential and stays in `server.yml` or a drop-in; found in `secrets.yml` it is a non-credential key, ignored with the one warning at the end of this row); `backup.encryption.password`; `metric.{prometheus,grafana}.token` and `metric.loki.status_token`; `metric.loki.push_token`, `metric.loki.user` and `metric.loki.password`; every webhook URL `contact.{role}.webhooks_{transport}` and its `contact.{role}.webhooks_{transport}_secret`; `webhooks.{provider}.secret` for each provider of a one-per-provider inbound receiver that IDEA.md names ("Inbound webhooks"); and every PROJECT-SPECIFIC server-level credential (a billing provider key, a notification channel token, an OAuth client secret, a third-party API key) under its own dotted key, which the project lists as a secret key in IDEA.md `## Business logic`, so it gets every rule of this table. `secrets.yml` holds SERVER settings only: credentials that belong to a user or an organization (their tokens, their own webhooks and channel settings) are never in it; they live in the database, encrypted at rest (PART 11). `token.*` is token policy, not a secret. Every other key may live in `server.yml` or any drop-in ("Configuration Files"); a non-credential key found in `secrets.yml` is ignored with ONE warning naming it (it never overrides a drop-in or `server.yml`) and is left in the file for the operator to move |
-| **Generated** | When one of these keys is empty or missing at start, the server generates it BEFORE it serves anything, writes it to `secrets.yml` (atomic, `0600`) and records `config.secret_generated` (the key name only) in `audit.log`: `server.operator_token`; `security.encryption_key` (with `encryption_key_version: 1`); `metric.prometheus.token`, `metric.grafana.token` and `metric.loki.status_token`; a `contact.{role}.webhooks_{transport}_secret` whenever its webhook URL `contact.{role}.webhooks_{transport}` is set; and a `webhooks.{provider}.secret` (32 random bytes written as 64 lowercase hex characters, plain text in the `0600` file) for each provider IDEA.md names for a one-per-provider inbound receiver ("Inbound webhooks"). A nonempty `server.operator_token` that fails the exact required `adm_` plus 32 random base62 characters format is preserved, never replaced automatically, and the server still starts: operator authentication fails closed and health is `degraded` with `server_token_invalid` in `degraded_reasons`; the log names the key, never the value. To repair, the operator removes only that key from `secrets.yml` and restarts, which generates and discloses a replacement once. `server.operator_token` is an `adm_` token and each metrics service token an `mtr_` token, each plus 32 random base62 characters ("Token Catalogue") and the encryption key is 32 random bytes. Only `server.operator_token` is printed, once, to the console at first creation ("First-start disclosure") and never logged; every other value is read from `secrets.yml` |
+| **Keys** | Only these, for every one the project has: `server.operator_token`; `security.encryption_key` and `security.encryption_key_version`; `notify.email.smtp.password`; `db.cache.password`; `db.password` and `db.token`; `db.url` and `db.cache.url` (each only while the URL carries a credential); `page.contact.captcha.secret_key`; `ssl.letsencrypt.dns.credentials` (every entry except `DNSUPDATE_TSIG_FILE`, a file path that is no credential and stays in `server.yml` or a drop-in; found in `secrets.yml` it is a non-credential key, ignored with the one warning at the end of this row); `backup.encryption.password`; `metric.{prometheus,grafana}.token` and `metric.loki.status_token`; `metric.loki.push_token`, `metric.loki.user` and `metric.loki.password`; every webhook URL `contact.{role}.webhooks.{transport}` and its `contact.{role}.webhooks.{transport}_secret`; `webhooks.{provider}.secret` for each provider of a one-per-provider inbound receiver that IDEA.md names ("Inbound webhooks"); and every PROJECT-SPECIFIC server-level credential (a billing provider key, a notification channel token, an OAuth client secret, a third-party API key) under its own dotted key, which the project lists as a secret key in IDEA.md `## Business logic`, so it gets every rule of this table. `secrets.yml` holds SERVER settings only: credentials that belong to a user or an organization (their tokens, their own webhooks and channel settings) are never in it; they live in the database, encrypted at rest (PART 11). `token.*` is token policy, not a secret. Every other key may live in `server.yml` or any drop-in ("Configuration Files"); a non-credential key found in `secrets.yml` is ignored with ONE warning naming it (it never overrides a drop-in or `server.yml`) and is left in the file for the operator to move |
+| **Generated** | When one of these keys is empty or missing at start, the server generates it BEFORE it serves anything, writes it to `secrets.yml` (atomic, `0600`) and records `config.secret_generated` (the key name only) in `audit.log`: `server.operator_token`; `security.encryption_key` (with `encryption_key_version: 1`); `metric.prometheus.token`, `metric.grafana.token` and `metric.loki.status_token`; a `contact.{role}.webhooks.{transport}_secret` whenever its webhook URL `contact.{role}.webhooks.{transport}` is set; and a `webhooks.{provider}.secret` (32 random bytes written as 64 lowercase hex characters, plain text in the `0600` file) for each provider IDEA.md names for a one-per-provider inbound receiver ("Inbound webhooks"). A nonempty `server.operator_token` that fails the exact required `adm_` plus 32 random base62 characters format is preserved, never replaced automatically, and the server still starts: operator authentication fails closed and health is `degraded` with `server_token_invalid` in `degraded_reasons`; the log names the key, never the value. To repair, the operator removes only that key from `secrets.yml` and restarts, which generates and discloses a replacement once. `server.operator_token` is an `adm_` token and each metrics service token an `mtr_` token, each plus 32 random base62 characters ("Token Catalogue") and the encryption key is 32 random bytes. Only `server.operator_token` is printed, once, to the console at first creation ("First-start disclosure") and never logged; every other value is read from `secrets.yml` |
+| **Cannot be written** | When a required generated value is missing and `secrets.yml` cannot be written, the server never uses a value it did not persist: it starts in `maintenance` status, logs the file and the key name, and generates the value once the file is writable |
 | **Never generated** | Credentials that someone else issues stay empty until the operator sets them: `notify.email.smtp.password`, `db.cache.password`, `db.token`, `db.url` and `db.cache.url` with a credential in them, `page.contact.captcha.secret_key`, `ssl.letsencrypt.dns.credentials`, `backup.encryption.password`, the webhook URLs and every project-specific credential that someone else issues (the secret of an inbound one-per-provider webhook, `webhooks.{provider}.secret`, is not one: the server issues it and generates it, see "Generated"); remote Loki credentials (`metric.loki.push_token`, `metric.loki.user` and `metric.loki.password`) |
 | **Rotation** | Blank a generated key in `secrets.yml` and restart: a new value is generated. `--maintenance secret rotate {name}` rotates `installation_secret` or the encryption key with their grace periods (PART 11); those are the only two with a manual rotation, while `cookie_signing_key` and `csrf_token_secret` rotate automatically and any other name is rejected with a usage error |
 | **Written by** | The server writes the FILE-based secrets (every key of this list; PART 11 keeps three others in `app_secrets`) to `secrets.yml` and ONLY there, never to `server.yml` and never to a drop-in (this limits what the server writes; an operator may still hand-write a value elsewhere, see "Operator-set values"): the first-run `server.operator_token`, `security.encryption_key` with its version, and its rotation (`--maintenance secret rotate encryption_key`). The `app_secrets` rows (`installation_secret`, `cookie_signing_key`, `csrf_token_secret`) are written to the database only (never to a file): `server.db` when the primary is SQLite, or the remote primary database when there is one, where the encrypted local mirror then holds a read-only copy refreshed by the sync ("Local SQLite Mirror" → "Secrets while degraded"; the remote copy always wins, and a backup takes the primary's rows, never the mirror's); a rotation of `installation_secret` (`--maintenance secret rotate installation_secret`) updates its row there |
-| **Operator-set values** | An operator MAY write a secret key in `server.yml` or a drop-in (for example from configuration management). At the next start the server moves it to `secrets.yml` (the ONE move between files the server ever makes, "Configuration Files"), where it wins over any other file; the source file is rewritten in place without that key, after a `.bak` copy. A value may also be an environment reference such as `${DB_TOKEN}`, which is moved like any other value. A plaintext DNS credential is encrypted as `enc:v1:` in `secrets.yml` by that same write, so it is never left as plaintext in `server.yml` or a drop-in. The key file path `DNSUPDATE_TSIG_FILE` is the one `dns_credentials` entry that is no credential: it is neither moved nor encrypted and stays where the operator put it. So `secrets.yml` is where a secret lives at rest, and a secret in `server.yml` or a drop-in is a hand-off that ends at the next start. **A source the server cannot rewrite** (a symlinked drop-in, "Nested links", or a read-only file) is the exception: the value is read and used from there, is not copied to `secrets.yml`, and ONE `WARN` at each start names the key and the file |
+| **Operator-set values** | An operator MAY write a secret key in `server.yml` or a drop-in (for example from configuration management). At the next start the server moves it to `secrets.yml` (the ONE move between files the server ever makes, "Configuration Files"), where it wins over any other file; the source file is rewritten in place without that key, after a `.bak` copy. A value may also be an environment reference such as `${DB_TOKEN}`, which is moved like any other value. A plaintext DNS credential is encrypted as `enc:v1:` in `secrets.yml` by that same write, so it is never left as plaintext in `server.yml` or a drop-in. The key file path `DNSUPDATE_TSIG_FILE` is the one `ssl.letsencrypt.dns.credentials` entry that is no credential: it is neither moved nor encrypted and stays where the operator put it. So `secrets.yml` is where a secret lives at rest, and a secret in `server.yml` or a drop-in is a hand-off that ends at the next start. **A source the server cannot rewrite** (a symlinked drop-in, "Nested links", or a read-only file) is the exception: the value is read and used from there, is not copied to `secrets.yml`, and ONE `WARN` at each start names the key and the file |
 | **Misplaced secret** | At start, if `server.operator_token` or `security.encryption_key` is found in `server.yml` and `secrets.yml` does not hold it, the server writes `secrets.yml` first (atomic, `0600`, fsynced) and only then rewrites `server.yml` without those keys, so a secret is never in both files and never lost |
 | **Early read** | The early peek (PART 8 startup, steps 7 and 8e) runs only after the mode check of step 7 (`enforcePrivate`) and never opens `secrets.yml`: it reads only `data.dir`, `logging.dir`, `cache.dir` and `backup.dir` at step 7 plus `update.branch` (the channel whose version format step 7b checks; absent or invalid means `stable`), and `server.port`, `server.address`, `server.daemonize` and `server.pid_file`, plus each raw-protocol listener's `{proto}.enabled`, `{proto}.address` and `{proto}.port`. The only separate system-mode pre-drop reads are `logging.audit_log.group` and `logging.audit_log.file`, from the merged `server.yml`/`server.d/` view, for audit-log permissions (PART 8 step 8d2), and the one path `ssl.letsencrypt.dns.credentials.DNSUPDATE_TSIG_FILE`, from the same view, for the DNS key file import (PART 8 step 8d4); user mode loads them with the rest of configuration, ignores a nonempty group with one warning, and keeps user-mode permissions |
 | **Permissions** | Always `0600` (PART 8 → "Directory Validation Rules": private paths); a wrong mode is fixed at start, and a file whose mode cannot be changed follows the read-only rule of the `server.yml` Permissions row |
@@ -8906,21 +8951,21 @@ These values are constants in code, never settings. A key of this name in a conf
 | Database | `db.url`, or the separate fields below | `DATABASE_URL` (first run only; the driver comes from the scheme), or the separate `DB_*` variables ("Separate settings (`DB_*`)" below) |
 | Cache | `db.cache.url`, or the separate fields below | `CACHE_URL` (first run only; the type comes from the scheme), or the separate `CACHE_*` variables ("Separate settings (`CACHE_*`)" below) |
 
-**Separate settings (`DB_*`).** Instead of one URL, the database may be given as separate values, in the files (the fields `driver`, `host`, `port`, `name`, `username`, `password`, `sslmode` under `db`) or as these INIT-ONLY variables, which seed those fields on the first run exactly like `DATABASE_URL` seeds the URL ("Precedence" below):
+**Separate settings (`DB_*`).** Instead of one URL, the database may be given as separate values, in the files (`db.driver`, `db.host`, `db.port`, `db.name`, `db.user`, `db.password`, `db.tls.mode`) or as these INIT-ONLY variables, which seed those fields on the first run exactly like `DATABASE_URL` seeds the URL ("Precedence" below):
 
 | Variable | Field | Values |
 |----------|-------|--------|
-| `DB_TYPE` | `driver` | `sqlite` (`sqlite3`), `postgres` (`pgsql`, `postgresql`), `mysql` (`mariadb`), `mssql`, `libsql` (`turso`), case-insensitive. `DATABASE_DRIVER` is a deprecated alias: `DB_TYPE` wins when both are set and differ, with ONE warning |
+| `DB_TYPE` | `driver` | `sqlite` (`sqlite3`), `postgres` (`pgsql`, `postgresql`), `mysql` (`mariadb`), `mssql`, `libsql` (`turso`), case-insensitive. The spellings in parentheses are current spellings of the value, not legacy aliases |
 | `DB_HOST` | `host` | a host name or IP (`mydbserver`); a Unix socket as `unix:///run/postgresql` (PostgreSQL: the socket directory) or `unix:///run/mysqld/mysqld.sock` (MySQL/MariaDB: the socket file); a libSQL host (`your-db.turso.io`, used as `libsql://{host}`); or, for SQLite, the database file as `file:///{db_dir}/server.db` or an absolute path (`/{db_dir}/server.db`). A SQLite file is saved as the URL (`db.url`), not as `host` |
 | `DB_PORT` | `port` | The port; the driver's default when unset (PostgreSQL `5432`, MySQL/MariaDB `3306`, SQL Server `1433`) |
 | `DB_NAME` | `name` | The database name |
-| `DB_USER` | `username` | The user name |
+| `DB_USER` | `user` | The user name |
 | `DB_PASSWORD` | `password` | `db.password`, saved to `secrets.yml` (not used by `libsql`) |
 | `DB_TOKEN` | `token` | The libSQL auth token (`db.token`), saved to `secrets.yml`; used only by `libsql` |
 
 `DATABASE_URL` wins over every `DB_*` variable; when both are set, the `DB_*` ones are ignored with ONE warning naming them. Without `DB_TYPE`, the type comes from `DB_HOST`: a `file:` URL or an absolute path means `sqlite`; a host name or a `unix://` socket needs `DB_TYPE`, and without it the server logs ONE error naming `DB_TYPE` and treats the connection like a rejected URL ("Not accepted" below: it starts, in maintenance with the database-connection reason). With neither a URL nor any `DB_*` value, the default is SQLite at `{db_dir}/server.db`.
 
-**Separate settings (`CACHE_*`).** The cache takes separate values the same way, in the files (`type`, `host`, `port`, `db`, `username`, `password` under `cache`) or as these INIT-ONLY variables, which seed those fields on the first run:
+**Separate settings (`CACHE_*`).** The cache takes separate values the same way, in the files (`db.cache.type`, `db.cache.host`, `db.cache.port`, `db.cache.db`, `db.cache.user`, `db.cache.password`) or as these INIT-ONLY variables, which seed those fields on the first run:
 
 | Variable | Field | Values |
 |----------|-------|--------|
@@ -8928,23 +8973,23 @@ These values are constants in code, never settings. A key of this name in a conf
 | `CACHE_HOST` | `host` | A host name or IP (`mycache`), or a Unix socket as `unix:///run/valkey/valkey.sock`, saved as `host` like a `DB_HOST` socket (never as `url`), so `CACHE_USER`, `CACHE_PASSWORD` and `CACHE_DB` apply beside it; `CACHE_PORT` is unused for a socket |
 | `CACHE_PORT` | `port` | The port; `6379` when unset |
 | `CACHE_DB` | `db` | The numeric database index; `0` when unset |
-| `CACHE_USER` | `username` | The ACL user name (Redis 6+ and Valkey); empty for the default user |
+| `CACHE_USER` | `user` | The ACL user name (Redis 6+ and Valkey); empty for the default user |
 | `CACHE_PASSWORD` | `password` | The password, saved to `secrets.yml` |
 
 `CACHE_URL` wins over every `CACHE_*` variable; when both are set, the `CACHE_*` ones are ignored with ONE warning naming them. Without `CACHE_TYPE`, a `CACHE_HOST` means `valkey` (the protocol is the same for Redis). With neither a URL nor any `CACHE_*` value, the cache stays the built-in default (`memory`).
 
 | Rule | Behavior |
 |------|----------|
-| **Precedence** | First run, with no saved connection: the environment variable seeds the saved connection (a URL that carries a credential goes to `secrets.yml`, any other to `server.yml`); after that the variable is IGNORED, and one warning (variable name only) is logged when it differs from the saved value. Every later change comes from the CLI or the files. At any time a saved `url` wins over the separate fields (`host`, `port`, `name`, `username`, `password`, `sslmode`, and the cache equivalents), which are then ignored; the database `token` always applies, because a libSQL URL never carries it ("libSQL token in a URL") |
-| **Driver** | The scheme (or a native connection string's own form) selects the driver ("Accepted forms"). When `DB_TYPE` (or its deprecated alias `DATABASE_DRIVER`) disagrees with it, the connection string wins, with one warning |
+| **Precedence** | First run, with no saved connection: the environment variable seeds the saved connection (a URL that carries a credential goes to `secrets.yml`, any other to `server.yml`); after that the variable is IGNORED, and one warning (variable name only) is logged when it differs from the saved value. Every later change comes from the CLI or the files. At any time a saved `url` wins over the separate fields (`db.host`, `db.port`, `db.name`, `db.user`, `db.password`, `db.tls.mode`, and the cache equivalents), which are then ignored; the database `token` always applies, because a libSQL URL never carries it ("libSQL token in a URL") |
+| **Driver** | The scheme (or a native connection string's own form) selects the driver ("Accepted forms"). When `DB_TYPE` disagrees with it, the connection string wins, with one warning |
 | **Native forms** | Besides URLs, each driver's OWN documented connection-string form is accepted and parsed into the same fields: SQL Server ADO.NET (`Server=myServerAddress;Database=myDataBase;User Id=myUsername;Password=myPassword;Encrypt=True;TrustServerCertificate=True`: `;`-separated `Key=Value` pairs, keys case-insensitive, `Server=host,port` for a port, a value holding `;` written in braces `{...}`; `Encrypt=True` turns TLS on, `TrustServerCertificate=True` leaves the certificate unverified ("require") and `False` verifies it ("verify-full")) and PostgreSQL libpq key-value (`host=mydbserver port=5432 dbname=mydb user=root password=secret sslmode=require`: space-separated, a value holding spaces in single quotes). A native string is stored as given and follows every rule of this table (a `Password`/`password` in it makes it a secret, and it is shown redacted) |
 | **Not accepted** | `jdbc:` URLs and a key-value form of any other driver. The server reports one error that names the key and says "use the URL form or the driver's native form", never the value. The "Invalid → default" rule does NOT apply to a connection URL: a rejected database URL is never replaced by another database (not even SQLite) and is reported exactly like an unreachable database: the process still starts, enters maintenance mode with the database-connection reason ("Maintenance Mode"), and serves the maintenance page and the health endpoint. Like every `db.*` setting, a corrected URL is restart-required ("Smart Config Reload"): it applies at the next start, which `--service restart` triggers; the running process never swaps its active database. Self-healing ("Maintenance Mode") only reconnects to the connection the process started with, during an outage or otherwise; no recovery path applies a changed URL to a running server, so the restart rule has no exception. It is the one configuration value with no default substitute, and it never stops startup |
-| **Encoding** | The user does NOT have to encode a password. The userinfo ends at the LAST `@` before the host (a host name cannot contain `@`), and the user name is split from the password at the FIRST `:`, so a password may hold `@`, `:`, `/`, `?`, `#`, `[`, `]` and spaces as typed. A valid `%XX` is read as already encoded and decoded; a `%` that is not followed by two hex digits is a literal. A password that literally contains something like `%41` is ambiguous: put it in the separate `password` field (raw value) or write the percent sign as `%25`. Query values are left as written. The server never rewrites a URL it was given; a URL it builds itself (for example from the setup wizard fields) is percent-encoded per RFC 3986. In a Docker Compose file a `$` in the value must be written `$$` (Compose's own rule) |
+| **Encoding** | The user does NOT have to encode a password. The userinfo ends at the LAST `@` before the host (a host name cannot contain `@`), and the user name is split from the password at the FIRST `:`, so a password may hold `@`, `:`, `/`, `?`, `#`, `[`, `]` and spaces as typed. A valid `%XX` is read as already encoded and decoded; a `%` that is not followed by two hex digits is a literal. A password that literally contains something like `%41` is ambiguous: put it in the separate `password` field (raw value) or write the percent sign as `%25`. Query values are left as written. The server never rewrites a URL it was given, with the one libSQL exception of "Query options"; a URL it builds itself (for example from the setup wizard fields) is percent-encoded per RFC 3986. In a Docker Compose file a `$` in the value must be written `$$` (Compose's own rule) |
 | **Password only** | A cache URL may carry only a password: `valkey://:{password}@host:6379/0` (empty user name), or `valkey://{password}@host:6379/0` (no colon: the whole userinfo is the password) |
 | **Query options** | Driver options in the query (`sslmode`, `database`, `encrypt`, `tls`, ...) are read and passed to the driver; the TLS ones are mapped as in "TLS" below. An option in the URL wins over the matching separate field. Exception, libSQL: its driver accepts NO query option in the URL (it refuses `tls`, the token names and every parameter it does not know), so a libSQL URL is used without a query: a token in it (`authToken`, `auth_token`, `jwt`) is moved to the `token` key ("libSQL token in a URL"), and any other parameter is removed from the saved URL with one warning that names it |
 | **Credentials** | A URL that carries a password or a token (in the userinfo, or as a `password`, `pwd`, `token` or `authToken` query value), or a native string with a `Password`/`password` key, is a secret: it lives in `secrets.yml` under the same key (`db.url`, `db.cache.url`) and the server moves it there from `server.yml` or a drop-in at the next start ("Secrets File"). A URL with no credential (`valkey://cache:6379`) stays in `server.yml` |
 | **Never shown** | Logs, `--maintenance config show` output and error messages show only the redacted form `scheme://user:********@host:port/name?authToken=********` (a native string: its `Password=********`/`password=********`). The full URL is never logged, never returned by an API and never part of a health response (PART 11) |
-| **Backup** | A backup holds the URL (and so its credential) through `secrets.yml` and `server.yml`, and the TLS files named by the six file keys, even without `--include-ssl` (PART 22 → "Backup Contents"). The seeded connection is saved at first run, so it is part of every later backup |
+| **Backup** | A backup holds the URL (and so its credential) through `secrets.yml` and `server.yml`, and the TLS files named by the six file keys, even without `--include-ssl` (PART 21 → "Backup Contents"). The seeded connection is saved at first run, so it is part of every later backup |
 | **References** | `${NAME}` and `${NAME:-default}` inside any string value are replaced from the environment after the files are merged and are never written back. `url: ${DATABASE_URL}` therefore keeps the URL tied to the environment on every start, which `DATABASE_URL` alone does not do (it is init-only, read on the first run only). An unset name without a default becomes an empty string. A reference is read at every load, so it keeps a value tied to the environment |
 
 **Accepted forms** (placeholders in braces; replace them with the real values, typed as they are):
@@ -8962,23 +9007,24 @@ These values are constants in code, never settings. A key of this name in a conf
 
 **SQLite location.** The `url` of a SQLite database is resolved to ONE plain absolute file path before it is opened, and the open helper ("SQLite Concurrency Contract") takes only that path, never a URL: a `file:` URL loses its scheme (`file:///var/lib/app/db/server.db` → `/var/lib/app/db/server.db`, percent-escapes decoded), a relative path is resolved under `{db_dir}`, and a URL that carries a query (`?mode=ro`, `?_pragma=...`) is refused at start with ONE error naming the key, because the pragmas, the busy timeout and the transaction mode belong to the helper. Passing the stored URL straight to the driver is a defect: the helper prefixes its own scheme and query, so a `file:` value becomes `file:file:///...` or `sqlite://file:///...`, which opens a different file (or none) and every write fails.
 
-**TLS ("the ssl equivalents").** There is NO default mode and no separate switch: TLS is on only when the connection string (or the fields) asks for it, and then it is enabled automatically and the certificate is NOT verified, so a self-signed certificate just works. Verification is opt-in. One meaning for every driver, written as the `sslmode` key (database) or the `tls` and `tls_skip_verify` keys (cache), or as the URL option in the table:
+**TLS ("the ssl equivalents").** There is NO default mode and no separate switch: TLS is on only when the connection string (or the fields) asks for it, and then it is enabled automatically and the certificate is NOT verified, so a self-signed certificate just works. Verification is opt-in. One meaning for every driver, written as `db.tls.mode` (database) or `db.cache.tls.mode` (cache), or as the URL option in the table below:
 
-| Mode | Meaning | Cache keys |
-|------|---------|------------|
-| `disable` | No TLS | `tls: false` |
-| `prefer` | TLS when the server offers it, plain otherwise; the certificate is NOT verified. Only asked for explicitly (PostgreSQL `sslmode=prefer`, MySQL/MariaDB `ssl=optional` or `tls=preferred`); it is never chosen by default | (not for the cache) |
-| `require` | TLS, certificate NOT verified. This is what any TLS request in a connection string means, unless verification is asked for below | `tls: true`, `tls_skip_verify: true` (the default whenever `tls` is on) |
-| `verify-full` | TLS, certificate chain and host name verified. Chosen explicitly: `sslmode: verify-full`, the PostgreSQL URL option `sslmode=verify-full` or `verify-ca`, `tls_skip_verify: false`, or by setting `ssl_ca` (cache: `tls_ca`) when no mode is stated (a private CA only makes sense when it is checked); an explicit `sslmode` stays as written, and `disable` together with `ssl_ca` (cache: `tls: false` with `tls_ca`) is a configuration error that is never a startup stop: the connection is rejected like an invalid URL ("Not accepted" above), so the process still starts, with the database in maintenance mode (for the cache, the in-process counters serve, "Counter backend unavailable"), and one error names the two keys | `tls: true`, `tls_skip_verify: false` |
+| Mode | Meaning |
+|------|---------|
+| `disable` (cache: `off`) | No TLS |
+| `prefer` | Database only. TLS when the server offers it, plain otherwise; the certificate is NOT verified. Only asked for explicitly (PostgreSQL `sslmode=prefer`, MySQL/MariaDB `ssl=optional` or `tls=preferred`); it is never chosen by default |
+| `require` | TLS, certificate NOT verified. This is what any TLS request in a connection string means, unless verification is asked for below |
+| `verify-ca` | TLS, certificate chain verified, host name not |
+| `verify-full` | TLS, certificate chain and host name verified. Chosen explicitly: `db.tls.mode: verify-full` (cache: `db.cache.tls.mode: verify-full`), the PostgreSQL URL option `sslmode=verify-full`, or by setting `db.tls.ca` (cache: `db.cache.tls.ca`) when no mode is stated (a private CA only makes sense when it is checked); an explicit mode stays as written, and `disable` together with `db.tls.ca` (cache: `off` with `db.cache.tls.ca`) is a configuration error that is never a startup stop: the connection is rejected like an invalid URL ("Not accepted" above), so the process still starts, with the database in maintenance mode (for the cache, the in-process counters serve, "Counter backend unavailable"), and one error names the two keys |
 
-`ssl_cert` and `ssl_key` (cache: `tls_cert`, `tls_key`) add a client certificate and are used together: one without the other is a configuration error, and either one together with `sslmode: disable` (cache: `tls: false`) is the same configuration error as `disable` with `ssl_ca` (the connection is rejected like an invalid URL, the process still starts, one error names the keys); with no mode stated they turn TLS on as `require`. The behavior is the same for PostgreSQL, MySQL/MariaDB, SQL Server and the cache. libSQL is the exception: its client exposes no private CA and no client certificate (only the system roots verify the server), so `ssl_ca`, `ssl_cert` or `ssl_key` set together with driver `libsql` are simply not used: no error, no warning, and the keys stay in the file; a libSQL deployment that needs a private CA installs it in the operating system trust store. The three file keys take a path inside `{config_dir}/ssl/` (a relative name is resolved there) and are private paths (PART 8). These are files, not `secrets.yml` keys. PostgreSQL's own `verify-ca` is accepted and passed through unchanged. A scheme or URL option that turns TLS on (`rediss://`, `valkeys://`, `libsql://`, `https://`, `tls=true`, `encrypt=true`) selects `require` (the one exception to "certificate NOT verified" is libSQL: its driver has no unverified TLS and no private CA, so `libsql://` and `https://` always verify the server certificate against the system trust store, whatever `sslmode` says, and `ssl_ca`, `ssl_cert` and `ssl_key` are not used). `http://` to a libsql host is rejected unless the host is loopback (`127.0.0.0/8`, `::1`) or a private address (RFC 1918 `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, or IPv6 unique-local `fc00::/7`); a host name counts only when EVERY address it resolves to is in those ranges.
+`db.tls.cert` and `db.tls.key` (cache: `db.cache.tls.cert`, `db.cache.tls.key`) add a client certificate and are used together: one without the other is a configuration error, and either one together with mode `disable` (cache: `off`) is the same configuration error as `disable` with a CA file (the connection is rejected like an invalid URL, the process still starts, one error names the keys); with no mode stated they turn TLS on as `require`. The behavior is the same for PostgreSQL, MySQL/MariaDB, SQL Server and the cache. libSQL is the exception: its client exposes no private CA and no client certificate (only the system roots verify the server), so `db.tls.ca`, `db.tls.cert` or `db.tls.key` set together with driver `libsql` are simply not used: no error, no warning, and the keys stay in the file; a libSQL deployment that needs a private CA installs it in the operating system trust store. The three file keys take a path inside `{config_dir}/ssl/` (a relative name is resolved there) and are private paths (PART 8). These are files, not `secrets.yml` keys. PostgreSQL's own `verify-ca` is accepted and passed through unchanged. A scheme or URL option that turns TLS on (`rediss://`, `valkeys://`, `libsql://`, `https://`, `tls=true`, `encrypt=true`) selects `require` (the one exception to "certificate NOT verified" is libSQL: its driver has no unverified TLS and no private CA, so `libsql://` and `https://` always verify the server certificate against the system trust store, whatever `sslmode` says, and `db.tls.ca`, `db.tls.cert` and `db.tls.key` are not used). `http://` to a libsql host is rejected unless the host is loopback (`127.0.0.0/8`, `::1`) or a private address (RFC 1918 `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, or IPv6 unique-local `fc00::/7`); a host name counts only when EVERY address it resolves to is in those ranges.
 
 | Driver | URL option that sets the mode |
 |--------|-------------------------------|
 | PostgreSQL | `sslmode=disable\|prefer\|require\|verify-ca\|verify-full` (`allow` is read as `prefer`), `sslrootcert`, `sslcert`, `sslkey`. The one PostgreSQL exception to "an explicit `sslmode` stays as written": `sslmode=require` together with `sslrootcert` is libpq's own `verify-ca` (the chain is verified against that CA, the host name is not), the behavior of the PostgreSQL driver, which is kept and never overridden, because a private CA only makes sense when it is checked |
 | MySQL, MariaDB | `tls=false` or `ssl=false`/`ssl=disabled` (disable), `tls=preferred` or `ssl=optional`/`ssl=preferred` (prefer), `tls=skip-verify`, `tls=true` or `ssl=true`/`ssl=required` (require); verification only through the keys above |
 | SQL Server | `encrypt=disable` (disable), `encrypt=true` (require, the server certificate is trusted); verification only through the keys above |
-| libsql | always TLS, verified against the system roots; `ssl_ca`, `ssl_cert` and `ssl_key` are not used |
+| libsql | always TLS, verified against the system roots; `db.tls.ca`, `db.tls.cert` and `db.tls.key` are not used |
 | Valkey, Redis | the scheme (`valkey://` and `redis://` off; `valkeys://` and `rediss://` on), or `tls=true` |
 
 ## Port Rules
@@ -10495,7 +10541,6 @@ func FromEnv() {
 | Dependencies | None at runtime |
 | Build | **CGO_ENABLED=0** |
 | Libraries | Pure Go only (no CGO) |
-| One exception | The optional `gui` build of the client ("GUI build separation"): an extra artifact that depends on the system loader, never one of the required binaries |
 
 ## Default Behavior
 
@@ -10578,6 +10623,7 @@ data:
 │   ├── {id}.txt                  # one file per source (the built-in source is firehol_level1)
 │   └── {id}.last_updated         # one per source: the time of THAT source's last successful update
 ├── cve/
+│   ├── feeds/                    # verified NVD feed files; a failed run resumes from them
 │   ├── nvd.json
 │   └── .last_updated
 └── trivy/
@@ -10588,7 +10634,7 @@ data:
 
 ### Update Contract and Sources
 
-**Blocklist sources** (`security.blocklists`, file-only, hot-reloaded). `extra_sources` entries have exactly `id`, `type`, `url`, `format`, and `enabled` (the `Name` column of PART 17's suggested-sources table is the `id`; `type` declares IP or domain entries; `format` is persisted syntax selection, defaulting to `auto`, which detects only line layout). The master keys of `security.blocklists` apply to every source: `enabled` (default `true`), `auto_update` (default `true`), `action` (`reject`, the default, answers `403`; or `drop`, which closes the connection silently), `reject_message` (optional text that overrides the translated `errors.forbidden`) and `log_blocked` (default `true`). `auto_update: false` disables only the recurring scheduled refresh: a source with no usable copy on disk is still downloaded once at startup (the feature is required and cannot run on nothing), and a manual refresh always works. A line that does not parse as the declared type is skipped, and a download with no valid line of that type fails the atomic-update validation, so the previous data stays in use. `extra_sources` takes the same fields as below, for example `- {id: my_list, type: domain, url: "https://example.com/list.txt", format: auto, enabled: true}`:
+**Blocklist sources** (`security.blocklists`, file-only, hot-reloaded). `security.blocklists.sources` entries have exactly `id`, `type`, `url`, `format`, and `enabled` (the `Name` column of PART 17's suggested-sources table is the `id`; `type` declares IP or domain entries; `format` is persisted syntax selection, defaulting to `auto`, which detects only line layout). `security.blocklists.enabled` (default `true`) and `security.blocklists.message` (optional text that overrides the translated `errors.forbidden`) apply to every source. A blocked request always answers `403` and is always logged. The recurring refresh is the `blocklist_update` task; a source with no usable copy on disk is also downloaded once at startup, and a manual refresh always works. A line that does not parse as the declared type is skipped, and a download with no valid line of that type fails the atomic-update validation, so the previous data stays in use. `security.blocklists.sources` takes the same fields as below, for example `- {id: my_list, type: domain, url: "https://example.com/list.txt", format: auto, enabled: true}`:
 
 ```yaml
 security:
@@ -10608,7 +10654,7 @@ security:
 | Freshness | There is no per-source age field. Every blocklist source (built-in and extra) shares one fixed `max_age` of 72 hours: three missed daily `blocklist_update` runs. Update attempts for each source are throttled to one per hour; `force` bypasses only this interval, never validation or atomic replacement. Past `max_age` the `blocklist_{id}` check reports `degraded` (never `error`) and the last good copy stays in use; a source that never loaded also reports `degraded`, because blocklists fail open |
 | Size limit | A download is rejected above 64 MiB as transferred (the compressed size when the server sends gzip) or above 256 MiB after decompression (checked while streaming, so a decompression bomb stops early). `force` bypasses only the hourly throttle, never this limit. An oversized download is handled like a corrupt file: the previous copy stays and `last_error` is `too_large` |
 | Line format | One entry per line. Blank lines and lines starting with `#` or `;` are ignored. By `format`: `plain` and `cidr` (and `auto` when it detects those layouts): the entry is the first whitespace-separated field, and everything after the first whitespace, `#` or `;` is ignored (an address or CIDR for `type: ip`, a hostname for `type: domain`). `hosts` (`type: ip` only, the `/etc/hosts` layout): the first field is the address (IPv4 or IPv6, no prefix) and every later field up to a `#` comment is a hostname that is ignored, so `203.0.113.7 bad.example.com alt.example.com` yields the one address `203.0.113.7`; a line with no hostname field is still accepted, and loopback, unspecified and private addresses are dropped by the same overlap rule as the built-in source (skipped and counted, never blocked). A line that does not parse in the declared layout is skipped and counted; a file with no valid entry is rejected |
-| Built-in | The source `firehol_level1` (type `ip`) is a constant: it is never written to `server.yml`, and `extra_sources` cannot remove or individually disable it. It is active whenever the feature is: the master `security.blocklists.enabled: false` turns off enforcement of EVERY source, the built-in one included (no source is downloaded, matched or reported), and `true` turns it back on. URL: `https://raw.githubusercontent.com/firehol/blocklist-ipsets/master/firehol_level1.netset`. Format: a plain-text `.netset` file: lines starting with `#` are comments, every other line is one IPv4 address or CIDR and nothing else (the list has no IPv6 entries). It is a firewall list for internet-facing hosts and also contains bogon ranges (`0.0.0.0/8`, `10.0.0.0/8`, `100.64.0.0/10`, `127.0.0.0/8`, `169.254.0.0/16`, `172.16.0.0/12`, `192.168.0.0/16`): for every downloaded IP source the loader drops each entry that overlaps loopback, private, link-local, CGNAT or the always-trusted set (PART 12 → "Trusted Proxies") and counts it as skipped, so a blocklist can never lock out localhost or the LAN. The first-run download and every daily update follow "Atomic update": the previous file stays in use when a download fails or validates empty. There is no built-in domain source |
+| Built-in | The source `firehol_level1` (type `ip`) is a constant: it is never written to `server.yml`, and `security.blocklists.sources` cannot remove or individually disable it. It is active whenever the feature is: the master `security.blocklists.enabled: false` turns off enforcement of EVERY source, the built-in one included (no source is downloaded, matched or reported), and `true` turns it back on. URL: `https://raw.githubusercontent.com/firehol/blocklist-ipsets/master/firehol_level1.netset`. Format: a plain-text `.netset` file: lines starting with `#` are comments, every other line is one IPv4 address or CIDR and nothing else (the list has no IPv6 entries). It is a firewall list for internet-facing hosts and also contains bogon ranges (`0.0.0.0/8`, `10.0.0.0/8`, `100.64.0.0/10`, `127.0.0.0/8`, `169.254.0.0/16`, `172.16.0.0/12`, `192.168.0.0/16`): for every downloaded IP source the loader drops each entry that overlaps loopback, private, link-local, CGNAT or the always-trusted set (PART 12 → "Trusted Proxies") and counts it as skipped, so a blocklist can never lock out localhost or the LAN. The first-run download and every daily update follow "Atomic update": the previous file stays in use when a download fails or validates empty. There is no built-in domain source |
 | Domain match targets | A `domain` source is matched against exactly these values, never the request `Host` (that is this server's own name) and never a reverse DNS lookup of the client: (1) the host of the `Origin` header, else of the `Referer` header; (2) the domain of an email address the request submits (the contact and security forms); (3) the host of every URL the request asks the server to fetch or store (webhook targets, link destinations, any `url` field). A match on any target rejects the request with `403 FORBIDDEN` before the handler runs and counts against `blocklist_{id}` |
 | Domain normalization | Before matching and when loading: trim, lowercase, convert to ASCII (IDNA A-labels), drop a trailing dot, a port and userinfo, and ignore a request value that is an IP literal (the IP lists cover those). An entry `example.com` matches that name only; `*.example.com` matches every subdomain at a label boundary but not `example.com` itself, so list both to cover both. A wildcard over a public suffix (`*.com`, `*.co.uk`) is skipped and counted at load |
 
@@ -10730,7 +10776,7 @@ func (e *DisplayEnv) autoDetectDisplayMode() DisplayMode {
     if e.TerminalType == "dumb" {
         return DisplayModeCLI
     }
-    // The environment allows a GUI: a client built without GUI support maps this result (PART 33 "Display Environment Detection (CLI-Specific)")
+    // The environment allows a GUI: a client built without GUI support maps this result (PART 32 "Display Environment Detection (CLI-Specific)")
     if e.HasDisplay && !e.IsSSH && !e.IsMosh {
         return DisplayModeGUI
     }
@@ -11486,7 +11532,7 @@ terminal:
   emoji: false
 ```
 
-**Note:** For disabling ANSI color and terminal-control sequences, use `NO_COLOR` or `TERM=dumb`; only `--color=on` may restore color under `TERM=dumb`, and nothing restores it under `NO_COLOR`. See PART 7 "TERM=dumb Handling".
+**Note:** For disabling ANSI color and terminal-control sequences, use `NO_COLOR` or `TERM=dumb`; only `--color=on` may restore color under `TERM=dumb`, and nothing restores it under `NO_COLOR`. See PART 8 "NO_COLOR Support".
 
 **Testing:**
 ```bash
@@ -11635,7 +11681,7 @@ Exit Codes (0 success, 1 error, 2 usage; the codes above 2 this binary can retur
 |-----------|-------------------|
 | Invalid or missing setting | Ignore that layer's value with one warning; the next lower layer applies, finally the built-in default ("Invalid → default") |
 | The database cannot be opened, created or checked at startup | Log ONE error, mark the `database` check `error` and start in the `maintenance` status with the listener and the health endpoint up; self-healing retries the connection (PART 5) and the server leaves `maintenance` when it succeeds. A REMOTE database that is unreachable while its local mirror has completed a sync starts `degraded` on the mirror instead (PART 8 → "Local SQLite Mirror") |
-| A schema migration step that cannot proceed | Log ONE error naming the table and statement, mark the database check `error` and start in the `maintenance` status; the migration is retried by self-healing in this process (PART 5) and again at every start |
+| A schema step that cannot proceed | Log ONE error naming the table and statement, mark the database check `error` and start in the `maintenance` status; the step is retried by self-healing in this process (PART 5) and again at every start |
 | A dataset, blocklist, GeoIP, CVE or certificate download that fails | Log one warning, keep the previous copy or run without it, report its check as `degraded` or `error` and retry by its scheduler task; never `unhealthy` unless it was registered `critical` |
 | An upstream (a search engine, a mail relay, a remote API) that fails | Per-upstream `degraded` or `error`; the feature that depends on it answers with a clear message, the rest keeps working |
 | Tor, I2P or any overlay | `unavailable` in health and one warning; never blocks, restarts or fails the server |
@@ -11717,6 +11763,8 @@ PHASE 4: Handle update commands (NO startup)
 
 PHASE 5: Server startup (actual server start)
 ─────────────────────────────────────────────
+0. Reset check, only when the build has `AppReset` set from `SPEC.md`, before anything creates or changes state, in the order of "No Migrations" (paths, read the
+   configuration, connect, read the records, drop tables, wipe directories); startup then continues as normal
 6. Determine run context:
    ├─ Root vs user (UID == 0?)
    ├─ Container vs local (/.dockerenv exists? container env var?)
@@ -11744,7 +11792,7 @@ PHASE 5: Server startup (actual server start)
       The account's home directory is `{data_dir}`, and the account is created WITHOUT creating that directory (`useradd --no-create-home`, `pw useradd` without `-m`): step 8b creates every directory and step 8c chowns it, so the order account, directories, ownership never depends on a home directory that exists already.
    b. Create ALL directories, files and service definitions that are missing (while still root, every start):
       ├─ {config_dir}/ and subdirs (ssl/, ssl/letsencrypt/, tor/)
-      ├─ {data_dir}/ and subdirs (db/, security/, security/geoip/, security/blocklists/, security/cve/, security/trivy/, update/, tor/, tor/site/)
+      ├─ {data_dir}/ and subdirs (db/, security/, security/geoip/, security/blocklists/, security/cve/, security/cve/feeds/, security/trivy/, update/, tor/, tor/site/)
       ├─ {cache_dir}/ and {cache_dir}/tmp/ (the temporary directory of the backup and of every scheduled task)
       ├─ {log_dir}/
       ├─ {backup_dir}/ (a failure to create it is not a startup failure; step 8j reports it)
@@ -11828,9 +11876,9 @@ PHASE 5: Server startup (actual server start)
     ├─ Connect to database (SQLite: {data_dir}/db/server.db)
     ├─ Create database file if missing
     ├─ Run CREATE TABLE IF NOT EXISTS for all tables
-    ├─ Run schema migrations if needed
+    ├─ Run the schema step
     ├─ Verify database integrity
-    └─ ANY failure above (connect, create, migrate, integrity): log ONE error, mark the `database` check `error`, enter `maintenance` (a remote database with a synced local mirror: `degraded` on the mirror, PART 8) and CONTINUE with the next steps so the listener starts and the health endpoint answers; work that needs the database (loading task state) waits until self-healing reconnects (PART 5), and self-healing also re-runs a migration that failed; never exit ("Startup Never Fails")
+    └─ ANY failure above (connect, create, schema, integrity): log ONE error, mark the `database` check `error`, enter `maintenance` (a remote database with a synced local mirror: `degraded` on the mirror, PART 8) and CONTINUE with the next steps so the listener starts and the health endpoint answers; work that needs the database (loading task state) waits until self-healing reconnects (PART 5), and self-healing also re-runs a schema step that failed; never exit ("Startup Never Fails")
 
 16. Start scheduler (see PART 18 for full task list):
     ├─ Initialize background task scheduler
@@ -11981,7 +12029,7 @@ PHASE 5: Server startup (actual server start)
 | **No extra console lines** | Nothing but the banner (step 20) and log lines is written to the console at startup. "Ready", "Documentation" and "feature enabled" announcements are NOT separate lines: the banner carries the URLs, and a feature is logged once at INFO when it starts |
 | **The banner is one write** | The banner is built as ONE string and written with ONE write while holding the lock the logger uses (`logging.ConsoleMu`, the mutex the logger takes for every console line), so no log line from any goroutine (Tor, I2P, scheduler, file watcher) can land between two banner lines. Work that finishes after step 20 is logged after the banner |
 | **Banner header** | Line 1 of "Responsive Startup Banner" (`{app_name}: {project_version}`) shows the version in every layout except small, the one layout that prints only the name, the first URL and, when this start generated `server.operator_token`, the token value without its label. The first-run state is the token line inside the banner (line 9), never a replacement for the version |
-| **Banner order** | One sequence, in this order: the startup log lines of steps 1–19, then the banner (step 20, one contiguous write), then the step 21 lines (`Listening on {address}:{port}`, `Mode`, `Tor`, `I2P`) and any work that finishes after step 20, then the main loop. Nothing credential- or setup-related comes before the banner: the first-start `token: ... (shown once)` line is part of the banner (in every layout) and the setup URL line follows it in the same write; neither is printed earlier or in any other wording |
+| **Banner order** | One sequence, in this order: the startup log lines of steps 1–19, then the banner (step 20, one contiguous write), then the step 21 lines (`Listening on {address}:{port}`, `Mode`, `Tor`, `I2P`) and any work that finishes after step 20, then the main loop. Nothing credential- or setup-related comes before the banner: the first-start `token: ... (shown once)` line is part of the banner (in every layout) and is never printed earlier or in any other wording |
 | **Disabled is silent** | An optional feature that is not active logs nothing at INFO or above: I2P with no provider (step 17b), or a feature the project does not have. A missing Tor binary logs only the one INFO line of step 17 |
 | **Failure wording** | `Failed to start {feature}: {reason}` is only for an enabled feature that failed, logged ONCE at WARN (step 17: "log WARN, continue") |
 | **Tests** | A startup test captures the console and asserts: no emoji outside the banner, every log message appears once, the banner lines are contiguous, the step 21 lines come after the banner and the step 1–19 lines before it, and a default start (I2P off) has no I2P line. A banner test renders every layout (Plain with stdout not a TTY, Boxed, Lines, Micro) and asserts the lines and their order from "Responsive Startup Banner", the `Server started on` timestamp format, no box and no emoji in Plain, no box line wider than the terminal, the `token: ... (shown once)` line inside the banner (only on a start that generated `server.operator_token`) and nowhere else in the console output, and the setup URL line right after the banner (first run only) |
@@ -12764,10 +12812,21 @@ Every project supports two database modes, one at a time: local SQLite (the defa
 | `server.db` | `rate_limits` | Sliding window rate limit counters |
 | `server.db` | `audit_log` | Config changes, security events, request log |
 | `server.db` | `app_secrets` | Generated secrets and their rotation rows (see "`app_secrets` schema") |
-| `server.db` | `server_state` | Non-secret persistent server state, including owner-cookie name migration deadlines |
+| `server.db` | `server_state` | Non-secret persistent server state, such as `spec_version` |
 | `server.db` | `scheduler_tasks` | Background task definitions |
 | `server.db` | `scheduler_history` | Task run history |
+| `server.db` | `server_state` | Values the server records about itself |
 | `server.db` | `backups` | Backup metadata and history |
+
+**`server_state` schema** (the primary database; values the server records about itself, never configuration):
+
+```sql
+CREATE TABLE IF NOT EXISTS server_state (
+    key        TEXT PRIMARY KEY,
+    value      TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+```
 
 **`app_secrets` schema (the primary database: `server.db` for a SQLite primary; with a remote primary the table is `srv_app_secrets` there and `server.db` holds only the encrypted mirror copy, "Local SQLite Mirror"):** a key-value table that holds the generated secrets of PART 11 and their rotation bookkeeping.
 
@@ -12896,7 +12955,7 @@ func OpenDatabase(cfg *Config) (*Database, error) {
 CREATE TABLE IF NOT EXISTS server_state (
     key        TEXT PRIMARY KEY,
     value      TEXT NOT NULL,
-    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+    updated_at TEXT NOT NULL
 );
 
 -- ----------------------------------------------------------------------------
@@ -12951,7 +13010,7 @@ CREATE INDEX IF NOT EXISTS idx_audit_target ON audit_log(target_type, target_id)
 -- ----------------------------------------------------------------------------
 -- Scheduler (background task tracking)
 -- ----------------------------------------------------------------------------
--- SQLite names; in a remote database the same tables are srv_scheduler_tasks and srv_scheduler_history (PART 10 "Table names")
+-- SQLite names; in a remote database the same tables are srv_scheduler_tasks and srv_scheduler_history (PART 5 "Table names")
 CREATE TABLE IF NOT EXISTS scheduler_tasks (
     -- Task name: "backup_daily", "backup_hourly", "geoip_update", "cleanup"
     id          TEXT PRIMARY KEY,
@@ -13087,12 +13146,6 @@ CREATE INDEX IF NOT EXISTS idx_api_tokens_active   ON api_tokens(revoked_at) WHE
 
 ```
 
-**Existing resource tables (upgrades).** A table created by this specification carries `owner_id TEXT NOT NULL REFERENCES owners(id)`. A resource table that already exists without the column gains `owner_id TEXT REFERENCES owners(id)` through `ADD COLUMN`: nullable with a NULL default, because SQLite only allows an added `REFERENCES` column to default to NULL and a table is never rebuilt ("Schema Update Rules"). The same migration step backfills every existing row with the reserved `system` owner in one statement, and from then on the code treats `owner_id` as required: it never writes NULL and a NULL read is a defect, so `NOT NULL` is enforced by the application for such a table.
-
-**Legacy `owner_id` of another type (upgrades).** A resource table that already has an `owner_id` of another type (for example INTEGER) is not rebuilt: it keeps that column, gains the canonical `owner_ref TEXT REFERENCES owners(id)` through `ADD COLUMN`, and is backfilled by the project's one-time pre-start adoption migration (written in SPEC.md); every query, token and export uses `owner_ref` from then on. Fresh databases use `owner_id TEXT` as defined above.
-
-**Legacy integer token key (upgrades).** A database created with an integer `api_tokens.id` keeps that column as its internal key (a primary key is never converted and the table is never rebuilt). The migration adds `public_id TEXT` (nullable) with a unique index, fills it with a UUID v7 for every row, and from then on every URL, JSON body, log line and audit event uses `public_id` only: the integer is never exposed, never accepted from a client and never logged. New rows of such a database get both values. A fresh database has the canonical `id` as UUID v7 and no `public_id`.
-
 **`audit_log` is a queryable mirror, `audit.log` is the authoritative record ("Audit Logging"):** every event is appended to the append-only `audit.log` FIRST (ULID `id`, hash chain, fsync), then inserted into `audit_log` on a best-effort basis; the entry's ULID is kept inside `details` as `audit_id` and the table `id` is only a local row number. A failed insert is logged (`audit.mirror_failed`) and never blocks or drops the event. The file is never edited from the table. When the two disagree the file wins; the table may be dropped at any time and refills from new events. **Mirror retention:** the daily `security_cleanup` task deletes mirror rows older than one horizon, which is not a separate key: `logging.audit_log.retention` when it is an age (`Nd`, `Nw`, `Nm`), 90 days when it is `none` or a file count `N` (the mirror is a query convenience: the file is the record), and never when it is `forever`; the horizon is never shorter than the strictest minimum of the enabled compliance standards (the "Audit log retention (min)" row of the compliance matrix).
 
 
@@ -13204,11 +13257,7 @@ POST /pastes                       (Authorization: Bearer own_...)
 ```
 The server creates the owner and its primary token (hash + encrypted copy), stores the resource with `owner_id`, and returns the raw token in the creation response only when a new owner was issued. A valid existing owner token reuses its owner and returns no new token. Browsers get **dual delivery**: the web-form create `POST` sets the HttpOnly owner cookie and the one-use view cookie (naming `primary`), then answers `303` to the page that shows the token once with Copy; JavaScript and Web Storage never receive or persist the raw token. The encrypted copy lets the owner explicitly reveal it again on `/server/preferences/tokens`. The page `GET` only displays a raw value when it consumes the one-use view cookie created by an explicit token action; a plain visit or reload never creates, rotates, or reveals a token.
 
-**Naming:** the JSON response field `owner_token` is fixed across all projects — never rename it. The browser cookie name is `{project_name}_owner_token_XXXXXXXX`, where `XXXXXXXX` is 8 random lowercase letters (a–z only) generated once at project creation and recorded in IDEA.md. It remains fixed for the project lifetime and unique across sibling deployments. The cookie is `HttpOnly`; the raw token is never stored in `localStorage`, `sessionStorage`, IndexedDB, or any JavaScript-readable storage. Spec text uses `owner_token` as shorthand for that cookie. **Grandfathering:** a project whose recorded suffix already breaks the format (an older template allowed digits and capitals) KEEPS it verbatim: the recorded value is the cookie name, because renaming it strands existing browser cookies. The format rule applies only to a suffix generated now. If the project wants a compliant name anyway, it records the new name in IDEA.md plus the old one as `owner_token_legacy`; the server then reads the new cookie first and the legacy one second, rewrites a legacy value under the new name on first use, and drops the legacy name after `token.cookie_expiry` has passed.
-**Legacy-name migration window:** when a project configures `owner_token_legacy`, the first startup with that mapping atomically creates `server_state.owner_cookie_legacy_window` with `started_at` and `expires_at = started_at + tokens.cookie_max_age` (UTC). The deadline is persistent and is not extended by restarts or later config changes. Until that deadline, a valid legacy cookie is accepted, copied to the new cookie name, and the legacy cookie is expired on that response. At or after the deadline, the server no longer accepts the legacy name; if one is sent, it is cleared and the user must restore access through the existing primary-token flow. A project without a legacy name creates no state row.
-
-The `server_state.owner_cookie_legacy_window` row stores `value` as JSON: `{"started_at":"<RFC3339 UTC>","expires_at":"<RFC3339 UTC>"}`. Create it with an atomic insert-if-absent so concurrent startup cannot reset or extend the deadline.
-
+**Naming:** the JSON response field `owner_token` is fixed across all projects — never rename it. The browser cookie name is `{project_name}_owner_token_XXXXXXXX`, where `XXXXXXXX` is 8 random lowercase letters (a–z only) generated once at project creation and recorded in IDEA.md. It remains fixed for the project lifetime and unique across sibling deployments. The cookie is `HttpOnly`; the raw token is never stored in `localStorage`, `sessionStorage`, IndexedDB, or any JavaScript-readable storage. Spec text uses `owner_token` as shorthand for that cookie. **Grandfathering:** a project whose recorded suffix already breaks the format (an older template allowed digits and capitals) KEEPS it verbatim: the recorded value is the cookie name, because renaming it strands existing browser cookies. The format rule applies only to a suffix generated now.
 **Ownership check (every read-of-private / write / delete on a resource):**
 1. Extract `Authorization: Bearer own_...` (API routes), or fall back to the owner cookie (web forms only, see below)
 2. If it matches the `server.operator_token` hash → **operator access, allow unconditionally**; if it is an active linked token of the system owner → **operator access to resources within its scope** ("Operator token as owner")
@@ -14608,6 +14657,8 @@ In doubt, do not delete: report the wrong type. The reverse never applies: a dir
 | **Validate writable** | Not being able to read and write an app directory is a major bug: fail fast. The one exception is `{backup_dir}`, which may be remote: the server starts and backups go to `{data_dir}/backup/` until it is back ("Backup Directory Fallback", PART 21) |
 | **Log on create** | Log directory creation at INFO level |
 | **Every start** | Creation, ownership and modes are checked and repaired on EVERY start (PART 8 startup steps 8a-8d, or step 9 in user mode), recursively on every app path except `{backup_dir}`, whose directory alone is handled; only an entry whose owner or mode differs is changed, and each repair is logged at INFO with the path and the old and new values |
+| **Mount roots and parents** | A directory above the app's own (`/config` and `/data` in a container; `/etc/{internal_org}`, `/var/lib/{internal_org}` on a host) is shared and is NEVER chmod'ed or chown'ed: when missing it is created `0755`; when present its owner and mode stay as they are, whatever they are. A volume mounted there belongs to the operator or the runtime. A test starts the server with `/config` and `/data` owned by another uid and in another mode, and asserts that both are unchanged and the start succeeds |
+| **Refused chmod or chown** | A mode or ownership change the system refuses (`EPERM`, `EACCES`, `EROFS`: a mounted volume owned by another uid, NFS root squash, a rootless container, CIFS) is never a startup failure by itself, on any path: ONE warning per start naming the path, and startup continues when the service can use it. It stops the start only when the service cannot write where it must ("Validate writable") or a private path is open to group or others and cannot be fixed |
 | **Never world-writable** | The only modes the app uses are `0700`/`0600` (private and user mode), `0755`/`0644` (general paths in system mode) and `2750`/`0640` (the audit log group, PART 8 step 8d3). No path the app owns is ever group- or world-writable (`0777`, `0666`, `0775`, `0664`, sticky `1777` included); such a bit is removed at the next start |
 
 ### Symlinked App Paths
@@ -14621,7 +14672,7 @@ In doubt, do not delete: report the wrong type. The reverse never applies: a dir
 | **Ownership and modes** | The every-start repair (PART 8 startup steps 8c and 8d, or step 9 in user mode) applies to the TARGET exactly as it would to the original path: the same owner and the same modes (`{backup_dir}`: the directory itself only). A target the service cannot change (an NFS root-squash mount, a read-only mount, a file the process does not own) is used as it is with ONE warning per start naming the path, under the same read-only rules as "Configuration Files" → Permissions, EXCEPT a private path ("Private paths") whose target group or others can access: it cannot be made private, so the start stops with the error of "Private path enforcement" |
 | **Nested links** | The recursive repair never follows a symlink it finds INSIDE an app tree: only the app paths above are resolved. A symlink inside an app tree (an individual drop-in in `server.d/`, an image in `assets/`) may point anywhere and is READ through the link, but the app never writes, chowns or chmods it; a change to a key that such a drop-in supplies is refused like any read-only file ("Where a change is written"), and an asset behind such a link cannot be replaced or deleted from the admin panel |
 | **SQLite** | The database is opened at its RESOLVED path, so SQLite's `-wal`, `-shm` and `-journal` files sit beside the real file, on the same filesystem; the target directory must be writable by the service user (it is repaired like the file). A backup copies the content of the target, and a restore writes through to the target, never replacing the link with a file |
-| **Never replaced** | The app never replaces a symlink with a real file or directory: an atomic write (temporary file, fsync, rename) happens in the TARGET's directory, and the old-layout rename of `yaml.d/` to `server.d/` renames the link, not its target |
+| **Never replaced** | The app never replaces a symlink with a real file or directory: an atomic write (temporary file, fsync, rename) happens in the TARGET's directory |
 
 ### Implementation
 
@@ -15059,7 +15110,7 @@ func logError(ctx context.Context, err *AppError) {
 | 5 | 8s | 15s |
 | Max | 30s | - |
 
-**Retry scope.** Only idempotent operations are retried automatically (`GET`, `HEAD`, `PUT`, `DELETE`, and any call that carries an idempotency key the receiver honors, such as a webhook delivery id). A non-idempotent `POST` (an email send, a notification delivery without a delivery id) is retried only when the request provably never reached the peer (DNS failure, connection refused, TLS failure before the request is written); a timeout or reset after the request was sent is never retried blindly, because the effect may already have happened. **One retry set everywhere.** A failure is retried only when it is a network error (DNS failure, connection refused or reset before a response, TLS failure, timeout) or the HTTP status `408`, `429`, `502`, `503` or `504`; every other status is final (no other 4xx, no `500`, no `501`). `server.retry` is the number of retries after the first attempt (`3` means at most 4 attempts, which uses rows 1 to 4 of the table above). `server.retry` and `server.retry_delay` are client keys (`cli.yml`, never `server.yml`): the server's own outbound calls use the same values, 3 retries from a 1 second base, as fixed constants. The wait before retry n is `server.retry_delay` times 2^(n-1), capped at 30 seconds, with jitter (a random wait between half and the full computed value). A `Retry-After` header (seconds or an HTTP date) replaces the computed wait; a wait that would pass the context deadline ends the call at once with the last error. The retry helper never parses error text: the caller returns an error type that carries the status and the parsed `Retry-After` (`HTTPStatusError{Status, RetryAfter}` found with `errors.As` in Go; the `is_retryable` and `retry_after` methods of the `IsRetryable` trait in Rust). The webhook failure rules below keep their own longer schedule over this set plus every `5xx`.
+**Retry scope.** Only idempotent operations are retried automatically (`GET`, `HEAD`, `PUT`, `DELETE`, and any call that carries an idempotency key the receiver honors, such as a webhook delivery id). A non-idempotent `POST` (an email send, a notification delivery without a delivery id) is retried only when the request provably never reached the peer (DNS failure, connection refused, TLS failure before the request is written); a timeout or reset after the request was sent is never retried blindly, because the effect may already have happened. **One retry set everywhere.** A failure is retried only when it is a network error (DNS failure, connection refused or reset before a response, TLS failure, timeout) or the HTTP status `408`, `429`, `502`, `503` or `504`; every other status is final (no other 4xx, no `500`, no `501`). This set governs the retries inside one call; a scheduled task that runs again after a failure is a new call under the task's own policy ("Retry Policy"). Client and server alike make 3 retries (at most 4 attempts) from a 1 second base; both are fixed values, not keys. The wait before retry n is the base times 2^(n-1), capped at 30 seconds, with jitter (a random wait between half and the full computed value). A `Retry-After` header (seconds or an HTTP date) replaces the computed wait; a wait that would pass the context deadline ends the call at once with the last error. The retry helper never parses error text: the caller returns an error type that carries the status and the parsed `Retry-After` (`HTTPStatusError{Status, RetryAfter}` found with `errors.As` in Go; the `is_retryable` and `retry_after` methods of the `IsRetryable` trait in Rust). The webhook failure rules below keep their own longer schedule over this set plus every `5xx`.
 
 ```go
 // HTTPStatusError is returned by an HTTP caller so the helper sees the status and Retry-After
@@ -15348,7 +15399,7 @@ Table names and their stores are listed in **Full Database Schema Summary** (PAR
 
 ### Schema Updates (Idempotent Approach)
 
-**No migration files. No version tracking. All schema changes are idempotent and run on every startup.**
+**The schema step needs no migration files and no schema version tracking: all schema changes are idempotent and run on every startup.**
 
 ```go
 // EnsureSchema runs on startup: three phases, always in this order, each idempotent
@@ -15420,7 +15471,7 @@ func isColumnExistsError(err error) bool {
 |------|-------------|
 | **Always idempotent** | Every statement safe to run multiple times |
 | **Never destructive** | The schema step never drops a table, a column or user data |
-| **Additive within a cutoff** | It creates missing tables, columns and indexes (`CREATE ... IF NOT EXISTS`, guarded `ADD COLUMN` with a `DEFAULT` or nullable) |
+| **Additive within a cutoff** | It creates missing tables, columns and indexes (`CREATE ... IF NOT EXISTS`, guarded `ADD COLUMN` with a `DEFAULT` or nullable). The `ADD COLUMN` list needs no schema version: every statement runs at every start and "column already exists" is ignored. When the reset cutoff moves past a column's release, its statement is deleted, the column staying in `CREATE TABLE` |
 | **Order of the schema step** | At every start: (1) create the missing tables, a table other tables reference before them; (2) add missing columns; (3) create missing indexes, after the columns they read |
 | **Anything else** | A change the schema step cannot make this way (a rename, a type or constraint change, moving data) moves the reset cutoff instead ("No Migrations"); there is no conversion code |
 | **No operator command** | The schema step runs by itself and finishes on its own; a step that cannot proceed logs ONE error naming the table and statement, marks the `database` check `error` and enters `maintenance` |
@@ -15437,9 +15488,9 @@ func isColumnExistsError(err error) bool {
 | MySQL | ✓ Native support | Ignore error code 1060 |
 | MSSQL | No `IF NOT EXISTS` form: `IF OBJECT_ID(N'dbo.{table}', N'U') IS NULL CREATE TABLE dbo.{table} (...)` | `IF COL_LENGTH(N'dbo.{table}', N'{column}') IS NULL ALTER TABLE dbo.{table} ADD {column} {type}` (no `COLUMN` keyword) |
 
-libSQL is SQLite-compatible, and neither it nor SQLite has an `IF NOT EXISTS` form for a column, so the column-add procedure is the same on both: run the plain `ALTER TABLE ... ADD COLUMN`, treat the `duplicate column name` error as success, and, on any other error, log one error and continue in degraded maintenance mode; never exit solely because a schema migration failed. Table and index statements use `IF NOT EXISTS` on both. On libsql the table and index names carry the `srv_` prefix ("Table names").
+libSQL is SQLite-compatible, and neither it nor SQLite has an `IF NOT EXISTS` form for a column, so the column-add procedure is the same on both: run the plain `ALTER TABLE ... ADD COLUMN`, treat the `duplicate column name` error as success, and, on any other error, log one error and continue in degraded maintenance mode; never exit solely because the schema step failed. Table and index statements use `IF NOT EXISTS` on both. On libsql the table and index names carry the `srv_` prefix ("Table names").
 
-MSSQL has no `CREATE INDEX IF NOT EXISTS` either: guard it with `IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'{index}' AND object_id = OBJECT_ID(N'dbo.{table}')) CREATE INDEX ...`. The migration runner emits these guarded forms for MSSQL, so a schema update is idempotent there like on the other engines.
+MSSQL has no `CREATE INDEX IF NOT EXISTS` either: guard it with `IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'{index}' AND object_id = OBJECT_ID(N'dbo.{table}')) CREATE INDEX ...`. The startup schema step emits these guarded forms for MSSQL, so a schema update is idempotent there like on the other engines.
 
 **PostgreSQL-specific (v9.6+):**
 ```sql
@@ -15537,7 +15588,7 @@ SQLite allows ONE writer at a time. Without the rules below, concurrent requests
 | Busy wait | `busy_timeout=10000` (10 s) on EVERY connection, set through the DSN so the pool applies it to each new connection |
 | Two handles | `writeDB`: `SetMaxOpenConns(1)`, `SetMaxIdleConns(1)`, no connection lifetime, `_txlock=immediate` (every transaction starts with `BEGIN IMMEDIATE`, so the write lock is taken up front and a busy wait is honored). `readDB`: `SetMaxOpenConns(pool.max_open)`, `query_only(1)`. Only the store layer sees the handles; it exposes `Write(ctx, fn)` and `Read(ctx)`, so a handler cannot pick the wrong one |
 | Writes only through `Write` | Every INSERT, UPDATE, DELETE, DDL and every transaction that may write goes through `Write`. A read-then-write flow runs entirely inside ONE `Write` transaction; it never reads on `readDB` and then writes |
-| Short transactions | A write transaction holds no network call, email send, file I/O, sleep or user callback. Target under 100 ms; `Write` defaults to a 10 s context deadline; only schema migrations and the other explicitly documented 5-minute atomic operations call `WriteWithTimeout(ctx, 5*time.Minute, fn)`, which uses the same writer and retry path. The two operations the specification requires to be ONE atomic transaction, owner privacy deletion and PGP key rotation re-encryption (PART 11), are explicit exceptions to this target and to the batch limit below: each runs as one transaction under a dedicated 5-minute deadline, bounded by the owner's own rows or the stored reports, and keeps its crash-recovery marker inside the same transaction |
+| Short transactions | A write transaction holds no network call, email send, file I/O, sleep or user callback. Target under 100 ms; `Write` defaults to a 10 s context deadline; only the startup schema step and the other explicitly documented 5-minute atomic operations call `WriteWithTimeout(ctx, 5*time.Minute, fn)`, which uses the same writer and retry path. The two operations the specification requires to be ONE atomic transaction, owner privacy deletion and PGP key rotation re-encryption (PART 11), are explicit exceptions to this target and to the batch limit below: each runs as one transaction under a dedicated 5-minute deadline, bounded by the owner's own rows or the stored reports, and keeps its crash-recovery marker inside the same transaction |
 | Rows are closed first | Rows from a query are fully read and closed before a write in the same flow: collect the ids, close, then write. A cursor held open across a write is a defect |
 | Batches | Cleanup, retention, audit purge and import work in batches of at most 500 rows per transaction, with a short yield between batches (the scheduler tasks of PART 19). `VACUUM` runs only from a maintenance task on the write handle, never inside a transaction and never during a request |
 | Hot counters | With the default SQLite `server.db` backend, rate-limit counters and request metrics are updated in memory and flushed in one transaction every 30 s and on shutdown; this bounds write load but may lose at most the unflushed interval on abrupt process loss. With configured Valkey/Redis, rate-limit counters use atomic per-request updates in that shared backend so concurrent workers enforce one window. On cache outage they fall back to process memory seeded from the latest SQLite flush and keep enforcing limits locally; that fallback is temporary and can lose only its unflushed interval on abrupt loss. Token/session `last_used` is coalesced to at most one database write per minute. |
@@ -15580,7 +15631,7 @@ func (s *Store) Write(ctx context.Context, fn func(*sql.Tx) error) error {
 }
 
 // WriteWithTimeout uses the same serialized writer and busy retry path with an explicit deadline.
-// Only schema migrations and the other documented long atomic operations use the five-minute value.
+// Only the startup schema step and the other documented long atomic operations use the five-minute value.
 func (s *Store) WriteWithTimeout(ctx context.Context, timeout time.Duration, fn func(*sql.Tx) error) error {
     ctx, cancel := context.WithTimeout(ctx, timeout)
     defer cancel()
@@ -15632,9 +15683,9 @@ func isBusy(err error) bool {
 | Simple SELECT | 5 seconds | Fast reads |
 | Complex SELECT (JOIN) | 15 seconds | More processing |
 | INSERT/UPDATE/DELETE | 10 seconds | Write operations |
-| Transactions (multi-statement) | 30 seconds | Bounds the whole `BeginTx`...`Commit`/`Rollback` span, not per-statement. On SQLite, ordinary writes use the 10-second default; schema migrations and other explicitly documented long atomic operations use `WriteWithTimeout` with a 5-minute deadline. The 30-second value applies to other remote-driver transactions |
+| Transactions (multi-statement) | 30 seconds | Bounds the whole `BeginTx`...`Commit`/`Rollback` span, not per-statement. On SQLite, ordinary writes use the 10-second default; the startup schema step and other explicitly documented long atomic operations use `WriteWithTimeout` with a 5-minute deadline. The 30-second value applies to other remote-driver transactions |
 | Bulk operations | 60 seconds | Large data sets |
-| Migrations | 5 minutes | Schema changes; on SQLite, call `WriteWithTimeout` with the 5-minute duration, overriding the ordinary 10-second write default while keeping the same serialized writer, retry, and transaction behavior |
+| Schema step | 5 minutes | Schema changes; on SQLite, call `WriteWithTimeout` with the 5-minute duration, overriding the ordinary 10-second write default while keeping the same serialized writer, retry, and transaction behavior |
 | Reports | 2 minutes | Aggregations |
 
 ### Implementation
@@ -15965,7 +16016,7 @@ When `DEBUG=true` is active and an error occurs, the canonical error body (PART 
 | Credential stuffing | Rate limit per IP + per token-prefix + global | Constant-time SHA-256 comparison (no "fast path" for invalid prefixes) | Generic "invalid token" message | A token is never auto-revoked by failed attempts (anyone can submit a fabricated credential carrying another owner's prefix); failures only throttle, through the prefix and global budgets of `limit.auth_failures`, and an owner revokes a token deliberately |
 | Path traversal | Validate paths, reject `..` / null bytes | `filepath.Clean()` + base-dir confinement | n/a | OS-level read perms restrict reachable files |
 | Token / credential leakage | n/a | Never `slog.Info("token=", t)` — log token ID hash only | Sanitization layer strips known sensitive query params from URL fields in reports / logs / error contexts (see PART 11 → "Reporting API (Modern + Legacy)") | TLS in transit (PART 15) |
-| CSRF | Validate Origin + same-origin check | n/a | CSRF token on cookie-authenticated state-changing frontend requests only — never `/api/**` or compatibility layers (PART 16 → CSRF) | `SameSite=Strict` cookies (browser-level enforcement) |
+| CSRF | Validate Origin + same-origin check | n/a | CSRF token on cookie-authenticated state-changing frontend requests only — never `/api/**` or compatibility layers (PART 16 → CSRF) | `SameSite=Strict` session cookies (browser-level enforcement) |
 
 **Rule:** when implementing a feature, walk every layer. Don't assume "the input validator caught it" or "the output template will escape it" — write the code as if every other layer is broken.
 
@@ -15989,7 +16040,7 @@ When `DEBUG=true` is active and an error occurs, the canonical error body (PART 
 |-------|--------|
 | 1. Allow-list fields | Marshal only fields explicitly tagged for the response shape. Drop any field not in the allow-list. (Defense against accidentally adding a sensitive field to a struct returned by a public handler.) |
 | 2. Redact known-sensitive query params | URL fields in the response body (and logged URLs): drop or hash query params named `token`, `session`, `code`, `key`, `password`, `secret`, `auth`, `pwd`, `api_key`, `apikey`, `access_token`, `refresh_token`. Match case-insensitive. |
-| 3. Strip internal IPs / paths | Regex-detect `10\.|172\.(1[6-9]\|2[0-9]\|3[01])\.|192\.168\.|127\.|169\.254\.` and filesystem paths in any string field; replace with `[redacted]`. |
+| 3. Strip internal IPs / paths | Regex-detect `10\.|172\.(1[6-9]\|2[0-9]\|3[01])\.|192\.168\.|127\.|169\.254\.` and filesystem paths in any string field; replace with `[redacted]`. An application-relative route the server itself sends for navigation (`redirect`, the SAML `redirect_url`) is not a filesystem path and is never redacted. |
 | 4. Truncate | Strings to 256 chars (URLs), 200 chars (messages, samples), 2KB (stacks); the one exception is a protocol redirect URL the server itself builds (the SAML `redirect_url`), returned whole and not query-redacted. Long fields are a leakage and DOS risk. |
 | 5. Strip dev-only fields | In production mode, drop fields tagged `dev_only:"true"` (e.g., `_debug`, `_internal_id`). Dev mode keeps them for troubleshooting. |
 | 6. Constant-time finalize | For write endpoints and sensitive operations, pad response time to a fixed minimum (e.g., 100ms) so success/fail timing doesn't leak internal state. |
@@ -16201,11 +16252,11 @@ Strict-Transport-Security: max-age=63072000; includeSubDomains; preload
 Clear-Site-Data: "cache", "storage"
 ```
 
-**The two `web.headers.clear_site_data_on_*` keys are real switches.** `clear_site_data_on_token_revocation` governs the token-revocation response and `clear_site_data_on_consent_withdrawal` the consent-withdrawal response. `true` (the default) sends the header; an explicit `false` omits it for that response type only: the token is still revoked, the owner cookie is still expired and the action is still audited, so `false` changes nothing but what the browser clears. **Response class to switch:** a web token revocation → `clear_site_data_on_token_revocation`; consent withdrawal → `clear_site_data_on_consent_withdrawal`; a bearer-authenticated API revocation is not a browser response and sends no `Clear-Site-Data`. `clear_site_data_execution_contexts` adds `"executionContexts"` to the token-revocation responses ONLY and never changes the consent response. The `"cookies"` directive is never used: it would erase the theme, language and consent cookies, which a token revocation keeps. The owner cookie itself is removed with an explicit `Set-Cookie` of the same name and attributes with `Max-Age=0`.
+**The `Clear-Site-Data` values are project-defined constants, not keys ("Project-Defined Values").** `clear_site_data.token_revocation` governs the token-revocation response and `clear_site_data.consent_withdrawal` the consent-withdrawal response. `true` (the default) sends the header; a project that states `false` omits it for that response type only: the token is still revoked, the owner cookie is still expired and the action is still audited, so `false` changes nothing but what the browser clears. **Response class to switch:** a web token revocation → `clear_site_data.token_revocation`; consent withdrawal → `clear_site_data.consent_withdrawal`; a bearer-authenticated API revocation is not a browser response and sends no `Clear-Site-Data`. `clear_site_data.reload_tabs` adds `"executionContexts"` to the token-revocation responses ONLY and never changes the consent response. The `"cookies"` directive is never used: it would erase the theme, language and consent cookies, which a token revocation keeps. The owner cookie itself is removed with an explicit `Set-Cookie` of the same name and attributes with `Max-Age=0`.
 
 **On consent-withdrawal responses (a decline, or a save that removes a category) include `Clear-Site-Data: "cache", "storage"` and never `"cookies"`:** the response itself stores the new `cookie_consent` value, and clearing cookies would erase that choice (the banner would come back) and the owner token cookie. The server expires the cookies of the withdrawn categories with their own `Set-Cookie` headers instead.
 
-(Spec deliberately omits `"executionContexts"` from the default — it breaks SPA back-navigation. Operator can opt in via `web.headers.clear_site_data.reload_tabs: true` for hard-isolation projects.)
+(Spec deliberately omits `"executionContexts"` from the default — it breaks SPA back-navigation. A hard-isolation project states `reload_tabs` as `yes` in IDEA.md `## Business logic`.)
 
 **Notes:**
 - `X-XSS-Protection` is deprecated in modern browsers but kept for older browser compatibility
@@ -16339,12 +16390,12 @@ Server-Timing: db;dur=12.4, render;dur=3.1, total;dur=18.7
 
 | `IDEA.md` declares | Headers auto-tightened |
 |--------------------|------------------------|
-| `audience: children` OR `compliance: coppa` | COOP=`same-origin`, CORP=`same-site`, `honor_sec_gpc=true`, `clear_site_data_execution_contexts=true`, Permissions-Policy locks all sensors/camera/mic/geo to `()`, Referrer-Policy=`no-referrer` |
-| `compliance: hipaa` OR `data_class: phi` | CORP=`same-origin`, `server_timing_in_debug_only=true` (already default), Cache-Control=`no-store, no-cache` on PHI endpoints (PART 14), `honor_sec_gpc=true` |
+| `audience: children` OR `compliance: coppa` | COOP=`same-origin`, CORP=`same-site`, `web.headers.honor_gpc=true`, `clear_site_data.reload_tabs=true`, Permissions-Policy locks all sensors/camera/mic/geo to `()`, Referrer-Policy=`no-referrer` |
+| `compliance: hipaa` OR `data_class: phi` | CORP=`same-origin`, `server_timing_in_debug_only=true` (already default), Cache-Control=`no-store, no-cache` on PHI endpoints (PART 14), `web.headers.honor_gpc=true` |
 | `compliance: pci-dss` OR `data_class: cardholder` | COEP=`require-corp`, COOP=`same-origin`, frame-ancestors=`'none'` on payment pages, Referrer-Policy=`no-referrer`, X-Frame-Options=`DENY` on payment pages |
-| `compliance: gdpr` OR `compliance: ccpa` OR `compliance: ukgdpr` OR `compliance: lgpd` | `honor_sec_gpc=true`, `clear_site_data_on_consent_withdrawal=true` (already default), Referrer-Policy=`strict-origin-when-cross-origin` (already default) |
+| `compliance: gdpr` OR `compliance: ccpa` OR `compliance: ukgdpr` OR `compliance: lgpd` | `web.headers.honor_gpc=true`, `clear_site_data.consent_withdrawal=true` (already default), Referrer-Policy=`strict-origin-when-cross-origin` (already default) |
 | `compliance: glba` OR `audience: financial` | as PCI-DSS + Referrer-Policy=`no-referrer`, COOP=`same-origin-allow-popups` (preserves OAuth/SSO pop-ups) |
-| `compliance: ferpa` OR `data_class: education_records` | CORP=`same-origin`, `honor_sec_gpc=true`, Permissions-Policy locks tracking proposals (already default) |
+| `compliance: ferpa` OR `data_class: education_records` | CORP=`same-origin`, `web.headers.honor_gpc=true`, Permissions-Policy locks tracking proposals (already default) |
 | `uses_sharedarraybuffer: true` OR `uses_wasm_threads: true` | COOP=`same-origin`, COEP=`require-corp` (unlocks `crossOriginIsolated=true`) |
 | `embeds_third_party: true` (default for general-audience apps) | leave at defaults — `unsafe-none` / `cross-origin` |
 
@@ -16371,7 +16422,7 @@ Server-Timing: db;dur=12.4, render;dur=3.1, total;dur=18.7
 | **Declared first** | Every third-party service is declared in IDEA.md `## Business logic` → `### Trust boundaries & external services` with: name, the purpose that needs it, the data that leaves the server or the browser (never user or server credentials, account identifiers or more of the client address than the call needs; the API key the provider issued for this service is sent as its contract requires, over HTTPS, and is never logged), the policy URL and the failure mode. A service that is not declared there is not added, and one whose purpose the application does not have is refused |
 | **Code is never third-party, except the defined exceptions** | Scripts, stylesheets, fonts and icons are served from `'self'`, and `script-src` stays `'self'` except for these exceptions, the complete list: (1) **analytics**: the provider configured in `analytics`, only after the visitor's analytics consent and never over Tor or I2P ("Tracking and CSP"); (2) **CAPTCHA**: the selected provider, only on the forms it protects ("Captcha providers"); (3) **embedded media**: a player or post frame from a named `frame-src` host, loaded only after the visitor's click and only with the Preferences consent the embed placeholder asks for ("Embedded media" below). Each exception adds its provider's hosts by name, only on the pages that use it, only while the feature is configured, never `'unsafe-inline'`, a wildcard scheme or another provider; a third-party script outside this list is a defect. Otherwise a service supplies data or media only: map tiles, geocoding results, routing results, an embedded video. A map or media library is a pinned release vendored under `static/vendor/{tool}/`, loaded only by the page that uses it, exactly like the Swagger and GraphiQL libraries ("Vendor files") |
 | **Server-side by default** | A call the server can make is made by the server: geocoding, routing, search and data APIs are server-side calls with the outbound-URL policy of "Remote URL Fetching" (a configured host, never a request-supplied URL; a feature whose purpose is to fetch a URL a user supplies, declared in IDEA.md, is not a third-party service and follows "Remote URL Fetching"), a timeout, a response cache, the provider's rate limit and an identifying `User-Agent`; the browser never contacts them (`connect-src` stays `'self'`). Only media the browser must load itself (map tiles, a video frame) may be contacted by the browser, and then through the rules below |
-| **Disclosed** | Every enabled service is listed in `privacy.third_party.services` automatically (name, purpose, `data_sent`, `policy_url`) and therefore on `/server/privacy`; the admin list cannot remove an entry for a service that is enabled. A service the visitor's browser contacts (the analytics script, the CAPTCHA widget, an embed) necessarily receives the visitor's IP address and says so in `data_sent`; analytics is never proxied or anonymized by the server to hide it, which is why it needs consent and never loads over Tor or I2P |
+| **Disclosed** | Every enabled service is listed in `privacy.third_party.services` automatically (name, purpose, `data_sent`, `policy_url`) and therefore on `/server/privacy`; the admin list cannot remove an entry for a service that is enabled. A service the visitor's browser contacts (the analytics script, the CAPTCHA widget, an embed) necessarily receives the visitor's IP address and says so in `data_sent`; analytics is never proxied or anonymized by the server to hide it, which is why it needs consent and never loads over Tor or I2P The `policy_url` of a service this specification or IDEA.md names is a constant of the code; for a provider the operator chooses (SMTP relay, DNS-01, identity provider, webhook) it is left empty, the entry shows the provider name alone, and the operator may add a full entry of their own |
 | **Narrow CSP** | An enabled service that the browser contacts adds its host, by name, to the one directive it needs (`img-src` for tiles, `frame-src` for an embed) and only on the pages that use it (the default `img-src` already allows `https:`; an operator who tightens it keeps the named hosts): never `script-src` or `connect-src`, except the three defined exceptions above |
 | **Failure is quiet** | When a service is down, slow or refused, the feature degrades to a text fallback (coordinates and a link, the address as text) and the page still renders; a service never blocks the page and never fails a request that did not need it |
 | **Source URLs are verified** | Every remote URL the project puts in its code or defaults (a data set, a block or threat list, a feed, an API endpoint) is checked before it ships: a test in `make test` requests each one (`HEAD`, falling back to a ranged `GET` of the first bytes) and fails on `404` or `410`, naming the source and URL; a source whose endpoint is authenticated or answers only a method other than `GET` (a `POST` query API) declares that in its source entry and is not probed anonymously: its probe uses the credential and method of the real call, and when the credential is not available the test skips that source and says so; a probe answer of `401`, `403`, `405` or `501` means a missing credential or an unsupported method, never a retired source, and only `404` or `410` from the method and credential the real call uses counts as gone; a probe never changes state, so an endpoint whose real call creates, submits, sends or deletes something (the keyserver uploads `/vks/v1/upload` and `/pks/add`, a webhook, an e-mail or SMS send API) is never called by the test, with a real or a sample payload: the test skips that source and says so, and the answer of its real calls at runtime is its only verification; with no network the test is skipped and says so, it never passes silently. At runtime a `404` or `410` of the real call is permanent, not transient, while `401`, `403` and `405` are configuration failures and never a gone source. For both kinds the reason goes to the log and to the component's detail endpoint, never into a health response ("Health Output Invariants"): the source's health check carries only its source id as the check key and the status word `error` (a blocklist source keeps its fail-open `degraded` state), the last good copy stays in use, and ONE `WARN` is logged per source per day through the logger (`Data source {id} is gone: HTTP {status} for {url}` for `404`/`410`; `Data source {id} configuration failure: HTTP {status} for {url}` for `401`/`403`/`405`), never once per attempt and never as an ad-hoc `{app}: {package}: warning:` line. Any other failure (timeout, `5xx`, `429`) is transient and retried on the normal schedule |
@@ -16902,7 +16953,7 @@ Security: {security_contact}
 
 ### Web Configuration (config file)
 
-**robots.txt and security.txt are configured via config file (see `web.robots` and `web.security` sections above).**
+**robots.txt and security.txt are configured via config file (see `web.robots` and `web.security_txt` sections above).**
 
 **Well-Known Overview (read-only metadata and previews; `/.well-known` itself has no settings):**
 
@@ -17025,12 +17076,8 @@ CREATE TABLE IF NOT EXISTS security_thanks (
 );
 ```
 
-**Researcher-language schema upgrade:** If an existing `security_reports` table lacks `researcher_language`, add it as `VARCHAR(255) NOT NULL DEFAULT 'en'` in the idempotent schema transaction. Existing rows use `en` because their request language was not persisted; new rows store the canonical supported locale resolved at submission. This is additive and requires no table rebuild.
-
 **`contact_enc` is NOT NULL.** The researcher's email is a required field of the form, so every new row stores `contact_enc`. A a row of it whose `contact_enc` is NULL has no researcher address, so no acknowledgment or status email is sent for it and key rotation has no `contact_enc` to re-encrypt there (its `body_enc` is still re-encrypted).
 
-
-**Legacy schema upgrade:** if an existing `security_reports` table lacks `id_window`, add it as a nullable `BIGINT` and backfill each row in the same schema-upgrade transaction with `floor(unix_seconds(created_at) / 172800)`, interpreting the stored `created_at` timestamp as UTC. If the column already exists as `NOT NULL` from an earlier schema version, preserve that constraint: fresh and migrated rows always have a computable window, so no table rebuild or destructive alteration is needed. The report's creation time is the successful submission time, so it identifies the validated 48-hour window. Never attempt to reverse the truncated HMAC in a legacy `security_id_used` value. If an existing row has no parseable `created_at`, do not guess its window: leave the migration incomplete, log the schema error, and start in degraded (`maintenance`) mode per PART 10. Fresh rows always write a non-null `id_window`; no table rebuild or data deletion is permitted.
 
 | Field | Rule |
 |-------|------|
@@ -17342,7 +17389,7 @@ Remote delivery is optional and disabled by default. Local log files remain the 
 
 **Loki sink.** Send batches with `POST` to the configured full push URL, which MUST end in `/loki/api/v1/push`. The standard JSON request uses `Content-Type: application/json` and the Loki `{"streams":[{"stream":{...},"values":[["<unix-epoch-nanoseconds>","<log-line>"]] }]}` shape; timestamps are decimal nanosecond strings. An implementation may use Loki's Snappy-compressed Protocol Buffer request format instead. Use low-cardinality labels only (for example `service`, `environment`, and `level`); never use request IDs, user IDs, IP addresses, or paths as labels. Send tenant identity in `X-Scope-OrgID` when configured. Loki authorization is deployment-specific: support bearer and HTTP Basic credentials, store credentials only in `secrets.yml`, and never place them in the URL. HTTPS is recommended. HTTP is allowed only when the URL's host is a loopback or private-network address (a trusted network): that is the one exception this template makes to the server-side fetch rule of PART 5 (HTTPS only), it applies only to the operator-set `metric.loki.url`, never to a URL a request or a user supplies, and a public host must use HTTPS. This outbound `POST` sink is separate from `GET /server/metrics/loki`, which remains a read-only delivery-status resource and never accepts or returns log streams.
 
-**Remote syslog sink.** The existing `security.log` `syslog` option is a built-in RFC 5424 **format**; by itself it does not send anything to a remote collector. This sink adds remote transport. Emit RFC 5424 messages regardless of the local file format, including its PRI value (`facility * 8 + severity`), timestamp, hostname, app name, process ID, message ID, structured data and correctly escaped message. Map application levels to syslog severity consistently (`error` to `err`, `warn` to `warning`, `info` to `informational`, and `debug`/`trace` to `debug`); security events may use a more severe event-specific mapping. Support UDP per RFC 5426 (default port 514; one message per datagram, best-effort delivery), plain TCP with octet-counting framing per RFC 6587 (default port 514), and TLS over TCP per RFC 5425 (default port 6514). If `address` omits a port, use the transport default (UDP/TCP `514`, TLS `6514`); an explicit port overrides it. An address that starts with `/` is a Unix socket path: it is valid only with `udp` or `tcp` (a `tls` transport with a socket path is rejected at validation), takes no port, and is sent as datagram (`udp`) or stream (`tcp`) messages. TLS certificate and hostname verification are enabled by default; require TLS 1.2 or newer and support an optional custom CA and mutual TLS client certificate. Resolve `tls_ca_file`, `tls_client_cert_file` and `tls_client_key_file` inside `{config_dir}/ssl/`; the client private key is mode `0600`. Back up referenced files and restore them to the same paths. Plain UDP/TCP carry no confidentiality or peer authentication; TLS is the recommended transport. Call the setting `tls`, never `SSL`.
+**Remote syslog sink.** The existing `security.log` `syslog` option is a built-in RFC 5424 **format**; by itself it does not send anything to a remote collector. This sink adds remote transport. Emit RFC 5424 messages regardless of the local file format, including its PRI value (`facility * 8 + severity`), timestamp, hostname, app name, process ID, message ID, structured data and correctly escaped message. Map application levels to syslog severity consistently (`error` to `err`, `warn` to `warning`, `info` to `informational`, and `debug`/`trace` to `debug`); security events may use a more severe event-specific mapping. Support UDP per RFC 5426 (default port 514; one message per datagram, best-effort delivery), plain TCP with octet-counting framing per RFC 6587 (default port 514), and TLS over TCP per RFC 5425 (default port 6514). If `address` omits a port, use the transport default (UDP/TCP `514`, TLS `6514`); an explicit port overrides it. An address that starts with `/` is a Unix socket path: it is valid only with `udp` or `tcp` (a `tls` transport with a socket path is rejected at validation), takes no port, and is sent as datagram (`udp`) or stream (`tcp`) messages. TLS certificate and hostname verification are enabled by default; require TLS 1.2 or newer and support an optional custom CA and mutual TLS client certificate. Resolve `logging.syslog.tls.ca`, `logging.syslog.tls.cert` and `logging.syslog.tls.key` inside `{config_dir}/ssl/`; the client private key is mode `0600`. Back up referenced files and restore them to the same paths. Plain UDP/TCP carry no confidentiality or peer authentication; TLS is the recommended transport. Call the setting `tls`, never `SSL`.
 
 ```yaml
 logging:
@@ -17524,10 +17571,10 @@ metric:
 ### CEF Format
 
 ```
-CEF:0|{project_org}|{project_name}|1.0.0|admin.login|Admin login|3|rt=1736937000123 externalId=01JHZQ8M3K5N7P9R2T4V6W8X0Y cat=authentication outcome=success suid=steward cs1Label=prev cs1=9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08 cs2Label=details cs2={"mfa_used":true}
+CEF:0|{project_org}|{project_name}|1.0.0|admin.login|Admin login|3|rt=1736937000123 externalId=01JHZQ8M3K5N7P9R2T4V6W8X0Y cat=authentication outcome=success suid=steward cs3Label=actorType cs3=admin cs1Label=prev cs1=9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08 cs2Label=details cs2={"mfa_used":true}
 ```
 
-The header is `CEF:0|vendor|product|version|event name|description|severity`; severity is `info` 3, `warn` 6, `error` 8, `critical` 10. Extension keys: `rt`, `externalId`, `cat`, `outcome`, `suid` (actor ID), `duid` (target ID), `msg` (reason), `cs1` (`prev`), `cs2` (details as JSON), and `src` only as allowed below. `\` and `|` are escaped in the header; `\`, `=` and line breaks in the extension.
+The header is `CEF:0|vendor|product|version|event name|description|severity`; severity is `info` 3, `warn` 6, `error` 8, `critical` 10. Extension keys: `rt`, `externalId`, `cat`, `outcome`, `suid` (actor ID), `cs3Label=actorType` with `cs3` (`actor.type`, on every event, so `system` and `anonymous` stay distinct without an ID), `duid` (target ID), `msg` (reason), `cs1` (`prev`), `cs2` (details as JSON), and `src` only as allowed below. `\` and `|` are escaped in the header; `\`, `=` and line breaks in the extension.
 
 ### Client Addresses
 
@@ -17537,7 +17584,7 @@ A log sent to another host uses RFC 5424 syslog messages, over TLS per RFC 5425.
 
 ### OCSF Event Mapping
 
-Every audit event has one OCSF class and activity (`type_uid` = `class_uid` × 100 + `activity_id`). A project event follows the same pattern. With activity `99` (Other), `activity_name` is the event name.
+Every audit event has one OCSF class and activity (`type_uid` = `class_uid` × 100 + `activity_id`). A project event follows the same pattern. With activity `99` (Other), `activity_name` is the event name. An event named in no row below is Application Error (`6008`) when it reports a failure and Entity Management (`3004`) activity `99` otherwise.
 
 | Class (`class_uid`) | Required object | `activity_id`: events |
 |---|---|---|
@@ -17548,12 +17595,12 @@ Every audit event has one OCSF class and activity (`type_uid` = `class_uid` × 1
 | Group Management (`3006`) | group = the organization | 6: `org.created`; 5: `org.deleted`; 3: `org.member_joined`; 4: `org.member_removed`, `org.member_left`; 9: `org.settings_updated`, `org.enabled`, `org.disabled`, `org.ownership_transferred`, `org.email_changed`, `org.email_preferences_changed`, `org.billing_updated`; 99: `org.member_invited`, `org.creation_code_issued`, `org.creation_code_revoked` |
 | User Access Management (`3005`) | user | 1: `oidc.admin_granted`, `ldap.admin_granted`, `saml.admin_granted`; 2: `oidc.admin_revoked`, `ldap.admin_revoked`, `saml.admin_revoked`; 3: `user.role_changed`, `org.role_changed` |
 | Entity Management (`3004`) | entity = the thing changed (token, setting, node, block, standard) | 1: `token.created`, `org.token_created`, `agent.task_created`, `security.ip_blocked`, `security.ip_allowlisted`, `security.report_received`, `config.oidc_provider_added`, `config.ldap_provider_added`, `config.saml_provider_added`, `cluster.token_generated`, `cluster.api_key_set`, `config.secret_generated`; 2: `token.used`, `security.report_viewed`; 3: `config.updated`, `config.secret_migrated`, `config.secret_changed`, `config.secret_replaced`, `config.headers_auto_tightened`, `config.smtp_updated`, `config.ssl_updated`, `config.tor_address_regenerated`, `config.branding_updated`, `config.oidc_provider_updated`, `config.ldap_provider_updated`, `config.saml_provider_updated`, `config.saml_sp_cert_regenerated`, `config.admin_groups_updated`, `token.rotated`, `admin.token_regenerated`, `agent.signing_key_rotated`, `security.installation_secret_rotated`, `security.cookie_signing_key_rotated`, `security.encryption_key_rotated`, `security.operator_token_regenerated`, `security.ip_block_extended`, `security.report_updated`, `cluster.mode_changed`, `compliance.consent_updated`, `compliance.gpc_honored`; 4: `security.ip_unblocked`, `security.ip_allowlist_removed`, `config.oidc_provider_removed`, `config.ldap_provider_removed`, `config.saml_provider_removed`, `cluster.api_key_removed`; 6: `cluster.node_joined`; 7: `cluster.node_removed`, `cluster.node_pruned`, `cluster.removed_self_cleanup`; 8: `compliance.standard_enabled`; 9: `compliance.standard_disabled`; 10: `agent.shell_opened`; 11: `agent.shell_closed`, `token.revoked`, `token.expired`, `org.token_revoked`, `agent.signing_key_revoked`, `agent.task_cancelled`, `cluster.node_failed`; 99: `agent.task_finished`, `email.template_test` |
-| Application Lifecycle (`6002`) | app = this application | 3: `server.started`; 4: `server.stopped`; 5: `server.restart_requested`; 8: `server.updated`, `update.installed`; 99: `db.recovered`, `server.maintenance_entered`, `server.maintenance_exited`, `update.staged`, `update.install_skipped`, `update.rollback_started`, `update.rolled_back` |
+| Application Lifecycle (`6002`) | app = this application | 3: `server.started`; 4: `server.stopped`; 5: `server.restart_requested`; 8: `server.updated`, `update.installed`; 99: `db.recovered`, `server.ready`, `server.restarted`, `server.maintenance_entered`, `server.maintenance_exited`, `update.staged`, `update.install_skipped`, `update.rollback_started`, `update.rolled_back` |
 | Detection Finding (`2004`) | finding_info = the rule that fired | 1: `security.rate_limit_exceeded`, `security.country_blocked`, `security.csrf_failure`, `security.audit_chain_broken`, `security.invalid_token`, `security.brute_force_detected`, `security.suspicious_activity`, `security.csp_violation`, `security.browser_report`, `security.security_id_invalid`, `webhook.inbound_rejected`, `config.ssl_expired` |
 | Web Resources Activity (`6001`) | web_resources = what was exported or generated | 1: `compliance.report_generated`, `compliance.breach_report_generated`; 7: `log.exported`, `security.private_key_exported`, `security.report_exported`, `compliance.data_export_requested`, `compliance.data_export_completed` |
 | Scheduled Job Activity (`1006`) | device = this server; job = the task | 6: `scheduler.task_run`, `scheduler.task_manual_run`, `scheduler.task_failed` |
 | File System Activity (`1001`) | device = this server; actor; file | 1: `backup.created`, `backup.failed`, `backup.daily_updated`, `backup.skipped_disk_full`; 3: `backup.restored`, `config.file_changed`; 4: `backup.deleted`, `backup.delete_rejected`, `backup.retention_cleanup`; 2: `backup.verification_failed` |
-| Application Error (`6008`) | no required object | 1: `db.degraded`, `db.sync_conflict`, `server.self_healing_exhausted`, `update.rollback_failed`, `security.decrypt_failed`, `config.reload_rejected`, `cluster.secret_version_drift` |
+| Application Error (`6008`) | no required object | 1: `db.degraded`, `db.sync_conflict`, `server.self_healing_exhausted`, `update.rollback_failed`, `security.decrypt_failed`, `config.reload_rejected`, `cluster.secret_version_drift`, `audit.mirror_failed` |
 
 ## Severity Levels
 
@@ -17999,7 +18046,7 @@ The application does **not** implement database-level encryption. This is intent
 
 **API-abuse throttle:** the token, and only it, is answered `429 RATE_LIMITED` with `Retry-After` for 15 minutes; the client IP and every other token are unaffected. The throttle is kept with the rate-limit counters, keyed by the token's hash. It is recorded and alerted at most once per token per hour: an `abuse.api_abuse` audit event and an email through the `security_alert` template.
 
-**Database anomaly signals (the complete list; nothing else is an anomaly).** A database anomaly is raised only by one of these structured signals: (1) a scheduled check fails: `PRAGMA integrity_check` returns anything but `ok`, or `PRAGMA foreign_key_check` returns a row (the equivalents: MySQL and MariaDB `CHECK TABLE` of the schema tables, MSSQL `DBCC CHECKDB`; PostgreSQL has no scheduled integrity check and relies on signals 2 and 3); (2) an engine error whose NUMERIC code is in this list, matched by the driver's typed error and never by message text: SQLite: primary result codes `SQLITE_CORRUPT` (11), `SQLITE_NOTADB` (26) and `SQLITE_IOERR` (10); libSQL has no engine-code signal, because its remote driver does not return the numeric result code in a typed error and message text is never inspected, so a libSQL database is covered by signals (1) and (3) only; PostgreSQL: SQLSTATE class `XX` (internal error, data corrupted) and class `58` (system error); MySQL and MariaDB: error numbers 1030 (storage engine error), 1194 and 1195 (crashed table); MSSQL: error numbers 823, 824 and 825 (I/O and consistency errors); (3) the post-migration schema check fails: a table or column of the schema is missing (the schema carries no stored version number, "No version tracking" in PART 10, so the check compares the live schema with the one the running binary creates). Everything else is an ordinary failure and is answered by its normal status: a `UNIQUE`, `CHECK`, `NOT NULL` or foreign-key violation caused by a request value (`409` or `422`), a busy or locked database, a timeout or a serialization failure (`503` with `Retry-After`). The classifier never inspects parameter values or error message text, so a value that looks like SQL (`' OR 1=1 --`) is plain input and never an anomaly; injection is prevented by parameterized queries, not detected. On an anomaly the affected write is rejected and the affected database enters maintenance mode.
+**Database anomaly signals (the complete list; nothing else is an anomaly).** A database anomaly is raised only by one of these structured signals: (1) a scheduled check fails: `PRAGMA integrity_check` returns anything but `ok`, or `PRAGMA foreign_key_check` returns a row (the equivalents: MySQL and MariaDB `CHECK TABLE` of the schema tables, MSSQL `DBCC CHECKDB`; PostgreSQL has no scheduled integrity check and relies on signals 2 and 3); (2) an engine error whose NUMERIC code is in this list, matched by the driver's typed error and never by message text: SQLite: primary result codes `SQLITE_CORRUPT` (11), `SQLITE_NOTADB` (26) and `SQLITE_IOERR` (10); libSQL has no engine-code signal, because its remote driver does not return the numeric result code in a typed error and message text is never inspected, so a libSQL database is covered by signals (1) and (3) only; PostgreSQL: SQLSTATE class `XX` (internal error, data corrupted) and class `58` (system error); MySQL and MariaDB: error numbers 1030 (storage engine error), 1194 and 1195 (crashed table); MSSQL: error numbers 823, 824 and 825 (I/O and consistency errors); (3) the schema check after the schema step fails: a table or column of the schema is missing (the schema carries no stored version number, "No version tracking" in PART 10, so the check compares the live schema with the one the running binary creates). Everything else is an ordinary failure and is answered by its normal status: a `UNIQUE`, `CHECK`, `NOT NULL` or foreign-key violation caused by a request value (`409` or `422`), a busy or locked database, a timeout or a serialization failure (`503` with `Retry-After`). The classifier never inspects parameter values or error message text, so a value that looks like SQL (`' OR 1=1 --`) is plain input and never an anomaly; injection is prevented by parameterized queries, not detected. On an anomaly the affected write is rejected and the affected database enters maintenance mode.
 
 **Fixed values:** multiplier `10`, window `60s`, API-abuse throttle `15m`, block duration `1h`, automatic IP block and email alert on; abuse detection cannot be disabled and has no settings.
 
@@ -18216,13 +18263,13 @@ func validateConfig(cfg *Config) {
 server:
   # Default: serve from root (auto-detects from reverse proxy)
   base_path: /
-  # baseurl: /myproject   # Serve from /myproject/*
-  # baseurl: /api/v2      # Serve from /api/v2/*
+  # base_path: /myproject   # Serve from /myproject/*
+  # base_path: /api/v2      # Serve from /api/v2/*
 ```
 
 | Setting | Description | Default |
 |---------|-------------|---------|
-| `baseurl` | URL path prefix for all routes | `/` (auto-detect) |
+| `server.base_path` | URL path prefix for all routes | `/` (auto-detect) |
 
 **Use cases:**
 - `/` - Standard deployment (default)
@@ -18295,7 +18342,7 @@ limit:
 | `timeout.read` | Read timeout | 30s |
 | `timeout.write` | Write timeout | 30s |
 
-The keys are `limit.*` in the merged configuration (`server.yml` or a `server.d/` drop-in). `max_active_requests` is an optional integer from 1 through 65,536; when omitted, use `max(32, min(4096, logical CPUs × 64))`. An omitted override is normal and uses the CPU-scaled default without a warning. A present but malformed, zero, negative, or out-of-range override is invalid, uses that default, and emits one warning. Count executing handlers, not open idle connections. At the limit, reject new work with `503 Service Unavailable` and `Retry-After: 1`; do not create an unbounded waiting queue. The override is project configuration and is independent of limits in other projects. Each timeout is a duration with a unit (`30s`, `2m`) greater than zero and `max_body_size` is a size with a unit; an invalid value follows the general rule (PART 5 "Unset, empty and invalid values"): ignored with one warning naming the key, the next lower layer applies, and the documented default is that rule's last step. **A user-facing archive-import UPLOAD (a route that receives the archive bytes in its body) is the one exception to `max_body_size`, and exists only when IDEA.md declares that feature; a route that takes a server-side path, a URL or a DSN is not an upload and keeps `max_body_size` ("Archive Extraction Safety" → Input kinds)** ("Archive Extraction Safety"; the template defines no such route, the project lists it in the `### API routes` of IDEA.md): that route is capped by the import archive size limit (default `1GB`) instead, so a 1GB archive is not rejected by the 10MB general cap. A project without the feature has no exception, no import route and no import limits. The request middleware reads the limit from the route (every other `standard` route keeps `max_body_size`), the body is streamed to a temporary file under the run directory and never held in memory, and a body above its own route's limit answers `413`. All four settings (`max_active_requests`, `max_body_size`, `timeout.read`, `timeout.write`) apply by a graceful reload of the HTTP server (no restart, no downtime). Idle keep-alive connections close after 120s (fixed).
+The keys are `limit.*` in the merged configuration (`server.yml` or a `server.d/` drop-in). `max_active_requests` is an optional integer from 1 through 65,536; when omitted, use `max(32, min(4096, logical CPUs × 64))`. An omitted override is normal and uses the CPU-scaled default without a warning. A present but malformed, zero, negative, or out-of-range override is invalid and follows the general rule (PART 5 "Unset, empty and invalid values"): one warning, and the next lower layer applies, the CPU-scaled default when none sets it. Count executing handlers, not open idle connections. At the limit, reject new work with `503 Service Unavailable` and `Retry-After: 1`; do not create an unbounded waiting queue. The override is project configuration and is independent of limits in other projects. Each timeout is a duration with a unit (`30s`, `2m`) greater than zero and `max_body_size` is a size with a unit; an invalid value follows the general rule (PART 5 "Unset, empty and invalid values"): ignored with one warning naming the key, the next lower layer applies, and the documented default is that rule's last step. **A user-facing archive-import UPLOAD (a route that receives the archive bytes in its body) is the one exception to `max_body_size`, and exists only when IDEA.md declares that feature; a route that takes a server-side path, a URL or a DSN is not an upload and keeps `max_body_size` ("Archive Extraction Safety" → Input kinds)** ("Archive Extraction Safety"; the template defines no such route, the project lists it in the `### API routes` of IDEA.md): that route is capped by the import archive size limit (default `1GB`) instead, so a 1GB archive is not rejected by the 10MB general cap. A project without the feature has no exception, no import route and no import limits. The request middleware reads the limit from the route (every other `standard` route keeps `max_body_size`), the body is streamed to a temporary file under the run directory and never held in memory, and a body above its own route's limit answers `413`. All four settings (`max_active_requests`, `max_body_size`, `timeout.read`, `timeout.write`) apply by a graceful reload of the HTTP server (no restart, no downtime). Idle keep-alive connections close after 120s (fixed).
 
 ### Timeouts Follow the Request's Class
 
@@ -18657,11 +18704,11 @@ contact:
 
 ### Webhook Transports
 
-**Each role has one `contact.{role}.webhooks_{transport}` key per transport (and its `_secret` sibling). The built-in adapters are `telegram`, `discord`, `slack` and `generic` (`generic` POSTs raw JSON for everything else); `mattermost`, `pushover` and `gotify` below are NOT built in: their rows give the wire format of a transport that IDEA.md declares by name ("Additional transports"), and an undeclared `webhooks_mattermost`, `webhooks_pushover` or `webhooks_gotify` key is an unknown key and is removed ("Unknown Keys").**
+**Each role has one `contact.{role}.webhooks.{transport}` key per transport (and its `_secret` sibling). The built-in adapters are `telegram`, `discord`, `slack` and `generic` (`generic` POSTs raw JSON for everything else); `mattermost`, `pushover` and `gotify` below are NOT built in: their rows give the wire format of a transport that IDEA.md declares by name ("Additional transports"), and an undeclared `webhooks_mattermost`, `webhooks_pushover` or `webhooks_gotify` key is an unknown key and is removed ("Unknown Keys").**
 
 | Transport | Format expected | Server adapts to |
 |-----------|------------------|-------------------|
-| `telegram` | Bot HTTP API URL with `chat_id` query param | `POST {url}&text={urlencoded message}` |
+| `telegram` | Bot HTTP API URL with `chat_id` query param | `POST {url without its query}` with the JSON body `{"chat_id": "{chat_id}", "text": "{message}"}`, so the message is inside the signed bytes |
 | `discord` | Webhook URL | `POST {url}` body `{"content": "<message>", "username": "{app_name}"}` |
 | `slack` | Incoming Webhook URL | `POST {url}` body `{"text": "<message>"}` |
 | `mattermost` | Incoming Webhook URL | Slack-compatible body |
@@ -18673,7 +18720,7 @@ contact:
 
 **Severity and priority.** `severity` is `info`, `warning` or `critical` (a success or info event is `info`, a warning is `warning`, an error is `critical`). For a declared Pushover transport, `priority` is `0` for `info` and `warning` and `1` for `critical`; the emergency priority `2` is never used because it needs retry and expire parameters. For a declared Gotify transport it is `2` for `info`, `5` for `warning` and `8` for `critical`.
 
-**Additional transports can be plugged in by adding adapters in `src/notify/`, but only a transport that IDEA.md `## Business logic` declares by name exists: its `contact.{role}.webhooks_{name}` key and its `_secret` sibling are then project-specific keys like any other the project defines (the closed rule of the Configuration Key Reference applies to them), and the adapter for that name is invoked. A `webhooks_*` key whose name is neither built in nor declared is unknown and ignored with the one warning of "Unset, empty and invalid values", so an operator can tell a valid extension from a typo.**
+**Additional transports can be plugged in by adding adapters in `src/notify/`, but only a transport that IDEA.md `## Business logic` declares by name exists: its `contact.{role}.webhooks.{name}` key and its `_secret` sibling are then project-specific keys like any other the project defines (the closed rule of the Configuration Key Reference applies to them), and the adapter for that name is invoked. A `webhooks_*` key whose name is neither built in nor declared is unknown and ignored with the one warning of "Unset, empty and invalid values", so an operator can tell a valid extension from a typo.**
 
 **Outbound webhook signing (defense against URL leaks):**
 
@@ -18681,7 +18728,7 @@ Every outbound webhook POST includes these headers so the receiver can verify th
 
 | Header | Value |
 |--------|-------|
-| `X-Webhook-Signature` | `sha256=<hex_hmac>` where `hmac = HMAC-SHA256(per_webhook_secret, request_body_bytes)`. The `per_webhook_secret` is generated at start whenever the webhook URL is set and its secret is empty (random 32 bytes, persisted in `secrets.yml` as `contact.{role}.webhooks_{transport}_secret`, the sibling of the URL key `{transport}`). It is never returned by any API response and never printed: the operator reads it from `secrets.yml` (mode `0600`) to configure the receiving end, or writes a value of their own there before the first start. |
+| `X-Webhook-Signature` | `sha256=<hex_hmac>` where `hmac = HMAC-SHA256(per_webhook_secret, request_body_bytes)`. The `per_webhook_secret` is generated at start whenever the webhook URL is set and its secret is empty (random 32 bytes, persisted in `secrets.yml` as `contact.{role}.webhooks.{transport}_secret`, the sibling of the URL key `{transport}`). It is never returned by any API response and never printed: the operator reads it from `secrets.yml` (mode `0600`) to configure the receiving end, or writes a value of their own there before the first start. |
 | `X-Webhook-Timestamp` | Unix seconds of THIS delivery attempt, set again on every retry (the payload `timestamp` stays the immutable event time) — receiver SHOULD reject if delta exceeds `±5 min` to prevent replay |
 | `X-Webhook-ID` | UUID v7 (PART 11) — idempotency key the receiver can use to deduplicate retries |
 | `X-Webhook-Event` | The event type (e.g., `security.report_received`, `backup.failed`) |
@@ -19234,11 +19281,11 @@ privacy:
 
 | Keys | Role |
 |------|------|
-| `consent.*` (banner message, `message_if_sold`, buttons, policy link, `show_preferences`, `preferences_text`; the banner is always fixed to the bottom of the viewport), `cookies.preferences_enabled`, `cookies.analytics_enabled` | Banner text and behavior: an empty text value falls back to the built-in translation key of the visitor's language, a set value is shown as written in every language; the other keys change what the server does and add no page text. `cookies.preferences_enabled` and `cookies.analytics_enabled` decide only whether a category is offered to the visitor; the consent state is the visitor's own `cookie_consent` cookie, and without it every non-essential category is off |
-| `privacy.data.sold` | Behavior AND page: picks the banner message variant (`message` or `message_if_sold`), the CCPA opt-out and the Data Usage text |
+| `consent.*` (banner `message`, `message_sold`, `policy_url`, `policy_version`; the banner is always fixed to the bottom of the viewport), `cookies.preferences_enabled`, `cookies.analytics_enabled` | Banner text and behavior: an empty text value falls back to the built-in translation key of the visitor's language, a set value is shown as written in every language; the other keys change what the server does and add no page text. `cookies.preferences_enabled` and `cookies.analytics_enabled` decide only whether a category is offered to the visitor; the consent state is the visitor's own `cookie_consent` cookie, and without it every non-essential category is off |
+| `privacy.data.sold` | Behavior AND page: picks the banner message variant (`message` or `message_sold`), the CCPA opt-out and the Data Usage text |
 | `privacy.data.stored_on_server`, `privacy.data.sharing`, `retention.*`, `third_party.services` | Page content only: they fill the Data Storage, Data Retention and Third Parties sections of `/server/privacy`; the category descriptions of the Cookie Policy section are translated strings of the locale catalog, not configuration |
 
-**Privacy settings schema contract.** The YAML tree above is the one complete `privacy.*` schema, with its defaults; every consumer (the cookie banner, the privacy page, the compliance controls, the CCPA opt-out) reads these keys and no others. Client IP addresses (IPv4 and IPv6) are never hashed, truncated or anonymized anywhere in the server's own records: access logs, security and audit events, rate-limit state and abuse blocking record the real address, because a log that cannot name the address cannot be used to investigate or block it; privacy is served by log retention and access control, not by altering the address. What the server SENDS to a third party is separate: the address itself is never sent, only a value derived from it (the analytics example's country). Persistence: the tree is set in `server.yml` or any `server.d/` drop-in (file mode `0600`; PART 5 → "Configuration Files"); the server never writes it. Validation, applied at load and on every hot reload: booleans are real booleans; `consent.message`, `consent.message_if_sold` and `retention.period` at most 2000 characters; every `privacy.data.sharing[].data` / `.when` / `.condition` at most 500 characters; button labels and `preferences_text` at most 40; `consent.policy_text` at most 80; `consent.policy_version` 1-32 characters of `[A-Za-z0-9._-]`; `consent.policy_url` a relative path starting with a single `/` or an `https://` URL; `third_party.services` at most 50 entries, each with `name`, `purpose`, `data_sent` (at most 200 characters each) and `policy_url` (`https://`); `privacy.data.sharing` at most 20 entries; all text is plain text and is escaped when rendered; the essential cookie category is not configurable (it is always on and listed in "Fixed Values"), so `privacy.cookies` has no `essential` key. A bad value in the file is the configuration-input case ("Invalid → default"): that key falls through to the next lower layer (finally its default) with ONE warning naming the key, at start and on a hot reload alike; only a file that cannot be parsed, or a key of the wrong container type (a list where a mapping is required), is rejected as a whole on a reload, and the last-known-good configuration stays active (`config.reload_rejected`). This project has no settings API, so there is no save route and no `400`: an edit of the file takes effect without a restart through the hot reload and is recorded as `config.file_changed` (changed keys, never text values).
+**Privacy settings schema contract.** The YAML tree above is the one complete `privacy.*` schema, with its defaults; every consumer (the cookie banner, the privacy page, the compliance controls, the CCPA opt-out) reads these keys and no others. Client IP addresses (IPv4 and IPv6) are never hashed, truncated or anonymized anywhere in the server's own records: access logs, security and audit events, rate-limit state and abuse blocking record the real address, because a log that cannot name the address cannot be used to investigate or block it; privacy is served by log retention and access control, not by altering the address. What the server SENDS to a third party is separate: the address itself is never sent, only a value derived from it (the analytics example's country). Persistence: the tree is set in `server.yml` or any `server.d/` drop-in (file mode `0600`; PART 5 → "Configuration Files"); the server never writes it. Validation, applied at load and on every hot reload: booleans are real booleans; `consent.message`, `consent.message_sold` and `retention.period` at most 2000 characters; every `privacy.data.sharing[].data` / `.when` / `.condition` at most 500 characters; `consent.policy_version` 1-32 characters of `[A-Za-z0-9._-]`; `consent.policy_url` a relative path starting with a single `/` or an `https://` URL; `third_party.services` at most 50 entries, each with `name`, `purpose`, `data_sent` (at most 200 characters each) and `policy_url` (`https://`); `privacy.data.sharing` at most 20 entries; all text is plain text and is escaped when rendered; the essential cookie category is not configurable (it is always on and listed in "Fixed Values"), so `privacy.cookies` has no `essential` key. A bad value in the file is the configuration-input case ("Invalid → default"): that key falls through to the next lower layer (finally its default) with ONE warning naming the key, at start and on a hot reload alike; only a file that cannot be parsed, or a key of the wrong container type (a list where a mapping is required), is rejected as a whole on a reload, and the last-known-good configuration stays active (`config.reload_rejected`). This project has no settings API, so there is no save route and no `400`: an edit of the file takes effect without a restart through the hot reload and is recorded as `config.file_changed` (changed keys, never text values).
 
 ### Built-in privacy text (not configurable)
 
@@ -19358,7 +19405,7 @@ type ConsentConfig struct {
     // Used when data.sold = false
     Message               string `yaml:"message"`
     // Used when data.sold = true
-    MessageIfSold         string `yaml:"message_if_sold"`
+    MessageIfSold         string `yaml:"message_sold"`
     PolicyText            string `yaml:"policy_text"`
     PolicyURL             string `yaml:"policy_url"`
     // Recorded in every compliance.consent_updated event; default "1"
@@ -19988,7 +20035,7 @@ type StatsInfo struct {
 | Rule | Detail |
 |------|--------|
 | **Registry, not hand-coding** | Each data set registers itself once at load time: `health.Register(key, critical, fn)`. `buildHealthResponse()` iterates the registry — adding a data set MUST NOT require editing the health handler |
-| **Values** | `ok` = loaded, parsed, non-empty, and within its maximum age · `degraded` = loaded but stale (update failing, past its max age) or running on the last known good copy · `error` = missing, empty, or unparseable with no usable copy (the one exception: GeoIP and the other enrichment datasets whose features fail open, such as blocklists and `extra_sources`, report `degraded` with no usable copy, because they never make the service unhealthy) |
+| **Values** | `ok` = loaded, parsed, non-empty, and within its maximum age · `degraded` = loaded but stale (update failing, past its max age) or running on the last known good copy · `error` = missing, empty, or unparseable with no usable copy (the one exception: GeoIP and the other enrichment datasets whose features fail open, such as blocklists and `security.blocklists.sources`, report `degraded` with no usable copy, because they never make the service unhealthy) |
 | **Disabled features** | A data set whose feature is disabled is OMITTED from `checks` (never reported as `ok` or `error`) |
 | **Aggregation** | `error` on `database` or `disk` → `unhealthy`. `error` on `cache` → `degraded` when an optional configured external cache is unavailable (`checkCache()` then always sets `features.cache.fallback` to `true`, so the two never disagree, while local rate-limit counters continue serving). Cache failure alone never makes the service `unhealthy`. A dataset check at `degraded` → `degraded`, whether or not it is `critical`. A dataset check at `error` → `degraded`, unless it was registered `critical` (the app cannot do its core job without it; downloaded datasets such as GeoIP, blocklists and CVE data and third-party upstreams such as search engines are never critical, "Startup Never Fails"), which makes the service `unhealthy` |
 | **Overlay networks** | A Tor or I2P check at `degraded` → overall `degraded`. It is never `critical` and never makes the overall status `unhealthy` (see "Overlay Network Health") |
@@ -20004,7 +20051,7 @@ type StatsInfo struct {
 
 | Part | Rule |
 |------|------|
-| **Check label** | Every registered check key has a label in EVERY shipped language, with its emoji (`🌍 GeoIP country`, `🛡️ Blocklist: ads`, `📄 Data: countries`). A key from a FINITE set (`database`, `cache`, `geoip_country`, `cve_nvd`) has its own translation `health.check.{key}`. A key whose id is open-ended or operator-defined (`blocklist_{id}` for an `extra_sources` entry, `data_{id}`, `{kind}_{id}`) uses the translated category template `health.check_kind.{kind}` with the id as its `{id}` value (`health.check_kind.blocklist` is `🛡️ Blocklist: {id}`), where `{kind}` is the part of the key before the first `_` that the registry declares; a built-in id may still add its own `health.check.{key}`, which wins. The `health.check.unknown` text is the last fallback for a key that matches neither, and seeing it on a rendered page is a DEFECT, not a design: the conformance test fails on it. A key with a number in it (`public_ip_1`, `public_ip_2`) is never a stable key: one dependency is one key, and the row count never depends on how many items it loaded |
+| **Check label** | Every registered check key has a label in EVERY shipped language, with its emoji (`🌍 GeoIP country`, `🛡️ Blocklist: ads`, `📄 Data: countries`). A key from a FINITE set (`database`, `cache`, `geoip_country`, `cve_nvd`) has its own translation `health.check.{key}`. A key whose id is open-ended or operator-defined (`blocklist_{id}` for an `security.blocklists.sources` entry, `data_{id}`, `{kind}_{id}`) uses the translated category template `health.check_kind.{kind}` with the id as its `{id}` value (`health.check_kind.blocklist` is `🛡️ Blocklist: {id}`), where `{kind}` is the part of the key before the first `_` that the registry declares; a built-in id may still add its own `health.check.{key}`, which wins. The `health.check.unknown` text is the last fallback for a key that matches neither, at run time it renders, so the page never breaks, and a page that shows it in a test is a DEFECT: the conformance test fails on it. A key with a number in it (`public_ip_1`, `public_ip_2`) is never a stable key: one dependency is one key, and the row count never depends on how many items it loaded |
 | **Status cell** | Every row ends in `<span class="status status-ok|status-warning|status-error">` holding the icon and the word (`✅ OK`, `⚠️ Degraded`, `❌ Error`); a bare word without the icon or the class is a defect |
 | **Statistics** | One `<dl class="info-list stats-grid">` with a `<dt>` per figure (an emoji and the label without a colon: `📥 Total Requests`, `📅 Requests (24 hours)`, `🔌 Active Connections`) and its `<dd>` |
 | **Refresh** | A plain `Refresh` link and the `Last checked` line with a `<time datetime>` element always; with JavaScript also `<p class="auto-refresh">Auto-refreshing in <span id="countdown">{n}</span>s</p>` and a `Pause` button ("Refresh contract"); never a `<meta>` refresh |
@@ -20601,7 +20648,7 @@ CREATE TABLE IF NOT EXISTS health_request_buckets (
 |----------|-----------|-----------|------------|-----------------------------|---------|
 | `disabled` | `false` | `false` | empty | omitted | The network is not active on this instance: `tor.enabled` false or no `tor` binary (Tor), or `i2p.enabled` false or no provider found (I2P) |
 | `starting` | `true` | `false` | empty | `ok` | The provider was launched and is bootstrapping or building tunnels |
-| `healthy` | `true` | `true` | the address while `expose` is `true`, otherwise empty | `ok` | Serving at `hostname` |
+| `healthy` | `true` | `true` | the address while `publish_address` is `true`, otherwise empty | `ok` | Serving at `hostname` |
 | `unavailable` | `true` | `false` | empty | `degraded` | Active and the provider exists, but it is not serving: failed to start, bootstrap timeout, a directory permission problem, or the provider exited |
 
 - **`enabled` means "active on this instance", not "currently running".** Tor: `tor.enabled` is true AND a `tor` binary was found. I2P: `i2p.enabled` is true AND a provider was found.
@@ -21179,6 +21226,8 @@ tail -c 2 file.txt | od -An -tx1
 - Accept: application/json → JSON (same data as the API route)
 - Accept: text/plain → Formatted text
 
+**The `.txt` suffix needs no row of its own:** it is a form of the listed API route, so a route table, a route parity test and the OpenAPI inventory count `/x` and `/x.txt` as one route.
+
 **Frontend routes do NOT need `.txt` extension - smart detection handles it.**
 
 **See "Client Type Detection & Response" section below for full details.**
@@ -21329,7 +21378,7 @@ func getAPIResponseFormat(r *http.Request) string {
 
 **Mapping for `Accept: application/json` on a frontend route.** A frontend route with server-owned content pairs with the same path under the API prefix: `/jokes/random` is `/api/{api_version}/jokes/random`, `/server/about` is `/api/{api_version}/server/about`; JSON is that API route’s response, byte for byte for deterministic documents. A per-request document (a fresh CAPTCHA challenge or one-use token reveal) is issued once per request. A page without a pair is a defect unless IDEA.md declares browser-only state or a working-copy form action. Browser-only CRUD runs only in the browser’s `localStorage`, is never sent to or stored by the server, and is not an HTTP action route. A working-copy `POST` action is explicitly listed in `### Page routes` with paired API route `N/A`; it processes only the submitted document, stores no copy, responds `200` with `Cache-Control: no-store`, and answers `406` to `Accept: application/json`. The other no-pair exceptions are `/server/preferences/tokens` (a public form shell whose API operations are Bearer-only) and the one-shot emailed status link `/server/security/report/{tracking_id}` (token-gated and deliberately without an API mirror). A no-pair page or action answers `406` with the canonical `NOT_ACCEPTABLE` error envelope when JSON is requested.
 
-**Health endpoints (`/server/healthz`, `/healthz`) are ordinary frontend routes:** `Accept: application/json` returns the bare health JSON, the same document as `/api/{api_version}/server/healthz` (same fields and schema; the volatile values `uptime`, `timestamp` and persisted request counters come from one shared snapshot refreshed together with cached checks. `active_connections` is sampled per response and may differ; all other fields are byte-identical inside one refresh window). There is no healthz-specific negotiation.
+**Health endpoints (`/server/healthz`, `/healthz`) are ordinary frontend routes:** `Accept: application/json` returns the bare health JSON, the same document as `/api/{api_version}/server/healthz` (same fields and schema; the volatile values `uptime`, `timestamp` and the request statistics come from one shared snapshot refreshed together with the cached checks, so two requests inside one refresh window are byte-identical). There is no healthz-specific negotiation.
 
 **HTML variant:** once the format is HTML, the User-Agent picks the variant. Text browsers (lynx, w3m, links) advertise `text/html` but cannot run JavaScript, so they get the no-JS HTML even with an explicit `Accept: text/html`; every other client gets the full HTML.
 
@@ -22754,13 +22803,13 @@ Before proceeding, confirm you understand:
 
 | Rule | Detail |
 |------|--------|
-| YAML shape | `ssl.letsencrypt.dns.provider` is the lego provider name (the lowercase identifier on the lego DNS provider list, e.g. `cloudflare`). `dns_credentials` is ONE flat map of that provider's lego environment variable names to string values, e.g. `CF_DNS_API_TOKEN: "..."`; no nesting. A plaintext value in the YAML is an INPUT form only: at the next start it is rewritten to `secrets.yml` as `enc:v1:` values and removed from the YAML file, so `secrets.yml` is the canonical location. The one exception is `DNSUPDATE_TSIG_FILE`, a file path and no credential: it stays in plain text in `server.yml` or the drop-in that sets it, is never written to `secrets.yml`, and the provider never sees it ("Key file formats"); the other rules of this table (encryption, masking, rotation) concern the other entries; the two files merge key by key into the one map |
+| YAML shape | `ssl.letsencrypt.dns.provider` is the lego provider name (the lowercase identifier on the lego DNS provider list, e.g. `cloudflare`). `ssl.letsencrypt.dns.credentials` is ONE flat map of that provider's lego environment variable names to string values, e.g. `CF_DNS_API_TOKEN: "..."`; no nesting. A plaintext value in the YAML is an INPUT form only: at the next start it is rewritten to `secrets.yml` as `enc:v1:` values and removed from the YAML file, so `secrets.yml` is the canonical location. The one exception is `DNSUPDATE_TSIG_FILE`, a file path and no credential: it stays in plain text in `server.yml` or the drop-in that sets it, is never written to `secrets.yml`, and the provider never sees it ("Key file formats"); the other rules of this table (encryption, masking, rotation) concern the other entries; the two files merge key by key into the one map |
 | Encryption at rest | The same `enc:v1:` representation protects `backup.encryption.password` (PART 21): a plaintext value is encrypted at the next start exactly as below, and an `enc:v1:` value that cannot be decrypted (the encryption key was lost) makes scheduled backups fail closed with `backup.password_unreadable` instead of writing an unencrypted archive. A plaintext value an operator writes is accepted at load and rewritten in place, in `secrets.yml` (where the server has already moved it, "Secrets File"), atomically and `0600` (PART 8 private paths), as `enc:v1:{base64 of nonce + AES-256-GCM ciphertext}` under `security.encryption_key`. A value that starts with `enc:v1:` is decrypted in memory only. A value is never logged, never returned by the API, and shown as `********` in every view and bundle |
 | Field discovery | The server hardcodes no field list for VALIDATION (lego decides what is missing); the table below only prefills the form. For one `dns.NewDNSChallengeProviderByName` call it sets the map as the provider's environment (under a mutex), then restores the environment. lego's error names a missing or invalid variable; the server reports the variable NAME only, never a value |
 | Passing to lego | Only through that constructor call: the resulting provider object is given to the ACME client as its DNS-01 solver. Credentials are never written to a file or kept in the process environment |
 | Validation | At startup and before every certificate request the provider is constructed (no DNS record is touched). A failure makes the request fail with the variable name and logs at ERROR; no other challenge type is tried silently. Real proof of the credentials is a successful issuance |
-| `validated_at` | Server-written, never in YAML: the row `app_secrets.dns_validated_at` in the primary database (UTC ISO 8601), set when a certificate was issued or renewed through the provider and cleared when `dns_provider` or any `dns_credentials` value changes |
-| Key rotation | `dns_credentials` values depend on `security.encryption_key`; the rotation re-encrypts them (PART 11 → "Rotation contract") |
+| `validated_at` | Server-written, never in YAML: the row `app_secrets.dns_validated_at` in the primary database (UTC ISO 8601), set when a certificate was issued or renewed through the provider and cleared when `ssl.letsencrypt.dns.provider` or any `ssl.letsencrypt.dns.credentials` value changes |
+| Key rotation | `ssl.letsencrypt.dns.credentials` values depend on `security.encryption_key`; the rotation re-encrypts them (PART 11 → "Rotation contract") |
 
 **Common Providers (examples; the variable names are lego's, and the lego page for a provider is authoritative):**
 
@@ -22800,9 +22849,9 @@ Before proceeding, confirm you understand:
 | **Default algorithm** | When a key and secret are given and `DNSUPDATE_TSIG_ALGORITHM` is empty, the server sets `hmac-sha256.` itself: lego's own default is `hmac-sha1.`, which a SHA-256 key refuses. A `DNSUPDATE_TSIG_FILE` supplies its own algorithm; a file that names `hmac-md5.sig-alg.reg.int.` is rejected as unsupported, and the key is made again with `tsig-keygen -a hmac-sha256` |
 | **Key file formats** | The server reads `DNSUPDATE_TSIG_FILE` itself ("Key file import") and the provider never sees the file (the Go build's lego reader knows only the `tsig-keygen` format). The format follows the content. A line that starts `key ` marks a BIND key file (`key "name" { algorithm …; secret "…"; };`). A file with `dns_rfc2136_` keys is a certbot credentials file: `key = value` lines, `#` comments and blank lines; `dns_rfc2136_server` (a host name or an address), `dns_rfc2136_name` and `dns_rfc2136_secret` are required, `dns_rfc2136_port` is optional (default `53`), `dns_rfc2136_algorithm` is read without regard to case (`HMAC-SHA512` becomes `hmac-sha512.`), and `dns_rfc2136_sign_query` and any other key are ignored. The server and port fill `DNSUPDATE_NAMESERVER` only when that entry is empty, so an explicit value wins. A certbot file with no `dns_rfc2136_algorithm` means `HMAC-MD5` to certbot, and so does an explicit `HMAC-MD5`: both are refused, because no build supports MD5 (the operator adds `dns_rfc2136_algorithm = HMAC-SHA256` or the SHA-2 name the DNS server uses). Any other content is refused as an unknown format |
 | **Key file path** | The file must be a regular file (a symlink, a directory or a device is refused). It is read as given and is read-only to the server: never written, moved, copied or changed. One warning is logged when group or others can read it. A missing, unreadable or invalid file logs ONE error that names `DNSUPDATE_TSIG_FILE`, the path and a reason word, never a line of the file or the secret, and the start goes on with the settings as they were |
-| **Key file import** | The file is read at every start, once, by startup step 8d4 while the process is still root, so a root-owned `0600` file such as certbot's `/etc/certbot/dns.conf` is readable (a server started as a normal user reads it as that user). Only the path is read before the drop, from the merged `server.yml`/`server.d/` view (a path is not a secret, so this one `dns_credentials` entry lives in `server.yml` or a drop-in and never in `secrets.yml`; in Cluster Mode it is set in the node's own `server.yml`). The parsed values stay in memory until the full configuration load (step 13), which then creates or updates `DNSUPDATE_TSIG_KEY`, `DNSUPDATE_TSIG_SECRET` and `DNSUPDATE_TSIG_ALGORITHM` in `ssl.letsencrypt.dns.credentials`, and `DNSUPDATE_NAMESERVER` only when that entry is empty, through the same settings write as the admin panel (the secret is encrypted at rest as ever; an unchanged value is not rewritten). One `config.updated` event names the changed keys, never a value, with the actor `system`. While `DNSUPDATE_TSIG_FILE` is set the file is the source of those entries: an edit of them elsewhere is overwritten at the next start, and a changed file takes effect at the next start because a reload runs as the service user. After the import, issuance and renewal need no access to the file |
+| **Key file import** | The file is read at every start, once, by startup step 8d4 while the process is still root, so a root-owned `0600` file such as certbot's `/etc/certbot/dns.conf` is readable (a server started as a normal user reads it as that user). Only the path is read before the drop, from the merged `server.yml`/`server.d/` view (a path is not a secret, so this one `ssl.letsencrypt.dns.credentials` entry lives in `server.yml` or a drop-in and never in `secrets.yml`; in Cluster Mode it is set in the node's own `server.yml`). The parsed values stay in memory until the full configuration load (step 13), which then creates or updates `DNSUPDATE_TSIG_KEY`, `DNSUPDATE_TSIG_SECRET` and `DNSUPDATE_TSIG_ALGORITHM` in `ssl.letsencrypt.dns.credentials`, and `DNSUPDATE_NAMESERVER` only when that entry is empty, through the same settings write as the admin panel (the secret is encrypted at rest as ever; an unchanged value is not rewritten). One `config.updated` event names the changed keys, never a value, with the actor `system`. While `DNSUPDATE_TSIG_FILE` is set the file is the source of those entries: an edit of them elsewhere is overwritten at the next start, and a changed file takes effect at the next start because a reload runs as the service user. After the import, issuance and renewal need no access to the file |
 | **Unsigned updates** | With no TSIG key and secret the update is sent unsigned, which only a server that trusts the sender's address accepts; one warning says so (`rfc2136: unsigned update`) |
-| **Secrets** | `DNSUPDATE_TSIG_SECRET` and `DNSUPDATE_TSIG_GSS_PASSWORD` are encrypted at rest like every `dns_credentials` value; a missing or invalid variable is reported by NAME only |
+| **Secrets** | `DNSUPDATE_TSIG_SECRET` and `DNSUPDATE_TSIG_GSS_PASSWORD` are encrypted at rest like every `ssl.letsencrypt.dns.credentials` value; a missing or invalid variable is reported by NAME only |
 | **Errors** | A refused update (`REFUSED`, `NOTAUTH`, `NOTZONE`), a bad signature (`BADSIG`, `BADKEY`, `BADTIME`) and a timeout are reported as these words, never with the secret or the packet |
 | **Tests** | An in-process DNS server accepts a signed UPDATE and the test checks the INSERT then the REMOVE of the one TXT record, a wrong key (`BADSIG`), an unsigned update, a port-less nameserver (port 53), that a key and secret with no algorithm sign with `hmac-sha256.`, that a BIND key file and a certbot file with `HMAC-SHA512` give the same signed UPDATE, that a root-owned `0600` certbot file is imported at start and the file is left byte-identical, that a changed file updates the settings at the next start, that a certbot file with no algorithm line and a symlinked key file are refused, and that both the `DNSUPDATE_*` and the `RFC2136_*` spellings work |
 
@@ -24260,6 +24309,8 @@ fi
 
 **Long unbreakable strings WILL break mobile layouts if not handled properly.**
 
+One exception to the scroll box: in a footer address row the onion or I2P address wraps inside its own `<code>` element (PART 16 footer rules).
+
 | String Type | Example Length | Example |
 |-------------|----------------|---------|
 | IPv6 address | 39 chars | `2001:0db8:85a3:0000:0000:8a2e:0370:7334` |
@@ -25122,7 +25173,7 @@ The `.btn-sm`, `.btn-lg`, `.btn-xl` sizes, the busy state and the print and forc
 - Theme cycling and language choice: a form POST sets the cookie and the server renders the class. JavaScript never writes the cookie or `localStorage` and never reads `matchMedia`; its only part is the optional in-place enhancement of that same POST, which also recomputes the next mode from the live class (the "Theme switch without a reload" row).
 - Loading translations: strings reach the page rendered, or as `data-*` attributes of the element that needs them.
 - Building markup with `innerHTML`, template literals or string concatenation: render on the server, or clone a `<template>` element and set `textContent`.
-- Client-side routing, polling a page that the server can render, and `localStorage` as the source of truth for anything the server already knows are prohibited. A declared feature that updates live (for example, chat or a job log) uses server pushes over EventSource or its documented WebSocket and falls back to the server-rendered page with a manual refresh action; it never uses `<meta http-equiv="refresh">`. Only two pages refresh on a timer: the Logs page while its auto-refresh link is on (PART 17; a meta refresh the same link stops) and `/server/healthz`, where its accessible, pausable 30-second refresh is defined by PART 15 → "Refresh contract", and without JavaScript it exposes the manual `Refresh` link. The service-worker update check is the other allowed timer; it revalidates `/sw.js` and does not fetch or render page data.
+- Client-side routing, polling a page that the server can render, and `localStorage` as the source of truth for anything the server already knows are prohibited. A declared feature that updates live (for example, chat or a job log) uses server pushes over EventSource or its documented WebSocket and falls back to the server-rendered page with a manual refresh action; it never uses `<meta http-equiv="refresh">`. Only two pages refresh on a timer: the Logs page while its auto-refresh link is on (PART 17; a meta refresh the same link stops) and `/server/healthz`, where its accessible, pausable 30-second refresh is defined by PART 13 → "Refresh contract", and without JavaScript it exposes the manual `Refresh` link. The service-worker update check is the other allowed timer; it revalidates `/sw.js` and does not fetch or render page data.
 - Form validation that HTML does (`required`, `pattern`, `min`, `max`, `type`, `:user-invalid`), accordions (`<details name>`), tabs (`:target`), tooltips and menus (`popover`, `:focus-within`), sticky and scroll effects (`position: sticky`, `scroll-snap`), counters (`counter-reset`), smooth scrolling, dark mode (`prefers-color-scheme`, `light-dark()`), parent styling from a child state (`:has()`).
 
 **Budget.** The shared features above total at most 600 lines; the whole `app.js` is at most 1,500 non-blank, non-comment lines. The lint counts them and fails above that. Each scoped file has its own budget of at most 300 non-blank, non-comment lines ("Scoped JavaScript files"). Over a budget means a feature on the "Never" list is in the file: move it, do not raise the number. The "Never in JavaScript" list applies to every JavaScript file of the project, scoped files included.
@@ -25155,11 +25206,11 @@ The `.btn-sm`, `.btn-lg`, `.btn-xl` sizes, the busy state and the print and forc
 | **Narrower blocks center themselves** | A block narrower than its container (the lead search box, a recent-searches card) is `max-width` plus `margin-inline: auto`; it is never pushed by padding, and it never sits beside a start-aligned heading. |
 | **Heading, lead and actions share one alignment** | A content page start-aligns all three. A hero (`.page-header--hero`) centers the title, the lead (`.page-lead`, at most `--measure`, centered as a block) and its actions together. A centered `<h1>` over a lead that sits in an off-center box is a defect: the hero sets `justify-items: center` (the grid case, `.page-header` alone) AND `align-items: center` (the flex-column case, when the hero also carries `.stack`, where `justify-items` has no effect), and its `.page-lead` is `margin-inline: auto` with `text-align: center`, so the lead's box (not only its text) is centered under the title at every width, 320 to 1920 px, and the page test asserts that the horizontal centers of the title, the lead and the main action are within 1 px of each other. |
 | **A grid cell never clips its content** | Every child of `.page-grid` and `.form-grid` has `min-width: 0`; a table inside one is in a `.table-wrapper`, which scrolls instead of cutting. A table's right edge is never beyond its cell's right edge and never under the next column. |
-| **The banner dock never hides content** | The dock is fixed to the bottom edge, so the page reserves its height: while the dock holds a banner, `<body>` gets `padding-block-end` of `--size-dock-reserve`, and the last line of the footer is readable at the end of the scroll (a footer line half under the consent banner is a defect). |
+| **The banner dock never hides content** | The dock is fixed to the bottom edge, so the page reserves its height: while the dock holds a banner, `<body>` gets `padding-block-end` of `--size-dock-reserve` through the class `has-banner-dock`, which the server renders on `<body>` whenever it renders a banner into the dock, so the space exists at first paint and nothing shifts (a script that adds a banner sets the class, and the one that dismisses the last banner removes it), and the last line of the footer is readable at the end of the scroll (a footer line half under the consent banner is a defect). |
 
 ```css
 /* components.css: the space the fixed dock covers, only while it holds a banner */
-body:has(.banner-dock > *) { padding-block-end: var(--size-dock-reserve); }
+body.has-banner-dock { padding-block-end: var(--size-dock-reserve); }
 ```
 
 The token is `--size-dock-reserve: 12rem` in the `tokens` layer, set to `6rem` by a `/* md */` `@media (min-width: 768px)` block of the same layer (a banner is taller on a phone).
@@ -25905,7 +25956,7 @@ html.theme-light {
 
 ### Functions
 
-Before writing a new function, search for an existing one with the same or similar behavior — in the same package, in `helpers.go`/`helpers.rs`, in existing handlers/validators/middleware — and call or extend it instead of re-implementing the logic. Two near-identical functions that differ only in a hardcoded value are a sign the existing function should take that value as a parameter instead of being copy-pasted.
+Before writing a new function, search for an existing one with the same or similar behavior — in the same package, in `helpers.go`, in existing handlers/validators/middleware — and call or extend it instead of re-implementing the logic. Two near-identical functions that differ only in a hardcoded value are a sign the existing function should take that value as a parameter instead of being copy-pasted.
 
 ### Variables & Constants
 
@@ -27408,9 +27459,13 @@ function showUpdateNotification(registration) {
   laterBtn.type = 'button';
   laterBtn.className = 'btn btn-secondary btn-sm';
   laterBtn.textContent = labels.updateLater;
-  laterBtn.addEventListener('click', () => banner.remove());
+  laterBtn.addEventListener('click', () => {
+    banner.remove();
+    if (!dock.children.length) document.body.classList.remove('has-banner-dock');
+  });
   banner.append(label, updateBtn, laterBtn);
   dock.appendChild(banner);
+  document.body.classList.add('has-banner-dock');
 }
 
 // Registered ONCE at page load, never inside updateApp(): reloads only after the
@@ -28371,7 +28426,7 @@ if !resp.OK {
 {
   "ok": false,
   "error": "RATE_LIMITED",
-  "message": "Too many requests, retry after 60 seconds"
+  "message": "Too many requests"
 }
 ```
 
@@ -28474,6 +28529,10 @@ type Route struct {
     DebugOnly bool
     // Request and response models; the response struct's declared field order is the text output order
     Request, Response any
+    // Success status when it is not 200 (201, 202, 204) and the error statuses the operation answers; parameters and
+    // headers come from the struct tags of Request
+    Status int
+    Errors []int
     // Name of the response field returned bare in text output; empty means none
     Primary string
     // Default {message} of the text serializer; empty means the operation default
@@ -28838,7 +28897,7 @@ func RecoverMiddleware(next http.Handler) http.Handler {
 // themed error.tmpl itself fails to render, or a panic is recovered here.
 // It MUST NOT depend on the template engine, theme system, or any state
 // that could itself panic or fail — plain strings only.
-// It is the ONE page exempt from the shared page shell and chrome (PART 16 "Same chrome everywhere"):
+// It is the ONE page exempt from the shared page shell and chrome (PART 16 "Page Shell, Hubs and Uniformity"):
 // a constant with no header, footer, consent banner or theme, and no translation lookup (its text is fixed English, `http.StatusText` and "Home", because it runs when the template and i18n machinery itself failed), used only when the themed page cannot be
 // rendered. It is still valid HTML: a doctype, a title, one main and one h1, and a link home.
 func renderFallbackError(w http.ResponseWriter, r *http.Request, status int) {
@@ -30118,7 +30177,7 @@ seo:
 | **Defaults** | No branding key set means the built-in defaults (the title is `{project_name}`); the first run seeds only `APPLICATION_NAME` and `APPLICATION_TAGLINE` when they are set (init-only) |
 | **Writes** | Only the operator writes these keys (API projects have no admin panel); the file watcher applies a change |
 | **Images** | `logo`, `favicon` and `seo.opengraph.image` take an `https://` URL, a `data:` URI or a file name in `{data_dir}/assets/` ("Image Files"); empty means the embedded default |
-| **SEO tags** | `{canonical_url}` is `seo.canonical_url` (when set) plus the request path, otherwise the request origin plus the path; sitemap, feeds and `robots.txt` always use `BuildURL(r, path)`. `seo.noindex: true` forces `{robots}` to `noindex,nofollow` on every route and adds `X-Robots-Tag: noindex, nofollow`. `opengraph.enabled: false` or `twitter.enabled: false` omits that whole tag group. `meta_tags` names are limited to `[a-z0-9:_.-]`, contents are HTML-escaped, and a name this specification already generates (`description`, `keywords`, `author`, `robots`, `viewport`) is ignored. `title_separator` is at most 8 characters. An invalid value is ignored and the next lower layer applies (PART 5 → "Invalid → default") |
+| **SEO tags** | `{canonical_url}` is `seo.canonical_url` (when set) plus the request path, otherwise the request origin plus the path; sitemap, feeds and `robots.txt` always use `BuildURL(r, path)`. `seo.noindex: true` forces `{robots}` to `noindex,nofollow` on every route and adds `X-Robots-Tag: noindex, nofollow`. `opengraph.enabled: false` or `twitter.enabled: false` omits that whole tag group. `meta_tags` names are limited to `[a-z0-9:_.-]`, contents are HTML-escaped, and a name this specification already generates (`description`, `keywords`, `author`, `robots`, `viewport`) is ignored. `title_separator` is at most 8 characters. An invalid value is ignored and the next lower layer applies (PART 12 → "Invalid → default") |
 | **Accent** | `branding.accent` is a 6-digit hex color (`#RRGGBB`), the base of `--color-primary` (links, buttons, focus ring) and of its `--color-primary-bg` tint. No single color reaches 4.5:1 against both a dark and a light background, so the server derives one color per theme: the base itself when it already reaches 4.5:1 against that theme's `--color-bg` (`#282a36` dark, `#ffffff` light), otherwise the same hue and saturation with the lightness moved (up on dark, down on light) in 1% steps until it does. `--color-primary-bg` is that color at 15% alpha (dark) or 12% (light). A value that is not valid hex is ignored, the built-in color is used, and one warning names the key. A valid accent causes the server to include its derived variables in `/static/css/runtime.css`, the one generated runtime stylesheet (layer `tokens`, linked right after `common.css`, never inline), with the dark default (`:root`), `html.theme-light` and `html.theme-auto` variables. The file is ALWAYS generated and linked, because it also carries the toast durations (`--toast-duration`, `--toast-duration-warning`); with no valid accent it simply has no accent rules. |
 
 ### Page Content (`branding.content`)
@@ -30179,19 +30238,19 @@ branding:
 
 | Field | Used In |
 |-------|---------|
-| `title` | `<title>` tag, header, emails, footer, Swagger UI |
-| `tagline` | The homepage lead (`.page-lead` under the `<h1>`, "Homepage Rendering"), meta description fallback |
-| `description` | Meta description, OpenGraph description, manifest, `llms.txt`; never the visible About page body (IDEA.md plus `branding.content.about`) |
-| `keywords` | Meta keywords tag |
-| `author` | Meta author tag |
-| `og_image` | OpenGraph/Twitter card image |
-| `twitter_handle` | Twitter card attribution |
-| `title_separator` | `<title>` (between title and tagline) |
-| `meta_tags` | Extra `<meta name>` tags |
-| `canonical` | `<link rel="canonical">` and `og:url` |
-| `noindex` | Meta robots and `X-Robots-Tag` on every route |
-| `opengraph.*` | `og:*` tags (`type`, `site_name`, on/off) |
-| `twitter.*` | `twitter:*` tags (`card`, `creator`, on/off) |
+| `branding.title` | `<title>` tag, header, emails, footer, Swagger UI |
+| `branding.tagline` | The homepage lead (`.page-lead` under the `<h1>`, "Homepage Rendering"), meta description fallback |
+| `branding.description` | Meta description, OpenGraph description, manifest, `llms.txt`; never the visible About page body (IDEA.md plus `branding.content.about`) |
+| `seo.keywords` | Meta keywords tag |
+| `seo.author` | Meta author tag |
+| `seo.opengraph.image` | OpenGraph/Twitter card image |
+| `seo.twitter.site` | Twitter card attribution |
+| `seo.title_separator` | `<title>` (between title and tagline) |
+| `seo.meta_tags` | Extra `<meta name>` tags |
+| `seo.canonical_url` | `<link rel="canonical">` and `og:url` |
+| `seo.noindex` | Meta robots and `X-Robots-Tag` on every route |
+| `seo.opengraph.*` | `og:*` tags (`type`, `site_name`, on/off) |
+| `seo.twitter.*` | `twitter:*` tags (`card`, `creator`, on/off) |
 
 **`branding` and `seo` hold exactly the keys in this table, in the example of "Branding Settings" and the `seo.verification`, `seo.sitemap.*` and `seo.feed.*` keys of the SEO section.** Project facts (feature lists, compatibility lists, links, long marketing copy) are project data defined by `IDEA.md` and built into the binary; they are never written to `server.yml`.
 
@@ -30887,7 +30946,7 @@ A `GET`, `HEAD` or `OPTIONS` request is never checked and never changes product 
 | Item | Rule | Why |
 |------|------|-----|
 | Name | `{project_name}_csrf` | Cookies are shared by every port of a host; a generic name is overwritten by the next app |
-| Attributes | `Path=/`, `SameSite=Lax`, no `Domain`, `Max-Age` 30 days (renewed when a page is served), not `HttpOnly` (scripts that send the header read it) | `Strict` is not sent when a visitor arrives from another site, which mints a new token and breaks forms already open |
+| Attributes | `Path=/`, `SameSite=Lax`, no `Domain`, `Max-Age` 30 days (renewed when a page is served), not `HttpOnly` (scripts that send the header read it) | This cookie only; session and credential cookies are `SameSite=Strict`. `Strict` here would not be sent when a visitor arrives from another site, which mints a new token and breaks forms already open |
 | `Secure` | Exactly when the request is HTTPS, as the trusted proxy headers report it; never a setting | A `Secure` cookie over HTTP is silently dropped |
 | Value | `{nonce}.{mac}`: 32 random bytes in unpadded base64url, then hex `HMAC-SHA256(csrf_token_secret, "csrf-v1|" + nonce)` | Stateless, checked in constant time |
 | Secret | The stored `csrf_token_secret`, shared by restarts and cluster nodes; the previous value is accepted during its grace period. Never generated per process | A per-process secret breaks every open form at restart |
@@ -30912,7 +30971,7 @@ A `GET`, `HEAD` or `OPTIONS` request is never checked and never changes product 
 | Attack | Stops it? |
 |--------|-----------|
 | Attacker page POSTs a form to our domain from the victim's browser | ✓ Yes (token mismatch / SameSite=Strict drops the cookie) |
-| Attacker page calls our JSON API with `fetch()` from another origin, no Bearer | n/a — backend is outside CSRF scope (no token required or checked); CORS preflight and `SameSite=Strict` cookies still block it |
+| Attacker page calls our JSON API with `fetch()` from another origin, no Bearer | n/a — backend is outside CSRF scope (no token required or checked); CORS preflight and the `SameSite=Strict` session cookies still block it |
 | Attacker steals a CSRF token via XSS and submits a forged request | ✗ No (XSS bypasses CSRF — the attacker is now running in our origin). XSS defense is CSP + escaping. |
 | Attacker submits a request with a stolen Bearer token | ✗ No (Bearer auth bypasses CSRF by design). Defense is token rotation, scoping, and rate limiting. |
 | Public BACKEND endpoint (`/api/**`, no auth) POST'd to from anywhere | n/a (backend is outside CSRF scope, nothing to abuse). A public FRONTEND form (contact, guest preferences) is NOT exempt: it carries the token and a missing or invalid one is `403` |
@@ -31205,7 +31264,7 @@ When `branding.content.footer` is set, the server logs at startup and on every r
 
 | Template Variable | Config Path | Notes |
 |-------------------|-------------|-------|
-| `{message}` | Dynamic selection | Uses `GetConsentMessage()` - returns `message_if_sold` when `privacy.data.sold=true`, otherwise `message` |
+| `{message}` | Dynamic selection | Uses `GetConsentMessage()` - returns `message_sold` when `privacy.data.sold=true`, otherwise `message` |
 | `{policy_url}` | `privacy.consent.policy_url` | |
 | `{policy_text}` | translation catalog | |
 | `{decline_text}` | translation catalog | |
@@ -32662,7 +32721,7 @@ page:
 
 ## Overview
 
-**ALL projects MUST have customizable email templates.** The embedded template inventory MUST include `maintenance_entered` (sent when the server enters maintenance mode while `notify.email.events` is `true`, the default), `self_healing_exhausted` (sent once when self-healing reaches `max_attempts`, "Self-healing limit") and `maintenance_recovered`; all three go ONLY to `contact.admin.email` (the sender and the public contact addresses are never recipients, and no fallback recipient exists), need no database, and use the configurable-template fallback only for their TEXT (a customized template, else the embedded default); `maintenance_recovered` is sent whenever the server leaves maintenance mode, whether self-healing resolved the cause or an operator restart did, while `notify.email.events` is `true` (the default; `false` sends no recovery email, and the `server.maintenance_exited` audit event is written either way), and has the same recipient and the same template fallback as the two above.
+**ALL projects MUST have customizable email templates.** The embedded template inventory MUST include `maintenance_entered` (sent when the server enters maintenance mode while `notify.email.events` lists the event, as it does by default), `self_healing_exhausted` (sent once when self-healing reaches `max_attempts`, "Self-healing limit") and `maintenance_recovered`; all three go ONLY to `contact.admin.email` (the sender and the public contact addresses are never recipients, and no fallback recipient exists), need no database, and use the configurable-template fallback only for their TEXT (a customized template, else the embedded default); `maintenance_recovered` is sent whenever the server leaves maintenance mode, whether self-healing resolved the cause or an operator restart did, while `notify.email.events` lists the event (it does by default), and has the same recipient and the same template fallback as the two above.
 
 Email templates allow operators to customize ALL notification messages (system alerts, scheduler reports, backup status, maintenance recovery, etc.). Default templates with sane defaults are embedded in the binary; custom templates are stored in `{config_dir}/template/email/`.
 
@@ -32849,7 +32908,7 @@ notify:
 
 | Template | Purpose | Account Email? |
 |----------|---------|:--------------:|
-| `security_alert` | An automated security response (abuse, flood or tampering action) or, only when `events.ip_blocked` is `true`, an IP block; plain rate-limit hits never send it | ✗ |
+| `security_alert` | An automated security response (abuse, flood or tampering action) or, only when `notify.email.events` lists `ip_blocked`, an IP block; plain rate-limit hits never send it | ✗ |
 | `security_report_ack` | Receipt acknowledgement to the researcher (tracking id and one-shot status URL only; never report content) | ✓ |
 | `security_report_status` | Researcher status or CVE notice (tracking id, status and the CVE id when assigned; never report content) | ✓ |
 | `backup_complete` | Backup finished successfully | ✗ |
@@ -32878,7 +32937,7 @@ notify:
 
 | Template | Default Subject | Default Behavior |
 |----------|-----------------|------------------|
-| `security_alert` | `Security Alert - {app_name}` | Generic alert for the security events above (the `{event}` names the response; an IP block only when `events.ip_blocked` is on) |
+| `security_alert` | `Security Alert - {app_name}` | Generic alert for the security events above (the `{event}` names the response; an IP block only when `notify.email.events` lists `ip_blocked`) |
 | `security_report_ack` | `Security Report Received - {app_name}` | Confirms receipt with `{tracking_id}` and the absolute one-shot `{status_url}`; never includes report content |
 | `security_report_status` | `Security Report Status - {app_name}` | Send only the report tracking id and status word to the researcher; never include report content |
 | `backup_complete` | `Backup Complete - {app_name}` | Includes filename and size |
@@ -33068,7 +33127,7 @@ The acknowledgement template is sent only after the accepted security report is 
 | Variable | Description |
 |----------|-------------|
 | `{version}` | Version that could not be installed |
-| `{stage}` | Where it failed: `checksum` or `replace` |
+| `{stage}` | Where it failed: the update's `failure_stage` (`checksum`, `replace`, `pending_record` or a rollback stage) |
 | `{reason}` | Failure reason (never contains paths outside the data directories or credentials) |
 
 ### maintenance_entered
@@ -33140,7 +33199,7 @@ For every email template, `{fqdn}` means the public application/server FQDN. SSL
 | `{path}` | First of the data, log and backup directories on the volume |
 | `{used_percent}` | Used percentage of the volume |
 | `{free}` | Free space, human readable |
-| `{threshold_percent}` | Configured `threshold_percent` |
+| `{threshold_percent}` | Configured `notify.disk_low.threshold` |
 
 ### database_error
 | Variable | Description |
@@ -33312,7 +33371,7 @@ Every row of this table is a BLOCKING error: the template is not loaded (the emb
 | Rate limit exceeded | WARN | ✗ | Abuse detection notice (log only, never email) |
 | Abuse request flood | WARN | ✓ | `abuse.request_flood`: the automatic block always emails, through the `security_alert` template (a fixed value of "Abuse Detection", no setting) |
 | API abuse | WARN | ✓ | `abuse.api_abuse`: the token throttle, emailed through the `security_alert` template (a fixed value of "Abuse Detection", no setting), at most once per token per hour |
-| IP blocked | WARN | Optional | Any other IP block (a configured or manual one); email only when `events.ip_blocked` is `true` (default off), sent with the `security_alert` template |
+| IP blocked | WARN | Optional | Any other IP block (a configured or manual one); email only when `notify.email.events` lists `ip_blocked` (not by default), sent with the `security_alert` template |
 | Security alert | ERROR | ✓ | Critical - needs record |
 | SMTP not configured | WARN | — | Logged at startup (email impossible by definition) |
 | Database connection issue | ERROR | ✓ | Critical warning |
@@ -33324,7 +33383,7 @@ Every row of this table is a BLOCKING error: the template is not loaded (the emb
 
 | Event | Fires when | Not fired for |
 |-------|-----------|---------------|
-| `startup` | Once per process start, after migrations, listener binding and the privilege drop have completed (the same moment as the "ready" log line) | Config hot-reloads, which are the separate "Config reloaded" event |
+| `startup` | Once per process start, after the schema step, listener binding and the privilege drop have completed (the same moment as the "ready" log line) | Config hot-reloads, which are the separate "Config reloaded" event |
 | `shutdown` | Once when a graceful shutdown (`SIGTERM`, `SIGINT`, `--service stop`, or the restart after an update) has finished draining connections | Crashes and `SIGKILL`, because nothing can send mail then |
 
 - **Defaults:** neither `startup` nor `shutdown` is listed in `notify.email.events` by default. Every occurrence is always logged at INFO whatever the list says.
@@ -33411,7 +33470,7 @@ notify:
 
 ## Operator Notification Preferences
 
-**No UI toggles — operator notification preferences ARE the config file. Per-event email switches are the flat keys `notify.email.events_{event}` (the key table and the example below); log output follows the global logging configuration.**
+**No UI toggles — operator notification preferences ARE the config file. Email events are the one list key `notify.email.events` (the key table and the example below); log output follows the global logging configuration.**
 
 ## Configuration
 
@@ -33441,7 +33500,7 @@ notify:
       # Default: no-reply@{fqdn}
       address: ""
 
-    events: [backup_failed, ssl_expiring, ssl_renewal_failed, security_alert, scheduler_error, update_installed, update_failed, update_staged]
+    events: [backup_failed, ssl_expiring, ssl_renewal_failed, security_alert, scheduler_error, update_installed, update_failed, update_staged, maintenance_entered, maintenance_recovered]
 ```
 
 ---
@@ -33565,10 +33624,10 @@ Every project MUST include these scheduled tasks:
 | Rule | Behavior |
 |------|----------|
 | **Mode-bound tasks** | Any task for a feature that is off (`tor_health` without Tor, `i2p_health` without I2P) is NOT registered: it never runs and never logs. GeoIP support and lookup are always active. The `geoip_update` task may be disabled to stop scheduled database refreshes only; the existing database remains in use and health reports staleness normally. |
-| **Run logging** | A successful run is logged at DEBUG; a failed run at WARN (ERROR when its retries are exhausted). A task that runs more often than every 5 minutes (`notification_queue`, project pollers) never logs success above DEBUG. Startup logs ONE INFO line listing the registered tasks |
+| **Run logging** | A successful run is logged at DEBUG; a failed run at WARN (ERROR when its retries are exhausted; the dataset tasks `geoip_update`, `blocklist_update` and `cve_update` stay at WARN for their first two consecutive failed scheduled runs). A task that runs more often than every 5 minutes (`notification_queue`, project pollers) never logs success above DEBUG. Startup logs ONE INFO line listing the registered tasks |
 | **Timezone** | `scheduler.timezone` is an IANA name for cron tasks, except `log_rotation`, whose schedule is always evaluated in UTC to match PART 11's log-rotation trigger and archive-date rules. The binary embeds the zone database (Go: `import _ "time/tzdata"` or the `timetzdata` build tag; Rust: `chrono-tz`), so a scratch or minimal image works without tzdata files. An unknown configured name logs ONE warning that names the key and the default, and the default is used; if the default itself cannot load, the scheduler uses `UTC` and the warning says so. A message such as `invalid scheduler.timezone "X", using default "X"` is a bug |
 | **DST** | Cron expressions are evaluated in that timezone. A local time that does not exist (the spring-forward gap) runs once at the first valid instant after the gap; a local time that occurs twice (the autumn overlap) runs once, at its first occurrence. `@every` and UTC schedules are unaffected |
-| **Task deadline** | Every run has a deadline, the SMALLER of `1h` and half the gap between the task's runs (never below 10 seconds): `tor_health` and `i2p_health` (every 10 minutes) get 5 minutes, `health_probe` (every 30 seconds) 15 seconds, `token_cleanup` (every 15 minutes) 7 minutes 30 seconds; a daily or weekly task such as a backup or a dataset refresh keeps `1h`, and a project task that needs longer declares its deadline in IDEA.md `## Business logic` (a project-defined value, never a key). When the deadline passes, the run's context is cancelled, the run is recorded `failed` with the error `task exceeded its {timeout} deadline` (the deadline in force), and the lock is released at once (the lease only covers a node that died). A task never waits longer than its own interval, so a task that hangs cannot hide for an hour |
+| **Task deadline** | Every run has a deadline, the SMALLER of `1h` and half the gap between the task's runs (never below 10 seconds): `tor_health` and `i2p_health` (every 10 minutes) get 5 minutes, `health_probe` (every 30 seconds) 15 seconds, `token_cleanup` (every 15 minutes) 7 minutes 30 seconds; a daily or weekly task such as a backup or a dataset refresh keeps `1h`, and a project task that needs longer declares its deadline in IDEA.md `## Business logic` (a project-defined value, never a key). When the deadline passes, the run's context is cancelled, the run is recorded `failed` with the error `task exceeded its {timeout} deadline` (the deadline in force), and the lock is released at once (the lease only covers a node that died). A task never waits longer than its own interval, so a task that hangs cannot hide for an hour A retry is a new run with its own deadline, and the delay before it is outside every run's deadline |
 | **Calls inside a task** | Every network, process and database call a task makes takes the run's context AND has its own timeout shorter than the deadline (a dial, a probe and a health request at most 30 seconds each; a restart waits for its readiness check for at most the bootstrap time of its service; `tor_health` and `i2p_health` ask the service manager for the restart and return, and never wait for the manager's own restart backoff). A task that ends only because its deadline passed has a missing call timeout: that is a defect of the task, not of the deadline |
 | **Directories** | A task never needs `$HOME`, `$TMPDIR` or the working directory: it works in the app directories (config, data, cache, log and backup, and below them `{cache_dir}/tmp/` and the dataset directories under `{data_dir}/security/`). A directory below an app directory that is missing is created by the run that needs it ("Path Checks"), and a run removes only what it created. `{backup_dir}` may be remote: when it is unavailable, a backup run writes to `{data_dir}/backup/` ("Backup Directory Fallback", PART 21) |
 | **Overlap** | A task that is still running when its next run is due is not started again: that occurrence is recorded `skipped` (DEBUG, no email) and the next occurrence after the running one finishes fires on its normal time. |
@@ -33662,8 +33721,6 @@ Task state is stored in `server.db`, in the `scheduler_tasks` table (PART 10); t
 **Lock protocol.** Acquire is ONE atomic statement, `UPDATE scheduler_tasks SET locked_by = ?, locked_at = ? WHERE id = ? AND (locked_by IS NULL OR locked_at < ? - lease)`, and the run proceeds only when exactly one row changed. Release clears both columns in the same transaction that writes `last_status`. A lock older than the lease (twice the task's timeout, at least 10 minutes; the deadline is the smaller of `1h` and half the gap between runs, or the project-defined one) is stale and is taken over, and the stale run's row is set `interrupted`. `run <id>` from the CLI takes the same lock, so it never overlaps a live run.
 
 **`interrupted` is a persisted `last_status` value.** It is written when the server stops (timeout) or crashes while a task was `running`; at the next start every row still `running` whose lock is this node's own, free or stale (a `cli:{pid}` holder whose process no longer exists on this host, or a lease past its limit) is set to `interrupted` first, and a row locked by another live node is left alone with its lease, and an interrupted task runs again at the start. An interruption is not a failure: it does not change `fail_count` or `last_error`.
-
-**Legacy `last_status` normalization.** At startup, after checking lock ownership, map any non-NULL value outside `success`, `failed`, `running`, `skipped` and `interrupted` to `interrupted` when the row is unlocked, locked by this node, or stale. Leave a row held by another live node untouched until its lease is released or expires. Unknown historical states are never treated as success; normalization does not increment `fail_count` or replace `last_error`.
 
 ### Startup Behavior
 
@@ -33812,17 +33869,17 @@ Retention is configured ONLY at `backup.retention.*` (PART 21); a scheduler task
 
 | Setting | Default | Description |
 |---------|---------|-------------|
-| `max_backups` | 1 | Daily full backups to keep |
-| `keep_weekly` | 0 | Sunday backups retained separately; with 0, Sunday full/manual backups use daily `max_backups` retention |
-| `keep_monthly` | 0 | 1st of month (0 = disabled) |
-| `keep_yearly` | 0 | January 1st (0 = disabled) |
+| `backup.retention.daily` | 1 | Daily full backups to keep |
+| `backup.retention.weekly` | 0 | Sunday backups retained separately; with 0, Sunday full/manual backups use daily `backup.retention.daily` retention |
+| `backup.retention.monthly` | 0 | 1st of month (0 = disabled) |
+| `backup.retention.yearly` | 0 | January 1st (0 = disabled) |
 | Verify | Yes | All checks must pass |
 
 **What backup_daily creates (2 files per run):**
 - `{project_name}_backup_YYYY-MM-DD.tar.gz[.enc]` - Full backup (the state at the run's `T0`, named with its date)
 - `{project_name}-daily.tar.gz[.enc]` - Daily incremental
 
-With `max_backups: 1` the previous full also stays on disk until the next run, because today's incremental is based on it ("Incremental Backup Contract" → Base protection), so three files are on disk after a run.
+With `backup.retention.daily: 1` the previous full also stays on disk until the next run, because today's incremental is based on it ("Incremental Backup Contract" → Base protection), so three files are on disk after a run.
 
 **What backup_hourly creates (if enabled: +1 file):**
 - `{project_name}-hourly.tar.gz[.enc]` - Hourly incremental
@@ -33899,11 +33956,11 @@ GeoIP is always active and has no enabled/disabled setting. Its databases are ne
 | **VPN / proxy / Tor caveat** | Country data is trivially bypassed via VPN, residential proxy, or Tor. Treat any blocking decision based on country as advisory, not authoritative. |
 | **GeoIP-only auth is forbidden** | "Allow if country = US" is not authentication. The operator token and owner tokens are still required regardless of source country. |
 | **Failure mode** | If a GeoIP database is missing, stale, or the lookup fails, the request MUST be processed by the rest of the pipeline normally (fail-open for GeoIP, fail-closed for real auth). Never block a request because a GeoIP lookup errored. **Stale:** a database is stale when its own `{data_dir}/security/geoip/{database}.last_updated` marker is older than 21 days (three missed weekly runs); a stale database keeps being used and only its `geoip_{database}` health check is `degraded`. |
-| **Private/internal IPs** | RFC 1918 / RFC 4193 / loopback addresses are never looked up or country-blocked, and are not `UNKNOWN`: no GeoIP rule, `unknown_behavior` and `content_restrictions.UNKNOWN` included, applies to them. |
+| **Private/internal IPs** | RFC 1918 / RFC 4193 / loopback addresses are never looked up or country-blocked, and are not `UNKNOWN`: no GeoIP rule, `unknown` and `content_restrictions.UNKNOWN` included, applies to them. |
 
 ## Database Sources (ip-location-db) — Canonical, Single Source Per Category
 
-All databases come from [sapics/ip-location-db](https://github.com/sapics/ip-location-db), distributed as GitHub Release assets (`https://github.com/sapics/ip-location-db/releases/download/latest/{file}`; upstream moved distribution there on June 18, 2026) — no API key, account, or license agreement required at download time. The old jsDelivr `@ip-location-db/*` npm packages stopped updating on June 17, 2026 and MUST NOT be used. Upstream's published `.sha256` sidecars are known to contain incorrect values and MUST NOT be fetched, parsed, or compared. Do not use a checksum gate for these assets: it rejects valid databases and is the wrong validation mechanism. A downloaded file is validated by opening it as an MMDB instead: it must open, carry the expected `database_type`, have sane `build_epoch`, `node_count` and `record_size` metadata, and answer a lookup of a known public address (`8.8.8.8`, or `2001:4860:4860::8888` for an IPv6 database) without error. A valid file replaces the live database atomically (written under a temporary name in the same directory, then renamed). An invalid or failed download keeps the live database and reports the check `degraded` (a gone or configuration failure of the source reports `error`, "Source URLs are verified"); with no live database the feature runs as GeoIP unavailable (`degraded`) and the download is retried on the next update, so a download fault never turns health into `503`. Every downloaded data URL, including each `extra_sources` blocklist (a list can disappear, for example a 404), follows "Startup Never Fails": a failed or missing source degrades only its own feature and never stops the server.
+All databases come from [sapics/ip-location-db](https://github.com/sapics/ip-location-db), distributed as GitHub Release assets (`https://github.com/sapics/ip-location-db/releases/download/latest/{file}`; upstream moved distribution there on June 18, 2026) — no API key, account, or license agreement required at download time. The old jsDelivr `@ip-location-db/*` npm packages stopped updating on June 17, 2026 and MUST NOT be used. Upstream's published `.sha256` sidecars are known to contain incorrect values and MUST NOT be fetched, parsed, or compared. Do not use a checksum gate for these assets: it rejects valid databases and is the wrong validation mechanism. A downloaded file is validated by opening it as an MMDB instead: it must open, carry the expected `database_type`, have sane `build_epoch`, `node_count` and `record_size` metadata, and answer a lookup of a known public address (`8.8.8.8`, or `2001:4860:4860::8888` for an IPv6 database) without error. A valid file replaces the live database atomically (written under a temporary name in the same directory, then renamed). An invalid or failed download keeps the live database and reports the check `degraded` (a gone or configuration failure of the source reports `error`, "Source URLs are verified"); with no live database the feature runs as GeoIP unavailable (`degraded`) and the download is retried on the next update, so a download fault never turns health into `503`. Every downloaded data URL, including each `security.blocklists.sources` blocklist (a list can disappear, for example a 404), follows "Startup Never Fails": a failed or missing source degrades only its own feature and never stops the server.
 
 **Go library:** use `github.com/oschwald/maxminddb-golang` — NOT `geoip2-golang`. Decode into project-defined structs matching the field tables below. Validate each file using the exact source-specific `database_type` stated here. `origin-asn.mmdb` must report `ASN (compat=GeoLite2-ASN)` and `user-country.mmdb` must report `Country (compat=GeoLite2-Country)`; the `geoip2` wrappers reject these compatibility metadata values. `dbip-city-ipv4.mmdb` must report `city ipv4` and `dbip-city-ipv6.mmdb` must report `city ipv6` (the metadata the upstream release assets carry, verified against the `latest` release); never expect a `compat` string for them.
 
@@ -33979,7 +34036,7 @@ geoip:
 | `geoip.presets` | Empty-by-default operator-authored request country lists (`name -> []code`) for reuse |
 | `geoip.content_restrictions` | Empty-by-default map from ISO 3166-1 alpha-2 country codes or reserved `UNKNOWN`/`TOR` selectors to lists of stable content IDs denied to matching requests |
 
-**Built in:** GeoIP is always active; `geoip.enabled` is not a setting and any legacy occurrence is removed during configuration migration. The ASN, Country and City databases and their directory (`{data_dir}/security/geoip`) are constants and are never written to `server.yml`. Request country lists and their `unknown_behavior`/`tor_behavior`, operator-authored presets, and the content-restriction map are configurable.
+**Built in:** GeoIP is always active; `geoip.enabled` is not a setting; an old occurrence is an unknown key like any other. The ASN, Country and City databases and their directory (`{data_dir}/security/geoip`) are constants and are never written to `server.yml`. Request country lists and their `unknown`/`tor`, operator-authored presets, and the content-restriction map are configurable.
 
 **Country blocking behavior:**
 
@@ -33998,13 +34055,13 @@ Default request policy is allow all: `allow_countries: []` means no exclusive al
 - Allowlisted IPs (`security.allowlist`) always bypass country blocking
 - Country blocking requires the Country database; if it is missing (not downloaded yet), country blocking is skipped with a logged warning (fail-open per the risk-signal rule above)
 - `TOR` uses the same detection rule as "Tor Request Detection": after trusted proxy resolution, the request Host must match the runtime `tor.onion_address` read from the active hidden service. If that address is unset, the request is not classified as Tor. Never infer Tor from an exit-node IP or untrusted forwarded header. Clearnet requests use the trusted client-IP GeoIP result or `UNKNOWN`.
-- Private/internal IPs (RFC 1918, RFC 4193, loopback) are never looked up or country-blocked, and no GeoIP rule applies to them: not `unknown_behavior` and not `content_restrictions.UNKNOWN`, because they are not `UNKNOWN`
+- Private/internal IPs (RFC 1918, RFC 4193, loopback) are never looked up or country-blocked, and no GeoIP rule applies to them: not `unknown` and not `content_restrictions.UNKNOWN`, because they are not `UNKNOWN`
 
 ## Per-Country Content Restrictions (Operator-Defined, Never Visitor-Overridden)
 
 `geoip.content_restrictions` is an operator-authored map from an ISO 3166-1 alpha-2 country code or the reserved selectors `UNKNOWN` and `TOR` to a list of stable content IDs denied to matching requests. Each ID has the form `resource_type:canonical_id`: `resource_type` is a lowercase project-defined type declared in IDEA.md, and `canonical_id` is the immutable primary key for that eligible public content record encoded with RFC 3986 unreserved characters only. IDs are case-sensitive. Slugs, usernames, server-page routes, transient search results, private or personal records, and IDs from an undeclared resource type are invalid; the map restricts only durable, project-declared user-addressable public content entities with their own canonical public route. A project with no eligible content entities keeps this map empty and adds no synthetic records or routes. If multiple selectors match, their denied content IDs are combined. `TOR` uses the same detection rule as "Tor Request Detection": after trusted proxy resolution, the request Host must match the runtime `tor.onion_address` read from the active hidden service. If that address is unset, the request is not classified as Tor. Never infer Tor from an exit-node IP or untrusted forwarded header. Clearnet requests use the trusted client-IP GeoIP result or `UNKNOWN`. These restrictions are evaluated before visitor preferences, cookies, filters or other client-controlled choices; visitor choices can never restore content denied by operator policy.
 
-Unknown-location and Tor requests are unrestricted by default. The separate request-country settings `unknown_behavior` and `tor_behavior` default to `allow`, even when `allow_countries` is non-empty; operators must explicitly set either to `block` to block that request class. A database outage, failed lookup or missing data follows GeoIP's fail-open rule and does not apply country or content restrictions. No country list is bundled, recommended as a regulatory list, or auto-applied; operators supply and review every restriction.
+Unknown-location and Tor requests are unrestricted by default. The separate request-country settings `unknown` and `tor` default to `allow`, even when `allow_countries` is non-empty; operators must explicitly set either to `block` to block that request class. A database outage, failed lookup or missing data follows GeoIP's fail-open rule and does not apply country or content restrictions. No country list is bundled, recommended as a regulatory list, or auto-applied; operators supply and review every restriction.
 
 ## Country Blocking Presets (Operator-Defined, Never Auto-Applied)
 
@@ -34147,7 +34204,7 @@ metric:
 | **Database** | Queries, duration, connections, errors | Database performance |
 | **Cache** | Hits, misses, evictions, size | Cache effectiveness |
 | **Scheduler** | Tasks run, duration, failures | Background task health |
-| **System** | CPU, memory, disk | System resources (`include_system`) |
+| **System** | CPU, memory, disk | System resources, always collected |
 | **Business** | Items, jobs, records processed, API calls | Application-specific |
 
 ## Metric Naming Conventions
@@ -34229,8 +34286,8 @@ metric:
 |----------|-----------------|
 | **Cache metrics** | If using cache (Redis, in-memory) |
 | **Scheduler metrics** | If using background scheduler (PART 18) |
-| **System metrics** | If `include_system: true` in config |
-| **Runtime metrics** | If `include_runtime: true` in config |
+| **System metrics** | Always |
+| **Runtime metrics** | Always |
 | **Business metrics** | App-specific domain counters (items, jobs, records processed, etc. — this specification has no user accounts, so no users/sessions metrics) |
 
 ## Complete Metrics Reference
@@ -34352,7 +34409,7 @@ metric:
 
 **Cardinality note:** `per_ip` is a `limit` label *value*, never a per-address label. Never use a raw client IP as a metric label — per-IP labels are unbounded-cardinality and a memory-DoS vector. The rate limiter must cap the set of tracked IPs (e.g., a fixed-size LRU) or aggregate; never emit one label value per unique client IP. Log per-IP details to structured logs instead; metrics answer "how many?" while logs answer "which IPs?"
 
-### System Metrics (if `include_system: true`)
+### System Metrics
 
 | Metric | Type | Labels | Description |
 |--------|------|--------|-------------|
@@ -34364,7 +34421,7 @@ metric:
 | `system_disk_used_bytes` | Gauge | `path` | Disk space used |
 | `system_disk_total_bytes` | Gauge | `path` | Total disk space |
 
-### Go Runtime Metrics (if `include_runtime: true`)
+### Go Runtime Metrics
 
 | Metric | Type | Labels | Description |
 |--------|------|--------|-------------|
@@ -35605,7 +35662,7 @@ groups:
 | `{config_dir}/ssl/` | Optional | SSL certificates (flag: `--include-ssl`) |
 | `{config_dir}/security/pgp.pub.asc`, `pgp.priv.asc.enc` | ✓ If exist | The security-report keypair; the private key stays encrypted (PART 11 → "GPG Keypair Management") |
 | `{config_dir}/security/keyservers.state` | ✓ If exists | Per-keyserver publish state |
-| Connection TLS files | ✓ Always, when referenced | The files named by `tls_ca`, `tls_cert`, `tls_key` (cache) and `logging.syslog.tls.ca`, `.client_cert_file`, `.client_key_file`, even without `--include-ssl`; only referenced files, not the whole `ssl/` directory. Restore the syslog files to their configured paths and restore the client key with mode `0600` |
+| Connection TLS files | ✓ Always, when referenced | The files named by `db.cache.tls.{ca,cert,key}` and `logging.syslog.tls.{ca,cert,key}`, even without `--include-ssl`; only referenced files, not the whole `ssl/` directory. Restore the syslog files to their configured paths and restore the client key with mode `0600` |
 | External TLS files | ✓ Always, when referenced | The files named by `ssl.cert` and `ssl.key` that lie OUTSIDE `{config_dir}/ssl/` (a manually supplied certificate), even without `--include-ssl`: only those two files, stored under `ssl-external/` in the archive. On restore they are written into `{config_dir}/ssl/` (the key with mode `0600`) and `ssl.cert` and `ssl.key` are rewritten to those paths, so the restored config never points at a file the archive lacks |
 | `{data_dir}/` | Optional | Data files (flag: `--include-data`) |
 
@@ -35615,7 +35672,7 @@ groups:
 
 **Remote restore and mismatched key material.** A restore into a remote database compares the archive's `installation_secret` and PGP fingerprint with the live remote rows. A remote database with no `app_secrets` rows has nothing to differ from and is seeded from the archive (next paragraph). When they differ, the archive's secrets and `pgp.*` files are NOT installed (the live remote key material stays authoritative, because other nodes use it), the restore logs one `restore.key_material_kept` WARN naming the mismatch, and reports encrypted under the archived key stay unreadable unless the operator imports that key explicitly (`--maintenance pgp import`).
 
-**Remote database (libSQL/Turso, PostgreSQL, MySQL/MariaDB or MSSQL: every remote driver):** the remote database itself is never part of a backup (its `app_secrets` rows are the one exception, exported as `app_secrets.json`), and that is neither an error nor a warning (a remote database is backed up by its own provider; the backup writes one `info` line naming the driver and records it as the manifest field `source_driver`). On restore with a remote driver configured there is no `server.db` to restore: the archive's `app_secrets.json` is applied to the remote database ONLY when its `app_secrets` rows are absent (a new setup generates them exactly as at first start), and a remote database that already holds data is left untouched. An archive taken with the SQLite driver (manifest `source_driver` is `sqlite`; an older archive without the field counts as SQLite exactly when its `contents` list `server.db`) seeds an empty remote database from its `server.db`, exactly as a new setup initializes it.
+**Remote database (libSQL/Turso, PostgreSQL, MySQL/MariaDB or MSSQL: every remote driver):** the remote database itself is never part of a backup (its `app_secrets` rows are the one exception, exported as `app_secrets.json`), and that is neither an error nor a warning (a remote database is backed up by its own provider; the backup writes one `info` line naming the driver and records it as the manifest field `source_driver`). On restore with a remote driver configured there is no `server.db` to restore: the archive's `app_secrets.json` is applied to the remote database ONLY when its `app_secrets` rows are absent (a new setup generates them exactly as at first start), and a remote database that already holds data is left untouched. An archive taken with the SQLite driver (manifest `source_driver` is `sqlite`; a manifest without the field is refused as an unsupported archive, "No Migrations") seeds an empty remote database from its `server.db`, exactly as a new setup initializes it.
 
 ### What Is in server.db
 
@@ -35755,13 +35812,13 @@ Shown on:
 
 | Setting | Default | Valid | Description |
 |---------|---------|-------|-------------|
-| `max_backups` | 1 | ≥1 | Daily full backups to keep |
-| `keep_weekly` | 0 | ≥0 | Weekly backups (Sunday) - 0 = disabled |
-| `keep_monthly` | 0 | ≥0 | Monthly backups (1st) - 0 = disabled |
-| `keep_yearly` | 0 | ≥0 | Yearly backups (Jan 1st) - 0 = disabled |
-| `max_total_size` | `"10%"` | % or bytes | Total backup size target; `0` = disabled; prunes unprotected archives after count retention while preserving rolling restore sets |
+| `backup.retention.daily` | 1 | ≥1 | Daily full backups to keep |
+| `backup.retention.weekly` | 0 | ≥0 | Weekly backups (Sunday) - 0 = disabled |
+| `backup.retention.monthly` | 0 | ≥0 | Monthly backups (1st) - 0 = disabled |
+| `backup.retention.yearly` | 0 | ≥0 | Yearly backups (Jan 1st) - 0 = disabled |
+| `backup.retention.max_size` | `"10%"` | % or bytes | Total backup size target; `0` = disabled; prunes unprotected archives after count retention while preserving rolling restore sets |
 
-**Falsey Values (disable an optional retention field):** `0` and the falsy words of PART 5 "Boolean Handling" (`false`, `no`, `never`, `none`, `disable`, `off`, and the rest of that list). They apply to `keep_weekly`, `keep_monthly`, `keep_yearly` and `max_total_size` only. `max_backups` cannot be disabled: its valid range is ≥1, and `0` or a falsey word is invalid (warn and use the default `1`, see the validation table).
+**Falsey Values (disable an optional retention field):** `0` and the falsy words of PART 5 "Boolean Handling" (`false`, `no`, `never`, `none`, `disable`, `off`, and the rest of that list). They apply to `backup.retention.weekly`, `backup.retention.monthly`, `backup.retention.yearly` and `backup.retention.max_size` only. `backup.retention.daily` cannot be disabled: its valid range is ≥1, and `0` or a falsey word is invalid (warn and use the default `1`, see the validation table).
 
 **Configuration:**
 
@@ -35811,7 +35868,7 @@ restore:
 
 **With hourly enabled: 4 files total** (+ hourly incremental from `backup_hourly` task)
 
-**With retention options:** `max_backups + keep_weekly + keep_monthly + keep_yearly + incrementals`
+**With retention options:** `backup.retention.daily + backup.retention.weekly + backup.retention.monthly + backup.retention.yearly + incrementals`
 
 **Backup Directory Fallback (`{backup_dir}` may be remote: NFS, SMB and the like):**
 
@@ -35877,11 +35934,11 @@ Every backup is verified **immediately after creation** - backups must be 100% w
 │  BACKUP RETENTION                                                    │
 ├─────────────────────────────────────────────────────────────────────┤
 │                                                                      │
-│  Daily full backups (max_backups):    [1    ] ← required, ≥1        │
-│  Weekly backups (keep_weekly):        [0    ] ← 0 = disabled        │
-│  Monthly backups (keep_monthly):      [0    ] ← 0 = disabled        │
-│  Yearly backups (keep_yearly):        [0    ] ← 0 = disabled        │
-│  Size target (max_total_size):        [10%  ] ← % or abs; 0=off     │
+│  Daily full backups (daily):         [1    ] ← required, ≥1         │
+│  Weekly backups (weekly):            [0    ] ← 0 = disabled         │
+│  Monthly backups (monthly):          [0    ] ← 0 = disabled         │
+│  Yearly backups (yearly):            [0    ] ← 0 = disabled         │
+│  Size target (max_size):             [10%  ] ← % or abs; 0=off      │
 │                                                                      │
 │  [✓] Auto-delete old backups after successful backup                │
 │                                                                      │
@@ -35911,7 +35968,7 @@ Every backup is verified **immediately after creation** - backups must be 100% w
 | Value | Behavior |
 |-------|----------|
 | Valid number ≥ 0 | Accept |
-| `max_backups: 0` | Warn, use default (1) |
+| `backup.retention.daily: 0` | Warn, use default (1) |
 | Negative number | Warn, use default |
 | Non-numeric | Warn, use default |
 
@@ -35919,17 +35976,17 @@ Every backup is verified **immediately after creation** - backups must be 100% w
 
 | Setting | Warn If | Reason |
 |---------|---------|--------|
-| `max_backups` | > 7 | More than a week of daily backups |
-| `keep_weekly` | > 8 | More than 2 months of weekly backups |
-| `keep_monthly` | > 12 | More than a year of monthly backups |
-| `keep_yearly` | > 2 | More than 2 years of yearly backups |
+| `backup.retention.daily` | > 7 | More than a week of daily backups |
+| `backup.retention.weekly` | > 8 | More than 2 months of weekly backups |
+| `backup.retention.monthly` | > 12 | More than a year of monthly backups |
+| `backup.retention.yearly` | > 2 | More than 2 years of yearly backups |
 
 **Warning Examples (logged, server starts):**
 ```
-WARN: max_backups: 0 invalid, using default 1
-WARN: keep_monthly: -5 invalid, using default 0
-WARN: max_backups: 30 exceeds recommended 7 (30 days of daily backups)
-WARN: keep_monthly: 24 exceeds recommended 12 (2 years of monthly backups)
+WARN: backup.retention.daily: 0 invalid, using default 1
+WARN: backup.retention.monthly: -5 invalid, using default 0
+WARN: backup.retention.daily: 30 exceeds recommended 7 (30 days of daily backups)
+WARN: backup.retention.monthly: 24 exceeds recommended 12 (2 years of monthly backups)
 ```
 
 **WebUI Confirmation for High Values:**
@@ -35937,7 +35994,8 @@ WARN: keep_monthly: 24 exceeds recommended 12 (2 years of monthly backups)
 ┌─────────────────────────────────────────────────────────┐
 │  ⚠️ Confirm Backup Retention                            │
 ├─────────────────────────────────────────────────────────┤
-│  max_backups: 30 will retain 30 days of daily backups.  │
+│  backup.retention.daily: 30 keeps 30 days of            │
+│  daily backups.                                         │
 │  Recommended: 7 or less.                                │
 │                                                         │
 │  Estimated storage: ~15 gigabytes (based on backups)    │
@@ -35948,10 +36006,10 @@ WARN: keep_monthly: 24 exceeds recommended 12 (2 years of monthly backups)
 
 **Retention Priority Order:**
 ```
-1. Yearly (Jan 1st) - highest priority, never deleted if in keep_yearly count
+1. Yearly (Jan 1st) - highest priority, never deleted if in backup.retention.yearly count
 2. Monthly (1st of month) - next priority
 3. Weekly (Sunday) - next priority
-4. Daily (max_backups) - lowest priority, oldest deleted first
+4. Daily (backup.retention.daily) - lowest priority, oldest deleted first
 ```
 
 ### Backup Files Created (Single Task at 02:00)
@@ -35960,7 +36018,7 @@ WARN: keep_monthly: 24 exceeds recommended 12 (2 years of monthly backups)
 
 | File | Description | Retention |
 |------|-------------|-----------|
-| `{project_name}_backup_YYYY-MM-DD.tar.gz[.enc]` | Full backup (the state at the run's `T0`) | Controlled by `max_backups` |
+| `{project_name}_backup_YYYY-MM-DD.tar.gz[.enc]` | Full backup (the state at the run's `T0`) | Controlled by `backup.retention.daily` |
 | `{project_name}-daily.tar.gz[.enc]` | Daily incremental (cumulative changes since the previous full - see Incremental Backup Contract) | Always 1 (replaced each run) |
 | `{project_name}-hourly.tar.gz[.enc]` | Hourly incremental (if enabled) | Always 1 (replaced each run) |
 
@@ -35981,10 +36039,10 @@ Total: 3 files
 **Example: Keep 1 weekly + 1 monthly + 1 yearly**
 ```yaml
 retention:
-  max_backups: 1
-  keep_weekly: 1
-  keep_monthly: 1
-  keep_yearly: 1
+  daily: 1
+  weekly: 1
+  monthly: 1
+  yearly: 1
 ```
 ```
 Backups on disk (January 15, 2025, first month of use, so no December 2024 archive exists):
@@ -35999,10 +36057,10 @@ Total: 4 files
 **Example: Full retention over a year**
 ```yaml
 retention:
-  max_backups: 1
-  keep_weekly: 1
-  keep_monthly: 1
-  keep_yearly: 1
+  daily: 1
+  weekly: 1
+  monthly: 1
+  yearly: 1
 ```
 ```
 Backups on disk (January 15, 2026):
@@ -36027,7 +36085,7 @@ The algorithm matches EVERY backup file the app creates:
 - `{project_name}-daily.tar.gz[.enc]` — daily incremental
 - `{project_name}-hourly.tar.gz[.enc]` — hourly incremental
 
-Timestamped manual backups count toward `max_backups` alongside daily fulls
+Timestamped manual backups count toward `backup.retention.daily` alongside daily fulls
 (sorted by date, oldest deleted first). Unclassified files matching
 `{project_name}_backup_*` are treated as daily full backups for retention
 purposes. Incrementals do not occupy count-retention slots.
@@ -36035,18 +36093,18 @@ purposes. Incrementals do not occupy count-retention slots.
 ```
 1. Collect all backup files in the cached backup dir matching the app's
    naming patterns above; sort by date (oldest first)
-2. Classify each full/manual backup into exactly ONE enabled retention category, in priority order: "yearly" (January 1st, only when `keep_yearly > 0`),
-   "monthly" (1st of a month, only when `keep_monthly > 0`), "weekly" (Sunday, only when `keep_weekly > 0`), otherwise "daily" (including dates whose special retention is disabled).
+2. Classify each full/manual backup into exactly ONE enabled retention category, in priority order: "yearly" (January 1st, only when `backup.retention.yearly > 0`),
+   "monthly" (1st of a month, only when `backup.retention.monthly > 0`), "weekly" (Sunday, only when `backup.retention.weekly > 0`), otherwise "daily" (including dates whose special retention is disabled).
    The categories are exclusive: a January 1st backup fills only an enabled yearly slot
 3. Keep the newest configured number of yearly, monthly and weekly backups; zero disables that special category and sends matching dates to daily retention
-4. Keep the newest max_backups daily backups (oldest deleted first)
+4. Keep the newest backup.retention.daily daily backups (oldest deleted first)
 5. Every full/manual backup not kept by steps 3 and 4 is unmarked (nothing is counted twice)
 6. Delete unmarked full/manual backups unless either rolling incremental names
    that full as its `base_backup`; daily/hourly incrementals never occupy count
    slots and are never deleted by retention
 7. Daily and hourly incrementals each occupy one fixed-name rolling slot and
    are replaced by their own task
-8. If max_total_size > 0, count every backup file's bytes, including both
+8. If backup.retention.max_size > 0, count every backup file's bytes, including both
    rolling incrementals and their bases. After count-based pruning, while
    over the target, delete the oldest unprotected full/manual archive first.
    Never delete either rolling incremental or a full named by either
@@ -36061,7 +36119,7 @@ backup only: highest priority wins, and it consumes no monthly, weekly or daily 
 
 Daily and hourly incrementals are not count-retention slots; each has one
 fixed-name rolling file that its task replaces. Both files count toward
-`max_total_size`. Retention and size pruning protect each existing incremental
+`backup.retention.max_size`. Retention and size pruning protect each existing incremental
 and the full named by its manifest's `base_backup`, so the two rolling restore
 sets may protect different fulls. If those protected files alone exceed the
 size target, retain them and emit `backup.cap_exceeded_protected_restore_set`.
@@ -37640,7 +37698,7 @@ The generated OpenRC script sets `HOME` to the resolved `{data_dir}` for the ser
 ```sh
 #!/sbin/openrc-run
 # Service identity comes from {internal_name} so config_dir/data_dir paths stay
-# stable across binary renames (see PART 0 → "Why `{internal_name}` exists separately from `{project_name}`").
+# stable across binary renames (see "Why a separate `{internal_name}`").
 
 name="{internal_name}"
 description="{app_name}"
@@ -37954,7 +38012,7 @@ func (ws *windowsService) Execute(args []string, r <-chan svc.ChangeRequest, s c
 
 # PART 25: MAKEFILE
 
-**Six targets (`build`, `test`, `release`, `docker`, `clean`, `help`). DO NOT ADD MORE.** `clean` is a housekeeping target that removes only `$PROJECT_TMP_DIR/go/bin/` and `$PROJECT_TMP_DIR/go/release/` and builds nothing; `help` lists the targets, builds nothing and is the default goal. There is no `all` target and none is required. A CI job named `lint` (or `secret-scan`, `vuln-scan`) is a job of the CI file and runs its tools directly in the toolchain container: it is not a Makefile target and adds none. A restricted build helper or scanner data that a project's `SPEC.md` requires is built by `make build` (a step of its recipe, output under `$PROJECT_TMP_DIR`), never by a seventh target such as `build-helper`.
+**Seven targets (`build`, `test`, `lint`, `release`, `docker`, `clean`, `help`). DO NOT ADD MORE.** `clean` is a housekeeping target that removes only `$PROJECT_TMP_DIR/go/bin/` and `$PROJECT_TMP_DIR/go/release/` and builds nothing; `help` lists the targets, builds nothing and is the default goal. There is no `all` target and none is required. A CI job named `lint` (or `secret-scan`, `vuln-scan`) is a job of the CI file and runs its tools directly in the toolchain container: it is not a Makefile target and adds none. A restricted build helper or scanner data that a project's `SPEC.md` requires is built by `make build` (a step of its recipe, output under `$PROJECT_TMP_DIR`), never by a seventh target such as `build-helper`.
 
 ## Targets
 
@@ -37962,6 +38020,7 @@ func (ws *windowsService) Execute(args []string, r <-chan svc.ChangeRequest, s c
 |--------|---------|-----------------|-------------|
 | `build` | Debug binaries, all 8 platforms (symbols kept, no optimization) | `$PROJECT_TMP_DIR/go/bin/` | Active coding, debugging, cross-platform verification |
 | `test` | Lints, vulnerability scan, unit tests with coverage, then the binary checks (start, `--help`, `--version`, CLI) | Coverage report | Before every commit |
+| `lint` | `go vet`, `staticcheck` and the shell lint, with no tests | stdout | While working; `test` runs it too |
 | `release` | Production binaries, all 8 platforms (stripped, optimized), source archive and checksums; never tags or publishes | `$PROJECT_TMP_DIR/go/release/` | Checking the production artifacts locally |
 | `docker` | Build the container image for the local platform (no push: CI/CD publishes) | `$REGISTRY` tags | Container deployment |
 | `clean` | Remove `$PROJECT_TMP_DIR/go/bin/` and `$PROJECT_TMP_DIR/go/release/` | none | Fresh start |
@@ -38253,7 +38312,7 @@ GO_DOCKER := $(GO_DOCKER_RUN) casjaysdev/go:latest
 # CGO_ENABLED=0 and GOFLAGS=-buildvcs=false are casjaysdev/go:latest defaults; set explicitly for clarity
 
 .DEFAULT_GOAL := help
-.PHONY: build release docker test clean help
+.PHONY: build release docker test lint clean help
 
 # =============================================================================
 # BUILD - Debug binaries for all platforms (via Docker with cached modules)
@@ -38363,6 +38422,13 @@ docker:
 	@echo "Docker build complete: $(REGISTRY):$(VERSION)"
 
 # =============================================================================
+# LINT - Static analysis and format checks in Docker, no tests
+# =============================================================================
+lint:
+	@mkdir -p $(GO_CACHE) $(GO_BUILD)
+	@$(GO_DOCKER) sh -c "go mod download && go vet ./... && staticcheck ./... && if ls tests/*.sh >/dev/null 2>&1; then shellcheck tests/*.sh && shfmt -d -i 2 -ci tests/*.sh; fi"
+
+# =============================================================================
 # TEST - Run all tests with coverage enforcement (via Docker)
 # =============================================================================
 test:
@@ -38412,6 +38478,7 @@ help:
 	@echo "Targets:"
 	@echo "  build    Debug binaries for all platforms to $(BINDIR)/"
 	@echo "  test     Lint, vulnerability scan, unit tests, then the binary checks (start, --help, --version, CLI)"
+	@echo "  lint     Static analysis and format checks, no tests"
 	@echo "  release  Production binaries for all platforms, source archive and checksums to $(RELDIR)/"
 	@echo "  docker   Container image for the local platform (no push)"
 	@echo "  clean    Remove $(BINDIR)/ and $(RELDIR)/"
@@ -38829,7 +38896,7 @@ docker/
 | Meta labels | All OCI labels (see below) |
 | Required packages | git, curl, bash, tini, tor, i2pd, tzdata, ca-certificates |
 | Image contract | EVERY image the project ships (release, `:devel`, the all-in-one Debian image, any variant) installs `bash`, `curl`, `tor`, `i2pd`, `tini`, `tzdata` and `ca-certificates` in its FINAL stage. `tor` and `i2pd` are installed: a missing package is an image bug, never a runtime fallback. A project may ADD packages and never remove these |
-| Image check | After every image build (`make docker`) and in CI, run `docker run --rm --entrypoint sh {image} -c 'for c in bash curl tor i2pd tini; do command -v "$c" || exit 1; done'` and fail on any missing command; the container's `/api/{api_version}/server/healthz` (the JSON health object; `/server/healthz` is the HTML page) must then report `features.tor.status` `healthy` (the status does not depend on `tor.publish_address`: only the `hostname` is withheld while `expose` is `false`, so the check never requires a hostname) within a fixed value (180 seconds): it is `starting` while Tor bootstraps and becomes `healthy` only once the hidden service address exists, so the check waits for the bootstrap timeout, not the shorter `startup_timeout`. The image contract assumes outbound network access, because Tor cannot bootstrap without it: on a runner with none, the check accepts `starting` or `unavailable` (never `error`), prints `SKIP: no outbound network` on stderr and does not fail, and `REQUIRE_OVERLAY=1` makes `healthy` mandatory |
+| Image check | After every image build (`make docker`) and in CI, run `docker run --rm --entrypoint sh {image} -c 'for c in bash curl tor i2pd tini; do command -v "$c" || exit 1; done'` and fail on any missing command; the container's `/api/{api_version}/server/healthz` (the JSON health object; `/server/healthz` is the HTML page) must then report `features.tor.status` `healthy` (the status does not depend on `tor.publish_address`: only the `hostname` is withheld while `tor.publish_address` is `false`, so the check never requires a hostname) within a fixed value (180 seconds): it is `starting` while Tor bootstraps and becomes `healthy` only once the hidden service address exists, so the check waits for the bootstrap timeout, not the shorter `startup_timeout`. The image contract assumes outbound network access, because Tor cannot bootstrap without it: on a runner with none, the check accepts `starting` or `unavailable` (never `error`), prints `SKIP: no outbound network` on stderr and does not fail, and `REQUIRE_OVERLAY=1` makes `healthy` mandatory |
 | Tor handling | Installed but **binary controls** (see PART 31) |
 | Binary location | `/usr/local/bin/{project_name}` |
 | Entrypoint script | `/usr/local/bin/entrypoint.sh` |
@@ -39828,7 +39895,7 @@ rm -rf "$TEMP_DIR"
 | `docker.yml` | Non-documentation push to `main`, version tags, `*-beta` tags and the daily schedule | Docker images; the `:devel` image is built only by its `build-devel` job |
 | `docs.yml` | Push to `main` that changes `docs/**`, `mkdocs.yml` or the workflow itself, and `workflow_dispatch` (GitHub only) | MkDocs build; GitHub Pages deploy while the repository variable `DOCS_PAGES` is `true` (PART 30) |
 | `licenses.yml` | Code-changing push and pull request (documentation-only filtered), `workflow_dispatch` | Dependency license check (recommended, not required) |
-> **Note:** `ci.yml` and `release.yml` are required on every project. Go projects never have `build-toolchain.yml` — `casjaysdev/go:latest` is maintained externally. `beta.yml`, `devel.yml` and `docker.yml` are required on every project as well (all five providers ship the same set, PART 27): the table above is the one place that states each trigger: `beta.yml` runs only on the push of a `*-beta` tag, `devel.yml` only on the daily schedule and non-documentation pushes to `main` for rolling platform-binary release artifacts (not the `:devel` container image), and every workflow may also carry `workflow_dispatch` for a manual run, which changes none of its other triggers.
+> **Note:** `ci.yml` and `release.yml` are required on every project. Go projects have no `build-toolchain.yml` by default — `casjaysdev/go:latest` is maintained externally and needs no per-project rebuild workflow; the workflow exists only beside a justified `docker/Dockerfile.build`. `beta.yml`, `devel.yml` and `docker.yml` are required on every project as well (all five providers ship the same set, PART 27): the table above is the one place that states each trigger: `beta.yml` runs only on the push of a `*-beta` tag, `devel.yml` only on the daily schedule and non-documentation pushes to `main` for rolling platform-binary release artifacts (not the `:devel` container image), and every workflow may also carry `workflow_dispatch` for a manual run, which changes none of its other triggers.
 
 **Branch push auto-cancel policy:** Any workflow triggered by pushes to `main` MUST use workflow concurrency to cancel older in-progress runs for the same ref. This applies to branch-based CI (for example `devel.yml`, `docker.yml`, and any project-specific branch-push workflow; `release.yml` and `beta.yml` run on tags and follow the tag policy below, not this one).
 
@@ -39860,7 +39927,7 @@ All workflows MUST set these environment variables:
 
 **File:** `.github/workflows/ci.yml`
 
-Runs on push and pull requests; security jobs (`secret-scan`, `workflow-policy`, `vuln-scan`, `image-scan`) also run on the weekly schedule. All toolchain jobs run inside `container: image: casjaysdev/go:latest` — never installs tools inline (scanner jobs use their pinned actions directly on the runner). No `ensure-build-image` gate, no `build-toolchain.yml`.
+Runs on push and pull requests; security jobs (`secret-scan`, `workflow-policy`, `vuln-scan`, `image-scan`) also run on the weekly schedule. All toolchain jobs run inside `container: image: casjaysdev/go:latest` — never installs tools inline (scanner jobs use their pinned actions directly on the runner). No `ensure-build-image` gate, no `build-toolchain.yml` by default.
 
 **Host-runner jobs:** `secret-scan` and `image-scan` run directly on the host runner (`runs-on: ubuntu-26.04`, NO `container:`): the docker-based truffleHog action and the image build need the host Docker daemon, which a job inside the toolchain container does not have. They install no tool inline either (pinned actions only). `image-scan` has no `needs`: it builds its own image, so the weekly schedule, where `build` is skipped, still runs it.
 
@@ -40140,17 +40207,6 @@ jobs:
           LDFLAGS="-s -w -X 'main.Version=${{ env.VERSION }}' -X 'main.CommitID=${{ env.COMMIT_ID }}' -X 'main.BuildEpoch=${{ env.BUILD_EPOCH }}' -X 'main.OfficialSite=${OFFICIAL_SITE}'"
           go build -buildvcs=false -trimpath -ldflags "${LDFLAGS}" -o ${{ env.PROJECT_NAME }}-cli-${{ matrix.goos }}-${{ matrix.goarch }}${{ matrix.ext }} ./src/client
 
-      # Optional GUI client: a separate, dynamically linked artifact for Linux, macOS and Windows only, never BSD (PART 32 "GUI build separation")
-      - name: Build GUI client
-        if: hashFiles('src/client/gui/**') != '' && matrix.goos != 'freebsd'
-        env:
-          GOOS: ${{ matrix.goos }}
-          GOARCH: ${{ matrix.goarch }}
-          CGO_ENABLED: 0
-        run: |
-          LDFLAGS="-s -w -X 'main.Version=${{ env.VERSION }}' -X 'main.CommitID=${{ env.COMMIT_ID }}' -X 'main.BuildEpoch=${{ env.BUILD_EPOCH }}' -X 'main.OfficialSite=${OFFICIAL_SITE}'"
-          go build -buildvcs=false -trimpath -tags gui -ldflags "${LDFLAGS}" -o ${{ env.PROJECT_NAME }}-cli-gui-${{ matrix.goos }}-${{ matrix.goarch }}${{ matrix.ext }} ./src/client
-
       - name: Upload server artifact
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # v7.0.1
         with:
@@ -40163,13 +40219,6 @@ jobs:
         with:
           name: ${{ env.PROJECT_NAME }}-cli-${{ matrix.goos }}-${{ matrix.goarch }}
           path: ${{ env.PROJECT_NAME }}-cli-${{ matrix.goos }}-${{ matrix.goarch }}${{ matrix.ext }}
-
-      - name: Upload GUI client artifact
-        if: hashFiles('src/client/gui/**') != '' && matrix.goos != 'freebsd'
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # v7.0.1
-        with:
-          name: ${{ env.PROJECT_NAME }}-cli-gui-${{ matrix.goos }}-${{ matrix.goarch }}
-          path: ${{ env.PROJECT_NAME }}-cli-gui-${{ matrix.goos }}-${{ matrix.goarch }}${{ matrix.ext }}
 
 
   release:
@@ -40357,17 +40406,6 @@ jobs:
           LDFLAGS="-s -w -X 'main.Version=${{ env.VERSION }}' -X 'main.CommitID=${{ env.COMMIT_ID }}' -X 'main.BuildEpoch=${{ env.BUILD_EPOCH }}' -X 'main.OfficialSite=${OFFICIAL_SITE}'"
           go build -buildvcs=false -trimpath -ldflags "${LDFLAGS}" -o ${{ env.PROJECT_NAME }}-cli-${{ matrix.goos }}-${{ matrix.goarch }}${{ matrix.ext }} ./src/client
 
-      # Optional GUI client: a separate, dynamically linked artifact for Linux, macOS and Windows only, never BSD (PART 32 "GUI build separation")
-      - name: Build GUI client
-        if: hashFiles('src/client/gui/**') != '' && matrix.goos != 'freebsd'
-        env:
-          GOOS: ${{ matrix.goos }}
-          GOARCH: ${{ matrix.goarch }}
-          CGO_ENABLED: 0
-        run: |
-          LDFLAGS="-s -w -X 'main.Version=${{ env.VERSION }}' -X 'main.CommitID=${{ env.COMMIT_ID }}' -X 'main.BuildEpoch=${{ env.BUILD_EPOCH }}' -X 'main.OfficialSite=${OFFICIAL_SITE}'"
-          go build -buildvcs=false -trimpath -tags gui -ldflags "${LDFLAGS}" -o ${{ env.PROJECT_NAME }}-cli-gui-${{ matrix.goos }}-${{ matrix.goarch }}${{ matrix.ext }} ./src/client
-
       - name: Upload server artifact
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # v7.0.1
         with:
@@ -40380,13 +40418,6 @@ jobs:
         with:
           name: ${{ env.PROJECT_NAME }}-cli-${{ matrix.goos }}-${{ matrix.goarch }}
           path: ${{ env.PROJECT_NAME }}-cli-${{ matrix.goos }}-${{ matrix.goarch }}${{ matrix.ext }}
-
-      - name: Upload GUI client artifact
-        if: hashFiles('src/client/gui/**') != '' && matrix.goos != 'freebsd'
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # v7.0.1
-        with:
-          name: ${{ env.PROJECT_NAME }}-cli-gui-${{ matrix.goos }}-${{ matrix.goarch }}
-          path: ${{ env.PROJECT_NAME }}-cli-gui-${{ matrix.goos }}-${{ matrix.goarch }}${{ matrix.ext }}
 
 
   release:
@@ -40575,17 +40606,6 @@ jobs:
           LDFLAGS="-s -w -X 'main.Version=${{ env.VERSION }}' -X 'main.CommitID=${{ env.COMMIT_ID }}' -X 'main.BuildEpoch=${{ env.BUILD_EPOCH }}' -X 'main.OfficialSite=${OFFICIAL_SITE}'"
           go build -buildvcs=false -trimpath -ldflags "${LDFLAGS}" -o ${{ env.PROJECT_NAME }}-cli-${{ matrix.goos }}-${{ matrix.goarch }}${{ matrix.ext }} ./src/client
 
-      # Optional GUI client: a separate, dynamically linked artifact for Linux, macOS and Windows only, never BSD (PART 32 "GUI build separation")
-      - name: Build GUI client
-        if: hashFiles('src/client/gui/**') != '' && matrix.goos != 'freebsd'
-        env:
-          GOOS: ${{ matrix.goos }}
-          GOARCH: ${{ matrix.goarch }}
-          CGO_ENABLED: 0
-        run: |
-          LDFLAGS="-s -w -X 'main.Version=${{ env.VERSION }}' -X 'main.CommitID=${{ env.COMMIT_ID }}' -X 'main.BuildEpoch=${{ env.BUILD_EPOCH }}' -X 'main.OfficialSite=${OFFICIAL_SITE}'"
-          go build -buildvcs=false -trimpath -tags gui -ldflags "${LDFLAGS}" -o ${{ env.PROJECT_NAME }}-cli-gui-${{ matrix.goos }}-${{ matrix.goarch }}${{ matrix.ext }} ./src/client
-
       - name: Upload server artifact
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # v7.0.1
         with:
@@ -40598,13 +40618,6 @@ jobs:
         with:
           name: ${{ env.PROJECT_NAME }}-cli-${{ matrix.goos }}-${{ matrix.goarch }}
           path: ${{ env.PROJECT_NAME }}-cli-${{ matrix.goos }}-${{ matrix.goarch }}${{ matrix.ext }}
-
-      - name: Upload GUI client artifact
-        if: hashFiles('src/client/gui/**') != '' && matrix.goos != 'freebsd'
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # v7.0.1
-        with:
-          name: ${{ env.PROJECT_NAME }}-cli-gui-${{ matrix.goos }}-${{ matrix.goarch }}
-          path: ${{ env.PROJECT_NAME }}-cli-gui-${{ matrix.goos }}-${{ matrix.goarch }}${{ matrix.ext }}
 
 
   release:
@@ -41315,17 +41328,6 @@ jobs:
           LDFLAGS="-s -w -X 'main.Version=${{ env.VERSION }}' -X 'main.CommitID=${{ env.COMMIT_ID }}' -X 'main.BuildEpoch=${{ env.BUILD_EPOCH }}' -X 'main.OfficialSite=${OFFICIAL_SITE}'"
           go build -buildvcs=false -trimpath -ldflags "${LDFLAGS}" -o ${{ env.PROJECT_NAME }}-cli-${{ matrix.goos }}-${{ matrix.goarch }}${{ matrix.ext }} ./src/client
 
-      # Optional GUI client: a separate, dynamically linked artifact for Linux, macOS and Windows only, never BSD (PART 32 "GUI build separation")
-      - name: Build GUI client
-        if: hashFiles('src/client/gui/**') != '' && matrix.goos != 'freebsd'
-        env:
-          GOOS: ${{ matrix.goos }}
-          GOARCH: ${{ matrix.goarch }}
-          CGO_ENABLED: 0
-        run: |
-          LDFLAGS="-s -w -X 'main.Version=${{ env.VERSION }}' -X 'main.CommitID=${{ env.COMMIT_ID }}' -X 'main.BuildEpoch=${{ env.BUILD_EPOCH }}' -X 'main.OfficialSite=${OFFICIAL_SITE}'"
-          go build -buildvcs=false -trimpath -tags gui -ldflags "${LDFLAGS}" -o ${{ env.PROJECT_NAME }}-cli-gui-${{ matrix.goos }}-${{ matrix.goarch }}${{ matrix.ext }} ./src/client
-
       - name: Upload server artifact
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # v7.0.1
         with:
@@ -41338,13 +41340,6 @@ jobs:
         with:
           name: ${{ env.PROJECT_NAME }}-cli-${{ matrix.goos }}-${{ matrix.goarch }}
           path: ${{ env.PROJECT_NAME }}-cli-${{ matrix.goos }}-${{ matrix.goarch }}${{ matrix.ext }}
-
-      - name: Upload GUI client artifact
-        if: hashFiles('src/client/gui/**') != '' && matrix.goos != 'freebsd'
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # v7.0.1
-        with:
-          name: ${{ env.PROJECT_NAME }}-cli-gui-${{ matrix.goos }}-${{ matrix.goarch }}
-          path: ${{ env.PROJECT_NAME }}-cli-gui-${{ matrix.goos }}-${{ matrix.goarch }}${{ matrix.ext }}
 
 
   release:
@@ -41526,17 +41521,6 @@ jobs:
           LDFLAGS="-s -w -X 'main.Version=${{ env.VERSION }}' -X 'main.CommitID=${{ env.COMMIT_ID }}' -X 'main.BuildEpoch=${{ env.BUILD_EPOCH }}' -X 'main.OfficialSite=${OFFICIAL_SITE}'"
           go build -buildvcs=false -trimpath -ldflags "${LDFLAGS}" -o ${{ env.PROJECT_NAME }}-cli-${{ matrix.goos }}-${{ matrix.goarch }}${{ matrix.ext }} ./src/client
 
-      # Optional GUI client: a separate, dynamically linked artifact for Linux, macOS and Windows only, never BSD (PART 32 "GUI build separation")
-      - name: Build GUI client
-        if: hashFiles('src/client/gui/**') != '' && matrix.goos != 'freebsd'
-        env:
-          GOOS: ${{ matrix.goos }}
-          GOARCH: ${{ matrix.goarch }}
-          CGO_ENABLED: 0
-        run: |
-          LDFLAGS="-s -w -X 'main.Version=${{ env.VERSION }}' -X 'main.CommitID=${{ env.COMMIT_ID }}' -X 'main.BuildEpoch=${{ env.BUILD_EPOCH }}' -X 'main.OfficialSite=${OFFICIAL_SITE}'"
-          go build -buildvcs=false -trimpath -tags gui -ldflags "${LDFLAGS}" -o ${{ env.PROJECT_NAME }}-cli-gui-${{ matrix.goos }}-${{ matrix.goarch }}${{ matrix.ext }} ./src/client
-
       - name: Upload server artifact
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # v7.0.1
         with:
@@ -41549,13 +41533,6 @@ jobs:
         with:
           name: ${{ env.PROJECT_NAME }}-cli-${{ matrix.goos }}-${{ matrix.goarch }}
           path: ${{ env.PROJECT_NAME }}-cli-${{ matrix.goos }}-${{ matrix.goarch }}${{ matrix.ext }}
-
-      - name: Upload GUI client artifact
-        if: hashFiles('src/client/gui/**') != '' && matrix.goos != 'freebsd'
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # v7.0.1
-        with:
-          name: ${{ env.PROJECT_NAME }}-cli-gui-${{ matrix.goos }}-${{ matrix.goarch }}
-          path: ${{ env.PROJECT_NAME }}-cli-gui-${{ matrix.goos }}-${{ matrix.goarch }}${{ matrix.ext }}
 
 
   release:
@@ -41739,17 +41716,6 @@ jobs:
           LDFLAGS="-s -w -X 'main.Version=${{ env.VERSION }}' -X 'main.CommitID=${{ env.COMMIT_ID }}' -X 'main.BuildEpoch=${{ env.BUILD_EPOCH }}' -X 'main.OfficialSite=${OFFICIAL_SITE}'"
           go build -buildvcs=false -trimpath -ldflags "${LDFLAGS}" -o ${{ env.PROJECT_NAME }}-cli-${{ matrix.goos }}-${{ matrix.goarch }}${{ matrix.ext }} ./src/client
 
-      # Optional GUI client: a separate, dynamically linked artifact for Linux, macOS and Windows only, never BSD (PART 32 "GUI build separation")
-      - name: Build GUI client
-        if: hashFiles('src/client/gui/**') != '' && matrix.goos != 'freebsd'
-        env:
-          GOOS: ${{ matrix.goos }}
-          GOARCH: ${{ matrix.goarch }}
-          CGO_ENABLED: 0
-        run: |
-          LDFLAGS="-s -w -X 'main.Version=${{ env.VERSION }}' -X 'main.CommitID=${{ env.COMMIT_ID }}' -X 'main.BuildEpoch=${{ env.BUILD_EPOCH }}' -X 'main.OfficialSite=${OFFICIAL_SITE}'"
-          go build -buildvcs=false -trimpath -tags gui -ldflags "${LDFLAGS}" -o ${{ env.PROJECT_NAME }}-cli-gui-${{ matrix.goos }}-${{ matrix.goarch }}${{ matrix.ext }} ./src/client
-
       - name: Upload server artifact
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # v7.0.1
         with:
@@ -41762,13 +41728,6 @@ jobs:
         with:
           name: ${{ env.PROJECT_NAME }}-cli-${{ matrix.goos }}-${{ matrix.goarch }}
           path: ${{ env.PROJECT_NAME }}-cli-${{ matrix.goos }}-${{ matrix.goarch }}${{ matrix.ext }}
-
-      - name: Upload GUI client artifact
-        if: hashFiles('src/client/gui/**') != '' && matrix.goos != 'freebsd'
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # v7.0.1
-        with:
-          name: ${{ env.PROJECT_NAME }}-cli-gui-${{ matrix.goos }}-${{ matrix.goarch }}
-          path: ${{ env.PROJECT_NAME }}-cli-gui-${{ matrix.goos }}-${{ matrix.goarch }}${{ matrix.ext }}
 
 
   release:
@@ -42672,17 +42631,11 @@ build:beta:
     - GOOS=freebsd GOARCH=arm64 go build -buildvcs=false -trimpath -ldflags "${LDFLAGS}" -o binaries/${PROJECT_NAME}-freebsd-arm64 ./src
     # Build CLI if exists
     - if [ -d "src/client" ]; then GOOS=linux GOARCH=amd64 go build -buildvcs=false -trimpath -ldflags "${LDFLAGS}" -o binaries/${PROJECT_NAME}-cli-linux-amd64 ./src/client; fi
-    - if [ -d "src/client/gui" ]; then GOOS=linux GOARCH=amd64 go build -buildvcs=false -trimpath -tags gui -ldflags "${LDFLAGS}" -o binaries/${PROJECT_NAME}-cli-gui-linux-amd64 ./src/client; fi
     - if [ -d "src/client" ]; then GOOS=linux GOARCH=arm64 go build -buildvcs=false -trimpath -ldflags "${LDFLAGS}" -o binaries/${PROJECT_NAME}-cli-linux-arm64 ./src/client; fi
-    - if [ -d "src/client/gui" ]; then GOOS=linux GOARCH=arm64 go build -buildvcs=false -trimpath -tags gui -ldflags "${LDFLAGS}" -o binaries/${PROJECT_NAME}-cli-gui-linux-arm64 ./src/client; fi
     - if [ -d "src/client" ]; then GOOS=darwin GOARCH=amd64 go build -buildvcs=false -trimpath -ldflags "${LDFLAGS}" -o binaries/${PROJECT_NAME}-cli-darwin-amd64 ./src/client; fi
-    - if [ -d "src/client/gui" ]; then GOOS=darwin GOARCH=amd64 go build -buildvcs=false -trimpath -tags gui -ldflags "${LDFLAGS}" -o binaries/${PROJECT_NAME}-cli-gui-darwin-amd64 ./src/client; fi
     - if [ -d "src/client" ]; then GOOS=darwin GOARCH=arm64 go build -buildvcs=false -trimpath -ldflags "${LDFLAGS}" -o binaries/${PROJECT_NAME}-cli-darwin-arm64 ./src/client; fi
-    - if [ -d "src/client/gui" ]; then GOOS=darwin GOARCH=arm64 go build -buildvcs=false -trimpath -tags gui -ldflags "${LDFLAGS}" -o binaries/${PROJECT_NAME}-cli-gui-darwin-arm64 ./src/client; fi
     - if [ -d "src/client" ]; then GOOS=windows GOARCH=amd64 go build -buildvcs=false -trimpath -ldflags "${LDFLAGS}" -o binaries/${PROJECT_NAME}-cli-windows-amd64.exe ./src/client; fi
-    - if [ -d "src/client/gui" ]; then GOOS=windows GOARCH=amd64 go build -buildvcs=false -trimpath -tags gui -ldflags "${LDFLAGS}" -o binaries/${PROJECT_NAME}-cli-gui-windows-amd64.exe ./src/client; fi
     - if [ -d "src/client" ]; then GOOS=windows GOARCH=arm64 go build -buildvcs=false -trimpath -ldflags "${LDFLAGS}" -o binaries/${PROJECT_NAME}-cli-windows-arm64.exe ./src/client; fi
-    - if [ -d "src/client/gui" ]; then GOOS=windows GOARCH=arm64 go build -buildvcs=false -trimpath -tags gui -ldflags "${LDFLAGS}" -o binaries/${PROJECT_NAME}-cli-gui-windows-arm64.exe ./src/client; fi
     - if [ -d "src/client" ]; then GOOS=freebsd GOARCH=amd64 go build -buildvcs=false -trimpath -ldflags "${LDFLAGS}" -o binaries/${PROJECT_NAME}-cli-freebsd-amd64 ./src/client; fi
     - if [ -d "src/client" ]; then GOOS=freebsd GOARCH=arm64 go build -buildvcs=false -trimpath -ldflags "${LDFLAGS}" -o binaries/${PROJECT_NAME}-cli-freebsd-arm64 ./src/client; fi
     # Build Agent if exists
@@ -42733,17 +42686,11 @@ build:devel:
     - GOOS=freebsd GOARCH=arm64 go build -buildvcs=false -trimpath -ldflags "${LDFLAGS}" -o binaries/${PROJECT_NAME}-freebsd-arm64 ./src
     # Build CLI if exists
     - if [ -d "src/client" ]; then GOOS=linux GOARCH=amd64 go build -buildvcs=false -trimpath -ldflags "${LDFLAGS}" -o binaries/${PROJECT_NAME}-cli-linux-amd64 ./src/client; fi
-    - if [ -d "src/client/gui" ]; then GOOS=linux GOARCH=amd64 go build -buildvcs=false -trimpath -tags gui -ldflags "${LDFLAGS}" -o binaries/${PROJECT_NAME}-cli-gui-linux-amd64 ./src/client; fi
     - if [ -d "src/client" ]; then GOOS=linux GOARCH=arm64 go build -buildvcs=false -trimpath -ldflags "${LDFLAGS}" -o binaries/${PROJECT_NAME}-cli-linux-arm64 ./src/client; fi
-    - if [ -d "src/client/gui" ]; then GOOS=linux GOARCH=arm64 go build -buildvcs=false -trimpath -tags gui -ldflags "${LDFLAGS}" -o binaries/${PROJECT_NAME}-cli-gui-linux-arm64 ./src/client; fi
     - if [ -d "src/client" ]; then GOOS=darwin GOARCH=amd64 go build -buildvcs=false -trimpath -ldflags "${LDFLAGS}" -o binaries/${PROJECT_NAME}-cli-darwin-amd64 ./src/client; fi
-    - if [ -d "src/client/gui" ]; then GOOS=darwin GOARCH=amd64 go build -buildvcs=false -trimpath -tags gui -ldflags "${LDFLAGS}" -o binaries/${PROJECT_NAME}-cli-gui-darwin-amd64 ./src/client; fi
     - if [ -d "src/client" ]; then GOOS=darwin GOARCH=arm64 go build -buildvcs=false -trimpath -ldflags "${LDFLAGS}" -o binaries/${PROJECT_NAME}-cli-darwin-arm64 ./src/client; fi
-    - if [ -d "src/client/gui" ]; then GOOS=darwin GOARCH=arm64 go build -buildvcs=false -trimpath -tags gui -ldflags "${LDFLAGS}" -o binaries/${PROJECT_NAME}-cli-gui-darwin-arm64 ./src/client; fi
     - if [ -d "src/client" ]; then GOOS=windows GOARCH=amd64 go build -buildvcs=false -trimpath -ldflags "${LDFLAGS}" -o binaries/${PROJECT_NAME}-cli-windows-amd64.exe ./src/client; fi
-    - if [ -d "src/client/gui" ]; then GOOS=windows GOARCH=amd64 go build -buildvcs=false -trimpath -tags gui -ldflags "${LDFLAGS}" -o binaries/${PROJECT_NAME}-cli-gui-windows-amd64.exe ./src/client; fi
     - if [ -d "src/client" ]; then GOOS=windows GOARCH=arm64 go build -buildvcs=false -trimpath -ldflags "${LDFLAGS}" -o binaries/${PROJECT_NAME}-cli-windows-arm64.exe ./src/client; fi
-    - if [ -d "src/client/gui" ]; then GOOS=windows GOARCH=arm64 go build -buildvcs=false -trimpath -tags gui -ldflags "${LDFLAGS}" -o binaries/${PROJECT_NAME}-cli-gui-windows-arm64.exe ./src/client; fi
     - if [ -d "src/client" ]; then GOOS=freebsd GOARCH=amd64 go build -buildvcs=false -trimpath -ldflags "${LDFLAGS}" -o binaries/${PROJECT_NAME}-cli-freebsd-amd64 ./src/client; fi
     - if [ -d "src/client" ]; then GOOS=freebsd GOARCH=arm64 go build -buildvcs=false -trimpath -ldflags "${LDFLAGS}" -o binaries/${PROJECT_NAME}-cli-freebsd-arm64 ./src/client; fi
     # Build Agent if exists
@@ -42756,8 +42703,6 @@ build:devel:
   rules:
     - if: $CI_PIPELINE_SOURCE == "schedule" && $SCHEDULE_TARGET == "binary"
     - if: $CI_COMMIT_BRANCH == "main"
-      when: manual
-      allow_failure: true
 
 # =============================================================================
 # SBOM (CycloneDX) - one job per channel so the SBOM file name matches that
@@ -42817,8 +42762,6 @@ sbom:devel:
   rules:
     - if: $CI_PIPELINE_SOURCE == "schedule" && $SCHEDULE_TARGET == "binary"
     - if: $CI_COMMIT_BRANCH == "main"
-      when: manual
-      allow_failure: true
 
 # =============================================================================
 # RELEASE PUBLISH (Beta + Devel) - real GitLab Release objects, mirroring the
@@ -42955,8 +42898,6 @@ release:devel:
   rules:
     - if: $CI_PIPELINE_SOURCE == "schedule" && $SCHEDULE_TARGET == "binary"
     - if: $CI_COMMIT_BRANCH == "main"
-      when: manual
-      allow_failure: true
 
 # =============================================================================
 # DOCKER BUILDS
@@ -43644,20 +43585,6 @@ pipeline {
             }
         }
 
-        // Optional GUI client: separate dynamically linked artifact, Linux/macOS/Windows only, never BSD
-        stage('Build GUI client') {
-            when { expression { fileExists('src/client/gui') } }
-            agent { label 'amd64' }
-            steps {
-                sh '''
-                    for t in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64 windows/arm64; do
-                        os=${t%/*}; arch=${t#*/}; ext=""; [ "$os" = windows ] && ext=".exe"
-                        docker run --rm -v ${WORKSPACE}:/app -v ${PROJECT_TMP_DIR}:${PROJECT_TMP_DIR} -v ${GO_CACHE}:/usr/local/share/go/pkg/mod -v ${GO_BUILD}:/usr/local/share/go/cache -w /app -e CGO_ENABLED=0 -e GOOS=$os -e GOARCH=$arch casjaysdev/go:latest \
-                            go build -buildvcs=false -trimpath -tags gui -ldflags "${LDFLAGS}" -o ${BINDIR}/${PROJECT_NAME}-cli-gui-${os}-${arch}${ext} ./src/client
-                    done
-                '''
-            }
-        }
 
         stage('Lint') {
             agent { label 'amd64' }
@@ -44172,7 +44099,7 @@ DOCS_URL = "https://${GIT_FQDN}/${PROJECT_ORG}/${INTERNAL_NAME}/tree/main/docs"
 
 Before proceeding, confirm you understand:
 - [ ] Docker uses tini as init, Alpine base
-- [ ] Makefile has exactly 6 targets (build, test, release, docker, clean, help); no `all`
+- [ ] Makefile has exactly 7 targets (build, test, lint, release, docker, clean, help); no `all`
 - [ ] Binary naming: NEVER include -musl suffix
 - [ ] All 8 platform builds required (4 OS x 2 arch)
 - [ ] CLI builds (if src/client/ exists): 8 additional binaries with `-cli` suffix
@@ -44226,9 +44153,11 @@ When a test or debug step requires `reboot`, `systemctl`, `iptables`, `mount`, p
 | Volume mounts | `$PROJECT_TMP_DIR/runs/{run-id}/volumes/` |
 | Test databases | In temp directory, never project |
 
-**The project directory is for SOURCE CODE ONLY. All runtime/test data goes to the OS temp directory.** A toolchain container may mount the checkout read-only to read and compile source. Commands that produce build/test output or runtime data write only under the project temp directory; a command that must modify source operates on a temporary source copy there. Never use a writable checkout bind mount for testing.
+**The project directory is for SOURCE CODE ONLY. All runtime/test data goes to the OS temp directory.** A toolchain container may mount the checkout read-only to read and compile source. Commands that produce build/test output or runtime data write only under the project temp directory; a command that must modify source operates on a temporary source copy there. No test writes into the checkout.
 
-**The checkout contains source and explicitly declared generated source snapshots, never disposable build/test output.** Local Make targets write build binaries and release outputs to the single stable language output paths under `$PROJECT_TMP_DIR` (`go/bin` and `go/release`, or `rust/bin` and `rust/release`). Test coverage, logs, runtime data, and disposable output use a run directory under `$PROJECT_TMP_DIR/runs/`. Bind-mount these paths into build containers; do not write generated candidates into the checkout. Build, test, and provider checks generate candidates under the run directory and compare them with declared snapshots without rewriting tracked files. Only an intentional maintainer update may promote reviewed candidates to the documented source paths. CI may stage final artifacts in its ephemeral job workspace only when the provider's artifact uploader requires workspace-relative paths.
+**Declared writes into the checkout (the complete list):** `make build` and `make release` may write `go.mod` and `go.sum` (`go mod tidy`). An explicit formatter run (`go fmt`) also rewrites source. The Makefile's shared container mount is writable for these writes; every other output goes to the project temp directory.
+
+**The checkout contains source and explicitly declared generated source snapshots, never disposable build/test output.** Local Make targets write build binaries and release outputs to the single stable language output paths under `$PROJECT_TMP_DIR` (`go/bin` and `go/release`, or `rust/bin` and `rust/release`). Test coverage, logs, runtime data, and disposable output use a run directory under `$PROJECT_TMP_DIR/runs/`. Bind-mount these paths into build containers; do not write generated candidates into the checkout. Build, test, and provider checks generate candidates under the run directory and compare them with declared snapshots without rewriting tracked files (the declared writes above excepted). Only an intentional maintainer update may promote reviewed candidates to the documented source paths. CI may stage final artifacts in its ephemeral job workspace only when the provider's artifact uploader requires workspace-relative paths.
 
 ## AI Docker Compose Rules
 
@@ -44374,23 +44303,6 @@ func projectTempRoot(projectOrg, internalName string) (string, error) {
         return "", fmt.Errorf("create project temp root: %w", err)
     }
     return root, nil
-}
-```
-
-**Rust:**
-```rust
-fn project_temp_root(project_org: &str, internal_name: &str) -> std::io::Result<std::path::PathBuf> {
-    let home = std::env::var_os("HOME")
-        .or_else(|| std::env::var_os("USERPROFILE"))
-        .map(std::path::PathBuf::from)
-        .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::NotFound, "home directory is unavailable"))?;
-    let base = std::env::var_os("TMPDIR")
-        .filter(|value| !value.is_empty())
-        .map(std::path::PathBuf::from)
-        .unwrap_or_else(|| home.join(".local").join("tmp"));
-    let root = base.join(project_org).join(internal_name);
-    std::fs::create_dir_all(&root)?;
-    Ok(root)
 }
 ```
 
@@ -45020,7 +44932,7 @@ verify_all_endpoints_tested
 
 | Spec element | Required test |
 |--------------|---------------|
-| Ordered sequence (startup and shutdown sequences, setup wizard steps, migrations, privilege drop) | Assert the order, not only the end state. Example: the startup sequence sets directory ownership and permissions before it drops privileges; a start that drops privileges first fails the test (the unprivileged process cannot write its own directories). A unit test records the named steps with fakes (no real `chown` or `setuid`); the binary test starts as root in a container and asserts that the service user owns and can write every directory |
+| Ordered sequence (startup and shutdown sequences, setup wizard steps, schema step, privilege drop) | Assert the order, not only the end state. Example: the startup sequence sets directory ownership and permissions before it drops privileges; a start that drops privileges first fails the test (the unprivileged process cannot write its own directories). A unit test records the named steps with fakes (no real `chown` or `setuid`); the binary test starts as root in a container and asserts that the service user owns and can write every directory |
 | Checklist item (`□`, `- [ ]`) that describes observable behavior | One test per item that fails when the item is violated; an item no test can observe (wording, documentation) is checked in review |
 | MUST / NEVER rule | A positive and a negative test (a POST-only action rejects any other method; a value that must never be logged never appears in the log) |
 | Defined error, status, exit code or message | A test that triggers it and asserts the exact code and message |
@@ -45049,7 +44961,7 @@ verify_all_endpoints_tested
 | Priority | What to test | Why |
 |----------|-------------|-----|
 | **Always** | Auth, token validation, error paths | Security-critical; bugs here are severe |
-| **Always** | DB queries, schema init, migrations | Data integrity |
+| **Always** | DB queries, the startup schema step | Data integrity |
 | **Always** | API handlers, request parsing | Public contract |
 | **Best effort** | Simple getters, logging, fmt output | Low risk, high cost to mock |
 | **Skip** | Third-party library internals | Not your code |
@@ -47153,7 +47065,7 @@ pymdown-extensions>=10.0
 
 ### docs/index.md
 
-```markdown
+````markdown
 # {PROJECT_NAME}
 
 {Brief project description}
@@ -47197,11 +47109,11 @@ Documentation is hosted away from the running server, so a root-relative `/serve
 ## License
 
 Source: MIT. Binaries: GPL-3.0-or-later. See [LICENSE.md]({PLATFORM_REPO_URL}/blob/main/LICENSE.md)
-```
+````
 
 ### docs/installation.md
 
-```markdown
+````markdown
 # Installation
 
 ## Docker (Recommended)
@@ -47238,7 +47150,7 @@ sudo systemctl enable {project_name}
 ## Configuration
 
 See [Configuration](configuration.md) for all options.
-```
+````
 
 ### docs/configuration.md
 
@@ -47282,7 +47194,7 @@ PORT=8080 DOMAIN=example.com {project_name}
 
 ### docs/api.md
 
-```markdown
+````markdown
 # API Reference
 
 ## REST API
@@ -47314,7 +47226,7 @@ GraphiQL route: `/server/docs/graphql` (link only when an explicit deployment UR
 ```graphql
 # ... (GraphQL schema)
 ```
-```
+````
 
 ### docs/security.md
 
@@ -47379,7 +47291,7 @@ GraphiQL route: `/server/docs/graphql` (link only when an explicit deployment UR
 
 ### docs/development.md
 
-```markdown
+````markdown
 # Development Guide
 
 ## Prerequisites
@@ -47424,7 +47336,7 @@ make test
 - Follow Go standard formatting
 - Add tests for new features
 - Update documentation
-```
+````
 
 ---
 
@@ -48179,7 +48091,7 @@ var localeFS embed.FS
 | **No hardcoded strings** | Every user-facing string MUST use `t(key)` or `{{t .Lang key}}` |
 | **HTTP errors** | All `http.Error()` responses MUST use `t(r, "errors.*")` — never hardcoded English. The one exception is operator-supplied literal text the operator configured on purpose (`security.blocklists.message`, when non-empty): it is sent as written for every language, like the branding text, and the translated `errors.forbidden` applies only while it is empty |
 | **API responses** | All error/status messages in JSON responses MUST use translation keys |
-| **Config defaults** | Config values shown to users (e.g., `reject_message`) MUST fall back to translated keys while the value is empty; a non-empty value is operator text and is not translated |
+| **Config defaults** | Config values shown to users (e.g., `security.blocklists.message`) MUST fall back to translated keys while the value is empty; a non-empty value is operator text and is not translated |
 | **Wireframes** | ASCII wireframes in this spec show English for documentation only — actual UI renders via `t()` |
 | **Key naming** | Use dot-separated lowercase: `health.status.title` |
 | **Interpolation** | Named `{variable}` tokens only: `"Hello, {name}"` — substituted by LITERAL string replacement (`TranslateFormat`), never by `fmt.Sprintf` (a translation is not a format string); `%s`/`%d` verbs and positional `{0}` placeholders are forbidden in locale files |
@@ -48443,7 +48355,7 @@ CLI/Agent (--lang es)
                    │
                    ├─ API JSON responses: error messages translated
                    ├─ WebUI: renders in requested language
-                   └─ Blocklist reject_message: uses t(r, "errors.forbidden")
+                   └─ Blocklist message: uses t(r, "errors.forbidden")
 ```
 
 **CLI/Agent sends `Accept-Language` header on all API requests:**
@@ -49005,7 +48917,7 @@ tor:
 
 **The app's outbound Tor client may only be used for app-determined destinations — never for a destination supplied by an inbound hidden-service visitor.**
 
-The app is free to route any of its own outbound behavior through Tor when `use_network` is enabled — anything it already does over clearnet is fair game over Tor too. The boundary is not *what* the app does over Tor, it's *who* controls the destination:
+The app is free to route any of its own outbound behavior through Tor when `tor.outbound` is enabled — anything it already does over clearnet is fair game over Tor too. The boundary is not *what* the app does over Tor, it's *who* controls the destination:
 
 | Destination origin | Allowed over the app's Tor client? |
 |---|---|
@@ -49064,8 +48976,8 @@ This is separate from hosting a hidden service - it uses Tor's SOCKS5 proxy for 
 
 | Server Setting | Result |
 |----------------|--------|
-| `use_network: false` | Direct |
-| `use_network: true` | Tor |
+| `tor.outbound: false` | Direct |
+| `tor.outbound: true` | Tor |
 
 ### Outbound Implementation
 
@@ -49075,7 +48987,7 @@ This is separate from hosting a hidden service - it uses Tor's SOCKS5 proxy for 
 // ShouldUseTor determines if Tor network should be used for a request
 // based on server config
 func ShouldUseTor(serverConfig *Config) bool {
-    return serverConfig.Tor.UseNetwork
+    return serverConfig.Tor.Outbound
 }
 
 // Example: Making a request using server Tor configuration
@@ -49098,7 +49010,7 @@ func (s *Service) FetchExternalData(ctx context.Context, url string) ([]byte, er
 
 ### torrc Configuration for Outbound
 
-When `use_network` is enabled, the torrc includes `SocksPort 127.0.0.1:auto` for outbound connections. Otherwise `SocksPort 0` disables outbound.
+When `tor.outbound` is enabled, the torrc includes `SocksPort 127.0.0.1:auto` for outbound connections. Otherwise `SocksPort 0` disables outbound.
 
 **See full `getTorConfig()` implementation in the Implementation section below.**
 
@@ -49333,12 +49245,12 @@ type TorConfig struct {
     Binary string `yaml:"binary" json:"binary"`
 
     // Publish the .onion address in /api/autodiscover, default false
-    Expose bool `yaml:"expose" json:"expose"`
+    PublishAddress bool `yaml:"publish_address" json:"publish_address"`
     // Contact address shown on Tor responses; empty = none, never the clearnet address
     ContactEmail string `yaml:"contact_email" json:"contact_email"`
 
     // Outbound network settings
-    UseNetwork bool `yaml:"use_network" json:"use_network"`
+    Outbound bool `yaml:"outbound" json:"outbound"`
 }
 
 // DefaultTorConfig returns the default Tor configuration
@@ -49347,9 +49259,9 @@ func DefaultTorConfig() TorConfig {
         Enabled:      true,
         // empty = auto-detect
         Binary:       "",
-        Expose:       false,
+        PublishAddress: false,
         ContactEmail: "",
-        UseNetwork:   false,
+        Outbound:   false,
     }
 }
 
@@ -49482,7 +49394,7 @@ func startDedicatedTor(ctx context.Context, cfg *TorConfig) (*TorService, error)
     }
 
     // Initialize outbound dialer if enabled (server-wide setting)
-    if cfg.UseNetwork {
+    if cfg.Outbound {
         // GETINFO net/listeners/socks returns the runtime SocksPort ("127.0.0.1:{port}")
         socksAddr, err := socksListener(ctrl)
         if err == nil {
@@ -49738,7 +49650,7 @@ func getTorConfig(cfg *TorConfig, hsDir string, torBackendPort int) string {
     // SocksPort: enabled for outbound connections, disabled for hidden service only
     // "auto" = Tor picks available high port at runtime (never saved)
     var socksConfig string
-    if cfg.UseNetwork {
+    if cfg.Outbound {
         // Enable SOCKS for outbound - "auto" picks high port at runtime
         socksConfig = "SocksPort 127.0.0.1:auto"
     } else {
@@ -51539,7 +51451,7 @@ userAgent := fmt.Sprintf("%s-cli/%s", projectName, version)
 |------|-------------|
 | `--server URL` | Server base URL; when unset, the other sources of "Server Address Resolution" are tried, and the interactive CLI opens the setup wizard when none passes the `/api/autodiscover` check |
 
-**Server sources:** the order, the `/api/autodiscover` check and the save and error rules of "Server Address Resolution" (`--server`, `{PROJECT_NAME}_SERVER_PRIMARY`, `DOMAIN` with `PORT`, `server.url` in `cli.yml`, then the embedded `OfficialSite`; the setup wizard when none passes). This list does not repeat or change them.
+**Server sources:** the order, the `/api/autodiscover` check and the save and error rules of "Server Address Resolution" (`--server`, `{PROJECT_NAME}_SERVER_URL`, `DOMAIN` with `PORT`, `server.url` in `cli.yml`, then the embedded `OfficialSite`; the setup wizard when none passes). This list does not repeat or change them.
 
 **Usage:**
 ```bash
@@ -51710,7 +51622,7 @@ display:
 |--------------|----------|
 | `auto` (default) | Detect in priority order: GUI if a display is available (and GUI support is built in), else TUI if an interactive terminal, else error |
 | `gui` | Force GUI mode (reports `gui_unavailable` and exits if no display is available or the GUI is not built into the binary — never degrades to TUI) |
-| `tui` | Force TUI mode (reports `tui_unavailable` and exits when there is no interactive terminal or `TERM=dumb`: a dumb terminal cannot draw the TUI and no configuration overrides that, PART 7 "TERM=dumb Handling"; never degrades to CLI output) |
+| `tui` | Force TUI mode (reports `tui_unavailable` and exits when there is no interactive terminal or `TERM=dumb`: a dumb terminal cannot draw the TUI and no configuration overrides that, PART 8 "NO_COLOR Support"; never degrades to CLI output) |
 
 **Why config override exists:**
 - User prefers TUI even when GUI available (power users)
@@ -51835,13 +51747,13 @@ if env.IsAutoDetectDisplayModeGUI() {
 }
 ```
 
-**Detection reports the environment; the binary applies what it was built with.** `DetectDisplayEnv()` returns `DisplayModeGUI` whenever a local display exists, whatever the binary can do. A client built without GUI support (the default: no `gui` build tag, `caps.GUISupported == false`) maps that result before it acts: to `DisplayModeTUI` when an interactive terminal exists and `TERM` is not `dumb`, and otherwise to `DisplayModeHeadless` (a command given still runs as CLI). `display.mode: gui` in such a binary reports `gui_unavailable` and exits, like a missing display, and never degrades to TUI. Only the separate GUI build opens a window ("GUI build separation"). The server and the agent have no GUI mode and never map.
+**Detection reports the environment; the binary applies what it was built with.** `DetectDisplayEnv()` returns `DisplayModeGUI` whenever a local display exists, whatever the binary can do. A binary whose target has no GUI backend (`caps.GUISupported == false`, "Built-in GUI") maps that result before it acts: to `DisplayModeTUI` when an interactive terminal exists and `TERM` is not `dumb`, and otherwise to `DisplayModeHeadless` (a command given still runs as CLI). `display.mode: gui` in such a binary reports `gui_unavailable` and exits, like a missing display, and never degrades to TUI. Only a binary whose IDEA.md declares a GUI and whose target has a GUI backend opens a window ("Built-in GUI"). The server and the agent have no GUI mode and never map.
 
 ### CLI Display Mode Hierarchy
 
 | DisplayMode | Priority | When Auto-Detected | CLI Binary Behavior |
 |-------------|----------|-------------------|---------------------|
-| **DisplayModeGUI** | 1 | Native display, no remote | Launch native GUI (`gogpu/ui`) in the separate `gui` build; the default static client uses the TUI ("GUI build separation") |
+| **DisplayModeGUI** | 1 | Native display, no remote | Launch the built-in GUI; a target without a GUI backend uses the TUI ("Built-in GUI") |
 | **DisplayModeTUI** | 2 | Interactive terminal | Launch bubbletea TUI |
 | **DisplayModeCLI** | 3 | Command provided or piped | Text output with colors |
 | **DisplayModeHeadless** | 4 | No display, no TTY and NO command given | Error with the usage text, exit `2` (the interactive app cannot run); when a command is given, a headless run is DisplayModeCLI and prints plain output |
@@ -51922,7 +51834,7 @@ Why CLI needs a setup wizard:
 | **Accessibility** | Platform a11y support | Every TUI action also exists as a plain CLI command, which is the screen-reader path; the full-screen TUI is not required to work with screen readers (PART 30 → "Screen readers") |
 | **Theming** | Follow system theme | Follow terminal colors |
 
-**What "100% of server functionality" means:** the feature inventory is the CLI command tree (`{project_name}-cli --help`). Every CLI command and subcommand that talks to the server has exactly one view in the TUI, reached from the main menu in the same order as the help output. When the project builds the optional GUI artifact, each such command also has exactly one GUI screen; a project that omits that artifact has no GUI-screen requirement and `gui` mode is unavailable. Machine-only endpoints (the token check, MCP, autodiscover) and server-binary actions (`--service`, `--maintenance`) are not client features in the CLI, the GUI or the TUI. A missing required TUI view or, when GUI is built, GUI screen is a defect, and the test suite lists the applicable views/screens.
+**What "100% of server functionality" means:** the feature inventory is the CLI command tree (`{project_name}-cli --help`). Every CLI command and subcommand that talks to the server has exactly one view in the TUI, reached from the main menu in the same order as the help output. When the project has a GUI, each such command also has exactly one GUI screen; a project without one has no GUI-screen requirement and `gui` mode is unavailable. Machine-only endpoints (the token check, MCP, autodiscover) and server-binary actions (`--service`, `--maintenance`) are not client features in the CLI, the GUI or the TUI. A missing required TUI view or, when GUI is built, GUI screen is a defect, and the test suite lists the applicable views/screens.
 
 **Interaction contract:** every control is reachable with Tab and Shift+Tab, activated with Enter or Space, and dialogs close with Escape; the focused control is always visible; an error opens a modal dialog (TUI: a status line) whose text is the API `message`, which takes focus and returns it to the control that triggered it; an action that changes data on the server shows its result the same way. Where the GUI toolkit has no accessibility API for a control, the CLI commands are the accessible path (the full-screen TUI is not, "Screen readers" in the Accessibility section) and the gap is stated in the README.
 
@@ -52112,7 +52024,7 @@ User double-clicks {project_name}-cli:
 
 **macOS Finder Note:** Raw binaries don't persist when double-clicked from Finder. Users should either:
 1. Run from Terminal: `./projectname-cli`
-2. Use the `.app` bundle (if GUI build is available)
+2. Use the `.app` bundle (when the project has a GUI)
 3. Install via Homebrew and run from Terminal
 
 **Setup Wizard Implementation:**
@@ -52169,18 +52081,18 @@ func EnsureConfigured() error {
 
 | Platform | Toolkit | Notes |
 |----------|---------|-------|
-| **Linux** | `github.com/gogpu/ui` + `github.com/gogpu/gogpu` | Pure Go, zero CGO — `goffi` `dlopen`s `libX11`/`libwayland-client` at runtime, no link-time C dependency; native Wayland, not XWayland compat. The binary still needs the system loader, so it is the separate `gui` build only |
+| **Linux** | `github.com/gogpu/ui`, rendered on the CPU | Fully static: X11 through `jezek/xgb`, Wayland through `go-wayland`; no `gogpu/gogpu`, no `goffi` |
 | **macOS** | `github.com/gogpu/ui` + `github.com/gogpu/gogpu` | Pure Go, no cgo — Metal access via the Objective-C runtime through `goffi` |
 | **Windows** | `github.com/gogpu/ui` + `github.com/gogpu/gogpu` | Pure Go, no cgo — DX12 via `goffi` |
 | **BSD** | none | `gogpu/gogpu`'s windowing layer does not implement BSD yet (stubbed via build tags). Compile GUI support out on `freebsd`/`netbsd`/`openbsd` (`caps.GUISupported == false`); automatic mode falls back to TUI, or CLI if no TTY; a forced `gui` mode fails with `gui_unavailable` |
 
-**GUI build separation (REQUIRED).** `gogpu` loads the platform's graphics libraries through `goffi`, so a binary that contains it depends on the system dynamic loader even with `CGO_ENABLED=0` (built in the Alpine toolchain on Linux, that is the musl loader): it is NOT a static, cross-distribution binary and it would not even start in a Debian test container. The GUI is therefore compiled out of every default build. The default client `{project_name}-cli-{os}-{arch}` (and the server and the TUI) is built WITHOUT the `gui` build tag: fully static, runs on every distribution, and `caps.GUISupported` is `false`, so automatic mode resolves to the TUI; an explicitly forced `display.mode: gui` still fails with `gui_unavailable` and never degrades. The GUI is a separate, OPTIONAL artifact `{project_name}-cli-gui-{os}-{arch}`, built with `-tags gui` for Linux, macOS and Windows only; it is documented as dynamically linked (on Linux it needs the loader of the toolchain that built it) and desktop-only, and the update flow of the static client never replaces it.
+**Built-in GUI (REQUIRED).** When IDEA.md declares a GUI it is compiled into `{project_name}-cli`: one binary per target, no separate GUI file, and the display auto-detect rule picks GUI, TUI or CLI at run time. No GUI build tag exists. On Linux the binary stays fully static with `CGO_ENABLED=0`: the GUI speaks X11 (`github.com/jezek/xgb`) and Wayland (`github.com/rajveermalviya/go-wayland`) from Go, draws the `gogpu/ui` widgets on the CPU (its offscreen renderer on `gogpu/gg`) and loads no shared library; the Linux files never import `gogpu/gogpu` or `goffi`, and a check fails when `go list -deps` for Linux names `goffi`. Windows and macOS use the `gogpu/gogpu` window layer over the OS libraries, behind `//go:build windows || darwin`. BSD has no GUI backend yet. A static X11 window with `gogpu/ui` widgets was verified on 2026-12-31.
 
-**One toolkit, one implementation, every platform GUI is supported on.** `gogpu/ui` (+ `gogpu/gogpu` for windowing) is cross-platform in a single codebase for Linux/macOS/Windows — there is no per-OS launcher file and no `runtime.GOOS` dispatch. `gioui.org` (Gio) and `fyne.io/fyne/v2` are **NOT compliant** — both require cgo on Linux (Gio's own install docs list `libwayland-dev`/`libx11-dev`/`libxkbcommon-x11-dev`/etc.; Fyne is built on `go-gl`/`glfw`) and are therefore banned project-wide, not just discouraged.
+**One toolkit and one widget tree on every supported platform.** `gogpu/ui` is written once; only the window backend differs, chosen by build constraint: the pure backend on Linux, `gogpu/gogpu` on macOS and Windows. `gioui.org` (Gio) and `fyne.io/fyne/v2` are **NOT compliant** — both require cgo on Linux (Gio's own install docs list `libwayland-dev`/`libx11-dev`/`libxkbcommon-x11-dev`/etc.; Fyne is built on `go-gl`/`glfw`) and are therefore banned project-wide, not just discouraged.
 
 ```go
 // src/client/gui/gui.go
-//go:build gui
+//go:build windows || darwin
 
 package gui
 
@@ -52198,19 +52110,14 @@ import (
     "github.com/gogpu/ui/widget"
 )
 
-// GUI is conditionally compiled
-// Build with: go build -tags gui
+// Built for Windows and macOS only; the Linux backend is separate ("Built-in GUI")
 
 func IsGUIAvailable() bool {
     env := display.DetectDisplayEnv()
     return env.HasDisplay && !env.IsSSH && !env.IsMosh
 }
 
-// LaunchGUI opens the gogpu/ui window. gogpu/ui is pure Go, zero CGO (via
-// goffi's runtime dlopen) and cross-platform — the same code runs
-// unmodified on Linux (X11/Wayland), macOS, and Windows. BSD has no
-// backend yet, so IsGUIAvailable/caps.GUISupported must already be false
-// there and this function must never be reached on freebsd/netbsd/openbsd.
+// LaunchGUI opens the gogpu/ui window through gogpu/gogpu; the Linux file presents the same widget tree through its own backend ("Built-in GUI")
 func LaunchGUI(config *Config) error {
     gogpuApp := gogpu.NewApp(gogpu.DefaultConfig().
         WithTitle("{PROJECT_NAME} CLI").
@@ -53124,10 +53031,11 @@ func resolveYamlExtension(path string) string {
 
 | Key | Default | Flag | Environment | Description |
 |-----|---------|------|-------------|-------------|
-| `server.url` | `""` | `--server` | `{PROJECT_NAME}_SERVER_PRIMARY`, `DOMAIN` + `PORT` | The server URL ("Server Address Resolution"); the flag saves it only while the key is empty or invalid ("Server Address Resolution") |
+| `server.url` | `""` | `--server` | `{PROJECT_NAME}_SERVER_URL`, `DOMAIN` + `PORT` | The server URL ("Server Address Resolution"); the flag saves it only while the key is empty or invalid ("Server Address Resolution") |
 | `server.api_version` | `v1` | - | - | API version prefix; must match the server |
 | `server.timeout` | `30s` | - | `{PROJECT_NAME}_SERVER_TIMEOUT` | Connect and answer wait of an ordinary call; a transfer uses the stall timeout ("Timeouts Follow the Request's Class") |
 | `auth.token` | `""` | `--token` | `{PROJECT_NAME}_TOKEN`, `TOKEN` | API token; the flag saves it only under "Token validity and replacement" ("Authentication"), and an environment token is never saved |
+| `app.spec_version` | `""` | - | - | The version record of this component's own data ("No Migrations"); written by the program, never by hand |
 | `auth.token_file` | `""` | `--token-file` | - | File holding the token; a relative path resolves under `{config_dir}` |
 | `output.format` | `table` | `--format` | `{PROJECT_NAME}_OUTPUT_FORMAT` | `table`, `json` or `plain` |
 | `terminal.color` | `auto` | `--color` | `{PROJECT_NAME}_OUTPUT_COLOR` | `auto`, or any truthy or falsey value |
@@ -53182,7 +53090,7 @@ func resolveYamlExtension(path string) string {
 # client configuration - ALL options with defaults
 server:
   # Empty: the embedded OfficialSite when its /api/autodiscover answers as this project ("Server Address Resolution")
-  # With that empty too, an interactive CLI prompts and noninteractive use requires --server, {PROJECT_NAME}_SERVER_PRIMARY, DOMAIN or server.url
+  # With that empty too, an interactive CLI prompts and noninteractive use requires --server, {PROJECT_NAME}_SERVER_URL, DOMAIN or server.url
   url: ""
   # API version prefix (default: v1, must match server)
   api_version: v1
@@ -53281,10 +53189,10 @@ defaults:
 
 | Variable | Config key |
 |----------|------------|
-| `{PROJECT_NAME}_SERVER_PRIMARY` | `server.url` |
+| `{PROJECT_NAME}_SERVER_URL` | `server.url` |
 | `{PROJECT_NAME}_SERVER_TIMEOUT` | `server.timeout` |
 | `{PROJECT_NAME}_TOKEN` | `auth.token` (never saved to `cli.yml`) |
-| `DOMAIN` | The server host, or a full URL, when `{PROJECT_NAME}_SERVER_PRIMARY` is unset: a host becomes `https://{DOMAIN}`, or `https://{DOMAIN}:{PORT}` with `PORT` (`http://` when `PORT` is `80`); never saved. The same names the server's own container uses, so a CLI in the same compose project or CI job reaches it with no extra variable |
+| `DOMAIN` | The server host, or a full URL, when `{PROJECT_NAME}_SERVER_URL` is unset: a host becomes `https://{DOMAIN}`, or `https://{DOMAIN}:{PORT}` with `PORT` (`http://` when `PORT` is `80`); never saved. The same names the server's own container uses, so a CLI in the same compose project or CI job reaches it with no extra variable |
 | `PORT` | The port for `DOMAIN` (ignored without `DOMAIN` or when `DOMAIN` is a full URL) |
 | `TOKEN` | `auth.token` when `{PROJECT_NAME}_TOKEN` is unset (never saved to `cli.yml`) |
 | `{PROJECT_NAME}_OUTPUT_FORMAT` | `output.format` |
@@ -53292,14 +53200,14 @@ defaults:
 | `{PROJECT_NAME}_OUTPUT_EMOJI` | `terminal.emoji` |
 | `{PROJECT_NAME}_DEBUG` | `debug` |
 
-**`{PROJECT_NAME}_SERVER_PRIMARY` or `DOMAIN`?** Both name the server for ONE run and neither is ever saved. `{PROJECT_NAME}_SERVER_PRIMARY` is this project's own variable: a full URL, checked before `DOMAIN`, for choosing this project's server explicitly (a CI job that talks to several projects). `DOMAIN` (with `PORT`) is the generic name the SERVER reads for its own host: a host or a full URL, checked after `{PROJECT_NAME}_SERVER_PRIMARY`, so a CLI in the same container, compose project or CI job as the server finds it with no extra variable. Because `DOMAIN` is generic, a value set for another tool may point elsewhere: the `/api/autodiscover` check rejects a host that does not answer as this project and names it in the error. `TOKEN` is the same pair for the token: `{PROJECT_NAME}_TOKEN` first, `TOKEN` second.
+**`{PROJECT_NAME}_SERVER_URL` or `DOMAIN`?** Both name the server for ONE run and neither is ever saved. `{PROJECT_NAME}_SERVER_URL` is this project's own variable: a full URL, checked before `DOMAIN`, for choosing this project's server explicitly (a CI job that talks to several projects). `DOMAIN` (with `PORT`) is the generic name the SERVER reads for its own host: a host or a full URL, checked after `{PROJECT_NAME}_SERVER_URL`, so a CLI in the same container, compose project or CI job as the server finds it with no extra variable. Because `DOMAIN` is generic, a value set for another tool may point elsewhere: the `/api/autodiscover` check rejects a host that does not answer as this project and names it in the error. `TOKEN` is the same pair for the token: `{PROJECT_NAME}_TOKEN` first, `TOKEN` second.
 
 ### Server Address Resolution
 
 **Priority order (highest to lowest):**
 
 1. `--server` flag (if provided)
-2. `{PROJECT_NAME}_SERVER_PRIMARY` environment variable (if set; nothing is saved)
+2. `{PROJECT_NAME}_SERVER_URL` environment variable (if set; nothing is saved)
 3. `DOMAIN`, with `PORT` when set (the container and CI/CD variables, "Environment variables"; nothing is saved)
 4. `server.url` in `cli.yml` (if set)
 5. The embedded `OfficialSite` ("OfficialSite usage")
@@ -53312,12 +53220,12 @@ defaults:
 | Scenario | Result |
 |----------|--------|
 | `--server` flag used | Use that server, **save to `server.url` in cli.yml only if empty/invalid** |
-| `{PROJECT_NAME}_SERVER_PRIMARY` set (and no `--server`) | Use that server; nothing is saved |
+| `{PROJECT_NAME}_SERVER_URL` set (and no `--server`) | Use that server; nothing is saved |
 | `DOMAIN` (and `PORT`) set | Use that server; nothing is saved |
 | `server.url` in cli.yml | Use configured primary server |
 | Only the embedded `OfficialSite` is left and it passes the check | Use it; nothing is saved (the setup wizard may offer to) |
 | No server URL resolves and CLI has an interactive TTY | The setup wizard: ask for a URL, check it with `/api/autodiscover`, then save to `server.url` only if that value is empty or invalid |
-| No server URL resolves in noninteractive use | Fail with setup instructions; require `--server`, `{PROJECT_NAME}_SERVER_PRIMARY`, `DOMAIN`, `server.url` or an `OfficialSite` that passes the check |
+| No server URL resolves in noninteractive use | Fail with setup instructions; require `--server`, `{PROJECT_NAME}_SERVER_URL`, `DOMAIN`, `server.url` or an `OfficialSite` that passes the check |
 
 **Config save rule: Validate everything, only save valid, never clear valid.**
 
@@ -53349,7 +53257,7 @@ func saveIfUnset(current, newValue string, validate func(string) bool) (string, 
 
 **Help behavior:** `--help` shows the embedded `OfficialSite` as the `--server` default when it is set (it is still checked with `/api/autodiscover` before use, "Server Address Resolution"), and no default when it is empty. Never derive a connection URL from `{project_name}`, the org, an FQDN guess or a git remote.
 
-**Public-site metadata as the default server.** `site.txt`, `OFFICIAL_SITE` and IDEA.md `official_site` are public-site metadata; embedded as `OfficialSite`, the value is also the LAST candidate of "Server Address Resolution", used only when its `/api/autodiscover` answers as this project. Connection URLs otherwise come from `--server`, `{PROJECT_NAME}_SERVER_PRIMARY`, `DOMAIN`/`PORT` and `server.url`. If none passes the check, the interactive CLI opens the setup wizard and saves a checked URL only when `server.url` is empty or invalid; noninteractive use fails with setup instructions.
+**Public-site metadata as the default server.** `site.txt`, `OFFICIAL_SITE` and IDEA.md `official_site` are public-site metadata; embedded as `OfficialSite`, the value is also the LAST candidate of "Server Address Resolution", used only when its `/api/autodiscover` answers as this project. Connection URLs otherwise come from `--server`, `{PROJECT_NAME}_SERVER_URL`, `DOMAIN`/`PORT` and `server.url`. If none passes the check, the interactive CLI opens the setup wizard and saves a checked URL only when `server.url` is empty or invalid; noninteractive use fails with setup instructions.
 
 **Public project URL metadata:** If IDEA.md `official_site` is unset, ask whether to include the exact source-repository URL or public project homepage. It may be a repository URL; allow the user to leave it unset. Never invent a URL. This value configures the CLI and agent connection only as the conditional, last candidate of "Server Address Resolution", used when its `/api/autodiscover` answers as this project.
 
@@ -54727,7 +54635,7 @@ Is your target user comfortable in a terminal?
 2. `## Project variables` — `key: value` lines that provide the canonical values AI.md resolves for `project_name`, `project_org`, `internal_name`, etc.
 3. `## Business logic` — the seven required subsections (scope and non-goals, roles, data model and sensitivity, trust boundaries, threat model, security decisions, API routes): WHAT, not HOW
 
-**See PART 0 → "IDEA.md Required Layout" for the authoritative rules: variable-key naming, the stable `internal_name` rule, the missing-value setup flow, and the migration procedure for legacy free-form IDEA.md files.**
+**See "IDEA.md Required Layout" for the authoritative rules: variable-key naming, the stable `internal_name` rule, the missing-value setup flow, and the migration procedure for legacy free-form IDEA.md files.**
 
 ---
 
@@ -54810,7 +54718,7 @@ maintainer_email: {maintainer_email — or empty; used only if set}
 
 - Routes appear only under `### API routes` (API routes) and `### Page routes` (server-rendered pages and form actions), and only the routes the project defines beyond the template's own (AI.md PART 14 defines the template routes); everywhere else describe the behavior ("Get random joke"), not the path.
 - The data model is described in words (entities, fields, sensitivity and product ownership), never as DDL or schema code. Physical table names, table ownership and placement in `users.db`/`server.db`, SQL schemas, and migrations are implementation contracts documented in `SPEC.md`; `IDEA.md` never specifies them. If a project needs a placement exception, its SPEC.md identifies the owning entity, user-owned or project-wide scope, database file/prefix, and export, deletion and backup boundary; otherwise PART 10 rules determine placement.
-- The examples below are condensed: they omit some of the required `## Business logic` subsections for brevity, and a real IDEA.md MUST contain all seven (PART 0 → "IDEA.md Required Layout").
+- The examples below are condensed: they omit some of the required `## Business logic` subsections for brevity, and a real IDEA.md MUST contain all seven ("IDEA.md Required Layout").
 - No implementation details — describe behavior, not algorithms or libraries. AI.md PARTS 0–32 define HOW.
 - Cross-reference AI.md PARTs by number for any pattern that already exists there (database → PART 10, security → PART 11, scheduler → PART 18, etc.).
 
@@ -55292,7 +55200,7 @@ make docker
 - [ ] SQLite default for local
 - [ ] libsql/Turso for remote
 - [ ] CREATE TABLE IF NOT EXISTS pattern
-- [ ] Idempotent schema step on startup; no migrations
+- [ ] Idempotent schema step on startup; no migration steps
 - [ ] No manual schema creation required
 - [ ] Connection pooling configured
 - [ ] Prepared statements used (no SQL injection)
@@ -55368,7 +55276,7 @@ make docker
 - [ ] Redirect HTTP to HTTPS option
 
 **PART 16: Web Frontend**
-- [ ] JavaScript is `static/js/app.js` plus declared scoped files only; live-updating features use EventSource or their documented WebSocket instead of polling. The only timed page refreshes are the Logs page's own auto-refresh (PART 17) and `/server/healthz` under PART 15 → "Refresh contract"; without JavaScript it has a manual `Refresh` link. The service-worker update check only revalidates `/sw.js`.
+- [ ] JavaScript is `static/js/app.js` plus declared scoped files only; live-updating features use EventSource or their documented WebSocket instead of polling. The only timed page refreshes are the Logs page's own auto-refresh (PART 17) and `/server/healthz` under PART 13 → "Refresh contract"; without JavaScript it has a manual `Refresh` link. The service-worker update check only revalidates `/sw.js`.
 - [ ] Labels and tile captions are at least `min(8rem, 100%)` wide and never break inside a word
 - [ ] On Tor and I2P hosts an external clearnet link in an operator body renders as plain text; relative and same-overlay links stay links
 - [ ] Homepage at `/`
@@ -55433,7 +55341,7 @@ make docker
 - [ ] Optional hourly incremental (backup_hourly task, disabled by default)
 - [ ] Backup encryption (AES-256-GCM) - optional unless compliance mode is on (any `compliance.<standard>` is true)
 - [ ] If compliance mode is on, encryption REQUIRED (backups blocked without password)
-- [ ] Configurable retention: max_backups (default: 1), keep_weekly/monthly/yearly (default: 0)
+- [ ] Configurable retention: backup.retention.daily (default: 1), backup.retention.weekly/monthly/yearly (default: 0)
 - [ ] `--maintenance backup` works
 - [ ] `--maintenance restore [file]` works (no file restores the newest full backup; prompts for password if encrypted)
 - [ ] Backup includes: database, config, uploads
@@ -55535,7 +55443,7 @@ make docker
   - [ ] docs/development.md
   - [ ] docs/translating.md
 - [ ] The documentation builds: `mkdocs build` passes locally, Read the Docs builds when its project exists, and `docs.yml` builds on GitHub; with no docs host configured `docs host not configured` is reported as an owner follow-up
-- [ ] Documentation badge in README.md links to the docs host that answers, else to the repository's `docs/`; omitted only for a private repository with no docs host (PART 29, "Docs Badge - Avoid unknown")
+- [ ] Documentation badge in README.md links to the docs host that answers, else to the repository's `docs/`; omitted only for a private repository with no docs host (PART 1, "Docs Badge - Avoid unknown")
 
 **PART 30: I18N & A11Y**
 - [ ] Internationalization framework (if applicable)
@@ -55607,6 +55515,16 @@ make docker
 
 - [ ] The ordinary unit-test suite covers signed 64-bit epoch values `2147483647`, `2147483648`, `2208988800`, and `253402207200`, including schema-declared text timestamp round-trips; these checks need no database and run with the normal test gate
 - [ ] `./tests/database_compatibility.sh` uses only disposable local databases and needs no CI secret and never requires, stores, logs, or commits a user, project, production, or managed-service credential (an engine that insists on a password gets a throwaway one generated for the run); it verifies each supported SQL driver against the schema mapping table (MySQL/MariaDB use `DATETIME`, never `TIMESTAMP`), runs directly from quarterly scheduled CI where supported and after driver/schema/date-time mapping changes, and is excluded from `make test` and from the fixed Makefile target set
+
+## NO MIGRATIONS, RESET & DATABASE CHECKLIST
+
+- [ ] The migration list and its runner exist, with a fixture test, and the list is empty: no migration step, conversion, backfill or legacy key handling ("No Migrations")
+- [ ] Every table is written in its final form; no `ADD COLUMN` older than the reset cutoff
+- [ ] The version is recorded at first run as `spec_version`
+- [ ] The reset exists only when `SPEC.md` sets `app_reset` truthy or a `reset_floor`; `AppReset`, `AppResetCutoff` and `AppResetFloor` are build-time constants and a test fails when they disagree with `SPEC.md`; an install older than the floor is reset with `app_reset` off
+- [ ] Step 0 runs in the written order: paths, read configuration, connect, compare records, reset the database, wipe directories, continue; nothing is wiped when the database reset fails
+- [ ] After a wipe the connection settings, `ssl/`, `tor/`, `i2p/` and the audit log remain; README and docs warn that the reset is destructive
+- [ ] After a newer reset cutoff the generated Markdown was regenerated, `IDEA.md` updated and `SPEC.md` checked
 
 ## SECURITY AUDIT CHECKLIST
 
@@ -56173,7 +56091,7 @@ make docker
 - [ ] Zero `http.Error(w, "string literal"` in codebase
 - [ ] Zero `fmt.Printf("User-visible text"` without `i18n.T()` wrapper
 - [ ] Zero `<html lang="en">` in templates
-- [ ] Config defaults that are user-visible fall back to translation keys (e.g., `reject_message`)
+- [ ] Config defaults that are user-visible fall back to translation keys (e.g., `security.blocklists.message`)
 - [ ] Confirmation prompts use translation keys
 - [ ] Privilege escalation prompts use translation keys
 - [ ] All notification messages use translation keys
@@ -56364,7 +56282,7 @@ After each significant change:
 **If project has existing database:**
 
 1. Write every table in its final form in `CREATE TABLE IF NOT EXISTS` (PART 10, "Schema Updates")
-2. Delete the `migration/` directory, migration tools, SQL migration files, version tracking and data conversions
+2. Delete the existing migration files, tools, schema version tracking (`spec_version` stays, "No Migrations") and data conversions; the empty list and its runner replace them
 3. An existing install is not converted: its databases are recreated ("No Migrations")
 4. Test the schema step on an empty database, twice, so the second run changes nothing
 
@@ -56438,7 +56356,7 @@ Before starting integration:
 - [ ] Replace config.json handling with server.yml
 - [ ] Add environment variable support
 - [ ] Add CLI flag overrides
-- [ ] Delete existing migration code
+- [ ] Delete existing migration steps and files; add the empty list and its runner
 
 ### API
 - [ ] Add Swagger/OpenAPI support (NEW)
@@ -56726,7 +56644,7 @@ Implement the required client, then any project-specific optional features:
 - [ ] Docker builds successfully
 - [ ] Docker Compose files work (prod, dev, test)
 - [ ] `docker/Dockerfile.build` does NOT exist by default — Go projects use `casjaysdev/go:latest` directly; it exists only for a genuine custom need the image cannot satisfy, and then it is `FROM casjaysdev/go:latest`
-- [ ] `ci.yml` and `release.yml` use `container: image: casjaysdev/go:latest` — no `ensure-build-image` pre-flight, no `build-toolchain.yml`
+- [ ] `ci.yml` and `release.yml` use `container: image: casjaysdev/go:latest` — no `ensure-build-image` pre-flight, no `build-toolchain.yml` (a justified `docker/Dockerfile.build` replaces this with its pulled `:build` image)
 - [ ] CI/CD workflows configured
 - [ ] Automated builds work
 - [ ] Multi-platform builds work (8 platforms)

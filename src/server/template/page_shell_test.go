@@ -559,11 +559,9 @@ func assertBodyShellOrder(t *testing.T, document *html.Node) {
 	if body == nil {
 		t.Fatal("document has no body")
 	}
-	if !hasClass(attributeValue(body, "class"), "has-dock-reserve") {
-		t.Error("the server-rendered shell must reserve dock space before first paint")
-	}
-	if hasIDOnElement(document, "aside", "cookie-consent") && !hasClass(attributeValue(body, "class"), "has-consent-banner") {
-		t.Error("a server-rendered consent banner must carry its body state class")
+	consentBanner := hasIDOnElement(document, "aside", "cookie-consent")
+	if hasClass(attributeValue(body, "class"), "has-banner-dock") != consentBanner {
+		t.Errorf("body dock class = %t, consent banner = %t", hasClass(attributeValue(body, "class"), "has-banner-dock"), consentBanner)
 	}
 	for _, attribute := range body.Attr {
 		if attribute.Key != "class" {

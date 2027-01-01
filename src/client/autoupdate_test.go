@@ -47,7 +47,11 @@ func TestCompareClientVersions(t *testing.T) {
 
 func TestStalledResponseBodyClosesAfterStallInterval(t *testing.T) {
 	reader, writer := io.Pipe()
-	defer writer.Close()
+	t.Cleanup(func() {
+		if err := writer.Close(); err != nil {
+			t.Errorf("close pipe writer: %v", err)
+		}
+	})
 	body := &stalledResponseBody{body: reader, stall: 10 * time.Millisecond}
 	result := make(chan error, 1)
 	go func() {

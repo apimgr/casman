@@ -142,7 +142,7 @@ func TestHealthPageRendersMaintenanceGuidance(t *testing.T) {
 	health := model.HealthResponse{
 		Status: "maintenance",
 		Maintenance: &model.MaintenanceInfo{
-			Reason: "database_schema_migration", Message: "Retrying automatically.", Since: "2026-11-29T17:00:00Z",
+			Reason: "database_connection", Message: "Retrying automatically.", Since: "2026-11-29T17:00:00Z",
 			SelfHealing: model.SelfHealingInfo{Enabled: true, NextAttempt: &nextAttempt},
 		},
 	}
@@ -154,7 +154,7 @@ func TestHealthPageRendersMaintenanceGuidance(t *testing.T) {
 		t.Fatalf("render maintenance health page: %v", err)
 	}
 	page := output.String()
-	for _, expected := range []string{"Maintenance", "database_schema_migration", "Retrying automatically.", "11/29/2026 12:00 PM", "11/29/2026 1:30 PM"} {
+	for _, expected := range []string{"Maintenance", "database_connection", "Retrying automatically.", "11/29/2026 12:00 PM", "11/29/2026 1:30 PM"} {
 		if !strings.Contains(page, expected) {
 			t.Errorf("maintenance health page is missing %q", expected)
 		}

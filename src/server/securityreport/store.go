@@ -13,7 +13,6 @@ import (
 	"errors"
 	"fmt"
 	"log"
-	"math"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -410,7 +409,7 @@ func (s *Store) PreviousEncryptionKey(current *secret.Vault, now time.Time) ([]b
 	return value, until, nil
 }
 
-// ReencryptEncryptionData migrates all AES-protected report and owner-token
+// ReencryptEncryptionData re-encrypts AES-protected report and owner-token
 // values in bounded batches. Re-running it safely skips rows already updated.
 func (s *Store) ReencryptEncryptionData(previous, current *secret.Vault) error {
 	if previous == nil || current == nil {
@@ -680,12 +679,6 @@ func contains(values []string, value string) bool {
 
 // Open creates the database schema and initializes the persistent installation secret.
 func Open(path string) (*Store, []byte, error) {
-	return OpenWithLegacySecrets(path, nil)
-}
-
-// OpenWithLegacySecrets imports legacy configuration values before generating
-// a new installation secret, preserving existing values on conflict.
-func OpenWithLegacySecrets(path string, legacy map[string]string) (*Store, []byte, error) {
 	if path == "" {
 		return nil, nil, fmt.Errorf("security report database path is empty")
 	}
@@ -700,26 +693,26 @@ func OpenWithLegacySecrets(path string, legacy map[string]string) (*Store, []byt
 		_ = db.Close()
 		return nil, nil, fmt.Errorf("protect security report database: %w", err)
 	}
-	return openDatabase(db, legacy, true)
+	return openDatabase(db, true)
 }
 
 // OpenOnDatabase initializes report tables on the application's shared store.
-func OpenOnDatabase(db *store.DB, legacy map[string]string) (*Store, []byte, error) {
+func OpenOnDatabase(db *store.DB) (*Store, []byte, error) {
 	if db == nil {
 		return nil, nil, fmt.Errorf("security report database is unavailable")
 	}
-	return openDatabase(db, legacy, false)
+	return openDatabase(db, false)
 }
 
 // OpenOwnedDatabase initializes security reports on a database this store closes.
-func OpenOwnedDatabase(db *store.DB, legacy map[string]string) (*Store, []byte, error) {
+func OpenOwnedDatabase(db *store.DB) (*Store, []byte, error) {
 	if db == nil {
 		return nil, nil, fmt.Errorf("security report database is unavailable")
 	}
-	return openDatabase(db, legacy, true)
+	return openDatabase(db, true)
 }
 
-func openDatabase(db *store.DB, legacy map[string]string, owned bool) (*Store, []byte, error) {
+func openDatabase(db *store.DB, owned bool) (*Store, []byte, error) {
 	schema := securityReportSchema(db.SQLDialect())
 	tableSchema, indexes := store.SeparateSchemaIndexes(schema)
 	if err := db.Write(context.Background(), func(tx *sql.Tx) error {
@@ -731,58 +724,6 @@ func openDatabase(db *store.DB, legacy map[string]string, owned bool) (*Store, [
 		}
 		return nil, nil, fmt.Errorf("initialize security report schema: %w", err)
 	}
-	if err := migrateSecurityReportCreditName(db); err != nil {
-		db.MarkSchemaDegraded()
-		log.Printf("ERROR: security report credit-name migration failed: %v; database is in degraded maintenance mode", err)
-		if owned {
-			_ = db.Close()
-		}
-		return nil, nil, fmt.Errorf("migrate security report credit names: %w", err)
-	}
-	if err := migrateSecurityReportWindow(db); err != nil {
-		db.MarkSchemaDegraded()
-		log.Printf("ERROR: security report schema migration failed: %v; database is in degraded maintenance mode", err)
-		if owned {
-			_ = db.Close()
-		}
-		return nil, nil, fmt.Errorf("migrate security report windows: %w", err)
-	}
-	if err := migrateSecurityThanksSchema(db); err != nil {
-		if owned {
-			_ = db.Close()
-		}
-		return nil, nil, fmt.Errorf("migrate security acknowledgments: %w", err)
-	}
-	if err := migrateSecurityReportFingerprint(db); err != nil {
-		if owned {
-			_ = db.Close()
-		}
-		return nil, nil, fmt.Errorf("migrate security report key fingerprints: %w", err)
-	}
-	if err := migrateSecurityReportLanguage(db); err != nil {
-		if owned {
-			_ = db.Close()
-		}
-		return nil, nil, fmt.Errorf("migrate security report researcher languages: %w", err)
-	}
-	if err := migrateSecurityReportCVE(db); err != nil {
-		if owned {
-			_ = db.Close()
-		}
-		return nil, nil, fmt.Errorf("migrate security report CVE identifiers: %w", err)
-	}
-	if err := migrateAppSecretsUpdatedAt(db); err != nil {
-		if owned {
-			_ = db.Close()
-		}
-		return nil, nil, fmt.Errorf("migrate app secret timestamps: %w", err)
-	}
-	if err := migratePGPKeyMetadata(db); err != nil {
-		if owned {
-			_ = db.Close()
-		}
-		return nil, nil, fmt.Errorf("migrate PGP key metadata: %w", err)
-	}
 	if err := db.Write(context.Background(), func(tx *sql.Tx) error {
 		for _, statement := range indexes {
 			if _, err := tx.Exec(statement); err != nil {
@@ -791,8 +732,6 @@ func openDatabase(db *store.DB, legacy map[string]string, owned bool) (*Store, [
 		}
 		return nil
 	}); err != nil {
-		db.MarkSchemaDegraded()
-		log.Printf("ERROR: security report index migration failed: %v; database is in degraded maintenance mode", err)
 		if owned {
 			_ = db.Close()
 		}
@@ -812,11 +751,6 @@ func openDatabase(db *store.DB, legacy map[string]string, owned bool) (*Store, [
 	}
 	encoded := generated["installation_secret"]
 	if err := db.Write(context.Background(), func(tx *sql.Tx) error {
-		for name, value := range legacy {
-			if _, err := tx.Exec(`INSERT INTO app_secrets(name, value, updated_at) VALUES(?, ?, ?) ON CONFLICT(name) DO NOTHING`, name, value, updatedAt); err != nil {
-				return fmt.Errorf("import legacy app secret %s: %w", name, err)
-			}
-		}
 		for name, value := range generated {
 			if _, err := tx.Exec(`INSERT INTO app_secrets(name, value, updated_at) VALUES(?, ?, ?) ON CONFLICT(name) DO NOTHING`, name, value, updatedAt); err != nil {
 				return fmt.Errorf("persist application secret %s: %w", name, err)
@@ -878,74 +812,6 @@ func securityReportSchema(dialect string) string {
 			keyservers_published TEXT NOT NULL DEFAULT '[]', revoked ` + pgpRevokedType + ` NOT NULL DEFAULT ` + pgpFalseValue + `);`
 }
 
-func migratePGPKeyMetadata(db *store.DB) error {
-	return db.Write(context.Background(), func(tx *sql.Tx) error {
-		var count int
-		if err := tx.QueryRow(`SELECT COUNT(*) FROM security_pgp_key_metadata`).Scan(&count); err != nil {
-			return err
-		}
-		legacy := map[string]string{}
-		rows, err := tx.Query(`SELECT name,value FROM app_secrets WHERE name IN ('pgp_fingerprint','pgp_created_at','pgp_expires_at','pgp_last_rotated_at','pgp_keyservers_published','pgp_revoked')`)
-		if err != nil {
-			return err
-		}
-		for rows.Next() {
-			var name, value string
-			if err := rows.Scan(&name, &value); err != nil {
-				_ = rows.Close()
-				return err
-			}
-			legacy[name] = value
-		}
-		if err := rows.Err(); err != nil {
-			_ = rows.Close()
-			return err
-		}
-		if err := rows.Close(); err != nil {
-			return err
-		}
-		if count == 0 && strings.TrimSpace(legacy["pgp_fingerprint"]) != "" {
-			createdAt, err := parsePGPMetadataTime(legacy["pgp_created_at"])
-			if err != nil {
-				return fmt.Errorf("parse legacy PGP created_at: %w", err)
-			}
-			var expiresAt, lastRotatedAt any
-			if value := strings.TrimSpace(legacy["pgp_expires_at"]); value != "" {
-				parsed, err := parsePGPMetadataTime(value)
-				if err != nil {
-					return fmt.Errorf("parse legacy PGP expires_at: %w", err)
-				}
-				expiresAt = parsed
-			}
-			if value := strings.TrimSpace(legacy["pgp_last_rotated_at"]); value != "" {
-				parsed, err := parsePGPMetadataTime(value)
-				if err != nil {
-					return fmt.Errorf("parse legacy PGP last_rotated_at: %w", err)
-				}
-				lastRotatedAt = parsed
-			}
-			published := strings.TrimSpace(legacy["pgp_keyservers_published"])
-			if published == "" {
-				published = "[]"
-			}
-			var keyservers []PublishedKeyserver
-			if err := json.Unmarshal([]byte(published), &keyservers); err != nil {
-				return fmt.Errorf("parse legacy PGP keyserver publications: %w", err)
-			}
-			publishedBytes, err := json.Marshal(keyservers)
-			if err != nil {
-				return fmt.Errorf("encode legacy PGP keyserver publications: %w", err)
-			}
-			revoked := strings.EqualFold(strings.TrimSpace(legacy["pgp_revoked"]), "true") || strings.TrimSpace(legacy["pgp_revoked"]) == "1"
-			if _, err := tx.Exec(`INSERT INTO security_pgp_key_metadata(id,fingerprint,created_at,expires_at,last_rotated_at,keyservers_published,revoked) VALUES(1,?,?,?,?,?,?)`, legacy["pgp_fingerprint"], createdAt, expiresAt, lastRotatedAt, string(publishedBytes), revoked); err != nil {
-				return err
-			}
-		}
-		_, err = tx.Exec(`DELETE FROM app_secrets WHERE name IN ('pgp_fingerprint','pgp_created_at','pgp_expires_at','pgp_last_rotated_at','pgp_keyservers_published','pgp_revoked')`)
-		return err
-	})
-}
-
 func parsePGPMetadataTime(value string) (time.Time, error) {
 	for _, layout := range []string{time.RFC3339Nano, "2006-01-02 15:04:05.999999999 -0700 MST", "2006-01-02 15:04:05.999999999", "2006-01-02 15:04:05"} {
 		if parsed, err := time.Parse(layout, strings.TrimSpace(value)); err == nil {
@@ -953,163 +819,6 @@ func parsePGPMetadataTime(value string) (time.Time, error) {
 		}
 	}
 	return time.Time{}, fmt.Errorf("invalid timestamp")
-}
-
-func migrateSecurityReportCreditName(db *store.DB) error {
-	if db == nil || db.SQLDialect() != "sqlserver" {
-		return nil
-	}
-	return db.Write(context.Background(), func(tx *sql.Tx) error {
-		var dataType, nullable string
-		var length sql.NullInt64
-		err := tx.QueryRow(`SELECT data_type, character_maximum_length, is_nullable FROM information_schema.columns WHERE table_schema=N'dbo' AND table_name=N'srv_security_reports' AND column_name=N'credit_name'`).Scan(&dataType, &length, &nullable)
-		if err != nil {
-			return fmt.Errorf("inspect SQL Server credit_name column: %w", err)
-		}
-		if !strings.EqualFold(dataType, "varchar") || !length.Valid || length.Int64 != 100 {
-			return nil
-		}
-		nullability := ""
-		switch {
-		case strings.EqualFold(nullable, "YES"):
-			nullability = "NULL"
-		case strings.EqualFold(nullable, "NO"):
-			nullability = "NOT NULL"
-		default:
-			return fmt.Errorf("SQL Server credit_name nullability is invalid")
-		}
-		var defaultName, defaultDefinition sql.NullString
-		err = tx.QueryRow(`SELECT constraint_meta.name, constraint_meta.definition
-			FROM sys.default_constraints AS constraint_meta
-			JOIN sys.columns AS column_meta ON column_meta.object_id=constraint_meta.parent_object_id AND column_meta.column_id=constraint_meta.parent_column_id
-			JOIN sys.tables AS table_meta ON table_meta.object_id=column_meta.object_id
-			JOIN sys.schemas AS schema_meta ON schema_meta.schema_id=table_meta.schema_id
-			WHERE schema_meta.name=N'dbo' AND table_meta.name=N'srv_security_reports' AND column_meta.name=N'credit_name'`).Scan(&defaultName, &defaultDefinition)
-		if err != nil && err != sql.ErrNoRows {
-			return fmt.Errorf("inspect SQL Server credit_name default: %w", err)
-		}
-		if defaultName.Valid != defaultDefinition.Valid {
-			return fmt.Errorf("SQL Server credit_name default metadata is incomplete")
-		}
-		if defaultName.Valid {
-			if _, err := tx.Exec(`ALTER TABLE dbo.srv_security_reports DROP CONSTRAINT ` + quoteMSSQLIdentifier(defaultName.String)); err != nil {
-				return fmt.Errorf("drop SQL Server credit_name default: %w", err)
-			}
-		}
-		if _, err := tx.Exec(`ALTER TABLE security_reports ALTER COLUMN credit_name NVARCHAR(200) ` + nullability); err != nil {
-			return fmt.Errorf("widen SQL Server credit_name column: %w", err)
-		}
-		if defaultName.Valid {
-			if _, err := tx.Exec(`ALTER TABLE dbo.srv_security_reports ADD CONSTRAINT ` + quoteMSSQLIdentifier(defaultName.String) + ` DEFAULT ` + defaultDefinition.String + ` FOR credit_name`); err != nil {
-				return fmt.Errorf("restore SQL Server credit_name default: %w", err)
-			}
-		}
-		return nil
-	})
-}
-
-func quoteMSSQLIdentifier(identifier string) string {
-	return `[` + strings.ReplaceAll(identifier, `]`, `]]`) + `]`
-}
-
-func migrateSecurityReportWindow(db *store.DB) error {
-	return db.Write(context.Background(), func(tx *sql.Tx) error {
-		columns, err := db.TableColumns(tx, "security_reports")
-		if err != nil {
-			return err
-		}
-		_, present := columns["id_window"]
-		if !present {
-			if _, err := tx.Exec(`ALTER TABLE security_reports ADD COLUMN id_window BIGINT`); err != nil {
-				return err
-			}
-		}
-		pending, err := tx.Query(`SELECT tracking_id, created_at FROM security_reports WHERE id_window IS NULL`)
-		if err != nil {
-			return err
-		}
-		type windowRecord struct {
-			trackingID string
-			createdAt  string
-		}
-		var records []windowRecord
-		for pending.Next() {
-			var record windowRecord
-			if err := pending.Scan(&record.trackingID, &record.createdAt); err != nil {
-				_ = pending.Close()
-				return err
-			}
-			records = append(records, record)
-		}
-		if err := pending.Err(); err != nil {
-			_ = pending.Close()
-			return err
-		}
-		if err := pending.Close(); err != nil {
-			return err
-		}
-		for _, record := range records {
-			created, err := parseReportTimestamp(record.createdAt)
-			if err != nil {
-				return fmt.Errorf("report %s has an invalid created_at timestamp", record.trackingID)
-			}
-			window := int64(math.Floor(float64(created.Unix()) / 172800))
-			if _, err := tx.Exec(`UPDATE security_reports SET id_window=? WHERE tracking_id=? AND id_window IS NULL`, window, record.trackingID); err != nil {
-				return fmt.Errorf("backfill report %s: %w", record.trackingID, err)
-			}
-		}
-		return nil
-	})
-}
-
-func parseReportTimestamp(value string) (time.Time, error) {
-	for _, layout := range []string{time.RFC3339Nano, "2006-01-02 15:04:05.999999999", "2006-01-02 15:04:05"} {
-		if parsed, err := time.Parse(layout, value); err == nil {
-			return parsed.UTC(), nil
-		}
-	}
-	return time.Time{}, fmt.Errorf("invalid report timestamp")
-}
-
-func migrateSecurityReportLanguage(db *store.DB) error {
-	present, err := tableColumnExists(db, "security_reports", "researcher_language")
-	if err != nil {
-		return err
-	}
-	if present {
-		return nil
-	}
-	return db.Write(context.Background(), func(tx *sql.Tx) error {
-		_, err := tx.Exec(`ALTER TABLE security_reports ADD COLUMN researcher_language TEXT NOT NULL DEFAULT 'en'`)
-		return err
-	})
-}
-
-func migrateSecurityReportCVE(db *store.DB) error {
-	present, err := tableColumnExists(db, "security_reports", "cve_id")
-	if err != nil {
-		return err
-	}
-	if present {
-		return nil
-	}
-	return db.Write(context.Background(), func(tx *sql.Tx) error {
-		_, err := tx.Exec(`ALTER TABLE security_reports ADD COLUMN cve_id TEXT`)
-		return err
-	})
-}
-
-func tableColumnExists(db *store.DB, table, column string) (bool, error) {
-	var exists bool
-	err := db.Write(context.Background(), func(tx *sql.Tx) error {
-		columns, err := db.TableColumns(tx, table)
-		if err != nil {
-			return err
-		}
-		_, exists = columns[strings.ToLower(column)]
-		return nil
-	})
-	return exists, err
 }
 
 // ResearcherLanguage returns the canonical locale captured with a report.
@@ -1124,142 +833,6 @@ func canonicalResearcherLanguage(value string) string {
 		return "en"
 	}
 	return i18n.NormalizeLanguage(value)
-}
-
-func migrateAppSecretsUpdatedAt(db *store.DB) error {
-	var columnType string
-	if err := db.Write(context.Background(), func(tx *sql.Tx) error {
-		types, err := db.TableColumnTypes(tx, "app_secrets")
-		if err != nil {
-			return err
-		}
-		columnType = types["updated_at"]
-		return nil
-	}); err != nil {
-		return err
-	}
-	hasEpochTimestamps, err := hasLegacyAppSecretEpochTimestamps(db)
-	if err != nil {
-		return err
-	}
-	if isTextSQLType(columnType) && !hasEpochTimestamps {
-		return nil
-	}
-	if db.UsesSQLite() {
-		statements := []string{
-			`ALTER TABLE app_secrets RENAME TO app_secrets_legacy`,
-			`CREATE TABLE app_secrets (name TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT NOT NULL)`,
-			`INSERT INTO app_secrets(name,value,updated_at) SELECT name,value,CASE WHEN CAST(updated_at AS TEXT)=CAST(CAST(updated_at AS INTEGER) AS TEXT) THEN strftime('%Y-%m-%dT%H:%M:%fZ',CAST(updated_at AS INTEGER),'unixepoch') ELSE CAST(updated_at AS TEXT) END FROM app_secrets_legacy`,
-			`DROP TABLE app_secrets_legacy`,
-		}
-		return executeAppSecretsMigration(db, statements)
-	}
-	statements, err := remoteAppSecretsTimestampMigration(db.SQLDialect(), columnType)
-	if err != nil {
-		return err
-	}
-	return executeAppSecretsMigration(db, statements)
-}
-
-func executeAppSecretsMigration(db *store.DB, statements []string) error {
-	return db.Write(context.Background(), func(tx *sql.Tx) error {
-		for _, statement := range statements {
-			if _, err := tx.Exec(statement); err != nil {
-				return err
-			}
-		}
-		return nil
-	})
-}
-
-func hasLegacyAppSecretEpochTimestamps(db *store.DB) (bool, error) {
-	dialect := db.SQLDialect()
-	predicate := `CAST(updated_at AS TEXT)=CAST(CAST(updated_at AS INTEGER) AS TEXT)`
-	query := `SELECT COUNT(*) FROM app_secrets WHERE ` + predicate
-	switch dialect {
-	case "pgx":
-		query = `SELECT COUNT(*) FROM app_secrets WHERE updated_at::text ~ '^-?[0-9]+$'`
-	case "mysql":
-		query = `SELECT COUNT(*) FROM app_secrets WHERE CAST(updated_at AS CHAR) REGEXP '^-?[0-9]+$'`
-	case "sqlserver":
-		query = `SELECT COUNT(*) FROM app_secrets WHERE TRY_CONVERT(bigint, updated_at) IS NOT NULL AND CONVERT(nvarchar(64), TRY_CONVERT(bigint, updated_at))=CONVERT(nvarchar(64), updated_at)`
-	}
-	var count int
-	if err := db.Write(context.Background(), func(tx *sql.Tx) error { return tx.QueryRow(query).Scan(&count) }); err != nil {
-		return false, err
-	}
-	return count > 0, nil
-}
-
-func remoteAppSecretsTimestampMigration(dialect, columnType string) ([]string, error) {
-	if dialect == "pgx" {
-		if isTextSQLType(columnType) {
-			return []string{`UPDATE app_secrets SET updated_at=to_char(to_timestamp(updated_at::double precision), 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') WHERE updated_at ~ '^-?[0-9]+$'`}, nil
-		}
-		return []string{`ALTER TABLE app_secrets ALTER COLUMN updated_at TYPE TEXT USING CASE WHEN updated_at::text ~ '^-?[0-9]+$' THEN to_char(to_timestamp(updated_at::double precision), 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') ELSE updated_at::text END`}, nil
-	}
-	if dialect == "mysql" {
-		statements := []string{}
-		if !isTextSQLType(columnType) {
-			statements = append(statements, `ALTER TABLE app_secrets MODIFY COLUMN updated_at TEXT NOT NULL`)
-		}
-		return append(statements, `UPDATE app_secrets SET updated_at=DATE_FORMAT(FROM_UNIXTIME(CAST(updated_at AS DECIMAL(20,6))), '%Y-%m-%dT%H:%i:%s.%fZ') WHERE CAST(updated_at AS CHAR) REGEXP '^-?[0-9]+(\\.[0-9]+)?$'`), nil
-	}
-	if dialect == "sqlserver" {
-		statements := []string{}
-		if !isTextSQLType(columnType) {
-			statements = append(statements, `ALTER TABLE app_secrets ALTER COLUMN updated_at NVARCHAR(MAX) NOT NULL`)
-		}
-		return append(statements, `UPDATE app_secrets SET updated_at=CONVERT(varchar(23),DATEADD(SECOND,TRY_CONVERT(bigint,updated_at),CONVERT(datetime2,'1970-01-01')),126)+'Z' WHERE TRY_CONVERT(bigint,updated_at) IS NOT NULL AND CONVERT(nvarchar(64),TRY_CONVERT(bigint,updated_at))=CONVERT(nvarchar(64),updated_at)`), nil
-	}
-	return nil, fmt.Errorf("legacy app_secrets updated_at type %q cannot be migrated for SQL dialect %q", columnType, dialect)
-}
-
-func isTextSQLType(columnType string) bool {
-	switch strings.ToLower(strings.TrimSpace(columnType)) {
-	case "text", "tinytext", "mediumtext", "longtext", "varchar", "character varying", "nvarchar", "ntext":
-		return true
-	default:
-		return false
-	}
-}
-
-func migrateSecurityThanksSchema(db *store.DB) error {
-	hasHandle, err := tableColumnExists(db, "security_thanks", "handle")
-	if err != nil {
-		return err
-	}
-	hasVisible, err := tableColumnExists(db, "security_thanks", "visible")
-	if err != nil {
-		return err
-	}
-	return db.Write(context.Background(), func(tx *sql.Tx) error {
-		if !hasHandle {
-			if _, err := tx.Exec(`ALTER TABLE security_thanks ADD COLUMN handle TEXT`); err != nil {
-				return err
-			}
-		}
-		if !hasVisible {
-			if _, err := tx.Exec(`ALTER TABLE security_thanks ADD COLUMN visible INTEGER NOT NULL DEFAULT 1`); err != nil {
-				return err
-			}
-		}
-		return nil
-	})
-}
-
-func migrateSecurityReportFingerprint(db *store.DB) error {
-	present, err := tableColumnExists(db, "security_reports", "key_fingerprint")
-	if err != nil {
-		return err
-	}
-	if present {
-		return nil
-	}
-	return db.Write(context.Background(), func(tx *sql.Tx) error {
-		_, err := tx.Exec(`ALTER TABLE security_reports ADD COLUMN key_fingerprint TEXT`)
-		return err
-	})
 }
 
 // AddCaptcha stores only the challenge answer hash and its expiry.

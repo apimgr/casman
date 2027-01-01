@@ -3,11 +3,7 @@ package config
 import (
 	"bytes"
 	cryptorand "crypto/rand"
-	"encoding/base64"
-	"encoding/hex"
-	"encoding/json"
 	"fmt"
-	"html"
 	"io"
 	"log"
 	"math/big"
@@ -20,104 +16,13 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-	"time"
 
-	"github.com/apimgr/casman/src/scheduler"
-	"github.com/apimgr/casman/src/secret"
-	"github.com/apimgr/casman/src/ssl"
 	"gopkg.in/yaml.v3"
 )
 
 const serverConfigHeader = "# Base configuration. Files in server.d/ override it, credentials are in secrets.yml; see docs/configuration.md.\n"
 
-func migrateConfigLayout(configDir string) error {
-	return migrateConfigLayoutWithSchedulePersistence(configDir, true)
-}
-
-func migrateConfigLayoutWithSchedulePersistence(configDir string, persistMissingSchedules bool) error {
-	if _, err := prepareConfigAreaDir(configDir); err != nil {
-		return err
-	}
-	serverPath := filepath.Join(configDir, "server.yml")
-	legacyPath := filepath.Join(configDir, "server.yaml")
-	if _, err := os.Stat(serverPath); os.IsNotExist(err) {
-		if legacyInfo, legacyErr := os.Lstat(legacyPath); legacyErr == nil {
-			if legacyInfo.Mode()&os.ModeSymlink != 0 || !legacyInfo.Mode().IsRegular() {
-				return fmt.Errorf("legacy config path %s is not a regular file", legacyPath)
-			}
-			if err := os.Chmod(legacyPath, 0o600); err != nil {
-				return err
-			}
-			if err := os.Rename(legacyPath, serverPath); err != nil {
-				return err
-			}
-		} else if legacyErr != nil && !os.IsNotExist(legacyErr) {
-			return legacyErr
-		}
-	}
-	_, err := os.ReadFile(serverPath)
-	if os.IsNotExist(err) {
-		if persistMissingSchedules {
-			if scheduleErr := ensureRandomizedTaskSchedules(serverPath); scheduleErr != nil {
-				return scheduleErr
-			}
-		}
-		if err := migrateLegacyGeoIPEnabledAreaFiles(configDir); err != nil {
-			return err
-		}
-		return migrateLegacyAreaConfigKeys(configDir)
-	}
-	if err != nil {
-		return err
-	}
-	data, err := os.ReadFile(serverPath)
-	if err != nil {
-		return err
-	}
-	preMigrationValues, _, decodeErr := decodeConfigYAML(data)
-	if decodeErr == nil && hasLegacyEncryptedDNSValue(preMigrationValues) {
-		if err := copyPrivateFile(serverPath, serverPath+".bak"); err != nil {
-			return err
-		}
-		if _, err := migrateEncryptedLegacyDNSConfig(configDir, preMigrationValues); err != nil {
-			return err
-		}
-	}
-	if err := ensureRandomizedTaskSchedules(serverPath); err != nil {
-		return err
-	}
-	data, err = os.ReadFile(serverPath)
-	if err != nil {
-		return err
-	}
-	values, _, err := decodeConfigYAML(data)
-	if err != nil {
-		return nil
-	}
-	if hasLegacyEncryptedDNSValue(values) {
-		if err := copyPrivateFile(serverPath, serverPath+".bak"); err != nil {
-			return err
-		}
-	}
-	changed := normalizeLegacyDatabase(values)
-	dnsChanged, err := migrateEncryptedLegacyDNSConfig(configDir, values)
-	if err != nil {
-		return err
-	}
-	changed = dnsChanged || changed
-	changed = migrateLegacyConfigKeys(values) || changed
-	if changed {
-		if err := rewriteMigratedConfigFile(serverPath, values); err != nil {
-			return err
-		}
-	}
-	if err := migrateLegacyGeoIPEnabledAreaFiles(configDir); err != nil {
-		return err
-	}
-	return migrateLegacyAreaConfigKeys(configDir)
-}
-
-func ensureRandomizedTaskSchedules(serverPath string) error {
+func writeInitialServerSettings(serverPath string) error {
 	data, err := os.ReadFile(serverPath)
 	values := make(map[string]interface{})
 	if err == nil {
@@ -128,12 +33,13 @@ func ensureRandomizedTaskSchedules(serverPath string) error {
 	} else if !os.IsNotExist(err) {
 		return err
 	}
-	migrated := migrateLegacySchedulerSchedules(values)
-	migrated = migrateSchedulerTasks(values) || migrated
 	ids := []string{"geoip_update", "blocklist_update", "cve_update", "update_check"}
-	legacy := map[string]string{"geoip_update": "0 3 * * 0", "blocklist_update": "0 4 * * *", "cve_update": "0 5 * * *", "update_check": "0 6 * * *"}
+	changed := false
+	if _, exists := getConfigPath(values, "server.spec_version"); !exists {
+		setConfigPath(values, "server.spec_version", SpecVersion)
+		changed = true
+	}
 	used := map[int]struct{}{0: {}, 60: {}, 120: {}}
-	changed := migrated
 	for _, id := range ids {
 		path := "scheduler." + id
 		taskValue, exists := getConfigPath(values, path)
@@ -143,9 +49,8 @@ func ensureRandomizedTaskSchedules(serverPath string) error {
 			setConfigPath(values, path, task)
 			changed = true
 		}
-		rawSchedule, scheduleExists := task["schedule"]
-		schedule, hasSchedule := rawSchedule.(string)
-		if scheduleExists && (!hasSchedule || schedule != legacy[id]) {
+		_, scheduleExists := task["schedule"]
+		if scheduleExists {
 			continue
 		}
 		minute, hour, randomErr := randomScheduleTime(used)
@@ -161,11 +66,6 @@ func ensureRandomizedTaskSchedules(serverPath string) error {
 	}
 	if !changed {
 		return nil
-	}
-	if migrated && err == nil {
-		if err := copyPrivateFile(serverPath, serverPath+".bak"); err != nil {
-			return fmt.Errorf("back up legacy scheduler settings: %w", err)
-		}
 	}
 	encoded, err := yaml.Marshal(values)
 	if err != nil {
@@ -196,479 +96,6 @@ func randomScheduleTime(used map[int]struct{}) (int, int, error) {
 	return minuteOfDay % 60, 3 + minuteOfDay/60, nil
 }
 
-func rewriteMigratedConfigFile(path string, values map[string]interface{}) error {
-	if err := copyPrivateFile(path, path+".bak"); err != nil {
-		return err
-	}
-	encoded, err := yaml.Marshal(values)
-	if err != nil {
-		return err
-	}
-	return writeConfigAtomically(path, encoded, 0o600)
-}
-
-func migrateLegacyAreaConfigKeys(configDir string) error {
-	areaDir := ConfigAreaDir(configDir)
-	entries, err := os.ReadDir(areaDir)
-	if os.IsNotExist(err) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	sort.Slice(entries, func(i, j int) bool { return entries[i].Name() < entries[j].Name() })
-	for _, entry := range entries {
-		name := entry.Name()
-		if entry.IsDir() || strings.HasPrefix(name, ".") || strings.HasSuffix(name, ".bak") || strings.HasSuffix(name, ".orig") || strings.HasSuffix(name, "~") {
-			continue
-		}
-		ext := strings.ToLower(filepath.Ext(name))
-		if ext != ".yml" && ext != ".yaml" {
-			continue
-		}
-		path := filepath.Join(areaDir, name)
-		data, err := os.ReadFile(path)
-		if err != nil {
-			continue
-		}
-		values, _, err := decodeConfigYAML(data)
-		if err != nil {
-			continue
-		}
-		changed := normalizeLegacyDatabase(values)
-		if migrateLegacyConfigKeys(values) {
-			changed = true
-		}
-		if !changed {
-			continue
-		}
-		if err := rewriteMigratedConfigFile(path, values); err != nil {
-			if os.IsPermission(err) || strings.Contains(strings.ToLower(err.Error()), "read-only file system") {
-				warnConfigAreaOnce(configDir+"\x00legacy-readonly", "WARNING: legacy configuration keys remain in read-only configuration files")
-				continue
-			}
-			return err
-		}
-	}
-	return nil
-}
-
-func migrateLegacyGeoIPEnabledAreaFiles(configDir string) error {
-	areaDir := ConfigAreaDir(configDir)
-	entries, err := os.ReadDir(areaDir)
-	if os.IsNotExist(err) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	root, err := filepath.EvalSymlinks(areaDir)
-	if err != nil {
-		return err
-	}
-	root, err = filepath.Abs(root)
-	if err != nil {
-		return err
-	}
-	for _, entry := range entries {
-		if entry.IsDir() || strings.HasPrefix(entry.Name(), ".") {
-			continue
-		}
-		ext := strings.ToLower(filepath.Ext(entry.Name()))
-		if ext != ".yml" && ext != ".yaml" {
-			continue
-		}
-		path := filepath.Join(areaDir, entry.Name())
-		resolved, err := filepath.EvalSymlinks(path)
-		if err != nil {
-			continue
-		}
-		resolved, err = filepath.Abs(resolved)
-		if err != nil || (resolved != root && !strings.HasPrefix(resolved, root+string(os.PathSeparator))) {
-			continue
-		}
-		info, err := os.Stat(resolved)
-		if err != nil || !info.Mode().IsRegular() {
-			continue
-		}
-		data, err := os.ReadFile(resolved)
-		if err != nil {
-			return err
-		}
-		values, invalid, err := decodeConfigYAML(data)
-		if err != nil || len(invalid) != 0 || !deleteConfigPathIfPresent(values, "server.geoip.enabled") {
-			continue
-		}
-		if err := copyPrivateFile(resolved, resolved+".bak"); err != nil {
-			return err
-		}
-		pruneEmptyConfigMaps(values)
-		encoded, err := yaml.Marshal(values)
-		if err != nil {
-			return err
-		}
-		if err := writeConfigAtomically(resolved, encoded, 0o600); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-func hasLegacyEncryptedDNSValue(values map[string]interface{}) bool {
-	for _, path := range []string{"server.ssl.dns01.credentials_encrypted", "server.ssl.letsencrypt.credentials_encrypted"} {
-		if _, exists := getConfigPath(values, path); exists {
-			return true
-		}
-	}
-	return false
-}
-
-func migrateLegacyConfigKeys(values map[string]interface{}) bool {
-	changed := migrateLegacyBackupEncryptionPassword(values)
-	for _, item := range []struct{ old, new string }{
-		{"server.title", "server.branding.title"},
-		{"server.description", "server.branding.description"},
-		{"server.admin.email", "server.contact.admin.email"},
-		{"server.admin.path", ""},
-		{"server.admin.password", ""},
-		{"server.admin.token", ""},
-		{"server.admin.username", ""},
-		{"data.cve.api_key", ""},
-		{"server.seo.opengraph.image", "server.seo.og_image"},
-		{"server.seo.opengraph.description", ""},
-		{"server.seo.twitter.site", "server.seo.twitter_handle"},
-		{"server.branding.logo_url", "server.branding.logo"},
-		{"server.branding.favicon_url", "server.branding.favicon"},
-		{"server.branding.primary_color", "web.ui.accent"},
-		{"server.branding.theme_color", ""},
-		{"server.branding.source_code_url", ""},
-		{"web.favicon_url", "server.branding.favicon"},
-		{"web.ui.favicon", "server.branding.favicon"},
-		{"web.ui.logo", "server.branding.logo"},
-		{"server.admin.two_factor.enabled", ""},
-		{"server.admin.two_factor.secret", ""},
-		{"server.ssl.dns01.provider", "server.ssl.letsencrypt.dns_provider"},
-		{"server.ssl.dns01.credentials", "server.ssl.letsencrypt.dns_credentials"},
-		{"server.ssl.letsencrypt.provider", "server.ssl.letsencrypt.dns_provider"},
-	} {
-		if moveConfigPath(values, item.old, item.new, nil) {
-			changed = true
-		}
-	}
-	if moveConfigPathIfEmpty(values, "server.seo.default_title", "server.branding.title") {
-		changed = true
-	}
-	if moveConfigPathIfEmpty(values, "server.seo.default_description", "server.branding.description") {
-		changed = true
-	}
-	if migrateLegacyDNSConfig(values) {
-		changed = true
-	}
-	for _, path := range []string{
-		"server.seo.enabled", "server.seo.sitemap.enabled", "server.seo.feed.enabled",
-		"server.ssl.letsencrypt.provider",
-		"server.ssl.dns01.validated_at",
-		"server.ssl.dns01.domain", "server.ssl.dns01.domains", "server.ssl.letsencrypt.validated_at",
-		"server.ssl.letsencrypt.domain", "server.ssl.letsencrypt.domains", "server.admin.two_factor",
-		"web.llms.enabled", "server.privacy.content", "server.mcp", "server.rate_limit.enabled",
-		"server.rate_limit.requests", "server.rate_limit.window", "server.scheduler.enabled",
-		"server.maintenance_mode", "server.i18n.auto_detect", "server.i18n.rtl_languages",
-		"server.i18n.show_selector", "server.i18n.translations_dir", "server.geoip.dir",
-		"server.geoip.databases", "server.geoip.country_mode", "server.geoip.enabled", "server.database.sqlite",
-		"server.metrics.endpoint", "server.notifications.email_enabled", "server.notifications.webhook_enabled",
-		"server.secret_key", "web.permissions_policy", "web.honor_dnt", "web.robots.ai_bots",
-		"server.database.cache.enabled", "server.database.cache.offline_mode",
-	} {
-		if deleteConfigPathIfPresent(values, path) {
-			changed = true
-		}
-	}
-	if migrateLegacySchedulerSchedules(values) {
-		changed = true
-	}
-	if migrateLegacyPrefix(values, "server.schedule", "server.scheduler", true) {
-		changed = true
-	}
-	for _, item := range []struct{ old, new string }{
-		{"server.web.cookie_consent.message", "server.privacy.consent.message"},
-		{"server.web.cookie_consent.policy_url", "server.privacy.consent.policy.url"},
-	} {
-		if moveConfigPath(values, item.old, item.new, nil) {
-			changed = true
-		}
-	}
-	if deleteConfigPathIfPresent(values, "server.web.cookie_consent.enabled") {
-		changed = true
-	}
-	if migrateLegacyPrefix(values, "server.web", "web", false) {
-		changed = true
-	}
-	if deleteConfigPathIfPresent(values, "server.admin") {
-		changed = true
-	}
-	if migrateLegacyPrefix(values, "server.security.hsts", "web.hsts", false) {
-		changed = true
-	}
-	if migrateLegacyPrefix(values, "server.security.nel", "web.headers.nel", false) {
-		changed = true
-	}
-	if migrateLegacyPrefix(values, "server.security.headers.clear_site_data", "web.headers.clear_site_data", false) {
-		changed = true
-	}
-	if deleteConfigPathIfPresent(values, "server.security.headers") {
-		changed = true
-	}
-	if migrateLegacyPrefix(values, "server.security.csrf", "server.csrf", false) || migrateLegacyPrefix(values, "web.csrf", "server.csrf", false) {
-		changed = true
-	}
-	if moveConfigPath(values, "server.security_headers.hsts", "web.hsts.enabled", nil) {
-		changed = true
-	}
-	if moveConfigPath(values, "server.security_headers.hsts_max_age", "web.hsts.max_age_seconds", nil) {
-		changed = true
-	}
-	if footer, ok := getConfigPath(values, "server.branding.footer_text"); ok {
-		deleteConfigPath(values, "server.branding.footer_text")
-		setConfigPath(values, "server.branding.content.footer", map[string]interface{}{"format": "html", "body": "<p>" + html.EscapeString(fmt.Sprint(footer)) + "</p>"})
-		changed = true
-	}
-	if footer, ok := getConfigPath(values, "web.footer.custom_html"); ok {
-		moveConfigPath(values, "web.footer.custom_html", "", nil)
-		if _, exists := getConfigPath(values, "server.branding.content.footer"); !exists {
-			setConfigPath(values, "server.branding.content.footer", map[string]interface{}{"format": "html", "body": fmt.Sprint(footer)})
-		}
-		changed = true
-	}
-	for _, page := range []string{"about", "privacy", "terms"} {
-		old := "server.pages." + page + ".content"
-		newPath := "server.branding.content." + page
-		if moveConfigPath(values, old, newPath, nil) {
-			if body, ok := getConfigPath(values, newPath); ok {
-				setConfigPath(values, newPath, map[string]interface{}{"format": "md", "body": body})
-			}
-			changed = true
-		}
-	}
-	if legacyHTTPS, exists := getConfigPath(values, "server.https_port"); exists {
-		legacyPort, hasPort := getConfigPath(values, "server.port")
-		portText, httpsText := fmt.Sprint(legacyPort), fmt.Sprint(legacyHTTPS)
-		portNumber, portErr := strconv.Atoi(portText)
-		httpsNumber, httpsErr := strconv.Atoi(httpsText)
-		currentPorts, currentErr := ParsePortSpec(portText)
-		if hasPort && currentErr == nil && len(currentPorts) == 1 && portErr == nil && portNumber > 0 && httpsErr == nil && httpsNumber > 0 {
-			setConfigPath(values, "server.port", portText+","+httpsText)
-		}
-		deleteConfigPath(values, "server.https_port")
-		changed = true
-	}
-	if deleteConfigPathIfPresent(values, "server.security_headers") || deleteConfigPathIfPresent(values, "server.branding.theme_color") {
-		changed = true
-	}
-	if migrateSchedulerTasks(values) {
-		changed = true
-	}
-	if migrateLegacyServerSections(values) {
-		changed = true
-	}
-	pruneEmptyConfigMaps(values)
-	return changed
-}
-
-func migrateLegacyServerSections(values map[string]interface{}) bool {
-	server, ok := values["server"].(map[string]interface{})
-	if !ok {
-		return false
-	}
-	identity := map[string]struct{}{
-		"address": {}, "api_version": {}, "base_path": {}, "daemonize": {}, "fqdn": {}, "mode": {},
-		"operator_token": {}, "pid_file": {}, "port": {},
-	}
-	changed := false
-	sections := make([]string, 0, len(server))
-	for section := range server {
-		sections = append(sections, section)
-	}
-	sort.Strings(sections)
-	for _, section := range sections {
-		if _, keep := identity[section]; keep {
-			continue
-		}
-		root := serverSectionRootNames[section]
-		if root == "" {
-			root = section
-		}
-		if section == "cors" || section == "csrf" {
-			root = "web." + section
-		}
-		oldPath := "server." + section
-		oldValue, exists := getConfigPath(values, oldPath)
-		if !exists {
-			continue
-		}
-		if _, isMap := oldValue.(map[string]interface{}); isMap {
-			if migrateLegacyPrefix(values, oldPath, root, false) {
-				changed = true
-			}
-			continue
-		}
-		if moveConfigPath(values, oldPath, root, nil) {
-			changed = true
-		}
-	}
-	return changed
-}
-
-func migrateLegacyBackupEncryptionPassword(values map[string]interface{}) bool {
-	changed := moveConfigPath(values, "server.backup.encryption_password", "backup.encryption.password", nil)
-	return moveConfigPath(values, "server.backup.encryption.password", "backup.encryption.password", nil) || changed
-}
-
-func migrateLegacySchedulerSchedules(values map[string]interface{}) bool {
-	legacy, ok := getConfigPath(values, "server.schedule")
-	if !ok {
-		return false
-	}
-	entries, ok := legacy.(map[string]interface{})
-	if !ok {
-		return false
-	}
-	known := map[string]struct{}{
-		"ssl_renewal": {}, "geoip_update": {}, "blocklist_update": {},
-		"cve_update": {}, "update_check": {}, "token_cleanup": {},
-		"keyserver_retry": {}, "log_rotation": {}, "backup_daily": {},
-		"backup_hourly": {}, "healthcheck_self": {}, "public_ip_refresh": {}, "tor_health": {}, "i2p_health": {},
-		"database_check": {}, "disk_check": {},
-	}
-	changed := false
-	warned := false
-	for id, raw := range entries {
-		if _, isTaskMap := raw.(map[string]interface{}); isTaskMap {
-			continue
-		}
-		changed = true
-		schedule, isString := raw.(string)
-		_, supported := known[id]
-		if !supported || !isString || scheduler.ValidateSchedule(schedule) != nil {
-			if !warned {
-				log.Printf("WARNING: unknown or malformed legacy scheduler task settings remain in server.yml.bak")
-				warned = true
-			}
-			delete(entries, id)
-			continue
-		}
-		path := "scheduler." + id + ".schedule"
-		if _, exists := getConfigPath(values, path); !exists {
-			setConfigPath(values, path, schedule)
-		}
-		delete(entries, id)
-	}
-	if len(entries) == 0 {
-		deleteConfigPath(values, "server.schedule")
-	}
-	return changed
-}
-
-func migrateSchedulerTasks(values map[string]interface{}) bool {
-	changed := false
-	schedulerValues, ok := values["scheduler"].(map[string]interface{})
-	if !ok {
-		schedulerValues = make(map[string]interface{})
-	}
-	legacyScheduler, hasLegacyScheduler := getConfigPath(values, "server.scheduler")
-	if oldValues, valid := legacyScheduler.(map[string]interface{}); hasLegacyScheduler && valid {
-		oldTasks, hasTasks := oldValues["tasks"].(map[string]interface{})
-		if hasTasks {
-			mergeSchedulerSettings(schedulerValues, oldTasks)
-		}
-		oldValuesCopy := make(map[string]interface{}, len(oldValues))
-		for key, value := range oldValues {
-			if key != "tasks" {
-				oldValuesCopy[key] = value
-			}
-		}
-		mergeSchedulerSettings(schedulerValues, oldValuesCopy)
-		deleteConfigPath(values, "server.scheduler")
-		changed = true
-	}
-	if oldTasks, hasTasks := schedulerValues["tasks"].(map[string]interface{}); hasTasks {
-		mergeSchedulerSettings(schedulerValues, oldTasks)
-		delete(schedulerValues, "tasks")
-		changed = true
-	}
-	if len(schedulerValues) > 0 {
-		values["scheduler"] = schedulerValues
-	}
-	taskMap := schedulerValues
-	allowed := map[string]struct{}{"enabled": {}, "schedule": {}, "retry_on_fail": {}, "retry_delay": {}, "timeout": {}}
-	defaults := defaultSchedulerSettings()
-	for taskName, rawTask := range taskMap {
-		if taskName == "timezone" || taskName == "catch_up_window" {
-			continue
-		}
-		task, ok := rawTask.(map[string]interface{})
-		if !ok {
-			continue
-		}
-		for key := range task {
-			if _, exists := allowed[key]; !exists {
-				delete(task, key)
-				changed = true
-			}
-		}
-		if timeoutText, ok := task["timeout"].(string); ok {
-			schedule, hasSchedule := task["schedule"].(string)
-			if !hasSchedule {
-				if rawDefaults, builtIn := defaults[taskName]; builtIn {
-					taskDefaults, _ := rawDefaults.(map[string]interface{})
-					schedule, _ = taskDefaults["schedule"].(string)
-				}
-			}
-			if timeout, err := time.ParseDuration(strings.TrimSpace(timeoutText)); err == nil && timeout > 0 && schedule != "" && timeout == scheduler.DefaultTaskTimeout(schedule) {
-				delete(task, "timeout")
-				changed = true
-			}
-		}
-		if rawDefaults, builtIn := defaults[taskName]; builtIn {
-			taskDefaults, _ := rawDefaults.(map[string]interface{})
-			isDefault := true
-			for key, value := range task {
-				defaultValue, exists := taskDefaults[key]
-				if key == "schedule" && (taskName == "geoip_update" || taskName == "blocklist_update" || taskName == "cve_update" || taskName == "update_check") {
-					isDefault = false
-					break
-				}
-				if !exists || !reflect.DeepEqual(value, defaultValue) {
-					isDefault = false
-					break
-				}
-			}
-			if isDefault {
-				delete(taskMap, taskName)
-				changed = true
-			}
-		}
-	}
-	if changed {
-		pruneEmptyConfigMaps(values)
-	}
-	return changed
-}
-
-func mergeSchedulerSettings(destination, source map[string]interface{}) {
-	for key, sourceValue := range source {
-		destinationValue, exists := destination[key]
-		if !exists {
-			destination[key] = sourceValue
-			continue
-		}
-		destinationMap, destinationIsMap := destinationValue.(map[string]interface{})
-		sourceMap, sourceIsMap := sourceValue.(map[string]interface{})
-		if destinationIsMap && sourceIsMap {
-			mergeSchedulerSettings(destinationMap, sourceMap)
-		}
-	}
-}
-
 func pruneEmptyConfigMaps(values map[string]interface{}) {
 	for key, value := range values {
 		if nested, ok := value.(map[string]interface{}); ok {
@@ -680,262 +107,11 @@ func pruneEmptyConfigMaps(values map[string]interface{}) {
 	}
 }
 
-func migrateLegacyDNSConfig(values map[string]interface{}) bool {
-	changed := false
-	if old, ok := getConfigPath(values, "server.ssl.dns01"); ok {
-		if settings, ok := old.(map[string]interface{}); ok {
-			for key, value := range settings {
-				switch key {
-				case "provider":
-					if _, exists := getConfigPath(values, "server.ssl.letsencrypt.dns_provider"); !exists {
-						setConfigPath(values, "server.ssl.letsencrypt.dns_provider", value)
-					}
-				case "validated_at", "domain", "domains":
-				case "credentials_encrypted":
-					continue
-				case "credentials":
-					if credentials, ok := value.(map[string]interface{}); ok {
-						for name, credential := range credentials {
-							path := "server.ssl.letsencrypt.dns_credentials." + name
-							if _, exists := getConfigPath(values, path); !exists {
-								setConfigPath(values, path, credential)
-							}
-						}
-					}
-				default:
-					path := "server.ssl.letsencrypt.dns_credentials." + key
-					if _, exists := getConfigPath(values, path); !exists {
-						setConfigPath(values, path, value)
-					}
-				}
-			}
-		}
-		deleteConfigPath(values, "server.ssl.dns01")
-		changed = true
-	}
-	for _, path := range []string{"server.ssl.letsencrypt.validated_at", "server.ssl.letsencrypt.domain", "server.ssl.letsencrypt.domains"} {
-		if deleteConfigPathIfPresent(values, path) {
-			changed = true
-		}
-	}
-	return changed
-}
-
-func migrateEncryptedLegacyDNSConfig(configDir string, values map[string]interface{}) (bool, error) {
-	legacyPaths := []string{
-		"server.ssl.dns01.credentials_encrypted",
-		"server.ssl.letsencrypt.credentials_encrypted",
-	}
-	var legacyValues []string
-	for _, path := range legacyPaths {
-		if value, exists := getConfigPath(values, path); exists {
-			encoded, ok := value.(string)
-			if !ok || !strings.HasPrefix(encoded, "enc:v1:") {
-				return false, fmt.Errorf("legacy encrypted DNS credentials are invalid")
-			}
-			legacyValues = append(legacyValues, encoded)
-		}
-	}
-	if len(legacyValues) == 0 {
-		return false, nil
-	}
-	effective, err := legacyEffectiveConfig(configDir, values)
-	if err != nil {
-		return false, fmt.Errorf("legacy encrypted DNS credentials could not be migrated")
-	}
-	provider, _ := getConfigPath(effective, "server.ssl.letsencrypt.dns_provider")
-	if provider == nil {
-		provider, _ = getConfigPath(effective, "server.ssl.dns01.provider")
-	}
-	if provider == nil {
-		provider, _ = getConfigPath(effective, "server.ssl.letsencrypt.provider")
-	}
-	providerName, ok := provider.(string)
-	if !ok || strings.TrimSpace(providerName) == "" {
-		return false, fmt.Errorf("legacy encrypted DNS credentials have no configured provider")
-	}
-	keyValue, _ := getConfigPath(effective, "server.security.encryption_key")
-	var key []byte
-	if encodedKey, ok := keyValue.(string); ok && encodedKey != "" {
-		key, _ = hex.DecodeString(encodedKey)
-	}
-	if len(key) != 32 {
-		var err error
-		key, err = secret.ReadEncryptionKey(configDir)
-		if err != nil {
-			return false, fmt.Errorf("legacy encrypted DNS credentials cannot use the configured encryption key")
-		}
-	}
-	vault, err := secret.NewVault(key)
-	if err != nil {
-		return false, fmt.Errorf("legacy encrypted DNS credentials cannot use the configured encryption key")
-	}
-	credentials := make(map[string]string)
-	for _, value := range legacyValues {
-		ciphertext, err := base64.StdEncoding.DecodeString(strings.TrimPrefix(value, "enc:v1:"))
-		if err != nil {
-			return false, fmt.Errorf("legacy encrypted DNS credentials could not be decoded")
-		}
-		plaintext, err := vault.Decrypt(ciphertext)
-		if err != nil {
-			return false, fmt.Errorf("legacy encrypted DNS credentials could not be decrypted")
-		}
-		var decoded map[string]string
-		if err := json.Unmarshal(plaintext, &decoded); err != nil || len(decoded) == 0 {
-			return false, fmt.Errorf("legacy encrypted DNS credentials are not a non-empty JSON string map")
-		}
-		for name, credential := range decoded {
-			if name == "" || credential == "" {
-				return false, fmt.Errorf("legacy encrypted DNS credentials contain an empty field")
-			}
-			if _, exists := credentials[name]; exists {
-				return false, fmt.Errorf("legacy encrypted DNS credentials contain duplicate fields")
-			}
-			credentials[name] = credential
-		}
-	}
-	if current, exists := getConfigPath(effective, "server.ssl.letsencrypt.dns_credentials"); exists {
-		currentMap, ok := current.(map[string]interface{})
-		if !ok {
-			return false, fmt.Errorf("existing DNS credentials are not a flat map")
-		}
-		for name := range credentials {
-			if _, collision := currentMap[name]; collision {
-				return false, fmt.Errorf("legacy encrypted DNS credentials collide with an existing field")
-			}
-		}
-	}
-	if err := ssl.ValidateDNSCredentials(providerName, credentials); err != nil {
-		return false, fmt.Errorf("legacy encrypted DNS credentials do not match their provider")
-	}
-	sealed := make(map[string]interface{}, len(credentials))
-	for name, value := range credentials {
-		ciphertext, err := vault.Encrypt([]byte(value))
-		if err != nil {
-			return false, fmt.Errorf("legacy encrypted DNS credentials could not be protected")
-		}
-		sealed[name] = "enc:v1:" + base64.StdEncoding.EncodeToString(ciphertext)
-	}
-	if existing, exists := getConfigPath(values, "server.ssl.letsencrypt.dns_credentials"); exists {
-		mergeConfigMaps(sealed, existing.(map[string]interface{}))
-	}
-	setConfigPath(values, "server.ssl.letsencrypt.dns_provider", providerName)
-	setConfigPath(values, "server.ssl.letsencrypt.dns_credentials", sealed)
-	for _, path := range legacyPaths {
-		deleteConfigPath(values, path)
-	}
-	return true, nil
-}
-
-func legacyEffectiveConfig(configDir string, serverValues map[string]interface{}) (map[string]interface{}, error) {
-	effective := make(map[string]interface{})
-	mergeConfigMaps(effective, serverValues)
-	areaDir := ConfigAreaDir(configDir)
-	entries, err := os.ReadDir(areaDir)
-	if err != nil && !os.IsNotExist(err) {
-		return nil, err
-	}
-	sort.Slice(entries, func(i, j int) bool { return entries[i].Name() < entries[j].Name() })
-	paths := make([]string, 0, len(entries)+1)
-	for _, entry := range entries {
-		if entry.IsDir() || strings.HasPrefix(entry.Name(), ".") || strings.HasSuffix(entry.Name(), ".bak") || strings.HasSuffix(entry.Name(), ".orig") || strings.HasSuffix(entry.Name(), "~") {
-			continue
-		}
-		ext := strings.ToLower(filepath.Ext(entry.Name()))
-		if ext == ".yml" || ext == ".yaml" {
-			paths = append(paths, filepath.Join(areaDir, entry.Name()))
-		}
-	}
-	paths = append(paths, filepath.Join(configDir, "secrets.yml"))
-	for _, path := range paths {
-		data, err := os.ReadFile(path)
-		if os.IsNotExist(err) {
-			continue
-		}
-		if err != nil {
-			return nil, err
-		}
-		values, _, err := decodeConfigYAML(data)
-		if err != nil {
-			return nil, err
-		}
-		mergeConfigMaps(effective, values)
-	}
-	return effective, nil
-}
-
-func moveConfigPathIfEmpty(values map[string]interface{}, oldPath, newPath string) bool {
-	value, exists := getConfigPath(values, oldPath)
-	if !exists {
-		return false
-	}
-	if current, found := getConfigPath(values, newPath); !found || current == "" {
-		setConfigPath(values, newPath, value)
-	}
-	deleteConfigPath(values, oldPath)
-	return true
-}
-
-func migrateLegacyPrefix(values map[string]interface{}, oldPrefix, newPrefix string, dropScalarChildren bool) bool {
-	oldValue, ok := getConfigPath(values, oldPrefix)
-	if !ok {
-		return false
-	}
-	oldMap, isMap := oldValue.(map[string]interface{})
-	if !isMap {
-		deleteConfigPath(values, oldPrefix)
-		return true
-	}
-	changed := false
-	for _, leaf := range configLeafPaths(oldMap, "") {
-		value, _ := getConfigPath(oldMap, leaf)
-		if dropScalarChildren && !strings.Contains(leaf, ".") {
-			deleteConfigPath(oldMap, leaf)
-			changed = true
-			continue
-		}
-		newPath := newPrefix + "." + leaf
-		if _, exists := getConfigPath(values, newPath); !exists {
-			setConfigPath(values, newPath, value)
-		}
-		deleteConfigPath(oldMap, leaf)
-		changed = true
-	}
-	if len(oldMap) == 0 {
-		deleteConfigPath(values, oldPrefix)
-	}
-	return changed
-}
-
-func moveConfigPath(values map[string]interface{}, oldPath, newPath string, transform func(interface{}) interface{}) bool {
-	value, exists := getConfigPath(values, oldPath)
-	if !exists {
-		return false
-	}
-	if newPath != "" {
-		if _, alreadySet := getConfigPath(values, newPath); !alreadySet {
-			if transform != nil {
-				value = transform(value)
-			}
-			setConfigPath(values, newPath, value)
-		}
-	}
-	deleteConfigPath(values, oldPath)
-	return true
-}
-
-func deleteConfigPathIfPresent(values map[string]interface{}, path string) bool {
-	if _, exists := getConfigPath(values, path); !exists {
-		return false
-	}
-	deleteConfigPath(values, path)
-	return true
-}
-
-func migrateSecretValues(configDir string) error {
+func moveOperatorSecrets(configDir string) error {
 	type sourceFile struct {
-		path   string
-		values map[string]interface{}
+		path     string
+		values   map[string]interface{}
+		original []byte
 	}
 	files := []sourceFile{}
 	serverPath := filepath.Join(configDir, "server.yml")
@@ -976,18 +152,10 @@ func migrateSecretValues(configDir string) error {
 	combined := make(map[string]interface{})
 	existingToken := ""
 	existingSecrets := make(map[string]interface{})
-	existingSecretsChanged := false
 	secretsPath := filepath.Join(configDir, "secrets.yml")
 	if data, readErr := os.ReadFile(secretsPath); readErr == nil {
 		current, _, decodeErr := decodeConfigYAML(data)
 		if decodeErr == nil {
-			existingSecretsChanged = normalizeLegacyDatabase(current)
-			if migrateLegacyConfigKeys(current) {
-				existingSecretsChanged = true
-			}
-			if migrateLegacyBackupEncryptionPassword(current) {
-				existingSecretsChanged = true
-			}
 			existingSecrets = current
 			if value, exists := getConfigPath(current, "db.token"); exists {
 				existingToken = strings.TrimSpace(fmt.Sprint(value))
@@ -1027,10 +195,10 @@ func migrateSecretValues(configDir string) error {
 		secrets := extractConfigSecrets(values)
 		if len(secrets) > 0 || normalizedURL {
 			mergeConfigMaps(combined, secrets)
-			files = append(files, sourceFile{path: path, values: values})
+			files = append(files, sourceFile{path: path, values: values, original: append([]byte(nil), data...)})
 		}
 	}
-	if len(combined) == 0 && len(files) == 0 && !existingSecretsChanged {
+	if len(combined) == 0 && len(files) == 0 {
 		return nil
 	}
 	mergeConfigMaps(combined, existingSecrets)
@@ -1048,6 +216,9 @@ func migrateSecretValues(configDir string) error {
 		}
 		if file.path == serverPath {
 			encoded = append([]byte(serverConfigHeader), encoded...)
+		}
+		if err := writeConfigAtomically(file.path+".bak", file.original, 0o600); err != nil {
+			return err
 		}
 		if err := writeConfigAtomically(file.path, encoded, 0o600); err != nil {
 			return err
@@ -1147,27 +318,19 @@ func deleteConfigPath(values map[string]interface{}, dotted string) {
 
 func isConfigSecret(path string, value interface{}) bool {
 	switch path {
-	case "server.operator_token", "security.encryption_key", "security.encryption_key_version", "server.security.encryption_key", "server.security.encryption_key_version",
-		"notify.email.smtp_password", "server.notifications.email.smtp.password", "cache.password", "server.cache.password", "db.password", "db.token",
-		"server.database.password", "server.database.token",
-		"page.contact.captcha_secret_key", "server.pages.contact.captcha_secret_key", "ssl.letsencrypt.dns_credentials", "server.ssl.letsencrypt.dns_credentials",
-		"backup.encryption.password", "server.backup.encryption.password", "server.backup.encryption_password",
+	case "server.operator_token", "security.encryption_key", "security.encryption_key_version",
+		"notify.email.smtp.password", "db.password", "db.token", "db.cache.password",
+		"page.contact.captcha.secret_key", "ssl.letsencrypt.dns.credentials",
+		"backup.encryption.password",
 		"metric.prometheus.token", "metric.grafana.token", "metric.loki.push_token", "metric.loki.status_token", "metric.loki.user", "metric.loki.password":
 		return true
 	}
-	if strings.HasPrefix(path, "server.logs.remote.loki.auth.") {
-		return true
+	parts := strings.Split(path, ".")
+	if len(parts) == 4 && parts[0] == "contact" && parts[2] == "webhooks" {
+		transport := strings.TrimSuffix(parts[3], "_secret")
+		return IsBuiltInWebhookTransport(transport)
 	}
-	if strings.HasPrefix(path, "server.ssl.letsencrypt.dns_credentials.") {
-		return true
-	}
-	if strings.HasPrefix(path, "ssl.letsencrypt.dns_credentials.") {
-		return true
-	}
-	if strings.Contains(path, ".webhooks.") || strings.Contains(path, ".webhooks_") {
-		return true
-	}
-	if path == "db.url" || path == "server.database.url" || path == "server.cache.url" {
+	if path == "db.url" || path == "db.cache.url" {
 		return configURLHasCredential(fmt.Sprint(value))
 	}
 	return false
@@ -1554,11 +717,11 @@ func seedSMTPEnvironment(cfg *Config, sources map[string]string, serverValues, s
 		name  string
 		path  string
 		value *string
-	}{{"SMTP_HOST", "notify.email.smtp_host", &email.SMTP.Host},
-		{"SMTP_USERNAME", "notify.email.smtp_username", &email.SMTP.Username},
-		{"SMTP_TLS", "notify.email.smtp_tls", &email.SMTP.TLS},
-		{"SMTP_FROM_NAME", "notify.email.from_name", &email.From.Name},
-		{"SMTP_FROM_EMAIL", "notify.email.from_email", &email.From.Email}} {
+	}{{"SMTP_HOST", "notify.email.smtp.host", &email.SMTP.Host},
+		{"SMTP_USERNAME", "notify.email.smtp.user", &email.SMTP.Username},
+		{"SMTP_TLS", "notify.email.smtp.tls.mode", &email.SMTP.TLS.Mode},
+		{"SMTP_FROM_NAME", "notify.email.from.name", &email.From.Name},
+		{"SMTP_FROM_EMAIL", "notify.email.from.address", &email.From.Email}} {
 		raw := strings.TrimSpace(os.Getenv(item.name))
 		if raw == "" {
 			continue
@@ -1585,19 +748,19 @@ func seedSMTPEnvironment(cfg *Config, sources map[string]string, serverValues, s
 		port, err := strconv.Atoi(raw)
 		if err != nil || port < 1 || port > 65535 {
 			log.Printf("WARNING: invalid environment value SMTP_PORT; keeping the configured port")
-		} else if _, saved := sources["notify.email.smtp_port"]; saved {
+		} else if _, saved := sources["notify.email.smtp.port"]; saved {
 			if port != email.SMTP.Port {
 				log.Printf("WARNING: SMTP_PORT differs from the saved setting; the saved value is used")
 			}
 		} else {
 			email.SMTP.Port = port
-			setConfigPath(serverValues, "notify.email.smtp_port", port)
-			sources["notify.email.smtp_port"] = "environment SMTP_PORT"
+			setConfigPath(serverValues, "notify.email.smtp.port", port)
+			sources["notify.email.smtp.port"] = "environment SMTP_PORT"
 			serverChanged = true
 		}
 	}
 	if raw := os.Getenv("SMTP_PASSWORD"); raw != "" {
-		path := "notify.email.smtp_password"
+		path := "notify.email.smtp.password"
 		if _, saved := sources[path]; saved {
 			if raw != email.SMTP.Password {
 				log.Printf("WARNING: SMTP_PASSWORD differs from the saved setting; the saved value is used")
@@ -1637,7 +800,6 @@ func seedI2PEnvironment(cfg *Config, sources map[string]string, serverValues map
 func seedDatabaseEnvironment(cfg *Config, sources map[string]string, serverValues, secretValues map[string]interface{}) (bool, bool) {
 	databaseURL := strings.TrimSpace(os.Getenv("DATABASE_URL"))
 	dbType := strings.TrimSpace(os.Getenv("DB_TYPE"))
-	legacyDriver := strings.TrimSpace(os.Getenv("DATABASE_DRIVER"))
 	dbHost := strings.TrimSpace(os.Getenv("DB_HOST"))
 	dbPort := strings.TrimSpace(os.Getenv("DB_PORT"))
 	dbName := strings.TrimSpace(os.Getenv("DB_NAME"))
@@ -1645,35 +807,25 @@ func seedDatabaseEnvironment(cfg *Config, sources map[string]string, serverValue
 	dbPassword := os.Getenv("DB_PASSWORD")
 	dbToken := os.Getenv("DB_TOKEN")
 	databaseSaved := databaseSettingSaved(sources)
-	separateNames := setEnvironmentNames("DB_TYPE", "DB_HOST", "DB_PORT", "DB_NAME", "DB_USER", "DB_PASSWORD", "DB_TOKEN", "DATABASE_DRIVER")
+	separateNames := setEnvironmentNames("DB_TYPE", "DB_HOST", "DB_PORT", "DB_NAME", "DB_USER", "DB_PASSWORD", "DB_TOKEN")
 	if !databaseSaved {
-		if databaseURL == "" && dbType != "" && legacyDriver != "" && !strings.EqualFold(dbType, legacyDriver) {
-			log.Printf("WARNING: DB_TYPE and DATABASE_DRIVER differ; DB_TYPE is used")
-		}
 		if databaseURL != "" && len(separateNames) > 0 {
 			log.Printf("WARNING: DATABASE_URL is set; ignoring separate database variables: %s", strings.Join(separateNames, ", "))
 		}
 	}
 	if databaseSaved {
-		if ignored := databaseEnvironmentDifferences(cfg, databaseURL, dbType, dbHost, dbPort, dbName, dbUser, dbPassword, dbToken, legacyDriver); len(ignored) > 0 {
+		if ignored := databaseEnvironmentDifferences(cfg, databaseURL, dbType, dbHost, dbPort, dbName, dbUser, dbPassword, dbToken); len(ignored) > 0 {
 			log.Printf("WARNING: init-only database environment variables differ from saved settings; saved values are used: %s", strings.Join(ignored, ", "))
 		}
 		return false, false
 	}
 	if databaseURL != "" {
 		driverInput := dbType
-		if driverInput == "" {
-			driverInput = legacyDriver
-		}
 		urlDriver := normalizeDatabaseDriver("", databaseURL)
 		configuredDriver := normalizeDatabaseDriver(driverInput, "")
 		cfg.Server.Database.Driver = normalizeDatabaseDriver(driverInput, databaseURL)
 		if urlDriver != "" && configuredDriver != "" && urlDriver != configuredDriver {
-			variable := "DB_TYPE"
-			if dbType == "" {
-				variable = "DATABASE_DRIVER"
-			}
-			log.Printf("WARNING: %s disagrees with database connection string; the connection string selects %s", variable, urlDriver)
+			log.Printf("WARNING: DB_TYPE disagrees with database connection string; the connection string selects %s", urlDriver)
 		}
 		cleanURL, embeddedToken, normalized := normalizeLibSQLURLToken(databaseURL)
 		if normalized {
@@ -1700,9 +852,6 @@ func seedDatabaseEnvironment(cfg *Config, sources map[string]string, serverValue
 		return !configURLHasCredential(databaseURL), configURLHasCredential(databaseURL) || (normalized && embeddedToken != "")
 	}
 	driverInput := dbType
-	if driverInput == "" {
-		driverInput = legacyDriver
-	}
 	driver := normalizeDatabaseDriver(driverInput, "")
 	if dbHost != "" {
 		if driver == "" {
@@ -1742,7 +891,7 @@ func seedDatabaseEnvironment(cfg *Config, sources map[string]string, serverValue
 		} else {
 			sources["db.host"] = "environment DB_HOST"
 		}
-		if dbType != "" || legacyDriver != "" {
+		if dbType != "" {
 			sources["db.driver"] = "environment DB_TYPE"
 		} else {
 			sources["db.driver"] = "environment DB_HOST"
@@ -1820,18 +969,18 @@ func seedCacheEnvironment(cfg *Config, sources map[string]string, serverValues, 
 		return false, false
 	}
 	if cacheURL != "" {
-		cfg.Server.Cache.URL = cacheURL
+		cfg.Server.Database.CacheServer.URL = cacheURL
 		if cacheType := cacheTypeForURL(cacheURL); cacheType != "" {
-			cfg.Server.Cache.Type = cacheType
-			setConfigPath(serverValues, "cache.type", cacheType)
+			cfg.Server.Database.CacheServer.Type = cacheType
+			setConfigPath(serverValues, "db.cache.type", cacheType)
 		}
 		if configURLHasCredential(cacheURL) {
-			setConfigPath(secretValues, "cache.url", cacheURL)
-			sources["cache.url"] = "environment CACHE_URL"
+			setConfigPath(secretValues, "db.cache.url", cacheURL)
+			sources["db.cache.url"] = "environment CACHE_URL"
 			return !configURLHasCredential(cacheURL), true
 		}
-		setConfigPath(serverValues, "cache.url", cacheURL)
-		sources["cache.url"] = "environment CACHE_URL"
+		setConfigPath(serverValues, "db.cache.url", cacheURL)
+		sources["db.cache.url"] = "environment CACHE_URL"
 		return true, false
 	}
 	if len(separateNames) == 0 {
@@ -1842,7 +991,7 @@ func seedCacheEnvironment(cfg *Config, sources map[string]string, serverValues, 
 		typeValue = "valkey"
 	}
 	if typeValue == "" {
-		typeValue = cfg.Server.Cache.Type
+		typeValue = cfg.Server.Database.CacheServer.Type
 	}
 	switch typeValue {
 	case "memory", "none", "redis", "valkey":
@@ -1850,22 +999,22 @@ func seedCacheEnvironment(cfg *Config, sources map[string]string, serverValues, 
 		log.Printf("WARNING: invalid environment value CACHE_TYPE; keeping the configured cache type")
 		return false, false
 	}
-	cfg.Server.Cache.Type = typeValue
-	setConfigPath(serverValues, "cache.type", typeValue)
-	sources["cache.type"] = "environment CACHE_TYPE"
+	cfg.Server.Database.CacheServer.Type = typeValue
+	setConfigPath(serverValues, "db.cache.type", typeValue)
+	sources["db.cache.type"] = "environment CACHE_TYPE"
 	if cacheHost != "" {
-		cfg.Server.Cache.Host = cacheHost
-		setConfigPath(serverValues, "cache.host", cacheHost)
-		sources["cache.host"] = "environment CACHE_HOST"
+		cfg.Server.Database.CacheServer.Host = cacheHost
+		setConfigPath(serverValues, "db.cache.host", cacheHost)
+		sources["db.cache.host"] = "environment CACHE_HOST"
 	}
 	if cachePort != "" {
 		value, err := strconv.Atoi(cachePort)
 		if err != nil || value < 1 || value > 65535 {
 			log.Printf("WARNING: invalid environment value CACHE_PORT; using the default port")
 		} else {
-			cfg.Server.Cache.Port = value
-			setConfigPath(serverValues, "cache.port", value)
-			sources["cache.port"] = "environment CACHE_PORT"
+			cfg.Server.Database.CacheServer.Port = value
+			setConfigPath(serverValues, "db.cache.port", value)
+			sources["db.cache.port"] = "environment CACHE_PORT"
 		}
 	}
 	if cacheDB != "" {
@@ -1873,28 +1022,28 @@ func seedCacheEnvironment(cfg *Config, sources map[string]string, serverValues, 
 		if err != nil || value < 0 {
 			log.Printf("WARNING: invalid environment value CACHE_DB; using the default database index")
 		} else {
-			cfg.Server.Cache.DB = value
-			setConfigPath(serverValues, "cache.db", value)
-			sources["cache.db"] = "environment CACHE_DB"
+			cfg.Server.Database.CacheServer.DB = value
+			setConfigPath(serverValues, "db.cache.db", value)
+			sources["db.cache.db"] = "environment CACHE_DB"
 		}
 	}
 	if cacheUser != "" {
-		cfg.Server.Cache.Username = cacheUser
-		setConfigPath(serverValues, "cache.username", cacheUser)
-		sources["cache.username"] = "environment CACHE_USER"
+		cfg.Server.Database.CacheServer.Username = cacheUser
+		setConfigPath(serverValues, "db.cache.user", cacheUser)
+		sources["db.cache.user"] = "environment CACHE_USER"
 	}
 	secretsChanged := false
 	if cachePassword != "" {
-		cfg.Server.Cache.Password = cachePassword
-		setConfigPath(secretValues, "cache.password", cachePassword)
-		sources["cache.password"] = "environment CACHE_PASSWORD"
+		cfg.Server.Database.CacheServer.Password = cachePassword
+		setConfigPath(secretValues, "db.cache.password", cachePassword)
+		sources["db.cache.password"] = "environment CACHE_PASSWORD"
 		secretsChanged = true
 	}
 	return true, secretsChanged
 }
 
 func databaseSettingSaved(sources map[string]string) bool {
-	for _, key := range []string{"db.url", "db.driver", "db.token", "db.host", "db.port", "db.name", "db.username", "db.password", "db.sslmode", "db.ssl_ca", "db.ssl_cert", "db.ssl_key"} {
+	for _, key := range []string{"db.url", "db.driver", "db.token", "db.host", "db.port", "db.name", "db.username", "db.password", "db.tls.mode", "db.tls.ca", "db.tls.cert", "db.tls.key"} {
 		if _, exists := sources[key]; exists {
 			return true
 		}
@@ -1903,7 +1052,7 @@ func databaseSettingSaved(sources map[string]string) bool {
 }
 
 func cacheSettingSaved(sources map[string]string) bool {
-	for _, key := range []string{"cache.url", "cache.type", "cache.host", "cache.port", "cache.db", "cache.username", "cache.password"} {
+	for _, key := range []string{"db.cache.url", "db.cache.type", "db.cache.host", "db.cache.port", "db.cache.db", "db.cache.user", "db.cache.password", "db.cache.tls.mode", "db.cache.tls.ca", "db.cache.tls.cert", "db.cache.tls.key"} {
 		if _, exists := sources[key]; exists {
 			return true
 		}
@@ -1911,7 +1060,7 @@ func cacheSettingSaved(sources map[string]string) bool {
 	return false
 }
 
-func databaseEnvironmentDifferences(cfg *Config, databaseURL, dbType, dbHost, dbPort, dbName, dbUser, dbPassword, dbToken, legacyDriver string) []string {
+func databaseEnvironmentDifferences(cfg *Config, databaseURL, dbType, dbHost, dbPort, dbName, dbUser, dbPassword, dbToken string) []string {
 	var different []string
 	if databaseURL != "" {
 		cleanURL, urlToken, _ := normalizeLibSQLURLToken(databaseURL)
@@ -1921,9 +1070,6 @@ func databaseEnvironmentDifferences(cfg *Config, databaseURL, dbType, dbHost, db
 	}
 	if dbType != "" && normalizeDatabaseDriver(dbType, "") != cfg.Server.Database.Driver {
 		different = append(different, "DB_TYPE")
-	}
-	if legacyDriver != "" && normalizeDatabaseDriver(legacyDriver, "") != cfg.Server.Database.Driver {
-		different = append(different, "DATABASE_DRIVER")
 	}
 	if dbHost != "" {
 		matches := false
@@ -1963,31 +1109,31 @@ func databaseEnvironmentDifferences(cfg *Config, databaseURL, dbType, dbHost, db
 
 func cacheEnvironmentDifferences(cfg *Config, cacheURL, cacheType, cacheHost, cachePort, cacheDB, cacheUser, cachePassword string) []string {
 	var different []string
-	if cacheURL != "" && cacheURL != cfg.Server.Cache.URL {
+	if cacheURL != "" && cacheURL != cfg.Server.Database.CacheServer.URL {
 		different = append(different, "CACHE_URL")
 	}
-	if cacheType != "" && strings.ToLower(cacheType) != cfg.Server.Cache.Type {
+	if cacheType != "" && strings.ToLower(cacheType) != cfg.Server.Database.CacheServer.Type {
 		different = append(different, "CACHE_TYPE")
 	}
-	if cacheHost != "" && cacheHost != cfg.Server.Cache.Host {
+	if cacheHost != "" && cacheHost != cfg.Server.Database.CacheServer.Host {
 		different = append(different, "CACHE_HOST")
 	}
 	if cachePort != "" {
 		port, err := strconv.Atoi(cachePort)
-		if err != nil || port != cfg.Server.Cache.Port {
+		if err != nil || port != cfg.Server.Database.CacheServer.Port {
 			different = append(different, "CACHE_PORT")
 		}
 	}
 	if cacheDB != "" {
 		database, err := strconv.Atoi(cacheDB)
-		if err != nil || database != cfg.Server.Cache.DB {
+		if err != nil || database != cfg.Server.Database.CacheServer.DB {
 			different = append(different, "CACHE_DB")
 		}
 	}
-	if cacheUser != "" && cacheUser != cfg.Server.Cache.Username {
+	if cacheUser != "" && cacheUser != cfg.Server.Database.CacheServer.Username {
 		different = append(different, "CACHE_USER")
 	}
-	if cachePassword != "" && cachePassword != cfg.Server.Cache.Password {
+	if cachePassword != "" && cachePassword != cfg.Server.Database.CacheServer.Password {
 		different = append(different, "CACHE_PASSWORD")
 	}
 	return different
@@ -2038,27 +1184,6 @@ func mergeAndWriteConfigFile(path string, additions map[string]interface{}, head
 		data = append([]byte(header), data...)
 	}
 	return writeConfigAtomically(path, data, 0o600)
-}
-
-func copyPrivateFile(source, destination string) error {
-	input, err := os.Open(source)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = input.Close() }()
-	output, err := os.OpenFile(destination, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
-	if err != nil {
-		return err
-	}
-	if _, err := io.Copy(output, input); err != nil {
-		_ = output.Close()
-		return err
-	}
-	if err := output.Sync(); err != nil {
-		_ = output.Close()
-		return err
-	}
-	return output.Close()
 }
 
 func writeConfigAtomically(path string, data []byte, mode os.FileMode) error {
@@ -2173,7 +1298,9 @@ func applyConfigFile(path string, current, defaults map[string]interface{}, secr
 		return current
 	}
 	values, invalid, err := decodeConfigYAML(data)
+	canRewriteUnknownKeys := true
 	if err != nil {
+		canRewriteUnknownKeys = false
 		recordConfigRejection(snapshots, path, malformedConfigKeys(data))
 		if previous != nil {
 			if lastGood, exists := previous.files[path]; exists {
@@ -2189,46 +1316,23 @@ func applyConfigFile(path string, current, defaults map[string]interface{}, secr
 			return current
 		}
 	}
-	normalizeLegacyDatabase(values)
-	migrateLegacyBackupEncryptionPassword(values)
 	if audit, ok := getConfigPath(values, "logging.audit_log.compress"); ok && audit == "" {
 		deleteConfigPath(values, "logging.audit_log.compress")
 	}
-	if secret {
-		migrateLegacyConfigKeys(values)
-	}
-	for _, key := range removeLegacyRemoteLogConfig(values) {
-		warnUnknownConfigKeyOnce(unknownWarnings, key, path)
-	}
-	for _, key := range removeUndocumentedLegacyLogConfig(values) {
-		warnUnknownConfigKeyOnce(unknownWarnings, key, path)
-	}
-	for _, key := range removeUndocumentedAuditConfig(values) {
-		warnUnknownConfigKeyOnce(unknownWarnings, key, path)
-	}
 	pruneEmptyConfigMaps(values)
-	for _, key := range removeUnsupportedWebhookTransports(values) {
-		warnUnknownConfigKeyOnce(unknownWarnings, key, path)
-	}
-	schedulerMigrated := migrateSchedulerTasks(values)
-	for _, key := range unknownConfigKeys(values, defaults, "") {
-		warnUnknownConfigKeyOnce(unknownWarnings, key, path)
-	}
-	snapshots.files[path] = append([]byte(nil), data...)
-	if schedulerMigrated {
-		if err := copyPrivateFile(path, path+".bak"); err != nil {
-			log.Printf("WARNING: scheduler task migration skipped for %s: %v", path, err)
-		} else if encoded, marshalErr := yaml.Marshal(values); marshalErr != nil {
-			log.Printf("WARNING: scheduler task migration skipped for %s: %v", path, marshalErr)
-		} else {
-			if filepath.Base(path) == "server.yml" {
-				encoded = append([]byte(serverConfigHeader), encoded...)
-			}
-			if err := writeConfigAtomically(path, encoded, 0o600); err != nil {
-				log.Printf("WARNING: scheduler task migration skipped for %s: %v", path, err)
+	unknown := unknownConfigKeys(values, defaults, "")
+	if !secret && len(unknown) > 0 {
+		for _, key := range unknown {
+			deleteConfigPath(values, key)
+		}
+		pruneEmptyConfigMaps(values)
+		if canRewriteUnknownKeys {
+			if rewritten, rewriteErr := rewriteConfigWithoutUnknownKeys(path, data, unknown); rewriteErr == nil && rewritten != nil {
+				data = rewritten
 			}
 		}
 	}
+	snapshots.files[path] = append([]byte(nil), data...)
 	invalid = append(invalid, validateConfigTypes(values, defaults, configValueLines(data))...)
 	if len(invalid) > 0 {
 		keys := make([]string, 0, len(invalid))
@@ -2257,62 +1361,6 @@ func applyConfigFile(path string, current, defaults map[string]interface{}, secr
 	return current
 }
 
-func removeUndocumentedAuditConfig(values map[string]interface{}) []string {
-	var removed []string
-	for _, prefix := range []string{"logging.audit_log", "server.logs.audit"} {
-		for _, field := range []string{"events", "token_usage"} {
-			key := prefix + "." + field
-			if deleteConfigPathIfPresent(values, key) {
-				removed = append(removed, key)
-			}
-		}
-	}
-	return removed
-}
-
-func removeLegacyRemoteLogConfig(values map[string]interface{}) []string {
-	legacyPath := "server.logs.remote"
-	legacy, exists := getConfigPath(values, legacyPath)
-	if !exists {
-		return nil
-	}
-	keys := []string{legacyPath}
-	if nested, ok := legacy.(map[string]interface{}); ok {
-		keys = configLeafPaths(nested, legacyPath)
-	}
-	deleteConfigPath(values, legacyPath)
-	sort.Strings(keys)
-	return keys
-}
-
-func removeUndocumentedLegacyLogConfig(values map[string]interface{}) []string {
-	var keys []string
-	for _, prefix := range []string{"server.logs", "server.logging"} {
-		legacy, exists := getConfigPath(values, prefix)
-		if !exists {
-			continue
-		}
-		current := []string{prefix}
-		if nested, ok := legacy.(map[string]interface{}); ok {
-			if leaves := configLeafPaths(nested, prefix); len(leaves) > 0 {
-				current = leaves
-			}
-		}
-		keys = append(keys, current...)
-		deleteConfigPath(values, prefix)
-	}
-	sort.Strings(keys)
-	return keys
-}
-
-func warnUnknownConfigKeyOnce(warnings map[string]struct{}, key, path string) {
-	if _, exists := warnings[key]; exists {
-		return
-	}
-	warnings[key] = struct{}{}
-	log.Printf("WARNING: unknown config key %q in %s; ignoring", key, path)
-}
-
 func unknownConfigKeys(values, defaults map[string]interface{}, parent string) []string {
 	var unknown []string
 	for key, value := range values {
@@ -2321,6 +1369,17 @@ func unknownConfigKeys(values, defaults map[string]interface{}, parent string) [
 			path = parent + "." + key
 		}
 		defaultValue, exists := defaults[key]
+		if strings.HasSuffix(path, ".webhooks") {
+			if webhooks, ok := value.(map[string]interface{}); ok {
+				for transport := range webhooks {
+					base := strings.TrimSuffix(transport, "_secret")
+					if !IsBuiltInWebhookTransport(base) {
+						unknown = append(unknown, path+"."+transport)
+					}
+				}
+				continue
+			}
+		}
 		if !exists {
 			if !isConfigSecret(path, value) {
 				unknown = append(unknown, path)
@@ -2337,43 +1396,54 @@ func unknownConfigKeys(values, defaults map[string]interface{}, parent string) [
 	return unknown
 }
 
-func removeUnsupportedWebhookTransports(values map[string]interface{}) []string {
-	contact, _ := values["contact"].(map[string]interface{})
-	contactRoot := "contact"
-	if contact == nil {
-		server, _ := values["server"].(map[string]interface{})
-		contact, _ = server["contact"].(map[string]interface{})
-		contactRoot = "server.contact"
+func rewriteConfigWithoutUnknownKeys(path string, original []byte, keys []string) ([]byte, error) {
+	info, err := os.Lstat(path)
+	if err != nil || info.Mode()&os.ModeSymlink != 0 || !info.Mode().IsRegular() {
+		return nil, err
 	}
-	var unknown []string
-	for _, role := range []string{"admin", "security", "abuse", "general"} {
-		roleValues, _ := contact[role].(map[string]interface{})
-		if len(roleValues) == 0 {
+	var document yaml.Node
+	if err := yaml.Unmarshal(original, &document); err != nil || len(document.Content) == 0 {
+		if err == nil {
+			err = fmt.Errorf("configuration document is empty")
+		}
+		return nil, err
+	}
+	for _, key := range keys {
+		removeConfigNodePath(document.Content[0], strings.Split(key, "."))
+	}
+	encoded, err := yaml.Marshal(&document)
+	if err != nil {
+		return nil, err
+	}
+	if err := writeConfigAtomically(path+".bak", original, 0o600); err != nil {
+		return nil, err
+	}
+	if err := writeConfigAtomically(path, encoded, 0o600); err != nil {
+		return nil, err
+	}
+	return encoded, nil
+}
+
+func removeConfigNodePath(node *yaml.Node, parts []string) bool {
+	if node == nil || node.Kind != yaml.MappingNode || len(parts) == 0 {
+		return false
+	}
+	for index := 0; index+1 < len(node.Content); index += 2 {
+		keyNode := node.Content[index]
+		if keyNode.Value != parts[0] {
 			continue
 		}
-		if _, exists := roleValues["webhooks"]; exists {
-			delete(roleValues, "webhooks")
-			unknown = append(unknown, contactRoot+"."+role+".webhooks")
+		if len(parts) > 1 {
+			return removeConfigNodePath(node.Content[index+1], parts[1:])
 		}
-		unsupported := make(map[string]struct{})
-		for name := range roleValues {
-			if !strings.HasPrefix(name, "webhooks_") {
-				continue
-			}
-			transport := strings.TrimPrefix(name, "webhooks_")
-			transport = strings.TrimSuffix(transport, "_secret")
-			if IsBuiltInWebhookTransport(transport) {
-				continue
-			}
-			unsupported[transport] = struct{}{}
-			delete(roleValues, name)
+		removed := node.Content[index : index+2]
+		if index+2 < len(node.Content) && removed[0].HeadComment != "" {
+			node.Content[index+2].HeadComment = strings.TrimSpace(removed[0].HeadComment + "\n" + node.Content[index+2].HeadComment)
 		}
-		for transport := range unsupported {
-			unknown = append(unknown, contactRoot+"."+role+".webhooks_"+transport)
-		}
+		node.Content = append(node.Content[:index], node.Content[index+2:]...)
+		return true
 	}
-	sort.Strings(unknown)
-	return unknown
+	return false
 }
 
 func recordConfigRejection(snapshots *FileSnapshots, path string, keys []string) {
@@ -2575,68 +1645,6 @@ func sameConfigType(value, defaultValue interface{}) bool {
 	default:
 		return reflect.TypeOf(value) == reflect.TypeOf(defaultValue)
 	}
-}
-
-func normalizeLegacyDatabase(values map[string]interface{}) bool {
-	server, _ := values["server"].(map[string]interface{})
-	legacyRoot, hasLegacyRoot := values["database"].(map[string]interface{})
-	legacyServer, hasLegacyServer := server["database"].(map[string]interface{})
-	canonical, hasCanonical := values["db"].(map[string]interface{})
-	if !hasLegacyRoot && !hasLegacyServer {
-		return false
-	}
-
-	merged := make(map[string]interface{})
-	mergeLegacy := func(source map[string]interface{}) {
-		if source == nil {
-			return
-		}
-		legacy := make(map[string]interface{}, len(source))
-		for key, value := range source {
-			legacy[key] = value
-		}
-		primary, _ := legacy["primary"].(map[string]interface{})
-		delete(legacy, "primary")
-		for key, value := range primary {
-			if key == "type" {
-				key = "driver"
-			}
-			if _, exists := legacy[key]; !exists {
-				legacy[key] = value
-			}
-		}
-		if value, exists := legacy["type"]; exists {
-			delete(legacy, "type")
-			if _, hasDriver := legacy["driver"]; !hasDriver {
-				legacy["driver"] = value
-			}
-		}
-		if _, hasURL := legacy["url"]; !hasURL {
-			if value, exists := legacy["path"]; exists {
-				legacy["url"] = value
-				delete(legacy, "path")
-			} else if value, exists := legacy["dsn"]; exists {
-				legacy["url"] = value
-				delete(legacy, "dsn")
-			}
-		}
-		for key, value := range legacy {
-			merged[key] = value
-		}
-	}
-	mergeLegacy(legacyRoot)
-	mergeLegacy(legacyServer)
-	if hasCanonical {
-		for key, value := range canonical {
-			merged[key] = value
-		}
-	}
-	delete(values, "database")
-	if server != nil {
-		delete(server, "database")
-	}
-	values["db"] = merged
-	return true
 }
 
 func loadAreaFiles(configDir string, current, defaults map[string]interface{}, sources map[string]string, previous, snapshots *FileSnapshots, unknownWarnings map[string]struct{}) (map[string]interface{}, error) {

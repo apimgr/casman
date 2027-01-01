@@ -54,6 +54,16 @@ func TestPrefixDatabaseObjects(t *testing.T) {
 			want:  "INSERT INTO srv_rate_limits (key, count) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET count=excluded.count",
 		},
 		{
+			name:  "mysql duplicate key update clause",
+			query: "INSERT INTO server_state(key,value) VALUES(?,?) ON DUPLICATE KEY UPDATE value=VALUES(value)",
+			want:  "INSERT INTO srv_server_state(key,value) VALUES(?,?) ON DUPLICATE KEY UPDATE value=VALUES(value)",
+		},
+		{
+			name:  "SQL Server bracket identifiers",
+			query: "INSERT INTO [srv_server_state] ([key],[value]) VALUES (@p1,@p2)",
+			want:  "INSERT INTO [srv_server_state] ([key],[value]) VALUES (@p1,@p2)",
+		},
+		{
 			name:  "strings and comments remain untouched",
 			query: "-- FROM manpages\nSELECT 'FROM manpages; owners' AS literal FROM manpages",
 			want:  "-- FROM manpages\nSELECT 'FROM manpages; owners' AS literal FROM srv_manpages",

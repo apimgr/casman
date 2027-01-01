@@ -67,7 +67,7 @@ func (db *DB) SeedFromSQLiteWithAppSecrets(ctx context.Context, sourcePath strin
 			return false, fmt.Errorf("read SQLite backup table: %w", err)
 		}
 		if table.name != "app_secrets" && !strings.HasPrefix(table.name, "manpages_fts") && table.ddl != "" && !strings.Contains(strings.ToUpper(table.ddl), "CREATE VIRTUAL TABLE") {
-			table.ddl, table.autoIncrement, table.autoIncrementColumn = sqliteSeedTableDDL(table.ddl, db.dialect)
+			table.ddl, table.autoIncrement, table.autoIncrementColumn = sqliteSeedTableDDL(table.name, table.ddl, db.dialect)
 			tables = append(tables, table)
 		}
 	}
@@ -180,7 +180,7 @@ func (db *DB) SeedFromSQLiteWithAppSecrets(ctx context.Context, sourcePath strin
 }
 
 // SeedRemoteDatabaseFromSQLite seeds an empty remote database without first
-// running the application migrations that would make it appear populated.
+// running application schema initialization that would make it appear populated.
 func SeedRemoteDatabaseFromSQLite(ctx context.Context, cfg DatabaseConfig, sourcePath string, appSecrets []byte) (bool, error) {
 	connection, dialectName, err := OpenRemoteConnection(cfg)
 	if err != nil {
@@ -496,7 +496,10 @@ func sqliteSeedSelectQuery(table string, columns []string) string {
 	return "SELECT " + strings.Join(quotedColumns, ",") + " FROM " + quoteSQLiteIdentifier(table)
 }
 
-func sqliteSeedTableDDL(statement string, dialect sqlDialect) (string, bool, string) {
+func sqliteSeedTableDDL(tableName, statement string, dialect sqlDialect) (string, bool, string) {
+	if dialect == dialectMySQL && strings.EqualFold(tableName, "api_tokens") {
+		statement = addMySQLPrimaryTokenOwnerColumn(statement)
+	}
 	tokens, primaryKey, hasRowIDPrimaryKey := sqliteRowIDPrimaryKey(statement)
 	if !hasRowIDPrimaryKey {
 		return statement, false, ""
@@ -522,6 +525,31 @@ func sqliteSeedTableDDL(statement string, dialect sqlDialect) (string, bool, str
 		return statement, false, ""
 	}
 	return applySQLEdits(statement, edits), true, primaryKey.columnName
+}
+
+func addMySQLPrimaryTokenOwnerColumn(statement string) string {
+	tokens := lexSQL(statement)
+	depth := 0
+	for _, token := range tokens {
+		if token.kind == '(' {
+			depth++
+			continue
+		}
+		if token.kind != ')' {
+			continue
+		}
+		depth--
+		if depth != 0 {
+			continue
+		}
+		for _, candidate := range tokens {
+			if strings.EqualFold(unquoteSQLIdentifier(candidate.text), "primary_owner_id") {
+				return statement
+			}
+		}
+		return statement[:token.start] + ", primary_owner_id VARCHAR(191) GENERATED ALWAYS AS (CASE WHEN kind = 'primary' AND revoked_at IS NULL THEN owner_id ELSE NULL END) STORED" + statement[token.start:]
+	}
+	return statement
 }
 
 type sqliteSeedDefinition struct {

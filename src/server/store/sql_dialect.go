@@ -122,6 +122,9 @@ func rewriteSQLDialectTypes(query string, dialect sqlDialect) string {
 			if dialect == dialectPostgres && tokenIs(token, "DATETIME") {
 				edits = append(edits, sqlEdit{start: token.start, end: token.end, text: "TIMESTAMP"})
 			}
+			if dialect == dialectMSSQL && tokenIs(token, "TIMESTAMP") {
+				edits = append(edits, sqlEdit{start: token.start, end: token.end, text: "DATETIME2"})
+			}
 		}
 		query = applySQLEdits(query, edits)
 		tokens = lexSQL(query)
@@ -1128,8 +1131,12 @@ func isSQLIdentifier(token sqlToken) bool {
 }
 
 func unquoteSQLIdentifier(identifier string) string {
-	if len(identifier) >= 2 && (identifier[0] == '"' && identifier[len(identifier)-1] == '"' || identifier[0] == '`' && identifier[len(identifier)-1] == '`') {
-		return identifier[1 : len(identifier)-1]
+	if len(identifier) >= 2 && (identifier[0] == '"' && identifier[len(identifier)-1] == '"' || identifier[0] == '`' && identifier[len(identifier)-1] == '`' || identifier[0] == '[' && identifier[len(identifier)-1] == ']') {
+		inner := identifier[1 : len(identifier)-1]
+		if identifier[0] == '[' {
+			return strings.ReplaceAll(inner, "]]", "]")
+		}
+		return inner
 	}
 	return identifier
 }

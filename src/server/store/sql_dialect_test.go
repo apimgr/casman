@@ -251,6 +251,7 @@ func TestQuoteReservedKeyIdentifier(t *testing.T) {
 		{dialect: dialectMySQL, query: "CREATE TABLE rate_limits (key TEXT PRIMARY KEY, count INTEGER)", want: "CREATE TABLE rate_limits (`key` TEXT PRIMARY KEY, count INTEGER)"},
 		{dialect: dialectMySQL, query: "INSERT INTO rate_limits(key) VALUES(?) ON DUPLICATE KEY UPDATE count=VALUES(count)", want: "INSERT INTO rate_limits(`key`) VALUES(?) ON DUPLICATE KEY UPDATE count=VALUES(count)"},
 		{dialect: dialectMSSQL, query: "SELECT key FROM rate_limits WHERE key = ?", want: "SELECT [key] FROM rate_limits WHERE [key] = ?"},
+		{dialect: dialectMSSQL, query: "INSERT INTO [srv_server_state] ([key],[value]) VALUES (@p1,@p2)", want: "INSERT INTO [srv_server_state] ([key],[value]) VALUES (@p1,@p2)"},
 	}
 	for _, test := range tests {
 		if got := quoteReservedKeyIdentifier(test.query, test.dialect); got != test.want {

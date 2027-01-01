@@ -2,7 +2,6 @@ package service
 
 import (
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -147,58 +146,6 @@ func TestPrepareSystemServiceStartupKeepsRunningWhenRefreshFails(t *testing.T) {
 	)
 	if err != nil || !identityPrepared {
 		t.Fatalf("startup refresh failure = %v, identity prepared = %t; want continue", err, identityPrepared)
-	}
-}
-
-func TestMigrateLegacyDirectoryOwnershipRecordsCompletion(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("ownership migration is Unix-only")
-	}
-	root := t.TempDir()
-	configDir := filepath.Join(root, "config")
-	dataDir := filepath.Join(root, "data")
-	logDir := filepath.Join(root, "logs")
-	cacheDir := filepath.Join(root, "cache")
-	directories := []string{configDir, dataDir, logDir, cacheDir}
-	for _, directory := range directories {
-		if err := os.MkdirAll(filepath.Join(directory, "nested"), 0o700); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(directory, "nested", "state"), []byte("state"), 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if !isElevated() {
-		t.Skip("requires ownership-changing privileges")
-	}
-	legacyFile := filepath.Join(configDir, "nested", "state")
-	if err := os.Chown(legacyFile, 201, os.Getegid()); err != nil {
-		t.Skipf("cannot prepare legacy ownership fixture: %v", err)
-	}
-	marker := filepath.Join(dataDir, ".legacy-service-account-migrated")
-	if err := migrateLegacyDirectoryOwnership(directories, marker, "_casman", "casman", 201, 201, os.Geteuid(), os.Getegid()); err != nil {
-		t.Fatalf("migrate legacy directory ownership: %v", err)
-	}
-	contents, err := os.ReadFile(marker)
-	if err != nil {
-		t.Fatalf("read migration marker: %v", err)
-	}
-	want := fmt.Sprintf("201:201 -> %d:%d\n", os.Geteuid(), os.Getegid())
-	if string(contents) != want {
-		t.Errorf("migration marker = %q, want %q", contents, want)
-	}
-	if owned, err := pathOwnedByUID(legacyFile, os.Geteuid()); err != nil || !owned {
-		t.Errorf("legacy-owned file did not receive canonical ownership: owned=%t err=%v", owned, err)
-	}
-	newFile := filepath.Join(configDir, "after-migration")
-	if err := os.WriteFile(newFile, []byte("canonical"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := migrateLegacyDirectoryOwnership(directories, marker, "_casman", "casman", 201, 201, os.Geteuid(), os.Getegid()); err != nil {
-		t.Fatalf("repeat migration: %v", err)
-	}
-	if _, err := os.Stat(newFile); err != nil {
-		t.Errorf("repeat migration changed files: %v", err)
 	}
 }
 

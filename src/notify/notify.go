@@ -148,8 +148,24 @@ func (n *Notifier) Shutdown(version, reason string) {
 
 // MaintenanceRecovered dispatches the maintenance-exit notification.
 func (n *Notifier) MaintenanceRecovered(recoveryTime, status, recoveryCause string) {
+	n.maintenanceRecoveredEmail(recoveryTime, status, recoveryCause)
+}
+
+// MaintenanceRecoveryAvailable reports whether the recovery email can be sent
+// without queueing any webhook or retry work.
+func (n *Notifier) MaintenanceRecoveryAvailable() bool {
+	if n == nil || n.eventEnabled != nil && !n.eventEnabled("maintenance_recovered") || n.client == nil || !n.client.IsAvailable() || n.recipients == nil {
+		return false
+	}
+	return len(n.recipients()) > 0
+}
+
+func (n *Notifier) maintenanceRecoveredEmail(recoveryTime, status, recoveryCause string) {
+	if n == nil || n.client == nil || !n.client.IsAvailable() || n.recipients == nil {
+		return
+	}
 	language := "en"
-	if n != nil && n.language != nil {
+	if n.language != nil {
 		language = n.language()
 	}
 	causeKey := "email.maintenance_recovered_cause_" + recoveryCause
@@ -157,10 +173,41 @@ func (n *Notifier) MaintenanceRecovered(recoveryTime, status, recoveryCause stri
 	if cause == causeKey {
 		cause = recoveryCause
 	}
-	n.dispatch("maintenance_recovered", map[string]string{
+	values := map[string]string{
 		"app_name": n.appName, "recovery_time": recoveryTime, "status": status,
 		"recovery_cause": cause,
-	})
+		"timestamp":      recoveryTime,
+	}
+	if n.identity != nil {
+		fqdn, appURL := n.identity()
+		values["hostname"] = fqdn
+		values["fqdn"] = fqdn
+		values["app_url"] = appURL
+	}
+	formatUserFacingEmailDates(values, language)
+	source, err := emailtemplate.LoadLocalized(n.templateDir, "maintenance_recovered", language, values)
+	if err != nil {
+		log.Printf("notify: maintenance_recovered template unavailable: %v", err)
+		return
+	}
+	subject, body, err := emailtemplate.Render(source, values)
+	if err != nil {
+		log.Printf("notify: maintenance_recovered render: %v", err)
+		return
+	}
+	for _, recipient := range n.recipients() {
+		var sendErr error
+		if sender, ok := n.client.(interface {
+			SendWithReplyTo(to, replyTo, subject, body string) error
+		}); ok && n.replyTo != nil {
+			sendErr = sender.SendWithReplyTo(recipient, n.replyTo(), subject, body)
+		} else {
+			sendErr = n.client.Send(recipient, subject, body)
+		}
+		if sendErr != nil {
+			log.Printf("notify: maintenance_recovered send to %s: %v", recipient, sendErr)
+		}
+	}
 }
 
 // BackupComplete dispatches the backup_complete template per PART 18.

@@ -1,14 +1,15 @@
 package server
 
 import (
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/apimgr/casman/src/config"
 	"github.com/apimgr/casman/src/notify"
 	"github.com/apimgr/casman/src/server/handler"
-	"github.com/apimgr/casman/src/server/store"
 )
 
 type maintenanceRecoveryMail struct {
@@ -25,6 +26,8 @@ func (m *maintenanceRecoveryMail) Send(_, subject, body string) error {
 func TestPreviousMaintenanceRecoveryNotifiesAndAuditsOperatorRestart(t *testing.T) {
 	directory := t.TempDir()
 	cfg := &config.Config{}
+	cfg.Paths.DataDir = directory
+	cfg.Paths.LogDir = filepath.Join(directory, "logs")
 	cfg.Server.Maintenance.Notify.OnExit = true
 	handlers := handler.New(cfg, "1.0.0", "commit", "date")
 	if err := handlers.Init(filepath.Join(directory, "server.db")); err != nil {
@@ -36,38 +39,31 @@ func TestPreviousMaintenanceRecoveryNotifiesAndAuditsOperatorRestart(t *testing.
 	if err := database.SetAuditLog(filepath.Join(directory, "logs", "audit.log")); err != nil {
 		t.Fatalf("set audit log: %v", err)
 	}
-	if err := database.LogAudit(store.AuditEvent{
-		Level: "info", Category: "system", Action: "server.maintenance_entered",
-		ActorType: "system", Details: `{"reason":"database_connection"}`, Success: true,
-	}); err != nil {
-		t.Fatalf("record maintenance entry: %v", err)
+	episode, err := newMaintenanceEpisode("database_connection", time.Now().UTC().Add(-time.Minute))
+	if err != nil {
+		t.Fatalf("create pending maintenance episode: %v", err)
 	}
-	transition, err := database.LatestMaintenanceTransition()
-	if err != nil || transition == nil {
-		t.Fatalf("load pending transition: %#v, %v", transition, err)
+	if err := writeMaintenanceEpisode(directory, episode); err != nil {
+		t.Fatalf("write pending maintenance episode: %v", err)
 	}
 	mail := &maintenanceRecoveryMail{}
 	notifier := notify.NewWithEventPolicy(mail, "casman", func() []string { return []string{"admin@example.test"} }, func(string) bool { return true })
-	server := &Server{cfg: cfg, handlers: handlers, notifier: notifier, previousMaintenanceTransition: transition}
+	server := &Server{cfg: cfg, handlers: handlers, notifier: notifier, maintenanceState: episode}
 	server.completePreviousMaintenanceRecovery()
 	if len(mail.messages) != 1 || !strings.Contains(mail.messages[0], "operator restart") {
 		t.Fatalf("operator recovery notifications = %#v", mail.messages)
 	}
-	logs, err := database.GetAuditLogs(10, 0)
+	logData, err := os.ReadFile(cfg.AuditLogPath())
 	if err != nil {
-		t.Fatalf("read audit mirror: %v", err)
+		t.Fatalf("read authoritative audit log: %v", err)
 	}
-	foundExit := false
-	for _, entry := range logs {
-		if entry["action"] != "server.maintenance_exited" {
-			continue
-		}
-		foundExit = true
-		if !strings.Contains(entry["details"].(string), `"recovery_cause":"operator_restart"`) {
-			t.Fatalf("recovery audit details = %v", entry["details"])
-		}
+	if !strings.Contains(string(logData), `"event":"server.maintenance_exited"`) || !strings.Contains(string(logData), `"recovery_cause":"operator_restart"`) {
+		t.Fatalf("authoritative audit log missing operator restart event: %s", logData)
 	}
-	if !foundExit || server.previousMaintenanceTransition != nil {
-		t.Fatalf("recovery exit event found=%t, pending=%#v", foundExit, server.previousMaintenanceTransition)
+	if server.maintenanceState != nil {
+		t.Fatalf("maintenance state remains after recovery: %#v", server.maintenanceState)
+	}
+	if _, err := os.Stat(maintenanceStatePath(directory)); !os.IsNotExist(err) {
+		t.Fatalf("completed maintenance state still exists: %v", err)
 	}
 }

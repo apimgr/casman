@@ -14,7 +14,7 @@ func TestSetServerUpdateBranchPreservesMaintenanceSettings(t *testing.T) {
 		t.Fatal(err)
 	}
 	path := filepath.Join(areaDir, "maintenance.yml")
-	initial := []byte("server:\n  update:\n    auto_install: true\n  scheduler:\n    tasks:\n      update_check:\n        enabled: false\n")
+	initial := []byte("update:\n  auto_install: true\nscheduler:\n  update_check:\n    enabled: false\n")
 	if err := os.WriteFile(path, initial, 0o600); err != nil {
 		t.Fatal(err)
 	}

@@ -151,6 +151,12 @@ func TestSQLDataSourcesBuildConfiguredConnections(t *testing.T) {
 	}
 }
 
+func TestSQLDataSourceRejectsInvalidTLSConfiguration(t *testing.T) {
+	if _, err := sqlDataSource(DatabaseConfig{URL: "postgres://db.example.test/app", TLSInvalid: true}, "pgx"); err == nil {
+		t.Fatal("invalid TLS configuration must reject the database connection")
+	}
+}
+
 func TestNormalizeSQLDataSourceAcceptsOnlySelectedDriverForms(t *testing.T) {
 	tests := []struct {
 		name       string

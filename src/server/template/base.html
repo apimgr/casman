@@ -4,6 +4,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="build-stamp" content="{{.AssetStamp}}">
     <title>{{if .SEO.PageTitle}}{{.SEO.PageTitle}}{{else}}{{.SEO.BrandTitle}}{{end}}{{.SEO.TitleSeparator}}{{.SEO.BrandTitle}}</title>
     {{if .SEO.Description}}<meta name="description" content="{{.SEO.Description}}">{{end}}
     {{if .SEO.Keywords}}<meta name="keywords" content="{{.SEO.Keywords}}">{{end}}
@@ -36,7 +37,7 @@
     <link rel="apple-touch-icon" href="{{path "/branding/favicon"}}?size=180&amp;v={{.AssetStamp}}">
     <link rel="manifest" href="{{path "/manifest.json"}}?v={{.AssetStamp}}">
 </head>
-<body class="has-dock-reserve{{if .SEO.ConsentBanner}} has-consent-banner{{end}}">
+<body{{if .SEO.ConsentBanner}} class="has-banner-dock"{{end}}>
     <a class="skip-link" href="#main-content">{{t .Lang "common.skip_link"}}</a>
     <a class="skip-link" href="#navigation">{{t .Lang "common.skip_navigation"}}</a>
     {{range .SEO.Announcements}}
@@ -53,7 +54,7 @@
         {{end}}
     </div>
     {{end}}
-    <div class="banner-dock">
+    <div class="banner-dock" id="banner-dock" data-update-available="{{t .Lang "update.available"}}" data-update-now="{{t .Lang "update.now"}}" data-update-later="{{t .Lang "update.later"}}">
         <div id="offline-indicator" class="site-banner site-banner-warning" role="status" aria-live="polite" hidden></div>
         {{if .SEO.ConsentBanner}}<aside id="cookie-consent" class="cookie-banner" data-sold="{{.SEO.DataSold}}" role="region" aria-label="{{t .Lang "frontend.consent_region_label"}}">
             <div class="cookie-banner-content"><span class="cookie-message">{{.SEO.ConsentMessage}} <a class="policy-link" href="{{.SEO.ConsentPolicyURL}}">{{.SEO.ConsentPolicyText}}</a>{{if .SEO.ConsentShowManage}} <a class="policy-link" href="{{path "/server/privacy#cookie-preferences"}}" data-js-cookie-preferences>{{.SEO.ConsentManage}}</a>{{end}}</span>
@@ -63,10 +64,6 @@
                 </div>
             </div>
         </aside>{{end}}
-        <aside id="updateAvailable" class="update-banner" data-js-update-available role="status" hidden>
-            <p class="update-banner-message">{{t .Lang "update.ready"}}</p>
-            <button type="button" class="btn btn-primary" id="updateNow" data-js-update-now>{{t .Lang "update.now"}}</button>
-        </aside>
     </div>
     <input type="checkbox" id="nav-toggle" class="nav-checkbox visually-hidden" aria-label="{{t .Lang "nav.toggle"}}">
     <header class="site-header">
