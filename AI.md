@@ -1,4 +1,4 @@
-# {PROJECT_NAME} GO API Specification - 0.0.202701010244
+# {PROJECT_NAME} GO API Specification - 0.0.202701021045
 
 **Name**: {project_name}
 
@@ -2326,7 +2326,7 @@ This distinction exists for clarity. When referring to OS-level resources that b
 |------|------------|
 | **Rate Limiting** | Server protection against abuse/DDoS - NOT usage limits for monetization (we never do that) |
 | **Background Job** | Server-side scheduled or queued task (backup, sync, cleanup) - managed by internal scheduler, NOT cron |
-| **Canonical Terms Only** | New rules, docs, config, APIs, and UI MUST use the current canonical name only. Do NOT add legacy/compatibility aliases, duplicate terms, or migration wording unless the user explicitly asks for a migration feature. That covers the application's data, settings and schema; moving an existing project or its spec files onto this specification is a different thing and keeps its own procedures ("No Migrations"). A spelling this specification lists as accepted for a value (the database types of `DB_TYPE` and `db.cluster`) is not such an alias. |
+| **Canonical Terms Only** | New rules, docs, config, APIs, and UI MUST use the current canonical name only. Do NOT add legacy/compatibility aliases, duplicate terms, or migration wording unless the user explicitly asks for a migration feature. That covers the application's data, settings and schema; moving an existing project or its spec files onto this specification is a different thing and keeps its own procedures ("No Migrations"). A spelling this specification lists as accepted for a value (the database types of `DB_TYPE`) is not such an alias. |
 
 ## Account Types
 
@@ -8915,7 +8915,7 @@ These values are constants in code, never settings. A key of this name in a conf
   7. **Continue as normal.** Close every connection, discard the loaded configuration, log one WARN naming the recorded and required versions, and go on with the next startup step. Nothing after step 0 knows that a reset happened: it is an ordinary first run whose database connection is already configured, and the operator sets the rest up again.
 - **A database connected later is checked the same way.** With `app_reset` or a `reset_floor` set, whenever the server connects to a database that holds the application's tables and whose record is missing or older than the cutoff (setup, a changed `db.url`), step 5 runs on it before the schema step.
 - An install at or after the cutoff is never reset.
-- **The client resets too.** The client runs the same step 0 on its own data, with the constants of its own build, whenever it starts to do work (never for `--help`, `--version` or shell completions) and before anything else reads or writes that data. The record is `app.spec_version` in the component's configuration file (`cli.yml`), under the first-run and record rules above. A stale component deletes everything this specification gives it: configuration files and profiles, tokens, data, cache, logs and its entries in the OS credential store, the file holding the record last; only `ssl/`, `tor/`, `i2p/` and an audit log are kept, and nothing of another component sharing a directory is touched. No connection setting is kept: the client is configured again.
+- **The client resets too.** The client runs the same step 0 on its own data, with the constants of its own build, whenever it starts to do work (never for `--help`, `--version` or shell completions) and before anything else reads or writes that data. It locks the same way on `cli.lock` in its config directory. The record is `app.spec_version` in the component's configuration file (`cli.yml`), under the first-run and record rules above. A stale component deletes everything this specification gives it: configuration files and profiles, tokens, data, cache, logs and its entries in the OS credential store, the file holding the record last; only that lock, `ssl/`, `tor/`, `i2p/` and an audit log are kept, and nothing of another component sharing a directory is touched. No connection setting is kept: the client is configured again.
 - **The reset is destructive and asks for no confirmation.** When `SPEC.md` turns it on, it overrides the confirmation rules for destructive actions. The project's README and documentation say so plainly: what is deleted, what is kept, and that there is no backup to restore afterwards.
 - **A newer reset cutoff also regenerates the project's Markdown.** The AI reads and does everything in PARTS 0–4 again: every Markdown file this specification has the project generate (loaders, `.claude/rules/`, README, license notices) is regenerated from the current `AI.md`, and generated rules and files it no longer defines are removed; a hand-written document is brought up to date, not deleted. `AI.md` is never changed by this. `IDEA.md` is not regenerated but is updated wherever it relies on a rule, key, name or feature of an older `AI.md`, without changing the product it describes. `SPEC.md` is checked against the current `AI.md`: an entry that is now covered or contradicted is removed or corrected. `TODO.AI.md` keeps only items that still apply. The regenerated `CLAUDE.md` records the cutoff, so this happens once per cutoff.
 - Changing the database type and moving an existing code base onto this specification are features, not migrations, and keep their own procedures. The database-type switch (SQLite to remote, remote to SQLite, the export when a node leaves) copies rows between databases that both have the current schema; it never converts an older schema, and a reset below the cutoff happens before it.
@@ -17478,7 +17478,7 @@ metric:
 
 ## Audit Log Events
 
-**`IP` and `user agent` in the Logged Data columns.** `IP` is the address the request came from: it stays in the access log, the security log and the session record and is never written to the audit entry, except where the address is what was acted on (it is the event's target) and while `pci_dss` is enabled ("Client Addresses" below). `user agent` is written only while `logging.audit_log.include_user_agent` is on.
+**`IP` and `user agent` in the Logged Data columns.** `IP` is the address the request came from: it stays in the access log and the security log and is never written to the audit entry, except where the address is what was acted on (it is the event's target) and while `pci_dss` is enabled ("Client Addresses" below). `user agent` is written only while `logging.audit_log.include_user_agent` is on.
 
 ### Configuration Events
 
@@ -17581,7 +17581,7 @@ The header is `CEF:0|vendor|product|version|event name|description|severity`; se
 
 ### Client Addresses
 
-**The audit log records no client address.** A person is identified by the opaque account ID, so erasure holds; the access log, security log, rate limiting, IP blocking and sessions keep the real address (the client, or the exit node). Where an address is the thing acted on (block, unblock, allowlist), it is the event's target. The one exception, because compliance limits override: while `pci_dss` is enabled, each network event also carries its origin (`src_endpoint.ip`, CEF `src`).
+**The audit log records no client address.** A person is identified by the opaque account ID, so erasure holds; the access log, security log, rate limiting and IP blocking keep the real address (the client, or the exit node). Where an address is the thing acted on (block, unblock, allowlist), it is the event's target. The one exception, because compliance limits override: while `pci_dss` is enabled, each network event also carries its origin (`src_endpoint.ip`, CEF `src`).
 
 A log sent to another host uses RFC 5424 syslog messages, over TLS per RFC 5425.
 
